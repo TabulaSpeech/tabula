@@ -789,3 +789,5 @@ details.fold[open] > .fold-row { margin-bottom: var(--s2); }
 @media (forced-colors: active) {
   .speaker-view { border-color: CanvasText; }
 }
+/* Focused practice reuses setup, field, preview and button primitives. Long feedback wraps on phones. */
+.program-practice { overflow-wrap: anywhere; }

@@ -108,7 +108,7 @@ test('the deploy runs every *.test file; only the browser test is left to the fu
   for (const c of evCmds) assert.match(c, /^node --test "\*\*\/\*\.test\.\*js" && /, 'events: ' + c);
   // Files plain `node --test` runs that the deploy pattern does not: the *-test.*js files at the root.
   const rootOnly = readdirSync(new URL('./', import.meta.url)).filter((f) => /-test\.[cm]?js$/.test(f));
-  assert.deepEqual(rootOnly.sort(), ['demo-journey.browser-test.mjs', 'mobile-flow.browser-test.mjs', 'offline-open.browser-test.mjs']);
+  assert.deepEqual(rootOnly.sort(), ['demo-journey.browser-test.mjs', 'mobile-flow.browser-test.mjs', 'offline-open.browser-test.mjs', 'programs-practice.browser-test.mjs']);
   for (const file of rootOnly) assert.ok(!/\.test\.[cm]?js$/.test(file), 'the deploy pattern does not list browser tests: ' + file);
 });
 

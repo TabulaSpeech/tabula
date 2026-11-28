@@ -475,6 +475,7 @@ document.addEventListener('click', (e) => {
 });
 
 function renderBallot() {
+  if (typeof renderProgramsPractice === 'function') renderProgramsPractice();
   const r = ptsRangeNow();
   $('#ballot-ai-help').innerHTML = `<strong>AI editing</strong><span class="tip-line">${LOCK_SVG} Lock: AI cannot change this field.</span><span class="tip-line">${AI_SPARKLE_SVG} Star: AI can change this field.</span><span class="tip-line">Typing protects a field automatically. Click its icon to switch.</span>`;
   $('#ballot-title').textContent = 'Ballot' + (R.roundName ? ' · ' + R.roundName : '');

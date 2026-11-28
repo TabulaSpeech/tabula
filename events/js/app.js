@@ -38,6 +38,7 @@ import { createRankScreen } from './rank-screen.js';
 import { createRateScreen } from './rate-screen.js';
 import { createCrossExView } from './cross-ex-view.js';
 import { createReviewScreen } from './review-screen.js';
+import { createProgramsPracticeScreen, createProgramsPracticeLink } from './programs-practice.js';
 import { createHistoryScreen } from './history-screen.js';
 import { createSettingsScreen } from './settings-screen.js';
 import { createPalette } from './palette-screen.js';
@@ -213,10 +214,11 @@ function boot(data) {
   const screens = { rooms: createMydayScreen(env), setup: createSetupScreen(env), history: createHistoryScreen(env), settings: createSettingsScreen(env),
     pick: createPickerScreen(env), type: createTypeScreen(env), chamber: createChamberScreen(env) };
   resumeSettingsRecovery = (result) => screens.settings.finishRecovery(result);
+  screens['practice-programs'] = createProgramsPracticeScreen(env);
   screens.start = { scope: 'setup', show: (cardId) => screens.setup.show(null, { cardId }) }; // #/start/<cardId>: setup filled from the card
   // The room workspace's stages are the shipped screens, made once here (only app.js makes screens).
   // Step S4: the F2 cross-ex part under the timer, and the Rate screen for a profile with ranks off (room-workspace.js).
-  env.roomScreens = { judge: createRoomScreen(env, [createQuoteView(), createTimerView(), createPieceView(), createCrossExView(), createCommentView()]), rank: createRankScreen(env), rate: createRateScreen(env), review: createReviewScreen(env) };
+  env.roomScreens = { judge: createRoomScreen(env, [createQuoteView(), createTimerView(), createPieceView(), createCrossExView(), createCommentView(), createProgramsPracticeLink()]), rank: createRankScreen(env), rate: createRateScreen(env), review: createReviewScreen(env) };
   // Step S5: the F4 workspace's judge stage (PCC), a Room screen with the run parts (runs-view.js).
   env.runsScreens = { judge: createRoomScreen(env, [createQuoteView(), ...createRunsParts(), createCommentView()]) };
   // The showing screen: { scope, run(action), hide() }. A round's comes from its workspace (keys and mount).
