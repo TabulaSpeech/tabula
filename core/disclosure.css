@@ -1,0 +1,6 @@
+/* Shared content disclosures. Native details keeps keyboard and expanded-state semantics.
+   App menus retain their existing named icon controls. There is no extra spoken glyph. */
+details:not(.account-nav):not(.account-nav-menu) > summary:not(.fold-row) { list-style: none; cursor: pointer; min-height: 44px; }
+details:not(.account-nav):not(.account-nav-menu) > summary:not(.fold-row)::-webkit-details-marker { display: none; }
+details:not(.account-nav):not(.account-nav-menu) > summary:not(.fold-row)::before { content: ""; display: inline-block; vertical-align: middle; width: 16px; height: 16px; margin-right: var(--s2); background: linear-gradient(currentColor,currentColor) center / 10px 1.5px no-repeat, linear-gradient(currentColor,currentColor) center / 1.5px 10px no-repeat; }
+details:not(.account-nav):not(.account-nav-menu)[open] > summary:not(.fold-row)::before { background-size: 10px 1.5px, 0 0; }

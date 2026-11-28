@@ -30,7 +30,7 @@ export function problemsListHtml(room, list) {
     const id = problemTarget(room, p);
     return id ? `<li><button class="prob-jump" type="button" data-jump="${esc(id)}">${esc(p)}${icon('arrow-right')}</button></li>` : `<li>${esc(p)}</li>`;
   }).join('');
-  return `<div class="problems caution" role="status"><h2>${statusPillHtml('caution', 'Not ready', 'triangle-alert')} Before you review</h2><ul>${items}</ul></div>`;
+  return `<div class="problems caution" role="status"><h2>${statusPillHtml('caution', 'Not ready', 'circle-alert')} Before you review</h2><ul>${items}</ul></div>`;
 }
 
 // The ready line: green, a check and the word, then the plain sentence.

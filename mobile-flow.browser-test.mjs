@@ -77,6 +77,7 @@ test('the phone drawer reads and edits only the viewed speech transcript', () =>
   await page.evaluate(() => { R.transcripts = { '1AC': 'First speech stays intact', '1NC': 'Second speech draft' }; });
   await page.locator('#t-start').click();
   await page.locator('#mobile-speech').selectOption('1NC');
+  await page.locator('#family-account > summary').click();
   await page.locator('#help-btn').click();
   await page.locator('#help-palette').click();
   await page.locator('#pal-input').fill('Show transcript');

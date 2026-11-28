@@ -33,12 +33,28 @@
   // The sign-in page on the same account site. An app host the server lets sign-in return to (the
   // server's list: debate. and my.) asks to come back to itself (?return=). Any other host (localhost, a preview, an app
   // not on that list yet, such as events.) gets the plain sign-in page and lands on the account site's own home.
-  const RETURN_APPS = ['debate', 'my'];
+  const RETURN_APPS = ['debate', 'events', 'my'];
   function signinUrl(host) {
     const h = String(host || '').toLowerCase();
     const page = accountUrl(h).replace(/\/account\/$/, '/signin/');
     const back = ACCOUNT_SITES.some((d) => RETURN_APPS.some((a) => h === a + '.' + d));
     return back ? page + '?return=' + encodeURIComponent('https://' + h + '/') : page;
+  }
+  // Account controls open separately from the working round, with an exact safe route back.
+  function accountLinks(href) {
+    const here = new URL(href);
+    const site = ACCOUNT_SITES.find((d) => here.hostname === 'debate.' + d);
+    const apex = site || ACCOUNT_SITES[0];
+    const my = 'https://my.' + apex;
+    const result = {};
+    for (const [key, path] of Object.entries({ home: '/', profile: '/profile/', teams: '/teams/', plan: '/plan/', data: '/data/', settings: '/settings/' })) {
+      const u = new URL(path, my);
+      if (site && !here.username && !here.password && here.protocol === 'https:') u.searchParams.set('back', here.href);
+      result[key] = u.href;
+    }
+    result.events = site === 'tabulaspeech.dev' ? 'https://events.' + site + '/' : 'https://' + apex + '/apps/events/';
+    result.signin = site ? 'https://' + site + '/signin/?return=' + encodeURIComponent(here.href) : signinUrl(here.host);
+    return result;
   }
   // The round format the server knows (the server API's known formats). A new version needs the server first.
   const FORMAT = 'policy-hs', FORMAT_VERSION = 1;
@@ -213,7 +229,7 @@
     return out('noAnswer', { retryable: true });
   }
 
-  const api = { BUY_URL, accountUrl, plansUrl, signinUrl, HOSTED_TASKS, HOSTED_TEXT, hostedOn, useHosted, hostedAny, selfPays, selfPaidHosted, hasHostedPlan, hostedState, hostedRequest, readSse, sseStep, hostedError };
+  const api = { BUY_URL, accountUrl, plansUrl, signinUrl, accountLinks, HOSTED_TASKS, HOSTED_TEXT, hostedOn, useHosted, hostedAny, selfPays, selfPaidHosted, hasHostedPlan, hostedState, hostedRequest, readSse, sseStep, hostedError };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else (root.PolicyLogicParts = root.PolicyLogicParts || {}).hosted = api;
 })(typeof window !== 'undefined' ? window : globalThis);

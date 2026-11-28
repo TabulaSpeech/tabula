@@ -362,6 +362,21 @@ function demoCueSchedule() {
 function demoCueUpdate() {
   const st = demoUi.steps[demoUi.i];
   const stage = demoIntroStage();
+  // Keep the existing Format cue reachable without covering the guide's own controls.
+  if (st?.id === 'intro' && stage === 'setup' && !demoCue.introSeen) {
+    const menu = $('#format-chip').closest('details');
+    if (menu) {
+      if (!demoCue.revealedMenu) demoCue.revealedMenu = { node: menu, opened: !menu.open };
+      menu.open = true; menu.classList.add('family-guide-open');
+      const top = Math.max(document.querySelector('header').getBoundingClientRect().bottom, Math.min($('#demo-bar').getBoundingClientRect().bottom + 8, innerHeight - 240));
+      menu.style.setProperty('--family-guide-top', top + 'px');
+    }
+  } else if (demoCue.revealedMenu) {
+    const { node, opened } = demoCue.revealedMenu;
+    node.classList.remove('family-guide-open'); node.style.removeProperty('--family-guide-top');
+    if (opened) { const focused = node.contains(document.activeElement); node.open = false; if (focused) node.querySelector('summary').focus(); }
+    demoCue.revealedMenu = null;
+  }
   if ($('#demo-bar').dataset.intro !== stage) {
     demoCue.dismissed = null;
     renderDemoIntro(st, stage);

@@ -27,7 +27,7 @@ export const PROMPTS_SHOWN = 3;
 export function promptsHtml(prompts, all) {
   if (!prompts.length) return '';
   const shown = all ? prompts : prompts.slice(0, PROMPTS_SHOWN);
-  const more = !all && prompts.length > PROMPTS_SHOWN ? `<button class="b small quiet prompts-more" type="button" data-cact="prompts-all" aria-controls="prompts-list">Show all (${prompts.length})${icon('chevron-down')}</button>` : '';
+  const more = !all && prompts.length > PROMPTS_SHOWN ? `<button class="b small quiet prompts-more" type="button" data-cact="prompts-all" aria-controls="prompts-list">Show all (${prompts.length})${icon('plus')}</button>` : '';
   return `<div class="prompts" id="prompts"><p class="chip-title" id="prompts-title">Things to comment on</p>
       <ul id="prompts-list" aria-labelledby="prompts-title">${shown.map((p) => `<li>${esc(p)}</li>`).join('')}</ul>${more}</div>`;
 }

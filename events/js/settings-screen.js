@@ -54,7 +54,7 @@ export function aiPartHtml(ai, settings = {}) {
 // The offline state (D2-A, under the owner's reading of DESIGN.md §1.2: the app files are saved, so the work is done):
 // "Ready offline" is green with a check, anything else a caution "Not ready", then the plain sentence.
 export const offlineHtml = (res) => (!res ? 'Checking…'
-  : (res.ready ? statusPillHtml('ok', 'Ready offline', 'circle-check') : statusPillHtml('caution', 'Not ready', 'triangle-alert')) + ' ' + esc(res.text));
+  : (res.ready ? statusPillHtml('ok', 'Ready offline', 'circle-check') : statusPillHtml('caution', 'Not ready', 'circle-alert')) + ' ' + esc(res.text));
 
 // ---------- the release id ----------
 // The build writes version.json ({ sha, builtAt }) at the root of the host; the service worker never caches it, and
@@ -138,7 +138,7 @@ export function checkHtml(check) {
   if (!check) return '';
   if (check.pending) return `<div class="problems" id="set-check" role="region" aria-labelledby="set-check-h"><h3 id="set-check-h" tabindex="-1">Reading backup…</h3><button class="b" type="button" id="set-check-close">Cancel</button></div>`;
   if (check.error) {
-    return `<div class="problems" id="set-check" role="region" aria-labelledby="set-check-h"><h3 id="set-check-h" tabindex="-1">${statusPillHtml('err', 'Not restored', 'triangle-alert')} This file cannot be restored</h3>
+    return `<div class="problems" id="set-check" role="region" aria-labelledby="set-check-h"><h3 id="set-check-h" tabindex="-1">${statusPillHtml('err', 'Not restored', 'circle-alert')} This file cannot be restored</h3>
       <p>${esc(check.error)}</p><p class="field-help">Nothing on this device changed.</p>
       <div class="set-row"><button class="b" type="button" id="set-check-close">Close</button></div></div>`;
   }

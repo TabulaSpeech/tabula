@@ -399,7 +399,9 @@ function startNewRound(fmt) {
   resetting = true; stopAll();
   CQ.clear(); clipStore.clear().catch(() => {}); // the old round's waiting audio is deleted now
   const oldId = R.id;
-  R = freshRound(R, fmt); save();
+  R = freshRound(R, fmt);
+  applyLaunchJudging(R, acctProfile);
+  save();
   docStore.clearRound(oldId).finally(() => location.reload());
 }
 const NEW_ROUND_BODY = 'This clears the flow, clocks, docs and any audio not yet transcribed. Saved ballots stay in History.';

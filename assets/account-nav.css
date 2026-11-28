@@ -1,0 +1,44 @@
+/* Family navigation stays separate from the controls for a live round. */
+.family-navigation { display: flex; align-items: center; gap: var(--s1); flex: none; }
+.account-nav { position: relative; flex: none; }
+.account-nav summary { list-style: none; cursor: pointer; min-height: 44px; display: flex; align-items: center; justify-content: center; width: 44px; padding: 0; border: 1px solid transparent; border-radius: var(--r-md); color: var(--text); }
+.account-nav summary:hover, .account-nav[open] summary { background: var(--sunk); }
+.account-nav summary > svg { width: 24px; height: 24px; fill: currentColor; }
+#family-account > summary { border-radius: var(--r-pill); }
+#account-avatar { width: 34px; height: 34px; border: 1px solid var(--border-ctl); display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r-pill); font-size: var(--fs-2); font-weight: var(--fw-4); background: var(--sunk); }
+#account-avatar svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.5; }
+#account-avatar img { width: 100%; height: 100%; border-radius: var(--r-pill); object-fit: cover; }
+.account-nav summary::-webkit-details-marker { display: none; }
+.account-nav-panel { position: absolute; inset-inline-end: 0; top: 100%; z-index: var(--z-pop); width: min(280px, calc(100vw - 24px)); max-height: calc(100dvh - 100px); overflow: auto; padding: var(--s2); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--panel); box-shadow: var(--shadow-2); }
+.account-nav-panel a { display: flex; align-items: center; min-height: 44px; padding: var(--s2); color: var(--text); text-decoration: none; border-radius: var(--r-sm); }
+.account-nav-panel a:hover { background: var(--sunk); }
+.family-mobile-tools { display: none; }
+@media (max-width: 819.98px) {
+  header .hrow { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; grid-template-rows: 52px; grid-template-areas: "brand nav apps"; gap: 0 var(--s1); padding: 0 var(--s2); }
+  header .hrow .brand { min-height: 44px; min-width: 44px; justify-content: center; }
+  header .hrow .wordmark, header .hrow > .spacer, header .hrow > #signin-link { display: none; }
+  header .hrow nav { min-width: 0; }
+  header .hrow nav button { min-width: 0; min-height: 44px; padding: 0; font-size: var(--fs-1); }
+  header .hrow .family-navigation { grid-area: apps; justify-self: end; }
+  .hrow .account-nav { position: static; }
+  .hrow #family-account > .account-nav-panel { inset-inline: var(--s2); width: auto; top: 52px; max-height: calc(100dvh - 64px); }
+  .family-mobile-tools { display: flex; flex-direction: column; }
+  #family-mobile-tools > .account-nav > summary, #family-mobile-tools > button, #family-mobile-tools .help-wrap > button { width: 100%; justify-content: flex-start; min-height: 44px; padding: var(--s2); border: 0; border-radius: var(--r-sm); font-size: var(--fs-2); background: transparent; }
+  #family-mobile-tools #format-chip::before { content: 'Format: '; margin-right: var(--s1); }
+  #family-mobile-tools #settings-btn::after { content: 'Settings'; margin-left: var(--s2); }
+  #family-mobile-tools .help-wrap { position: static; width: 100%; }
+  #family-mobile-tools .help-menu, #family-mobile-tools #family-apps .account-nav-panel { position: static; width: 100%; max-height: none; border: 0; box-shadow: none; padding: 0 var(--s3); }
+  #family-mobile-tools .help-menu[hidden] { display: none; }
+  #family-mobile-tools #family-apps .account-nav-panel a { font-size: var(--fs-2); }
+  body .start-panel { margin: var(--s5) auto; }
+  html { scroll-padding-bottom: calc(var(--rb-h, 0px) + var(--s4)); }
+  body.mobile-flow-enabled.mobile-typing header .hrow { grid-template-columns: 44px minmax(0, 1fr) 44px; grid-template-areas: "brand nav apps"; }
+  body.mobile-flow-enabled.mobile-typing header .hrow > .brand, body.mobile-flow-enabled.mobile-typing header .hrow > .family-navigation { display: flex; }
+}
+
+.account-launch { margin: var(--s2); padding: var(--s2); color: var(--text); background: var(--panel); border: 1px solid var(--border); border-radius: var(--r-md); }
+
+/* The sample guide keeps its own controls clear while revealing the existing Format action. */
+@media (max-width: 819.98px) {
+  header .hrow #family-account.family-guide-open > .account-nav-panel { position: fixed; top: var(--family-guide-top); max-height: calc(100dvh - var(--family-guide-top) - var(--s3)); }
+}

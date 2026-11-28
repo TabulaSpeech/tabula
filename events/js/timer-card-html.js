@@ -25,7 +25,7 @@ export function stoppedResult(face, grace) {
   if (past <= 0) return { kind: 'inside', past: 0 };
   return { kind: past <= grace ? 'grace' : 'over', past };
 }
-const RESULT_PILL = { inside: ['', 'circle-check', () => 'Inside time'], grace: ['caution', 'info', (p) => 'Grace +' + clockText(p)], over: ['err', 'triangle-alert', (p) => 'Over grace +' + clockText(p)] };
+const RESULT_PILL = { inside: ['', 'circle-check', () => 'Inside time'], grace: ['caution', 'info', (p) => 'Grace +' + clockText(p)], over: ['err', 'circle-alert', (p) => 'Over grace +' + clockText(p)] };
 // The pill under the digits for a stoppedResult ('' for null: before any time and while the clock runs).
 function resultPill(r) {
   if (!r) return '';
@@ -164,6 +164,6 @@ export const rosterTimeHtml = (entry, used) => (entry.status === 'speaking' ? ''
 // flag is on. Nothing while the speaker speaks, for a no show, or before any time. track: time-track.js rowTrackHtml.
 export function rowTrackLine(entry, used, track) {
   if (!entry || entry.status === 'speaking' || entry.status === 'noShow' || !(used > 0)) return '';
-  const over = entry.timing && entry.timing.overGrace ? ' ' + statusPillHtml('err', 'Over grace', 'triangle-alert') : '';
+  const over = entry.timing && entry.timing.overGrace ? ' ' + statusPillHtml('err', 'Over grace', 'circle-alert') : '';
   return `<span class="row-track">${track}${over}</span>`;
 }
