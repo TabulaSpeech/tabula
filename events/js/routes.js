@@ -13,7 +13,7 @@
 // keep working. roundTarget gives the one round-and-stage shape for all four.
 // Every events/js file is an ES module with named exports; only app.js boots the page.
 
-export const SCREENS = Object.freeze(['rooms', 'setup', 'room', 'rank', 'review', 'round', 'history', 'settings', 'pick', 'start', 'type', 'chamber']);
+export const SCREENS = Object.freeze(['rooms', 'setup', 'room', 'rank', 'review', 'round', 'history', 'settings', 'pick', 'start', 'type', 'chamber', 'practice-programs']);
 const WITH_ID = ['room', 'rank', 'review'];
 const ID_RE = /^[A-Za-z0-9_-]{1,40}$/;
 const STAGE_RE = /^[a-z]{1,20}$/;
@@ -26,6 +26,7 @@ const ALIAS_STAGE = Object.freeze({ room: 'judge', rank: 'rank', review: 'review
 // The route for a hash: { screen, id } (a round route adds stage, null when the hash names none). Anything unknown
 // (or a room screen with a bad id) is the Rooms list.
 export function parseRoute(hash) {
+  if (/^#\/practice-programs\?/.test(String(hash || ''))) return { screen: 'practice-programs', id: null };
   const parts = String(hash || '').replace(/^#\/?/, '').split('/').filter(Boolean);
   if (!parts.length) return { screen: 'rooms', id: null };
   if (parts[0] === 'new' && parts.length === 1) return { screen: 'setup', id: null };
