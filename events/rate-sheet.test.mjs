@@ -110,6 +110,7 @@ test('digits: 1-9 set that value when it is on the scale; 0 is 10 on a 1 to 10 s
   assert.equal(digitValue(ten, 7), 7);
   assert.equal(digitValue(ten, 0), 10);
   assert.equal(digitValue(five, 0), null);
+  assert.equal(digitValue(ratingScale(withScale({ min: 0, max: 5, step: 1 })), 0), 0, 'a scale that holds 0 takes 0');
   assert.equal(digitValue(five, 7), null);
   assert.equal(digitValue(five, 3), 3);
   assert.equal(digitValue(ratingScale(withScale({ words: ['A', 'B'] })), 1), null);
@@ -137,10 +138,8 @@ test('the rate keys: their own block in scope "rate", single keys, Enter is Next
 });
 
 test('the app keymap waits while a detail sheet is open; the sheet runs Enter with preventDefault', () => {
+  // The behaviour itself is checked in rate-sheet.browser-test.mjs; this keeps the one guard line in place.
   assert.match(read('./js/app.js'), /if \(document\.querySelector\('\.sheet-wrap'\)\) return;/);
-  const src = read('./js/rate-screen.js');
-  assert.match(src, /action === 'rateEnter'[\s\S]*?ev\.preventDefault\(\); \/\/ a focused cell must not also click/);
-  assert.match(src, /openSheet\(/);
 });
 
 test('the footer: "N of M rated", "Go to first unrated" while work is left, and "Review and copy"', () => {
@@ -168,4 +167,14 @@ test('"Before you review" drops the missing-rating lines the caution cells show,
   r = withRating(r, r.entries[1].id, '7', 2);
   r = withRating(r, r.entries[2].id, '6', 2);
   assert.match(rateProblemsHtml(r), /Every speaker is rated\./);
+});
+
+test('rubric profiles: an unscored row is caution text, not listed again, and the footer says "Go to first unscored"', () => {
+  let r = mk(DATA.profiles.get('rubric-five'), 2);
+  assert.match(rateListHtml(r, view), /<span class="rr-rub open">Rubric 0 \/ 25 · 0 of 5<\/span>/);
+  assert.equal(rateProblemsHtml(r), '', 'the rows and the footer show the open parts');
+  assert.match(ballotFootHtml(r, 'rate'), /0 of 2 scored<\/span><button class="bf-go" type="button" data-rate="[^"]+">Go to first unscored/);
+  const both = mk(Object.assign({}, DATA.profiles.get('rubric-five'), { rating: rateOnly.rating }), 2);
+  assert.equal(firstUnrated(both).label, 'Go to first unscored', 'one word with the count ("scored") when a rubric is there');
+  assert.match(ballotFootHtml(both, 'rate'), new RegExp('data-open="' + firstUnrated(both).id + '"'), 'Review and copy goes to the same speaker');
 });

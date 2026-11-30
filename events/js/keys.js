@@ -38,8 +38,8 @@ export const CONGRESS_SHORTCUTS = Object.freeze([
 
 // ---------- the rating sheet keys (Rate screen) ----------
 // The rating sheet (rate-screen.js) matches these in its own key handler while it is open; the app keymap waits then
-// (app.js). They are not in SHORTCUTS, so they never run on a screen. A digit sets the rating and never moves on
-// (owner decision 2026-11-30); Enter goes to the next speaker. 0 is 10, on a 1 to 10 scale only (score-view.js
+// (app.js). They are not in SHORTCUTS, so they never run on a screen. A digit sets the rating and never moves on, so
+// a mistyped rating can be fixed at once; Enter goes to the next speaker. 0 is 10 on a 1 to 10 scale (score-view.js
 // digitValue). [ and ] are the sheet's own Previous and Next (core/sheet.js); they are listed here for the keyboard
 // sheet. Not numEnter: that is the Room key "Pick the speaker number you typed".
 export const RATE_SCOPE = 'rate';

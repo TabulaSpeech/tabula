@@ -175,7 +175,7 @@ export function createRankScreen(env) {
     }
   }
 
-  // The row detail (design study 2026-11-30): the whole comment of one row in the shared detail sheet (core/sheet.js;
+  // The row detail (rate one speaker at a time, 2026-11-30): the whole comment of one row in the shared detail sheet (core/sheet.js;
   // the row shows its first sentence), with Edit comment (the room is where the judge edits it), Move up, Move down,
   // and the sheet's own Previous, Next and Close, in board order.
   const rowFocus = (id) => $(`[data-ract="note"][data-id="${CSS.escape(id)}"]`) || $(`[data-row="${CSS.escape(id)}"]`);
@@ -190,7 +190,7 @@ export function createRankScreen(env) {
       opener: () => (detail ? rowFocus(detail.item()) : null) || rowFocus(id),
       anchor: () => (detail ? rowFocus(detail.item()) : null),
       escLayer: env.ui.escLayer, behind: 'header, main',
-      onClose: () => { detail = null; },
+      onClose: () => { const back = detail && rowFocus(detail.item()); if (back) back.scrollIntoView({ block: 'nearest' }); detail = null; },
     });
   }
   function renderDetail(el, eid) {

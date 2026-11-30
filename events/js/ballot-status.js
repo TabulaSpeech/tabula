@@ -39,16 +39,22 @@ export const readyHtml = (text) => `<p class="problems ok" role="status">${statu
 // A Rate or Rubric row's progress pill. Rating: "Rated 8" (green) or "Not rated" (caution). Rubric: "16 / 25 · 4 of 5"
 // while open (caution), "All scored · 21 / 25" when every part has a valid score (green). Both: the rubric pill
 // follows the rating pill. scale: rank.js ratingScale; rubric: the profile's criteria.
+// How far one speaker's rubric is: { scored, parts, sum ("16 / 25"), done }. The Rank row pill and the Rate row text
+// share it.
+export function rubricProgress(e, rubric) {
+  const scored = rubric.filter((c) => rubricScored(e, c)).length;
+  const total = rubricTotal(e, rubric);
+  return { scored, parts: rubric.length, sum: (total == null ? 0 : total) + ' / ' + rubricMax(rubric), done: scored === rubric.length };
+}
+
 export function rateRowPill(e, rating, scale, rubric) {
   const out = [];
   if (scale && scale.kind !== 'none') {
     out.push(ratedOk(rating, scale) ? statusPillHtml('ok', 'Rated ' + rating, 'circle-check') : statusPillHtml('caution', 'Not rated', 'circle'));
   }
   if (rubric && rubric.length) {
-    const scored = rubric.filter((c) => rubricScored(e, c)).length;
-    const total = rubricTotal(e, rubric);
-    const sum = (total == null ? 0 : total) + ' / ' + rubricMax(rubric);
-    out.push(scored === rubric.length ? statusPillHtml('ok', 'All scored · ' + sum, 'circle-check') : statusPillHtml('caution', sum + ' · ' + scored + ' of ' + rubric.length, 'circle'));
+    const p = rubricProgress(e, rubric);
+    out.push(p.done ? statusPillHtml('ok', 'All scored · ' + p.sum, 'circle-check') : statusPillHtml('caution', p.sum + ' · ' + p.scored + ' of ' + p.parts, 'circle'));
   }
   return out.length ? `<span class="row-status">${out.join('')}</span>` : '';
 }
@@ -88,23 +94,27 @@ export function ballotFootHtml(room, stage) {
   const todo = stage === 'rate' ? firstUnrated(room) : null;
   if (todo) {
     return `<span class="bf-left"><span class="bf-progress" id="bf-progress" role="status">${icon('circle', 14)}${esc(p.word)}</span><button class="bf-go" type="button" data-rate="${esc(todo.id)}">${esc(todo.label)}${icon('arrow-right', 14)}</button></span>
-    <a class="b primary" id="go-review" href="#/review/${encodeURIComponent(room.id)}" data-open="${esc(p.open || todo.id)}">Review and copy${icon('arrow-right', 20)}</a>`;
+    <a class="b primary" id="go-review" href="#/review/${encodeURIComponent(room.id)}" data-open="${esc(todo.id)}">Review and copy${icon('arrow-right', 20)}</a>`;
   }
   return `<span class="bf-progress" id="bf-progress" role="status">${p.open ? icon('circle', 14) : icon('circle-check', 14)}${esc(p.word)}</span>
     <a class="b primary" id="go-review" href="#/review/${encodeURIComponent(room.id)}"${p.open ? ` data-open="${esc(p.open)}"` : ''}>Review and copy${icon('arrow-right', 20)}</a>`;
 }
 
-// The first speaker on a Rate screen with work left, in speaking order: { id, label } or null. With a rating scale,
-// the first without a valid rating ("Go to first unrated"); with only a rubric, the first not fully scored ("Go to
-// first unscored").
+// Does this speaker's Rate row still show open work? With a rating scale: no valid rating. With a rubric: a part not
+// scored. (A tie is not open work on the row: it is listed under "Before you review".)
+export function rateRowOpen(e, scale, rubric) {
+  return (scale.kind !== 'none' && !ratedOk(e.rating, scale)) || (rubric.length > 0 && !rubric.every((c) => rubricScored(e, c)));
+}
+
+// The first speaker on a Rate screen with work left, in speaking order: { id, label } or null. The label follows the
+// footer's count word (ballotProgress): "Go to first unscored" when the profile has a rubric (the count says
+// "scored"), else "Go to first unrated".
 export function firstUnrated(room) {
-  const list = present(room);
   const scale = ratingScale(room.profile);
-  if (scale.kind !== 'none') { const e = list.find((x) => !ratedOk(x.rating, scale)); return e ? { id: e.id, label: 'Go to first unrated' } : null; }
   const rubric = layerOf(room.profile).rubric;
-  if (!rubric.length) return null;
-  const e = list.find((x) => !rubric.every((c) => rubricScored(x, c)));
-  return e ? { id: e.id, label: 'Go to first unscored' } : null;
+  if (scale.kind === 'none' && !rubric.length) return null;
+  const e = present(room).find((x) => rateRowOpen(x, scale, rubric));
+  return e ? { id: e.id, label: rubric.length ? 'Go to first unscored' : 'Go to first unrated' } : null;
 }
 
 // The rubric block to open first (§5.4): the first speaker not fully scored, else none. list: the rows in screen order.

@@ -406,10 +406,10 @@ a.pk-pick { text-decoration: none; } /* the Congress row is a link (step S6) */
 .rub-label { min-width: 9rem; font-size: var(--fs-2); }
 .rub-num { width: 3.2rem; text-align: center; font: inherit; min-height: var(--h-md); border: 1px solid var(--border-ctl); border-radius: var(--r-md); background: var(--panel); color: var(--text); }
 .rub-num[aria-invalid="true"] { border-color: var(--error); }
-/* The Rate list (design study 2026-11-30): one full-width row button per speaker, at least 56 px tall. The code in
-   mono, the time under it, and a 44 px value cell on the right: solid ink with the rating, or "—" in a caution
-   outline while not rated (the saved colour rule). A tap opens the speaker's rating sheet. */
-.rate-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: var(--r-md); }
+/* The Rate list: one full-width row button per speaker, at least 56 px tall. The code in mono, the time under it,
+   and a 44 px value cell on the right: solid ink with the rating, or "—" in a caution outline while not rated (an
+   unfinished warning is caution). A tap opens the speaker's rating sheet. */
+.rate-list { list-style: none; margin: 0 0 var(--s4); padding: 0; border: 1px solid var(--border); border-radius: var(--r-md); }
 .rate-row { border-top: 1px solid var(--border); }
 .rate-row:first-child { border-top: 0; }
 .rate-row > .board-note { display: block; padding: 0 var(--s3) var(--s2); }
@@ -419,6 +419,7 @@ a.pk-pick { text-decoration: none; } /* the Congress row is a link (step S6) */
 .rr-main { display: grid; flex: 1 1 auto; min-width: 0; gap: 2px; }
 .rr-main .code { font-family: var(--font-mono); font-weight: var(--fw-4); }
 .rr-meta, .rr-rub { font-size: var(--fs-2); color: var(--text-2); font-variant-numeric: tabular-nums; }
+.rr-rub.open { color: var(--caution); font-weight: var(--fw-3); }
 .rv { display: inline-flex; flex: none; align-items: center; justify-content: center; box-sizing: border-box; min-width: 44px; height: 44px; padding: 0 var(--s2); border: 1px solid var(--text); border-radius: var(--r-md); font-weight: var(--fw-4); font-variant-numeric: tabular-nums; }
 .rv.on { background: var(--text); color: var(--canvas); }
 .rv.open { border: 2px solid var(--caution); background: var(--caution-tint); color: var(--caution); }
@@ -438,7 +439,7 @@ a.pk-pick { text-decoration: none; } /* the Congress row is a link (step S6) */
 .rate-cell:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .rs-rating .rate-err { margin-top: var(--s2); }
 .rs-saved { min-height: 1.4em; margin: var(--s1) 0 0; font-size: var(--fs-1); color: var(--text-2); }
-.rs-hint { margin: 0; font-size: var(--fs-1); }
+.rs-hint { margin: 0; font-size: var(--fs-1); color: var(--text-2); }
 .rs-rubric { margin-top: var(--s3); padding-top: var(--s3); border-top: 1px solid var(--border); }
 .rs-rubric .rubric { margin-top: 0; }
 /* The footer count on the Rate screen while work is left: it is the way to the first unrated speaker. */
@@ -449,6 +450,10 @@ a.pk-pick { text-decoration: none; } /* the Congress row is a link (step S6) */
 /* The Rank row detail sheet: the comment, then Edit comment, Move up and Move down. */
 .row-sheet-acts { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s3); }
 @media (max-width: 820px) { .row-sheet-acts .b { min-height: 44px; } }
+@media (forced-colors: active) {
+  .rv.on, .rate-cell.on { background: Highlight; color: HighlightText; border-color: Highlight; forced-color-adjust: none; }
+  .rv.open { border-style: dashed; }
+}
 .board-main > .pill { align-self: flex-start; justify-self: start; width: max-content; }
 
 /* Step S5 (EXPERIENCE.md §3): the phase bar (js/phase-bar.js, shared by F4 and later F3 and the F2 cross-ex) and the

@@ -169,3 +169,34 @@ test('Rank: a row detail opens in the same sheet, with Edit comment, Move up, Mo
   }
   assert.deepEqual(errors, []);
 });
+
+test('Rate, wide scale: Tab leaves the number box for the next control, Enter on + raises it, Esc shows the row', { timeout: 120000 }, async (t) => {
+  const { page, errors, rate } = await fixture(t);
+  await page.evaluate(() => {
+    const key = Object.keys(localStorage).find((k) => /rooms/i.test(k));
+    const rooms = JSON.parse(localStorage.getItem(key));
+    rooms[0].profile = Object.assign({}, rooms[0].profile, { rating: { min: 70, max: 100, step: 1 } });
+    for (const e of rooms[0].entries) delete e.rating;
+    localStorage.setItem(key, JSON.stringify(rooms));
+  });
+  await openRate(page, rate, 390);
+  await page.setViewportSize({ width: 390, height: 400 });
+  await page.locator('.rate-open').first().click();
+  const sheet = page.getByRole('dialog');
+  await sheet.locator('.rate-num').fill('85');
+  assert.equal(await sheet.locator('.rs-figure').textContent(), '85', 'the figure follows the typing');
+  await page.keyboard.press('Tab');
+  await page.waitForTimeout(50);
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.ract), 'plus', 'Tab reaches + after the redraw');
+  await page.keyboard.press('Enter');
+  assert.equal(await sheet.locator('.sheet-pos').textContent(), '1 of 5', 'Enter on + does not move on');
+  assert.equal(await sheet.locator('.rs-figure').textContent(), '86');
+  await sheet.locator('.sheet-next').click();
+  for (let i = 0; i < 3; i++) await sheet.locator('.sheet-next').click();
+  assert.equal(await sheet.locator('.sheet-pos').textContent(), '5 of 5');
+  await page.keyboard.press('Escape');
+  await sheet.waitFor({ state: 'detached' });
+  const top = await page.evaluate(() => document.activeElement.getBoundingClientRect().bottom <= innerHeight);
+  assert.equal(top, true, 'the row focus came back to is in view');
+  assert.deepEqual(errors, []);
+});

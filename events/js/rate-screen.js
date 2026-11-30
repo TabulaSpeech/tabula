@@ -2,7 +2,7 @@
 // the Rank stage into Rate: each entry gets a rating (the profile's scale) and/or rubric scores, with no order. The
 // round-type router opens it for the 'rank' stage of such a round (room-workspace.js), so the address stays
 // #/round/<id>/rank. The rules are in profile-layer.js and rank.js; this file draws them.
-// Design study 2026-11-30 ("rate one speaker at a time"): the list shows one row button per speaker (code, time, and
+// Rate one speaker at a time (design study, 2026-11-30): the list shows one row button per speaker (code, time, and
 // the rating in a value cell on the right); a tap opens that speaker's rating sheet (core/sheet.js), with Previous and
 // Next through the room. The sheet holds the rating input (score-view.js rateCellsHtml) and the rubric grid.
 // The builders at the top are pure (Node tests call them); createRateScreen does the DOM.
@@ -11,10 +11,10 @@ import { openSheet } from '../../core/sheet.js';
 import { focusKind } from '../../core/keys.js';
 import { statusPillHtml } from './status-pill.js';
 import { icon } from './icons.js';
-import { problemsListHtml, readyHtml, ballotFootHtml, ratedOk, rubricScored } from './ballot-status.js';
+import { problemsListHtml, readyHtml, ballotFootHtml, ratedOk, rubricProgress, rateRowOpen, problemTarget } from './ballot-status.js';
 import { ratingScale, ratingError, ratingTies, overtimeRow } from './rank.js';
 import { boardCtx, ratingsOf, withRating } from './board.js';
-import { layerOf, layerProblems, rubricTotal, rubricMax } from './profile-layer.js';
+import { layerOf, layerProblems } from './profile-layer.js';
 import { rateCellsHtml, rateInputOf, digitValue, rubricGridHtml, scoreClick, scoreInput, scoreKey, isScoreBox } from './score-view.js';
 import { rateKeymap, rateDigit, keyOf } from './keys.js';
 import { entryOf, findRoom, present, roomEvent } from './room.js';
@@ -37,7 +37,7 @@ export function rateErrorOf(room, id) {
 }
 
 // The value cell at the end of a row. A valid rating: solid ink with the value. No rating: "—" in a caution outline,
-// named "Not rated" (the saved colour rule: no rating is caution). A rating with an error keeps the caution outline.
+// named "Not rated" (no rating is an unfinished warning, so it is caution). A rating with an error keeps the outline.
 export function rateValueHtml(value, scale, err) {
   if (blank(value)) return '<span class="rv open" role="img" aria-label="Not rated">—</span>';
   if (ratedOk(value, scale) && !err) return `<span class="rv on" role="img" aria-label="Rating ${esc(value)}">${esc(value)}</span>`;
@@ -47,10 +47,8 @@ export function rateValueHtml(value, scale, err) {
 // The rubric scores of a row as plain text: "Rubric 16 / 25 · 4 of 5" while open, "Rubric 21 / 25" when complete.
 export function rubricRowText(e, rubric) {
   if (!rubric.length) return '';
-  const scored = rubric.filter((c) => rubricScored(e, c)).length;
-  const total = rubricTotal(e, rubric);
-  const sum = 'Rubric ' + (total == null ? 0 : total) + ' / ' + rubricMax(rubric);
-  return scored === rubric.length ? sum : sum + ' · ' + scored + ' of ' + rubric.length;
+  const p = rubricProgress(e, rubric);
+  return 'Rubric ' + p.sum + (p.done ? '' : ' · ' + p.scored + ' of ' + p.parts);
 }
 
 // The time a speaker used, as the row and the sheet title show it ("9:42", or "No time").
@@ -70,7 +68,7 @@ export function rateListHtml(room, view) {
     return `<li class="rate-row" data-row="${esc(e.id)}">
       <button class="rate-open" type="button" data-rate="${esc(e.id)}" data-key="row-${esc(e.id)}">
         <span class="rr-main"><span class="code">${esc(e.code)}</span>${e.name ? `<span class="row-name">${esc(e.name)}</span>` : ''}
-          <span class="rr-meta">${esc(timeOf(e, view))}${ot.pill ? ' ' + statusPillHtml('err', ot.pill) : ''}</span>${rub ? `<span class="rr-rub">${esc(rub)}</span>` : ''}</span>
+          <span class="rr-meta">${esc(timeOf(e, view))}${ot.pill ? ' ' + statusPillHtml('err', ot.pill) : ''}</span>${rub ? `<span class="rr-rub${rubricProgress(e, rubric).done ? '' : ' open'}">${esc(rub)}</span>` : ''}</span>
         ${scale.kind !== 'none' ? rateValueHtml(ratings[e.id], scale, rateErrorOf(room, e.id)) : ''}
       </button>${ot.pill && panel ? `<span class="board-note">${esc(panel)}</span>` : ''}
     </li>`;
@@ -78,13 +76,17 @@ export function rateListHtml(room, view) {
   return `<ul class="rate-list" id="rate-list" aria-label="Ratings, in speaking order">${rows}</ul>`;
 }
 
-// The checklist under the list, from profile-layer.js layerProblems. A missing rating is not listed: the row's caution
-// cell and the footer's "Go to first unrated" already show it. What is left (an off-scale rating, a tie, a rubric
-// part) stays, and each item about one speaker opens that speaker's sheet.
+// The checklist under the list, from profile-layer.js layerProblems. A problem about a speaker whose row already shows
+// open work (a caution cell or caution rubric text, rateRowOpen) is not listed again: the row, the footer's "Go to
+// first unrated" and the sheet say it. What is left (a tie, a room-wide line) stays, and each item about one speaker
+// opens that speaker's sheet.
 export function rateProblemsHtml(room) {
-  const list = layerProblems(room).filter((p) => !/^Give .+ a rating\.$/.test(p));
-  if (list.length) return problemsListHtml(room, list);
-  return layerProblems(room).length ? '' : readyHtml('Every speaker is rated.');
+  const all = layerProblems(room);
+  if (!all.length) return readyHtml('Every speaker is rated.');
+  const scale = ratingScale(room.profile);
+  const rubric = layerOf(room.profile).rubric;
+  const list = all.filter((p) => { const id = problemTarget(room, p); const e = id && entryOf(room, id); return !(e && rateRowOpen(e, scale, rubric)); });
+  return list.length ? problemsListHtml(room, list) : '';
 }
 
 // The body of the rating sheet for one entry, as HTML text. o: { saved (show "Saved"), hint (the key hint shows: a
@@ -103,7 +105,7 @@ export function rateSheetHtml(room, id, o) {
       <p class="rs-figure${value ? '' : ' open'}">${value ? esc(value) : '<span aria-hidden="true">—</span><span class="sr-only">Not rated</span>'}</p>
       ${rateCellsHtml(e, value, scale, rateErrorOf(room, id))}
       <p class="rs-saved" aria-hidden="true">${opts.saved ? 'Saved' : ''}</p>
-      ${opts.hint && input.ten ? '<p class="rs-hint muted">1-9, 0 = 10 · Enter next</p>' : ''}
+      ${opts.hint && input.ten ? '<p class="rs-hint">1-9, 0 = 10 · Enter next</p>' : ''}
     </div>`;
   return rating + (rubric.length ? `<div class="rs-rubric">${rubricGridHtml(e, rubric)}</div>` : '');
 }
@@ -144,7 +146,7 @@ export function createRateScreen(env) {
       opener: () => (sheet ? rowButton(sheet.item()) : null) || rowButton(id),
       anchor: () => (sheet ? rowButton(sheet.item()) : null),
       escLayer: env.ui.escLayer, behind: 'header, main', className: 'rate-sheet',
-      onClose: () => { sheet = null; clearTimeout(savedTimer); saved = null; },
+      onClose: ({ index }) => { const row = rowButton(ids()[index]); if (row) row.scrollIntoView({ block: 'nearest' }); sheet = null; clearTimeout(savedTimer); saved = null; },
     });
     sheet.el.addEventListener('click', onSheetClick);
     sheet.el.addEventListener('input', onSheetInput);
@@ -152,12 +154,14 @@ export function createRateScreen(env) {
     sheet.el.addEventListener('keydown', onSheetKey);
   }
   // Save a change made in the sheet, redraw the list under it and the sheet, and put the focus back where it was: on
-  // the control of the same value when it was in the sheet's body (a cell, a rubric row), else where the sheet keeps
-  // it (the panel itself on open, so a screen reader reads the title first and the keys work at once).
+  // the control of the same value (focusKey), or the control that had focus (its data-key), when it was in the sheet's
+  // body; else where the sheet keeps it (the panel itself on open, so a screen reader reads the title first).
   function commit(next, focusKey, says) {
     if (!sheet) return;
     const id = sheet.item();
-    const inBody = sheet.body.contains(document.activeElement);
+    const had = document.activeElement;
+    const inBody = sheet.body.contains(had);
+    focusKey = focusKey || (inBody && had.dataset ? had.dataset.key : '');
     if (next !== room()) save(next);
     saved = { id, until: Date.now() + SAVED_MS };
     clearTimeout(savedTimer);
@@ -184,11 +188,16 @@ export function createRateScreen(env) {
     const res = scoreClick(ev.target, room(), env.now()); // the − and + of a wide scale, or a rubric control
     if (res) commit(res.room, res.focusKey);
   }
+  // Typing in a box saves on every change, and the figure follows; the sheet redraws once the box is left (after the
+  // focus has moved on, so Tab reaches the next control).
   function onSheetInput(ev) {
     const next = scoreInput(ev.target, room(), env.now());
-    if (next) { save(next); draw(); }
+    if (!next) return;
+    save(next); draw();
+    const fig = ev.target.dataset.ract === 'num' && sheet && sheet.el.querySelector('.rs-figure');
+    if (fig) fig.textContent = String(ev.target.value).trim() || '—';
   }
-  function onSheetChange(ev) { if (isScoreBox(ev.target) && sheet) commit(room(), ev.target.dataset.key || ''); }
+  function onSheetChange(ev) { if (isScoreBox(ev.target) && sheet) setTimeout(() => { if (sheet) commit(room(), ''); }, 0); }
   // The rating keys (keys.js RATE_SHORTCUTS): a digit sets the rating and stays on this speaker; Enter goes to the
   // next one. [ and ] (and the arrows) are the sheet's own Previous and Next, which run before this handler.
   function onSheetKey(ev) {
@@ -200,7 +209,9 @@ export function createRateScreen(env) {
     const action = rateKeymap.keyAction(keyOf(ev), { scopes: ['rate'], focus: focusKind(t) });
     if (!action) return;
     if (action === 'rateEnter') {
-      if (t && t.closest && t.closest('.sheet-close, .sheet-nav, .sheet-head-slot, .sheet-foot-slot')) return; // Enter keeps its job there
+      // Enter goes on from the panel, a rating cell or a rubric number row; on any other control (Close, Previous,
+      // Next, a − or + button) it keeps its own job.
+      if (t !== sheet.el && !(t && t.closest && t.closest('.rate-cell, .rubric [role="radio"]'))) return;
       ev.preventDefault(); // a focused cell must not also click
       const before = sheet.index();
       sheet.step(1);

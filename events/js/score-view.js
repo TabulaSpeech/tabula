@@ -53,7 +53,7 @@ export function ratingHtml(e, value, scale, err) {
     return `<div class="rate points-row">${pickRowHtml(values, value, { label: label + ', ' + scale.min + ' to ' + scale.max, describedby: 'rate-err-' + e.id, attrs: `data-ract="pick" data-id="${esc(e.id)}"`, key: 'pick-' + e.id })}</div>${errHtml}`;
   }
   return `<div class="rate points"><button class="b small" type="button" data-ract="minus" data-id="${e.id}" data-key="minus-${e.id}" aria-label="Lower the rating for ${esc(e.code)}"${value !== '' && Number(value) <= scale.min ? ' disabled' : ''}>−</button>
-    <input class="rate-num" id="rate-${e.id}" data-ract="num" data-id="${e.id}" inputmode="decimal" autocomplete="off" value="${esc(value)}" aria-label="${esc(label)}, ${scale.min} to ${scale.max}" aria-describedby="rate-err-${e.id}"${err ? ' aria-invalid="true"' : ''}>
+    <input class="rate-num" id="rate-${e.id}" data-ract="num" data-id="${e.id}" data-key="num-${esc(e.id)}" inputmode="decimal" autocomplete="off" value="${esc(value)}" aria-label="${esc(label)}, ${scale.min} to ${scale.max}" aria-describedby="rate-err-${e.id}"${err ? ' aria-invalid="true"' : ''}>
     <button class="b small" type="button" data-ract="plus" data-id="${e.id}" data-key="plus-${e.id}" aria-label="Raise the rating for ${esc(e.code)}"${value !== '' && Number(value) >= scale.max ? ' disabled' : ''}>+</button></div>${errHtml}`;
 }
 
@@ -95,7 +95,7 @@ export function rubricGridHtml(e, rubric) {
     }
     return `<div class="rub-row"><span class="rub-label" id="${esc(id)}-l">${esc(c.label)} <span class="muted">${c.min}–${c.max}</span></span>
       <span class="rub-step"><button class="b small" type="button" data-rub="minus" data-id="${esc(e.id)}" data-crit="${esc(c.id)}" data-key="rminus-${esc(e.id)}-${esc(c.id)}" aria-label="Lower ${esc(c.label)} for ${esc(e.code)}"${v !== '' && Number(v) <= c.min ? ' disabled' : ''}>−</button>
-      <input class="rub-num" id="${esc(id)}" data-rub="num" data-id="${esc(e.id)}" data-crit="${esc(c.id)}" inputmode="numeric" autocomplete="off" value="${esc(v)}" aria-labelledby="${esc(id)}-l"${err ? ` aria-invalid="true" aria-describedby="${esc(id)}-e"` : ''}>
+      <input class="rub-num" id="${esc(id)}" data-key="rnum-${esc(e.id)}-${esc(c.id)}" data-rub="num" data-id="${esc(e.id)}" data-crit="${esc(c.id)}" inputmode="numeric" autocomplete="off" value="${esc(v)}" aria-labelledby="${esc(id)}-l"${err ? ` aria-invalid="true" aria-describedby="${esc(id)}-e"` : ''}>
       <button class="b small" type="button" data-rub="plus" data-id="${esc(e.id)}" data-crit="${esc(c.id)}" data-key="rplus-${esc(e.id)}-${esc(c.id)}" aria-label="Raise ${esc(c.label)} for ${esc(e.code)}"${v !== '' && Number(v) >= c.max ? ' disabled' : ''}>+</button></span>
       ${errHtml}</div>`;
   }).join('');
@@ -118,13 +118,13 @@ export function rateInputOf(scale) {
 }
 export const isTenScale = (scale) => Boolean(scale && scale.kind === 'points' && Number(scale.min) === 1 && Number(scale.max) === 10 && Number(scale.step) === 1);
 
-// The value of a digit key on a scale, or null: 1–9 pick that number when it is on the scale, and 0 picks 10 on a
-// 1 to 10 scale only. Word scales and the − box + field take no digit (the field types its own).
+// The value of a digit key on a scale, or null: 1–9 pick that number when it is on the scale; 0 picks 10 on a 1 to
+// 10 scale, and 0 on a scale that holds 0. Word scales and the − box + field take no digit (the field types its own).
 export function digitValue(scale, digit) {
   const input = rateInputOf(scale);
   const d = Number(digit);
   if (input.kind !== 'cells' || scale.kind !== 'points' || !Number.isInteger(d) || d < 0 || d > 9) return null;
-  if (d === 0) return input.ten ? 10 : null;
+  if (d === 0) return input.ten ? 10 : input.values.includes(0) ? 0 : null;
   return input.values.includes(d) ? d : null;
 }
 
