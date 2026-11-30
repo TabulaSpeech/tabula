@@ -101,11 +101,14 @@ test('the sheet shows the event\'s chips, checks with OK or Flag, the private no
   const id = r.entries[0].id;
   r = updateEntry(r, id, (e) => toggleCheck(tapChip(e, thesis, 'strength').entry, 'quoteLimit'), 2);
   const html = sheetHtml(r, r.entries[0], OO);
-  assert.match(html, />Strengths</); assert.match(html, />To work on</);
-  assert.equal((html.match(/data-cact="chip"/g) || []).length, OO.tags.length * 2);
-  // CHANGED 2026-11-24 because the owner approved EVENTS-COLOR-ICON-REVIEW.md (§5.1: a chip that is on gets a leading check). Old line:
-  //   assert.match(html, /aria-pressed="true" title="[^"]*">Thesis</);
-  assert.match(html, /aria-pressed="true" title="[^"]*"><svg class="i i-16" aria-hidden="true" focusable="false"><use href="#i-check"\/><\/svg>Thesis</);
+  // CHANGED 2026-11-30 because the two tag rows became one Tags row: each tag once, the polarity in a menu on the chip,
+  // and a marked chip is solid with a "+" or "−" glyph (comment-kit/tag-row.test.mjs). Old lines:
+  //   assert.match(html, />Strengths</); assert.match(html, />To work on</);
+  //   assert.equal((html.match(/data-cact="chip"/g) || []).length, OO.tags.length * 2);
+  //   assert.match(html, /aria-pressed="true" title="[^"]*"><svg class="i i-16" aria-hidden="true" focusable="false"><use href="#i-check"\/><\/svg>Thesis</);
+  assert.match(html, />Tags</);
+  assert.equal((html.match(/data-cact="tag"/g) || []).length, OO.tags.length);
+  assert.match(html, /class="chip tag-chip on" type="button" data-cact="tag" data-tag="thesis" aria-label="Thesis, strength"><span class="tag-glyph" aria-hidden="true">\+<\/span>Thesis</);
   assert.equal((html.match(/data-cact="check"/g) || []).length, OO.checks.length);
   // CHANGED 2026-11-24 because the owner approved EVENTS-COLOR-ICON-REVIEW.md (top 10 #3: a flagged rule check says Flagged with a flag icon). Old line:
   //   assert.match(html, /Quoting looked within the limit<\/span><span class="pill err">Flag</);

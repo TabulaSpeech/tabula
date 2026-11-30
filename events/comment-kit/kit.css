@@ -21,3 +21,21 @@ details.kit-starters { margin-top: var(--s2); }
 @media (max-width: 820px) {
   .kit-note-acts .b, .kit-more { min-height: 44px; }
 }
+/* The Tags row (kit-view.js tagRowHtml): each tag once. It wraps (two lines at most, then "More (N)") instead of the
+   phone's side-scrolling strip. A marked chip is solid, like a selected cell, with a "+" or "−" before its word; the
+   glyph and the words carry the meaning, never a colour. */
+.tag-row .chip-title { margin: 0; }
+.tag-hint { margin: 0 0 var(--s1); }
+.tag-chips { flex-wrap: wrap; overflow: visible; }
+.tag-chip.on { background: var(--text); color: var(--canvas); border-color: var(--text); box-shadow: none; font-weight: var(--fw-3); }
+.tag-glyph { display: inline-block; min-width: 0.9em; margin-right: var(--s1); font-weight: var(--fw-4); }
+.tag-chip[hidden], .tag-more[hidden] { display: none; }
+.tag-more { color: var(--text-2); }
+.tag-sheet .chip-group + .chip-group { margin-top: var(--s3); }
+.tag-sheet .field { margin-bottom: var(--s3); }
+@media (max-width: 820px) {
+  .tag-chips { flex-wrap: wrap; overflow: visible; padding-bottom: 0; }
+}
+@media (forced-colors: active) {
+  .tag-chip.on { forced-color-adjust: none; background: Highlight; color: HighlightText; border-color: Highlight; }
+}
