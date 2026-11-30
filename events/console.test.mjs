@@ -77,7 +77,9 @@ test('History has one row per round, newest first, with level, state, entries an
   assert.equal(rows[0].event, 'USX');
   assert.equal(rows[1].level, 'Prelim', 'an old room reads as a prelim');
   assert.equal(rows[1].entries, 2);
-  assert.equal(rows[1].state, 'Review');
+  // CHANGED 2026-11-30 because the architect approved one word per state (state-words.js): the review stage now uses the same word as My day. Old line:
+  //   assert.equal(rows[1].state, 'Review');
+  assert.equal(rows[1].state, 'Ranks copied (comments open)');
   assert.equal(rows[1].commentsOpen, true);
   assert.equal(rows[0].commentsOpen, false, 'no ranks sent yet: not open');
   assert.equal(historyRows([room('hi', ['A'], { state: 'done', ranksCopiedAt: 1 })], DATA.events)[0].commentsOpen, false, 'all copied: closed');
@@ -114,7 +116,9 @@ test('the export holds codes only by default, and names and comments only when t
   r.entries[0].rank = '1';
   const plain = exportTable([r], DATA.events, [r.id]);
   assert.deepEqual(plain[0], ['Date', 'Tournament', 'Round', 'Flight', 'Level', 'Event', 'State', 'Order', 'Code', 'Status', 'Rank']);
-  assert.deepEqual(plain[1], ['2026-11-20', 'Fall', 'R1', '', 'Prelim', 'HI', 'Judging', 1, 'A12', 'Waiting', '1']);
+  // CHANGED 2026-11-30 because the architect approved one word per state (state-words.js): the room's judging stage is "Timing speeches"; "Judging" is the ballot card's word only. Old line:
+  //   assert.deepEqual(plain[1], ['2026-11-20', 'Fall', 'R1', '', 'Prelim', 'HI', 'Judging', 1, 'A12', 'Waiting', '1']);
+  assert.deepEqual(plain[1], ['2026-11-20', 'Fall', 'R1', '', 'Prelim', 'HI', 'Timing speeches', 1, 'A12', 'Waiting', '1']);
   const text = toCSV(plain) + toTSV(plain);
   for (const secret of ['Sam Rivera', 'Jo Chen', 'Great energy']) assert.ok(!text.includes(secret), secret + ' is not in a default export');
   const full = exportTable([r], DATA.events, [r.id], { names: true, comments: true });
@@ -263,7 +267,9 @@ test('the backup leaves the AI key out unless picked, and restore refuses anothe
 test('the palette lists New for each enabled event, Open for each round, History and Settings, and finds them', () => {
   const r = room('hi', ['A'], { tournament: 'Fall', round: 'R3', flight: 'B' });
   const rows = paletteRows({ events: DATA.events, choices: eventChoices(DATA), rooms: [r], undo: '' });
-  for (const ev of eventChoices(DATA)) assert.ok(rows.some((x) => x.label === 'New ' + ev.short + ' round' && x.hash === '#/new/' + ev.id), ev.id);
+  // CHANGED 2026-11-30 because the architect approved one word per state (state-words.js): one verb for one action: "Start a round" replaces "New ... round". Old line:
+  //   for (const ev of eventChoices(DATA)) assert.ok(rows.some((x) => x.label === 'New ' + ev.short + ' round' && x.hash === '#/new/' + ev.id), ev.id);
+  for (const ev of eventChoices(DATA)) assert.ok(rows.some((x) => x.label === 'Start a round: ' + ev.short && x.hash === '#/new/' + ev.id), ev.id);
   const open = rows.find((x) => x.id === 'open-' + r.id);
   assert.equal(open.label, 'Open HI · Fall · R3 · Flight B');
   assert.equal(open.hash, '#/round/' + r.id);
@@ -272,7 +278,9 @@ test('the palette lists New for each enabled event, Open for each round, History
   assert.ok(rows.some((x) => /^Guide/.test(x.label)), 'Guide rows exist now that the guide route (#/type/<eventId>) exists (step S3, owner OK 2026-11-23)');
   for (const x of rows.filter((y) => /^Guide/.test(y.label))) assert.match(x.hash, /^#\/type\/[a-z0-9-]+$/, x.label + ' opens the type page');
   assert.ok(!rows.some((x) => x.act === 'undo'), 'no Undo row with nothing to undo');
-  assert.equal(searchCommands('new hi', rows)[0].label, 'New HI round');
+  // CHANGED 2026-11-30 because the architect approved one word per state (state-words.js): the row is renamed; its old words are kept as search words. Old line:
+  //   assert.equal(searchCommands('new hi', rows)[0].label, 'New HI round');
+  assert.equal(searchCommands('new hi', rows)[0].label, 'Start a round: HI', 'the old words still find the row');
   assert.equal(searchCommands('settings', rows)[0].id, 'go-settings');
   for (const x of rows) if (x.hash) assert.ok(x.hash === '#/' || parseRoute(x.hash).screen !== 'rooms', x.label + ' leads to a real screen');
   assert.equal(paletteRows({ undo: 'Undo: delete R1' })[0].act, 'undo');

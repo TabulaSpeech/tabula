@@ -85,12 +85,16 @@ test('copy marks: ranks first, then every comment and the reason; an edit means 
   let r = judged('nsda-district');
   assert.equal(statusText(r), 'Ranks not sent');
   r = markCopied(r, 'ranks', 10);
-  assert.equal(statusText(r), 'Ranks sent, comments open');
+  // CHANGED 2026-11-30 because the architect approved one word per state (state-words.js): Review shows the same word as My day for this state. Old line:
+  //   assert.equal(statusText(r), 'Ranks sent, comments open');
+  assert.equal(statusText(r), 'Ranks copied (comments open)');
   assert.equal(r.state, 'review');
   for (const e of r.entries) r = markCopied(r, e.id, 11);
   assert.equal(r.state, 'review', 'the reason for rank is not copied yet');
   r = markCopied(r, 'reason', 12);
-  assert.equal(r.state, 'done'); assert.equal(statusText(r), 'Copied'); assert.equal(r.copiedAt, 12);
+  // CHANGED 2026-11-30 because the architect approved one word per state (state-words.js): the room's done stage is "All copied" everywhere. Old line:
+  //   assert.equal(r.state, 'done'); assert.equal(statusText(r), 'Copied'); assert.equal(r.copiedAt, 12);
+  assert.equal(r.state, 'done'); assert.equal(statusText(r), 'All copied'); assert.equal(r.copiedAt, 12);
   const edited = setComment(r, idOf(r, 'B07'), 'B07: new words.', 13);
   assert.equal(edited.state, 'review');
   assert.equal(cards(edited, 'speaking')[1].copied, false, 'the changed comment must be copied again');

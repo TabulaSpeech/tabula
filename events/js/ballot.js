@@ -16,6 +16,7 @@ import { pieceLine } from './piece.js';
 import { questionOf } from './question.js';
 import { layerOf, layerProblems, ranksShown, shownRank, notRankedText, rubricScores, rubricTotal, rubricMax, reasonLabel } from './profile-layer.js';
 import { storedRunsLine, topicOf } from './runs.js';
+import { ROOM_WORDS } from './state-words.js';
 
 // "Over time" on the ranks line: the sticky over-grace flag (inside grace is still on time, ARCHITECTURE.md §6.2).
 export const overTime = isOverGrace;
@@ -119,11 +120,12 @@ export const hasRanksStage = (room) => !layerOf(room.profile).critiqueOnly;
 
 // The room's status line on the Review screen.
 export function statusText(room) {
-  if (room.state === 'done') return 'Copied';
+  if (room.state === 'done') return ROOM_WORDS.done;
   if (!hasRanksStage(room)) return 'Comments open';
   // A Rate round (ranks 'off') copies ratings, so its status says ratings (seen on the phone Review, 2026-11-24).
   const word = ranksShown(room.profile) ? 'Ranks' : 'Ratings';
-  if (room.ranksCopiedAt) return word + ' sent, comments open';
+  // The shared state word (state-words.js); a Rate round says ratings in the same form.
+  if (room.ranksCopiedAt) return word === 'Ranks' ? ROOM_WORDS.review : 'Ratings copied (comments open)';
   return word + ' not sent';
 }
 

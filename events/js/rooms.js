@@ -2,9 +2,10 @@
 // it groups the saved rooms by day, says what each row shows, and builds the list's HTML text. app.js puts it on the page.
 import { escapeHtml as esc } from '../../core/sheets.js';
 import { roomEvent } from './room.js';
+import { ROOM_WORDS, roomWord } from './state-words.js';
 
-// The words for a room's state on its row.
-export const STATE_LABEL = { setup: 'Set up', judging: 'Judging', ranking: 'Ranking', review: 'Review', done: 'Copied' };
+// The words for a room's state on its row. They live in state-words.js; old saved states keep their ids.
+export const STATE_LABEL = ROOM_WORDS;
 
 // The local day of a time, as YYYY-MM-DD (the list groups by tournament day).
 export const dayOf = (t) => { const d = new Date(t); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
@@ -36,7 +37,7 @@ export function roomRow(room, events) {
     name: ev ? ev.name : 'Custom event',
     round: roundLine(room, true),
     count: n + (n === 1 ? ' entry' : ' entries'),
-    state: STATE_LABEL[room.state] || STATE_LABEL.setup,
+    state: roomWord(room.state),
   };
 }
 
