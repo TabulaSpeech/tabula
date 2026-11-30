@@ -121,11 +121,11 @@ export const hasRanksStage = (room) => !layerOf(room.profile).critiqueOnly;
 // The room's status line on the Review screen.
 export function statusText(room) {
   if (room.state === 'done') return ROOM_WORDS.done;
-  if (!hasRanksStage(room)) return 'Comments open';
+  if (!hasRanksStage(room)) return ROOM_WORDS.review;
   // A Rate round (ranks 'off') copies ratings, so its status says ratings (seen on the phone Review, 2026-11-24).
   const word = ranksShown(room.profile) ? 'Ranks' : 'Ratings';
-  // The shared state word (state-words.js); a Rate round says ratings in the same form.
-  if (room.ranksCopiedAt) return word === 'Ranks' ? ROOM_WORDS.review : 'Ratings copied (comments open)';
+  // The shared state word (state-words.js), the same for ranked and Rate rounds; the checklist shows what was copied.
+  if (room.ranksCopiedAt) return ROOM_WORDS.review;
   return word + ' not sent';
 }
 

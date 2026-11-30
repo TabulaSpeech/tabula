@@ -196,16 +196,17 @@ test('History: Delete sits in a hidden "⋯" menu, the state is a pill, and Comm
   // CHANGED 2026-11-24 because the owner approved EVENTS-COLOR-ICON-REVIEW.md (§5.3: Lucide icons replace the text marks). Old line:
   //   assert.match(html, /<button class="iconbtn hist-more-btn" type="button" data-more aria-expanded="false" aria-label="More for HI Round 1 from [^"]+">⋯<\/button><div class="hist-menu" role="group" aria-label="[^"]+" hidden><button[^>]*data-del=/);
   assert.match(html, /<button class="iconbtn hist-more-btn" type="button" data-more aria-expanded="false" aria-label="More for HI Round 1 from [^"]+"><svg class="i i-20" aria-hidden="true" focusable="false"><use href="#i-ellipsis"\/><\/svg><\/button><div class="hist-menu" role="group" aria-label="[^"]+" hidden><button[^>]*data-del=/);
-  // CHANGED 2026-11-30 because the architect approved one word per state (state-words.js): the review stage word itself says "(comments open)", so no second pill doubles it. Old line:
+  // CHANGED 2026-11-30 because the architect approved one word per state (state-words.js): the review stage word is "Comments open", so no second caution pill doubles it. Old line:
   //   assert.equal((html.match(/>Comments open</g) || []).length, 1, 'only the open round has the pill');
-  assert.equal((html.match(/>Comments open</g) || []).length, 0, 'the state word already says comments are open');
+  assert.equal((html.match(/>Comments open</g) || []).length, 1, 'only the state pill says it');
+  assert.doesNotMatch(html, /pill caution">Comments open/, 'no second caution pill');
   const odd = historyRows([round('hi', 'nsda-district', { ranksCopiedAt: 1, state: 'ranking' })], DATA.events);
-  assert.equal((historyTableHtml(odd, historyColumns(odd, {})).match(/>Comments open</g) || []).length, 1, 'open comments with another state word still get the pill');
+  assert.match(historyTableHtml(odd, historyColumns(odd, {})), /pill caution">Comments open</, 'open comments with another state word still get the pill');
   // CHANGED 2026-11-24 because the owner approved EVENTS-COLOR-ICON-REVIEW.md (D2-A status tints with words and icons; top 10 #4: no solid status pills). Old line:
   //   assert.match(html, /<span class="pill solid">Review<\/span> <span class="pill">Comments open<\/span>/);
-  // CHANGED 2026-11-30 because the architect approved one word per state (state-words.js): Review is now "Ranks copied (comments open)", one pill. Old line:
+  // CHANGED 2026-11-30 because the architect approved one word per state (state-words.js): Review is now "Comments open", one live pill with its icon. Old line:
   //   assert.match(html, /<span class="pill live"><svg class="i i-14" aria-hidden="true" focusable="false"><use href="#i-copy"\/><\/svg>Review<\/span> <span class="pill caution">Comments open<\/span>/);
-  assert.match(html, /<span class="pill live"><svg class="i i-14" aria-hidden="true" focusable="false"><use href="#i-copy"\/><\/svg>Ranks copied \(comments open\)<\/span><\/td>/);
+  assert.match(html, /<span class="pill live"><svg class="i i-14" aria-hidden="true" focusable="false"><use href="#i-copy"\/><\/svg>Comments open<\/span><\/td>/);
   // CHANGED 2026-11-24 because the owner approved EVENTS-COLOR-ICON-REVIEW.md (D2-A status tints with words and icons; top 10 #4: no solid status pills). Old line:
   //   assert.match(html, /<span class="pill outline">Copied<\/span>/);
   // CHANGED 2026-11-30 because the architect approved one word per state (state-words.js): done is "All copied". Old line:

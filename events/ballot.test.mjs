@@ -85,9 +85,9 @@ test('copy marks: ranks first, then every comment and the reason; an edit means 
   let r = judged('nsda-district');
   assert.equal(statusText(r), 'Ranks not sent');
   r = markCopied(r, 'ranks', 10);
-  // CHANGED 2026-11-30 because the architect approved one word per state (state-words.js): Review shows the same word as My day for this state. Old line:
+  // CHANGED 2026-11-30 because the architect approved one word per state (state-words.js): the review stage reads "Comments open" on every screen. Old line:
   //   assert.equal(statusText(r), 'Ranks sent, comments open');
-  assert.equal(statusText(r), 'Ranks copied (comments open)');
+  assert.equal(statusText(r), 'Comments open');
   assert.equal(r.state, 'review');
   for (const e of r.entries) r = markCopied(r, e.id, 11);
   assert.equal(r.state, 'review', 'the reason for rank is not copied yet');

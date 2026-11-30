@@ -251,9 +251,9 @@ test('the critique check counts a "Make the … clearer" sentence as a thing to 
 test('Review words match the ballot: a Rate round says ratings, and top-N rows past N say "Not in top N"', () => {
   const rate = mk('hi', 'rate-only', 2);
   assert.equal(statusText(rate), 'Ratings not sent');
-  // CHANGED 2026-11-30 because the architect approved one word per state (state-words.js): the copied-ranks state reads like My day's word; a Rate round still says ratings. Old line:
+  // CHANGED 2026-11-30 because the architect approved one word per state (state-words.js): the review stage reads "Comments open" for every round type; the checklist still says ratings. Old line:
   //   assert.equal(statusText(Object.assign({}, rate, { ranksCopiedAt: 5 })), 'Ratings sent, comments open');
-  assert.equal(statusText(Object.assign({}, rate, { ranksCopiedAt: 5 })), 'Ratings copied (comments open)');
+  assert.equal(statusText(Object.assign({}, rate, { ranksCopiedAt: 5 })), 'Comments open');
   assert.equal(statusText(ranked(mk('oo', 'nsda-district', 2))), 'Ranks not sent', 'a ranked round keeps its words');
   const html = ranksStageHtml(ranked(mk('oo', 'top-three', 5)));
   assert.equal((html.match(/class="muted preview-out">Not in top 3</g) || []).length, 2);

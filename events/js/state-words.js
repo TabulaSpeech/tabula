@@ -3,12 +3,14 @@
 //   ROOM_WORDS  the room's stage (room.state: setup, judging, ranking, review, done), shown in the Rooms list, History,
 //               the type page, the palette and the room workspace.
 // The ids are saved data and never change; only these words change. The same meaning gets the same word in both
-// machines: a card with its ranks copied and a room in review both read "Ranks copied (comments open)".
+// machines: "Not started" is shared. A room in review reads "Comments open" (true for ranked, Rate and comments-only
+// rounds alike); a card with its ranks copied reads "Ranks copied (comments open)" (ranks in, not yet marked submitted).
 // Pure: no DOM, no storage.
 
 export const RANKS_IN_WORD = 'Ranks copied (comments open)';
 export const NOT_STARTED_WORD = 'Not started';
 export const ALL_COPIED_WORD = 'All copied';
+export const COMMENTS_OPEN_WORD = 'Comments open';
 
 export const CARD_WORDS = Object.freeze({
   notStarted: NOT_STARTED_WORD,
@@ -23,7 +25,7 @@ export const ROOM_WORDS = Object.freeze({
   setup: NOT_STARTED_WORD,
   judging: 'Timing speeches',
   ranking: 'Ranking',
-  review: RANKS_IN_WORD,
+  review: COMMENTS_OPEN_WORD,
   done: ALL_COPIED_WORD,
 });
 
@@ -31,9 +33,9 @@ export const ROOM_WORDS = Object.freeze({
 export const roomWord = (state) => (Object.prototype.hasOwnProperty.call(ROOM_WORDS, state) ? ROOM_WORDS[state] : ROOM_WORDS.setup);
 
 // Does this word already say the comments are open? History then does not add a second "Comments open" pill.
-export const saysCommentsOpen = (word) => word === RANKS_IN_WORD;
+export const saysCommentsOpen = (word) => word === COMMENTS_OPEN_WORD || word === RANKS_IN_WORD;
 
 // The action that starts a new round (the type page and the palette read it; My day writes the same words).
 export const START_ROUND = 'Start a round';
 
-(globalThis.TabulaEvents = globalThis.TabulaEvents || {}).stateWords = Object.freeze({ CARD_WORDS, ROOM_WORDS, RANKS_IN_WORD, NOT_STARTED_WORD, ALL_COPIED_WORD, roomWord, saysCommentsOpen, START_ROUND });
+(globalThis.TabulaEvents = globalThis.TabulaEvents || {}).stateWords = Object.freeze({ CARD_WORDS, ROOM_WORDS, RANKS_IN_WORD, NOT_STARTED_WORD, ALL_COPIED_WORD, COMMENTS_OPEN_WORD, roomWord, saysCommentsOpen, START_ROUND });

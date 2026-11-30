@@ -5,14 +5,14 @@ import { readFileSync } from 'node:fs';
 import { loadEventData } from './js/data.js';
 import { createRoom, ENABLED_EVENTS } from './js/room.js';
 import { dayOf, roomRow, STATE_LABEL } from './js/rooms.js';
-import { CARD_WORDS, ROOM_WORDS, RANKS_IN_WORD, roomWord, START_ROUND } from './js/state-words.js';
+import { CARD_WORDS, ROOM_WORDS, RANKS_IN_WORD, COMMENTS_OPEN_WORD, roomWord, START_ROUND } from './js/state-words.js';
 import { makeDay, makeCard, mydayModel, STATUS_WORDS } from './js/cards.js';
 import { mydayHtml } from './js/myday-screen.js';
 import { historyRows, historyColumns, exportTable } from './js/history.js';
 import { historyTableHtml } from './js/history-screen.js';
 import { typeHtml } from './js/type-screen.js';
 import { paletteRows } from './js/palette.js';
-import { statusText } from './js/ballot.js';
+import { statusText, markCopied } from './js/ballot.js';
 import { eventChoices } from './js/setup-screen.js';
 import { searchCommands } from '../core/keys.js';
 
@@ -22,7 +22,7 @@ const NOW = new Date(2026, 10, 30, 14, 0, 0).getTime();
 const DAY = makeDay({ date: dayOf(NOW), now: NOW - 3600000, makeId: () => 'd1' });
 let n = 0;
 const mk = (p) => p + 'sw' + (++n);
-const room = (state, over) => Object.assign(createRoom({ event: DATA.events.get('hi'), profile: DATA.profiles.get('nsda-district'), entries: [{ code: 'A1' }, { code: 'B2' }], round: 'Round 1', tournament: 'Fall', now: NOW - 1800000, makeId: mk }), { state }, over || {});
+const room = (state, over, profileId, eventId) => Object.assign(createRoom({ event: DATA.events.get(eventId || 'hi'), profile: DATA.profiles.get(profileId || 'nsda-district'), entries: [{ code: 'A1' }, { code: 'B2' }], round: 'Round 1', tournament: 'Fall', now: NOW - 1800000, makeId: mk }), { state }, over || {});
 
 // The ids each machine can hold (cards.js cardStatus; room.state from room.js, board.js, ballot.js markCopied).
 const CARD_IDS = ['notStarted', 'judging', 'ranksIn', 'submitted', 'done', 'cancelled'];
@@ -34,13 +34,15 @@ test('every state id has exactly one word, and the same word never names two mea
   for (const [id, w] of Object.entries(CARD_WORDS).concat(Object.entries(ROOM_WORDS))) assert.ok(typeof w === 'string' && w.trim() === w && w.length > 0, id);
   assert.equal(new Set(Object.values(CARD_WORDS)).size, CARD_IDS.length, 'one word per card status');
   assert.equal(new Set(Object.values(ROOM_WORDS)).size, ROOM_IDS.length, 'one word per room stage');
-  // A word both machines use must mean the same thing: only "not started" and "ranks copied, comments open" are shared.
-  const shared = Object.values(CARD_WORDS).filter((w) => Object.values(ROOM_WORDS).includes(w)).sort();
-  assert.deepEqual(shared, ['Not started', RANKS_IN_WORD].sort());
-  assert.equal(CARD_WORDS.ranksIn, ROOM_WORDS.review);
+  // A word both machines use must mean the same thing: only "Not started" is shared. A room in review is "Comments
+  // open" (it can have no ranks at all); a card with ranks copied is "Ranks copied (comments open)".
+  const shared = Object.values(CARD_WORDS).filter((w) => Object.values(ROOM_WORDS).includes(w));
+  assert.deepEqual(shared, ['Not started']);
   assert.equal(CARD_WORDS.notStarted, ROOM_WORDS.setup);
+  assert.equal(ROOM_WORDS.review, COMMENTS_OPEN_WORD);
   // The saved words stay.
-  assert.equal(CARD_WORDS.ranksIn, 'Ranks copied (comments open)');
+  assert.equal(CARD_WORDS.ranksIn, RANKS_IN_WORD);
+  assert.equal(RANKS_IN_WORD, 'Ranks copied (comments open)');
   assert.equal(CARD_WORDS.submitted, 'Submitted');
   // The old maps are the new words, not copies that can drift.
   assert.equal(STATUS_WORDS, CARD_WORDS);
@@ -70,7 +72,7 @@ test('History shows the room word from state-words.js, and the CSV/TSV export us
   const rows = historyRows(rooms, DATA.events);
   const html = historyTableHtml(rows, historyColumns(rows, {}));
   for (const s of ['judging', 'ranking', 'review', 'done']) assert.ok(html.includes('</svg>' + ROOM_WORDS[s] + '</span>'), s + ' shows ' + ROOM_WORDS[s] + ' with its icon');
-  assert.doesNotMatch(html, />Comments open</, 'the review word already says comments are open');
+  assert.doesNotMatch(html, /pill caution">Comments open/, 'the review word already says comments are open: no second pill');
   const table = exportTable(rooms, DATA.events, rooms.map((r) => r.id));
   const col = table[0].indexOf('State');
   assert.deepEqual([...new Set(table.slice(1).map((row) => row[col]))].sort(), ['judging', 'ranking', 'review', 'done'].map((s) => ROOM_WORDS[s]).sort());
@@ -97,6 +99,27 @@ test('the palette has "Start a round" and no "New round"; its hints use the room
 });
 
 test('Review uses the shared words for the copied stages', () => {
-  assert.equal(statusText(room('review', { ranksCopiedAt: 1 })), RANKS_IN_WORD);
+  assert.equal(statusText(room('review', { ranksCopiedAt: 1 })), ROOM_WORDS.review);
   assert.equal(statusText(room('done', { ranksCopiedAt: 1 })), ROOM_WORDS.done);
+});
+
+// A comments-only round reaches review after its first comment copy, with no ranks; a Rate round copies ratings. Both
+// must read the same true word on every screen, never "Ranks copied".
+test('comments-only and Rate rounds read the same review word on Review, History, the Rooms list and the palette', () => {
+  const critique = room('judging', {}, 'comments-only', 'poi');
+  critique.entries = critique.entries.map((e) => Object.assign({}, e, { comment: 'Clear and kind.' }));
+  const afterOne = markCopied(critique, critique.entries[0].id, NOW);
+  assert.equal(afterOne.state, 'review', 'the first comment copy moves a comments-only round to review');
+  const rate = room('review', { ranksCopiedAt: NOW }, 'rate-only');
+  for (const r of [afterOne, rate]) {
+    assert.equal(statusText(r), COMMENTS_OPEN_WORD);
+    assert.equal(roomRow(r, DATA.events).state, COMMENTS_OPEN_WORD);
+    const rows = historyRows([r], DATA.events);
+    assert.equal(rows[0].state, COMMENTS_OPEN_WORD);
+    const html = historyTableHtml(rows, historyColumns(rows, {}));
+    assert.doesNotMatch(html, /Ranks copied|Ratings copied/);
+    assert.equal((html.match(/>Comments open</g) || []).length, 1, 'one pill, not two');
+    const hint = paletteRows({ events: DATA.events, choices: [], rooms: [r], undo: '' }).find((x) => x.id === 'open-' + r.id).hint;
+    assert.match(hint, /Comments open$/);
+  }
 });

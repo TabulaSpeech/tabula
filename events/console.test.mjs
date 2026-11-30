@@ -77,9 +77,9 @@ test('History has one row per round, newest first, with level, state, entries an
   assert.equal(rows[0].event, 'USX');
   assert.equal(rows[1].level, 'Prelim', 'an old room reads as a prelim');
   assert.equal(rows[1].entries, 2);
-  // CHANGED 2026-11-30 because the architect approved one word per state (state-words.js): the review stage now uses the same word as My day. Old line:
+  // CHANGED 2026-11-30 because the architect approved one word per state (state-words.js): the review stage reads "Comments open" (true for every round type). Old line:
   //   assert.equal(rows[1].state, 'Review');
-  assert.equal(rows[1].state, 'Ranks copied (comments open)');
+  assert.equal(rows[1].state, 'Comments open');
   assert.equal(rows[1].commentsOpen, true);
   assert.equal(rows[0].commentsOpen, false, 'no ranks sent yet: not open');
   assert.equal(historyRows([room('hi', ['A'], { state: 'done', ranksCopiedAt: 1 })], DATA.events)[0].commentsOpen, false, 'all copied: closed');
