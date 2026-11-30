@@ -1,7 +1,7 @@
 // Synthetic transport fixtures drive the real built Debate UI. This is not Worker authorization proof.
 import test,{before,after} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtempSync,mkdirSync} from 'node:fs';
+import {mkdtempSync,mkdirSync,readFileSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {createRequire} from 'node:module';
@@ -9,9 +9,12 @@ import {build} from './build-app.mjs';
 import {serve} from './events/tools/serve.mjs';
 const {chromium}=createRequire(import.meta.url)('playwright');
 const account='coach_123456',program='school_123456',student='student_123456';
-let scratch,server,browser;
-before(async()=>{scratch=mkdtempSync(join(tmpdir(),'debate-focused-ui-'));mkdirSync(join(scratch,'evidence'));server=await serve(build(join(scratch,'app')));browser=await chromium.launch();console.log('Rendered evidence: '+join(scratch,'evidence'));});
-after(async()=>{await browser?.close();await server?.close();});
+let scratch,server,offServer,browser;
+// The feature ships switched off (js/practice-feedback.js). These tests drive a build with the switch
+// turned on, so they prove the switch is real; offServer serves the build exactly as it ships.
+function switchedOn(dir){const f=join(dir,'js','practice-feedback.js'),src=readFileSync(f,'utf8');assert.equal(src.split('const SCHOOL_ACCOUNT_ON = false;').length,2,'the shipped switch is off');writeFileSync(f,src.replace('const SCHOOL_ACCOUNT_ON = false;','const SCHOOL_ACCOUNT_ON = true;'));return dir;}
+before(async()=>{scratch=mkdtempSync(join(tmpdir(),'debate-focused-ui-'));mkdirSync(join(scratch,'evidence'));server=await serve(switchedOn(build(join(scratch,'app'))));offServer=await serve(build(join(scratch,'app-off')));browser=await chromium.launch();console.log('Rendered evidence: '+join(scratch,'evidence'));});
+after(async()=>{await browser?.close();await server?.close();await offServer?.close();});
 async function pageFor(fn,{width=390,theme='light',mode='ready'}={}) {
   const context=await browser.newContext({viewport:{width,height:960},colorScheme:theme});
   await context.addInitScript(({theme})=>{localStorage.setItem('policyJudge.settings.v1',JSON.stringify({setupDone:true,tourOffered:true,d2NoteShown:true,theme}));},{theme});
@@ -101,3 +104,42 @@ test('editing after preview withdraws Send and preserves focus and caret',()=>pa
   assert.equal(await page.evaluate(()=>document.activeElement.id),'pp-worked');
   assert.deepEqual(await worked.evaluate(e=>[e.selectionStart,e.selectionEnd,e.selectionDirection]),[2,7,'backward']);
 }));
+
+// WHY: A school feature must not show before its policy and storage exist.
+test('switched off as shipped: panel hidden, no feedback request',async()=>{
+  const context=await browser.newContext({viewport:{width:1440,height:960}});
+  await context.addInitScript(()=>{localStorage.setItem('policyJudge.settings.v1',JSON.stringify({setupDone:true,tourOffered:true,d2NoteShown:true}));});
+  const page=await context.newPage(),errors=[],calls=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.route('**/api/v1/**',async route=>{const path=new URL(route.request().url()).pathname;calls.push(path);await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(path==='/api/v1/me'?{id:account}:path==='/api/v1/me/profile'?{displayName:'Coach',paradigm:'',programs:[{id:program,name:'Lakeside Speech and Debate',role:'coach'}]}:{})});});
+  try{
+    await page.goto(offServer.url);await page.locator('#start-flow').click();
+    for(const format of ['policy-hs','ld','pf']){await page.evaluate(format=>{R=freshRound(undefined,L.getFormat(format));showTab('ballot');},format);assert.equal(await page.locator('#practice-feedback-panel').isVisible(),false);}
+    await page.evaluate(()=>{document.querySelector('#pp-open')?.click();document.dispatchEvent(new Event('visibilitychange'));if(typeof resetPracticeFeedback==='function')resetPracticeFeedback();if(typeof renderPracticeFeedback==='function')renderPracticeFeedback();});
+    assert.equal(await page.locator('#practice-feedback-panel').isVisible(),false);
+    assert.equal(await page.locator('#pp-open').isVisible(),false);
+    assert.equal(await page.evaluate(()=>pp),null);
+    await page.waitForTimeout(300);
+    // Only the page's own account checks run; the feature's student list and send are never asked for.
+    assert.deepEqual([...new Set(calls)].filter(p=>!['/api/v1/me','/api/v1/me/profile','/api/v1/me/capabilities'].includes(p)),[]);
+    assert.deepEqual(await page.evaluate(()=>Object.keys(localStorage).filter(k=>k.startsWith('tabula.programPractice.'))),[]);
+    assert.deepEqual(errors,[]);
+  }finally{await context.close();}
+});
+
+// WHY: if this breaks, the switch has hidden more than the school feature: a signed-out judge loses Sign in, School access or Your data.
+test('switched off as shipped: the global sign-in entry points stay',async()=>{
+  const context=await browser.newContext({viewport:{width:1440,height:960}});
+  await context.addInitScript(()=>{localStorage.setItem('policyJudge.settings.v1',JSON.stringify({setupDone:true,tourOffered:true,d2NoteShown:true}));});
+  const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.route('**/api/v1/**',route=>route.fulfill({status:401,contentType:'application/json',body:JSON.stringify({error:'signed_out'})}));
+  try{
+    await page.goto(offServer.url);await page.locator('#start-flow').click();
+    assert.equal(await page.evaluate(()=>pp),null,'this is the switched-off build');
+    await page.locator('#signin-link').waitFor({state:'visible'});
+    for(const link of ['signin','teams','data'])assert.equal(await page.locator(`#family-account [data-tabula-link="${link}"]`).evaluate(e=>e.isConnected&&!e.hidden&&Boolean(e.getAttribute('href'))),true,link);
+    await page.locator('#settings-btn').click();
+    assert.equal(await page.locator('#signin-card').isVisible(),true);
+    assert.equal(await page.locator('#signin-go').isVisible(),true);
+    assert.deepEqual(errors,[]);
+  }finally{await context.close();}
+});
