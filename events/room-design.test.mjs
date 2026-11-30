@@ -308,7 +308,7 @@ test('elim frame: the facts as pills and one sentence under them', () => {
 // (scrollWidth 390 with the rules, 408 with them turned off) for HI, USX, IMP and PCC, room and rank, light and dark.
 test('bug 1: the room CSS lets the stage and sheet children shrink and keeps text boxes inside the screen', () => {
   const css = read('app.css');
-  assert.match(css, /\.stage > \*, \.sheet > \*, \.chip-group, \.chk-group \{ min-width: 0; \}/);
+  assert.match(css, /\.stage > \*, \.cmt-sheet > \*, \.chip-group, \.chk-group \{ min-width: 0; \}/);
   assert.match(css, /\.stage textarea, \.stage input, \.stage select \{ max-width: 100%; \}/);
   assert.match(css, /\.chips \{ flex-wrap: nowrap; overflow-x: auto;/, 'the chips still scroll inside their own row');
 });

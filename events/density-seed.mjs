@@ -4,6 +4,10 @@ import { createRoom } from './js/room.js';
 import { dayOf } from './js/rooms.js';
 import { makeDay, makeCard, cardForRound } from './js/cards.js';
 import { ROOMS_KEY, DAYS_KEY, CARDS_KEY } from './js/store.js';
+import { createChamber, newSession } from './congress/chamber.js';
+import { startSpeech, endSpeech } from './congress/speech.js';
+import { congressProfile } from './congress/profiles.js';
+import { CONGRESS_KEY } from './congress/store.js';
 
 const MIN = 60000;
 const SPEAKERS = [
@@ -17,7 +21,7 @@ const spoke = (e, sec, notes) => Object.assign({}, e, { status: 'done', notes, t
 export function densitySeed(DATA, now) {
   let n = 0;
   const makeId = (prefix) => prefix + 'dens' + (++n);
-  const hi = DATA.events.get('hi'), di = DATA.events.get('di'), oo = DATA.events.get('oo');
+  const hi = DATA.events.get('hi'), di = DATA.events.get('di'), oo = DATA.events.get('oo'), pcc = DATA.events.get('pcc');
   const district = DATA.profiles.get('nsda-district'), rateOnly = DATA.profiles.get('rate-only');
   const tournament = 'Example Invitational';
   // The test fixes the page clock at noon, so every "today" round below stays on today.
@@ -50,25 +54,69 @@ export function densitySeed(DATA, now) {
     return r;
   });
 
+  // A two-run room (Pro Con Challenge, events/defs/v2): 4 speakers, the 1st done with both runs, the 2nd up now. Dated last week, so My day shows the same rounds as before; History lists it.
+  const twoRun = createRoom({ event: pcc, profile: district, entries: entries(4), tournament: 'Example Classic', round: 'Round 3', now: now - 7 * 24 * 60 * MIN, makeId });
+  const runAt = twoRun.createdAt + 10 * MIN;
+  twoRun.entries = twoRun.entries.map((e, i) => {
+    if (i === 0) return Object.assign(spoke(e, 600, 'Both sides argued with care.'), { topic: 'Example topic one', runs: [{ side: 'pro', startedAt: runAt, ms: 300000 }, { side: 'con', startedAt: runAt + 300000, ms: 300000 }] });
+    if (i === 1) return Object.assign({}, e, { topic: 'Example topic two' });
+    return e;
+  });
+  twoRun.current = twoRun.entries[1].id;
+  twoRun.updatedAt = twoRun.createdAt + 25 * MIN;
+
+  // A Congress chamber (its own key, never rooms.v1): 12 legislators, session 1 with 3 speeches. Last week too.
+  const cgAt = now - 7 * 24 * 60 * MIN;
+  const chamberCodes = Array.from({ length: 12 }, (_, i) => ({ code: String(1001 + i), name: '' }));
+  let chamber = createChamber({ entries: chamberCodes, docket: ['A Bill to Fund Rail', 'A Resolution on Parks'], house: 'house', profile: congressProfile('nsda-district'), tournament: 'Example Classic', roomLabel: '118', now: cgAt, makeId });
+  let session;
+  ({ chamber, session } = newSession(chamber, [], { now: cgAt, makeId }));
+  for (let i = 0; i < 3; i++) session = endSpeech(startSpeech(session, chamber.legislators[i].id, { now: cgAt + i * 5 * MIN, makeId }), cgAt + i * 5 * MIN + 180000);
+
   const day = Object.assign(makeDay({ date: dayOf(now), now: ago(4 * 60 * MIN), makeId }), { tournament });
   const cards = [rate, review, room].map((r) => cardForRound(r, day, now, makeId));
   cards.push(makeCard({ day, event: hi, tournament, round: 'Round 3', flight: '', level: 'prelim', roomLabel: '214', now, makeId }));
 
-  const rounds = [rate, review, room, ...older];
+  const rounds = [rate, review, room, ...older, twoRun];
   return {
-    storage: { [ROOMS_KEY]: rounds, [DAYS_KEY]: [day], [CARDS_KEY]: cards },
+    storage: { [ROOMS_KEY]: rounds, [DAYS_KEY]: [day], [CARDS_KEY]: cards, [CONGRESS_KEY]: { v: 1, chambers: [chamber], sessions: [session], prefs: {} } },
     rounds: cards.length,
     // ready: an element only that screen draws, so a round that fails to open (the app falls back to My day) is
-    // never measured under the wrong name.
+    // never measured under the wrong name. speakers: the speaker chips the screen shows (the room and Review budgets
+    // grow with them).
     screens: [
       { name: 'myday', hash: '#/', ready: '#md-start' },
-      { name: 'room', hash: '#/round/' + room.id + '/judge', ready: '#timer-card' },
+      { name: 'room', hash: '#/round/' + room.id + '/judge', ready: '#timer-card', speakers: room.entries.length },
       { name: 'rate', hash: '#/round/' + rate.id + '/rank', ready: '.rate-row' },
-      { name: 'review', hash: '#/round/' + review.id + '/review', ready: '#review-status' },
+      { name: 'review', hash: '#/round/' + review.id + '/review', ready: '#review-status', speakers: review.entries.length },
       { name: 'settings', hash: '#/settings', ready: '#set-release' },
       { name: 'setup', hash: '#/new', ready: '#setup-paste' },
       { name: 'history', hash: '#/history', ready: '#hist-table' },
       { name: 'picker', hash: '#/pick', ready: '.pk-pick' },
+      // Measured for later rows; no budget yet.
+      { name: 'room-pcc', hash: '#/round/' + twoRun.id + '/judge', ready: '#runs', speakers: twoRun.entries.length },
+      { name: 'congress', hash: '#/round/' + session.id + '/log', ready: '.cg-screen', speakers: chamber.legislators.length },
     ],
   };
+}
+
+// Control budgets per screen on first paint. A budget compares to the `screen` column: every control on the page
+// (swipe-away controls included) minus the shared app header, which is the same on every screen and judged on its own.
+// REPORT-ONLY until the cleanup lands: the test prints them beside the measured counts and never fails on them.
+// The owner turns them into a gate later.
+//   Room (prepared event, mid-round) 15, plus 1 for each speaker chip (the seed room has 6: 15 + 6 = 21);
+//   Rate 12; Review 6, plus 2 for each speaker (the seed has 6: 6 + 2 x 6 = 18); Settings 8; Setup 8;
+//   My day 10, plus 2 for each round after the first on the day (the seed has 4 rounds, one not started: 10 + 2 x 3
+//   = 16). History, the picker, the two-run room and the Congress log have no budget yet.
+export const BUDGETS = Object.freeze({
+  room: Object.freeze({ base: 15, perSpeaker: 1 }), rate: 12, review: Object.freeze({ base: 6, perSpeaker: 2 }), settings: 8, setup: 8,
+  myday: Object.freeze({ base: 10, perExtraRound: 2 }),
+});
+// screen: a seed screen ({ name, speakers? }); rounds: the rounds on the day (My day).
+export function budgetFor(screen, rounds) {
+  const b = BUDGETS[screen.name];
+  if (b == null) return null;
+  if (typeof b === 'number') return b;
+  if ('perExtraRound' in b) return b.base + b.perExtraRound * Math.max(0, rounds - 1);
+  return b.base + b.perSpeaker * (screen.speakers || 0);
 }
