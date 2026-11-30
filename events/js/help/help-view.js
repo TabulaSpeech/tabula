@@ -1,11 +1,13 @@
 // Speech Events judge help: the DOM side of help.js. Each screen hooks in with one call:
-//   room-screen.js  mountRoomHelp(env, room, el)  the first-room walk (once per device) and "What to listen for"
+//   room-screen.js  mountRoomHelp(env, room, el)  the first-room walk (once per device)
+//   room-screen.js  openListenSheet(env, room)    "What to listen for" in the shared sheet ("Room options" menu)
 //   settings-screen.js  mountTipsPart(env, el)    the "Show the first-room tips again" line
 // (The Rank screen's "How to rank" fold is plain HTML text: rank-screen.js puts rankHelpHtml(room) in its page.)
 // Nothing here blocks the room: the walk is a card in the page, not a dialog, and the timer keys keep working.
 // It reads and writes only tabulaEvents.help.v1 through the page's store (env.store); it sends nothing anywhere.
 import { roomEvent } from '../room.js';
-import { walkDue, markWalkSeen, resetWalk, walkHtml, WALK_STEPS, listenModel, listenOpen, listenHtml, tipsPartHtml } from './help.js';
+import { openSheet } from '../../../core/sheet.js';
+import { walkDue, markWalkSeen, resetWalk, walkHtml, WALK_STEPS, listenModel, listenBodyHtml, tipsPartHtml } from './help.js';
 
 // The room's help, put above the roster and stage. env: the room screen's env ({ el, ui, data, store, rooms() });
 // room: the room being shown; el: the screen element (the help goes before its .room-grid). The room screen redraws
@@ -14,8 +16,17 @@ import { walkDue, markWalkSeen, resetWalk, walkHtml, WALK_STEPS, listenModel, li
 // shows only once until the page reloads.
 let walkShownHere = false;
 
-// A phone-width screen (the comment view's 820 px break).
-const narrow = () => typeof matchMedia === 'function' && matchMedia('(max-width: 820px)').matches;
+// "What to listen for" for the room, in the shared sheet (core/sheet.js: a bottom sheet on a phone, a dialog beside
+// the opener on a wide screen). The focus goes back to the element that had it (the menu button) when it closes.
+export function openListenSheet(env, room) {
+  if (!room) return null;
+  return openSheet({
+    title: 'What to listen for',
+    className: 'help-sheet',
+    escLayer: env.ui && env.ui.escLayer,
+    render(body) { body.innerHTML = listenBodyHtml(listenModel(roomEvent(env.data.events, room), room)); },
+  });
+}
 
 export function mountRoomHelp(env, room, el) {
   const grid = el && el.querySelector('.room-grid');
@@ -23,7 +34,8 @@ export function mountRoomHelp(env, room, el) {
   const box = document.createElement('div');
   box.className = 'help-room';
   const showWalk = Boolean(env.store) && walkDue(env.store) && !walkShownHere;
-  box.innerHTML = (showWalk ? walkHtml(0, room.profile) : '') + listenHtml(listenModel(roomEvent(env.data.events, room), room), listenOpen(env.rooms(), room.id, narrow()));
+  if (!showWalk) return null; // "What to listen for" lives in the "Room options" menu now (openListenSheet)
+  box.innerHTML = walkHtml(0, room.profile);
   grid.parentNode.insertBefore(box, grid);
   // Shown once per device: marked as soon as it shows, so a judge who walks away mid-round never sees it twice.
   if (showWalk) { walkShownHere = true; markWalkSeen(env.store); }

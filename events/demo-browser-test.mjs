@@ -141,7 +141,7 @@ for(const width of [390,820,1280]) for(const theme of ['light','dark']) {
   await page.locator('#notes').fill('Keyboard feedback');await page.locator('#notes').press('Tab');
   assert.equal(await page.locator('#notes').inputValue(),'Keyboard feedback');
   assert.equal(await page.evaluate(()=>document.activeElement.tagName),'SUMMARY');
-  // The rule checks sit in the closed "Speaker details" fold (room readability pass), so Tab lands on its summary.
+  // The rule checks sit in the closed "Speaker details" fold (it replaced the open rule checks), so Tab lands on its summary.
   assert.equal(await page.evaluate(()=>Boolean(document.activeElement.closest('#speaker-details'))),true);
  },width,theme));
 }

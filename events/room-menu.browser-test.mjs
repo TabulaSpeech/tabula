@@ -78,6 +78,13 @@ test('room: the main work shows, rare actions sit in "Room options", details fol
   assert.equal(await screen.getByRole('button', { name: 'Speaker view' }).isVisible(), false);
   assert.equal(await screen.getByRole('textbox', { name: 'Private note' }).isVisible(), false);
   assert.equal(await screen.getByRole('textbox', { name: 'Author' }).isVisible(), false);
+  assert.equal(await page.locator('#help-listen').count(), 0, '"What to listen for" left the page for the menu');
+  assert.equal(await page.locator('#typed-delivery').count(), 0, 'the timing fold left the page for the menu');
+  // The first-room walk (shown once per device) ends by pointing to the menu.
+  await page.locator('[data-hact="next"]').click();
+  await page.locator('[data-hact="next"]').click();
+  assert.match(await page.locator('#help-walk').innerText(), /More help is in Room options/);
+  await page.locator('[data-hact="done"]').click();
   const count = await ownControls(page);
   assert.ok(count < ROOM_390_BEFORE, `the room shows fewer controls than before (${count} < ${ROOM_390_BEFORE})`);
 
@@ -88,9 +95,19 @@ test('room: the main work shows, rare actions sit in "Room options", details fol
   await page.keyboard.press('Enter');
   const menu = page.getByRole('menu', { name: 'Room options' });
   await menu.waitFor();
-  assert.deepEqual(await menu.getByRole('menuitem').allInnerTexts(), ['Speaker view', 'Show roster', 'Add entry', 'About this event']);
+  assert.deepEqual(await menu.getByRole('menuitem').allInnerTexts(), ['Speaker view', 'What to listen for', 'Show roster', 'Add entry', 'Timing: Live timer', 'About this event']);
   await page.keyboard.press('Escape');
   await menu.waitFor({ state: 'detached' });
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'room-more');
+
+  // "What to listen for" opens in the shared sheet (a bottom sheet on a phone); Esc closes it, the focus comes back.
+  await page.keyboard.press('Enter');
+  await menu.getByRole('menuitem', { name: 'What to listen for' }).click();
+  const sheet = page.getByRole('dialog', { name: 'What to listen for' });
+  await sheet.waitFor();
+  assert.ok((await sheet.locator('li').count()) > 0, 'the bullets show');
+  await page.keyboard.press('Escape');
+  await sheet.waitFor({ state: 'detached' });
   assert.equal(await page.evaluate(() => document.activeElement.id), 'room-more');
 
   // Speaker view opens from the menu; closing it gives the focus back to the menu button.
@@ -127,8 +144,8 @@ test('room: the main work shows, rare actions sit in "Room options", details fol
   const chk = page.locator('#speaker-details details.chk-group');
   if (!(await chk.evaluate((d) => d.open))) await chk.locator('summary').click();
   await page.locator('#speaker-details [data-cact="check"]').first().click();
-  await page.waitForFunction(() => /1 check/.test(document.querySelector('#speaker-details-value').textContent));
-  assert.equal(await page.locator('#speaker-details-value').innerText(), 'Title set · 1 check');
+  await page.waitForFunction(() => /1 flagged/.test(document.querySelector('#speaker-details-value').textContent));
+  assert.equal(await page.locator('#speaker-details-value').innerText(), 'Title set · 1 flagged');
 
   // The room keys still work: a number picks a speaker, Space starts the clock.
   await page.locator('#screen-title').focus();
@@ -140,6 +157,22 @@ test('room: the main work shows, rare actions sit in "Room options", details fol
   await page.evaluate(() => document.activeElement.blur()); // Space is the clock's key only when nothing has focus
   await page.keyboard.press('Space');
   await page.waitForFunction(() => /Stop/.test(document.querySelector('[data-key="startstop"]').textContent));
+
+  // The round's timing: the item opens its two choices in the sheet; a choice changes the card and the item's label.
+  await page.evaluate(() => document.activeElement.blur());
+  await page.keyboard.press('Space'); // stop the clock again: a running clock cannot switch to typed times
+  await page.locator('#room-more').click();
+  await menu.getByRole('menuitem', { name: 'Timing: Live timer' }).click();
+  const timing = page.getByRole('dialog', { name: 'Recorded or online round?' });
+  await timing.waitFor();
+  await timing.getByRole('radio', { name: /Type the time/ }).click();
+  await timing.waitFor({ state: 'detached' });
+  await page.locator('#typed-box').waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'room-more');
+  await page.locator('#room-more').click();
+  await menu.getByRole('menuitem', { name: 'Timing: Type the time' }).click();
+  await page.getByRole('dialog', { name: 'Recorded or online round?' }).getByRole('radio', { name: /Live timer/ }).click();
+  await page.locator('#timer-card').waitFor();
 
   // About this event opens the type page.
   await page.locator('#room-more').click();
@@ -153,7 +186,7 @@ test('room on a wide screen: no Roster item (the roster pane always shows)', { t
   await openRoom(page, room, 1280);
   await page.locator('#room-more').click();
   const menu = page.getByRole('menu', { name: 'Room options' });
-  assert.deepEqual(await menu.getByRole('menuitem').allInnerTexts(), ['Speaker view', 'Add entry', 'About this event']);
+  assert.deepEqual(await menu.getByRole('menuitem').allInnerTexts(), ['Speaker view', 'What to listen for', 'Add entry', 'Timing: Live timer', 'About this event']);
   await page.mouse.click(5, 400);
   await menu.waitFor({ state: 'detached' });
   assert.equal(await page.locator('#roster').getByRole('button', { name: 'Add entry' }).count(), 0, 'Add entry moved to the menu');

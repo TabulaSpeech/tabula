@@ -105,13 +105,15 @@ export const DRIVERS = {
   },
   async 'room-roster'(page) {
     await newRoom(page, 'oo');
-    if (await page.locator('#roster-toggle').isVisible()) await page.click('#roster-toggle');
+    // On a phone the full roster opens from "Room options" (the header's Roster button moved into that menu).
+    if (!(await page.locator('#roster .row-more').first().isVisible())) { await page.click('#room-more'); await page.click('[role="menuitem"]:has-text("Show roster")'); }
     await page.locator('#roster .row-more').first().click();
     await settle(page);
   },
   async 'room-speaker'(page) {
     await newRoom(page, 'oo');
-    await page.click('#stage [data-sv="open"]');
+    await page.click('#room-more'); // Speaker view sits in "Room options"
+    await page.click('[role="menuitem"]:has-text("Speaker view")');
     await page.waitForSelector('.speaker-view [data-sv="main"]');
     await page.click('.speaker-view [data-sv="main"]'); // starts the clock from the speaker view
     await page.waitForTimeout(1100);

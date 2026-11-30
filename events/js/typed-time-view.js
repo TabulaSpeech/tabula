@@ -1,12 +1,15 @@
-// Recorded and online rounds on the Room screen: the "Type the time" card and the round's delivery fold. The rules
+// Recorded and online rounds on the Room screen: the "Type the time" card and the round's delivery setting. The rules
 // are in typed-time.js. The builders at the top are pure (Node tests call them); createTypedTimeView does the DOM.
 //
 // It hooks into room-screen.js with one call: typedTimeParts(views) wraps the screen's views. In a recorded round the
 // clock parts (the timer card, timer-view.js, and the F4 run cards, runs-view.js; each says `clock: true`) draw no
 // card, hold no primary and take no shortcut, and this view draws the "Type the time" card in their place. In a live
-// round they work as before and this view adds only the folded delivery row under the room. Their roster parts (the
+// round they work as before and this view adds only the delivery setting: a "Timing: …" item in the room's "Room
+// options" menu that opens the two choices in the shared sheet (core/sheet.js; it was a fold under
+// the room). Their roster parts (the
 // row's time and mini track) keep working in both, because a typed time is stored where a stopped timer stores it.
 import { escapeHtml as esc } from '../../core/sheets.js';
+import { openSheet } from '../../core/sheet.js';
 import { icon } from './icons.js';
 import { statusPillHtml } from './status-pill.js';
 import { foldSummaryHtml, foldValueHtml } from './fold.js';
@@ -70,17 +73,26 @@ export function typedCardHtml(entry, m) {
     </div></form>`;
 }
 
-// The delivery fold under the room (a rare setting, folded): its closed row says what is set.
-export function deliveryFoldHtml(room) {
+// The two delivery choices as HTML text (the shared sheet shows them; deliveryFoldHtml keeps the older folded form).
+export function deliveryOptionsHtml(room) {
   const d = deliveryOf(room);
   const opt = (v, label, help) => `<label class="typed-opt"><input type="radio" name="typed-delivery" value="${v}"${d === v ? ' checked' : ''}> <span>${esc(label)}</span> <span class="muted">${esc(help)}</span></label>`;
-  return `<details class="fold typed-delivery" id="typed-delivery">${foldSummaryHtml('Recorded or online round?', foldValueHtml(deliveryLabel(d), 'typed-delivery-value'))}
-      <fieldset class="typed-opts"><legend class="field-help">How do you time this round?</legend>
+  return `<fieldset class="typed-opts"><legend class="field-help">How do you time this round?</legend>
         ${opt('live', 'Live timer', 'Start and stop the clock in the room.')}
-        ${opt('recorded', 'Type the time', 'For a recorded video, or online with lag.')}</fieldset></details>`;
+        ${opt('recorded', 'Type the time', 'For a recorded video, or online with lag.')}</fieldset>`;
 }
 
-// The view: the card (recorded rounds) and the fold (every round).
+// The delivery setting folded, its closed row saying what is set. The room no longer draws it (the "Timing: …" menu
+// item replaced it); kept for any screen that wants the setting in place.
+export function deliveryFoldHtml(room) {
+  return `<details class="fold typed-delivery" id="typed-delivery">${foldSummaryHtml('Recorded or online round?', foldValueHtml(deliveryLabel(deliveryOf(room)), 'typed-delivery-value'))}
+      ${deliveryOptionsHtml(room)}</details>`;
+}
+
+// The "Room options" item for the delivery setting: its value is in its label (one word per state, typed-time.js).
+export const deliveryMenuLabel = (room) => 'Timing: ' + deliveryLabel(deliveryOf(room));
+
+// The view: the card (recorded rounds) and the "Timing: …" menu item (every round).
 export function createTypedTimeView() {
   let ctx = null;
   const env = () => ctx.env;
@@ -177,6 +189,20 @@ export function createTypedTimeView() {
     if (e && save(e)) { const f = $('#typed-box input'); if (f) f.focus(); }
   }
 
+  let sheet = null;
+  function openDelivery() {
+    const r = room();
+    if (!r) return;
+    sheet = openSheet({
+      title: 'Recorded or online round?',
+      className: 'typed-sheet',
+      escLayer: env().ui && env().ui.escLayer,
+      focus: 'input[name="typed-delivery"]:checked',
+      render(el) { el.innerHTML = deliveryOptionsHtml(room() || r); el.addEventListener('change', onDelivery); },
+      onClose() { sheet = null; },
+    });
+  }
+
   function onDelivery(ev) {
     const t = ev.target;
     if (!t || t.name !== 'typed-delivery') return;
@@ -184,12 +210,13 @@ export function createTypedTimeView() {
     const res = setDelivery(r, t.value, env().now());
     if (res.refused) {
       env().ui.toast(res.refused, { kind: 'error', key: 'typed' });
-      for (const x of env().el.querySelectorAll('input[name="typed-delivery"]')) x.checked = x.value === deliveryOf(r);
+      for (const x of (t.form || t.closest('fieldset') || env().el).querySelectorAll('input[name="typed-delivery"]')) x.checked = x.value === deliveryOf(r);
       return;
     }
     if (res.room === r) return;
     ctx.save(res.room);
     const v = $('#typed-delivery-value'); if (v) v.textContent = deliveryLabel(deliveryOf(res.room));
+    if (sheet) sheet.close(); // the choice is made; the focus goes back to the menu button
     ctx.draw();
     env().ui.announce(isRecorded(res.room) ? 'Recorded round: type each time.' : 'Live round: the timer is back.');
   }
@@ -203,8 +230,8 @@ export function createTypedTimeView() {
       box.addEventListener('click', onClick);
       box.addEventListener('input', (ev) => { const r = room(); if (r && r.current && ev.target.id) drafts.set(r.current + '|' + ev.target.id, ev.target.value); });
     },
-    footHtml: (r) => deliveryFoldHtml(r),
-    footMounted() { const d = $('#typed-delivery'); if (d) d.addEventListener('change', onDelivery); },
+    // The room's "Room options" menu (room-screen.js menuItems hook): one item that opens the choices in the sheet.
+    menuItems: (r) => [{ id: 'timing', label: deliveryMenuLabel(r), group: 'room', run: openDelivery }],
     show(c) { ctx = c; },
     // Space (the start and stop key) puts the cursor in the first time field in a recorded round.
     run(action, c) {
@@ -219,7 +246,7 @@ export function createTypedTimeView() {
 // The Room screen's views with typed times added (room-screen.js calls it once). A clock part says `clock: true`;
 // the cross-ex part says `cxClock: true` (in a recorded round it keeps its fields and loses its clock buttons).
 // In a recorded round each clock part draws no card, holds no primary and takes no shortcut. The typed card goes in
-// right after the first clock part, where the timer card was; the delivery fold goes last. Views that are not clock
+// right after the first clock part, where the timer card was; the delivery setting goes last. Views that are not clock
 // parts are given back as they are.
 export function typedTimeParts(views) {
   const list = Array.isArray(views) ? views : [];
@@ -236,11 +263,12 @@ export function typedTimeParts(views) {
   };
   const wrapCx = (v) => (v && v.cxClock && v.stageHtml ? Object.assign({}, v, { stageHtml: (r, e) => (isRecorded(r) ? withoutCxButtons(v.stageHtml(r, e)) : v.stageHtml(r, e)) }) : v);
   const out = list.map(wrap).map(wrapCx);
-  // The card goes where the timer card was; the delivery fold goes last under the room (it is the rarest setting).
+  // The card goes where the timer card was; the delivery setting goes last (it is the rarest setting): an item in the
+  // room's "Room options" menu.
   const v = createTypedTimeView();
   out.splice(at + 1, 0, { stageHtml: v.stageHtml, mounted: v.mounted, run: v.run, show: v.show });
-  out.push({ footHtml: v.footHtml, footMounted: v.footMounted, show: v.show });
+  out.push({ menuItems: v.menuItems, show: v.show });
   return out;
 }
 
-(globalThis.TabulaEvents = globalThis.TabulaEvents || {}).typedTimeView = Object.freeze({ typedFields, withoutCxButtons, typedCardHtml, deliveryFoldHtml, typedTimeParts });
+(globalThis.TabulaEvents = globalThis.TabulaEvents || {}).typedTimeView = Object.freeze({ typedFields, withoutCxButtons, typedCardHtml, deliveryOptionsHtml, deliveryFoldHtml, deliveryMenuLabel, typedTimeParts });

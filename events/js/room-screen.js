@@ -6,14 +6,15 @@
 // Step S4 also adds: the row menu's "Cross-entered" (EXPERIENCE.md §3.1, cross-entry.js), the level and panel frame
 // under the title (round-frame.js), and the head button that follows the profile layer (Rank, Rate, or straight to
 // Review for a comments-only round). The builders at the top are pure (Node tests call them); createRoomScreen does the DOM.
-// Readability pass (2026-11-30, "you get more as you drill in"): the rare, once-per-room actions sit in the header's
-// "Room options" menu (core/menu.js): Speaker view, Roster (phone), Add entry and About this event. Each speaker's piece
+// Fewer controls on the first view: the rare, once-per-room actions sit in the header's
+// "Room options" menu (core/menu.js): Speaker view, What to listen for, Roster (phone), Add entry, the round's timing
+// (typed-time-view.js gives that item) and About this event. Each speaker's piece
 // fields, rule checks and private note sit in one closed "Speaker details" fold whose value line says what is set.
 // The prompts, the comment box, "+ Add reason for rank", Next speaker and the timer stay where they were.
 import { escapeHtml as esc } from '../../core/sheets.js';
 import { createMenu } from '../../core/menu.js';
 import { foldSummaryHtml, foldValueHtml } from './fold.js';
-import { hasPiece } from './piece.js';
+import { hasPiece, isPair, pairNames } from './piece.js';
 import { routeHash } from './routes.js';
 import { icon, iconButton } from './icons.js';
 import { statusPillHtml } from './status-pill.js';
@@ -23,7 +24,7 @@ import { roundLine } from './rooms.js';
 import { crossNote } from './cross-entry.js';
 import { createNumberPicker, crossEntryAction } from './room-actions.js';
 import { frameHtml } from './round-frame.js';
-import { mountRoomHelp } from './help/help-view.js';
+import { mountRoomHelp, openListenSheet } from './help/help-view.js';
 import { typedTimeParts } from './typed-time-view.js';
 
 // The status pill in words (DESIGN.md §4.1) with a shape (§5.3) and a tint (D2-A): Waiting is plain words with an
@@ -78,17 +79,22 @@ export function rosterHtml(room, menuFor, extra, sub) {
     </div>`;
 }
 
-// The value line of the "Speaker details" fold: what is set, in a few words ("Title set · 1 check"), or "Nothing set".
-// entry: the speaker; event: the room's event file (rule checks, and whether it has a piece).
+// The value line of the "Speaker details" fold: what is set, in a few words ("Title set · 1 flagged"), or "Nothing
+// set". "flagged" is the rule checks' own word (comment-view.js "Rule checks · 1 flagged").
+// entry: the speaker; event: the room's event file (rule checks, a pair event, and whether it has a piece).
 export function speakerDetailsValue(entry, event) {
   if (!entry) return 'Nothing set';
   const out = [];
+  if (isPair(event)) {
+    const [a, b] = pairNames(entry.name);
+    if (String(a || '').trim() && String(b || '').trim()) out.push('Names set');
+  }
   if (hasPiece(event)) {
     const t = String(entry.title || '').trim(), a = String(entry.author || '').trim();
     if (t && a) out.push('Title and author set'); else if (t) out.push('Title set'); else if (a) out.push('Author set');
   }
   const flags = ((event && event.checks) || []).filter((c) => (entry.checks || {})[c] === 'flag').length;
-  if (flags) out.push(flags + (flags === 1 ? ' check' : ' checks'));
+  if (flags) out.push(flags + ' flagged');
   if (String(entry.privateNote || '').trim() && !flags) out.push('Note set');
   return out.length ? out.join(' · ') : 'Nothing set';
 }
@@ -96,15 +102,19 @@ export function speakerDetailsValue(entry, event) {
 // The fold's shell as HTML text (the body is filled by moving the piece fields and the "Just for you" part into it).
 export const speakerDetailsHtml = (value, open) => `<details class="fold speaker-details" id="speaker-details"${open ? ' open' : ''}>${foldSummaryHtml('Speaker details', foldValueHtml(value, 'speaker-details-value'))}<div class="speaker-details-body" id="speaker-details-body"></div></details>`;
 
-// The "Room options" menu items (pure; Node tests call it). s: { narrow, rosterOpen, speakerOn, aboutHref }.
+// The "Room options" menu items (pure; Node tests call it). s: { narrow, rosterOpen, speakerOn, noClock, aboutHref };
+// extra: the items the views give (menuItems hook; for example the round's timing), put after Add entry.
 // Each item has an id the screen maps to its action. Speaker view shows, off with a hint, while no speaker is up, so
 // the menu keeps the same shape; Roster shows only on a phone (on a wide screen the roster is always in the left pane).
-export function roomMenuItems(s) {
+// Groups: the speaker up now; the room's help; changes to the room; about the event.
+export function roomMenuItems(s, extra) {
   const o = s || {};
   const out = [];
-  out.push(o.speakerOn ? { id: 'speaker', label: 'Speaker view' } : { id: 'speaker', label: 'Speaker view', disabled: true, hint: 'When a speaker is up' });
-  if (o.narrow) out.push({ id: 'roster', label: o.rosterOpen ? 'Hide roster' : 'Show roster' });
-  out.push({ id: 'add', label: 'Add entry' });
+  if (!o.noClock) out.push(o.speakerOn ? { id: 'speaker', label: 'Speaker view', group: 'speaker' } : { id: 'speaker', label: 'Speaker view', group: 'speaker', disabled: true, hint: 'When a speaker is up' });
+  out.push({ id: 'listen', label: 'What to listen for', group: 'help' });
+  if (o.narrow) out.push({ id: 'roster', label: o.rosterOpen ? 'Hide roster' : 'Show roster', group: 'room' });
+  out.push({ id: 'add', label: 'Add entry', group: 'room' });
+  for (const it of extra || []) out.push(Object.assign({ group: 'room' }, it));
   if (o.aboutHref) out.push({ id: 'about', label: 'About this event', group: 'about' });
   return out;
 }
@@ -119,6 +129,7 @@ export function roomMenuItems(s) {
 //                                                                 the room-level reason for rank)
 //   mounted(ctx) after the main pane is drawn                    show(ctx) / hide(ctx) when the screen opens / closes
 //   run(action, ctx) -> true when it ran a shortcut              stopFor(id) stops that entry's running clock
+//   menuItems(room, ctx) -> [{ id, label, run, hint, disabled }] items for the header's "Room options" menu
 // ctx: { env, room(), save(room), draw(), drawStage(), drawRoster(), primary(room) } (drawStage and drawRoster redraw
 // one pane only; primary is 'timer' | 'next' | 'rank' | 'other', where 'other' means a view's holdsPrimary said so).
 export function createRoomScreen(env, parts) {
@@ -172,7 +183,7 @@ export function createRoomScreen(env, parts) {
     const back = keep && document.getElementById(keep.id);
     if (back && stage.contains(back)) { back.focus(); if (typeof keep.a === 'number' && back.setSelectionRange) back.setSelectionRange(keep.a, keep.b); }
   }
-  // The "Speaker details" fold (readability pass): the piece fields (piece-view.js) and the "Just for you" part of the
+  // The "Speaker details" fold: the piece fields (piece-view.js) and the "Just for you" part of the
   // comment sheet (rule checks and private note, comment-view.js) move into one closed fold. The fold takes the place
   // of the "Just for you" part inside the sheet, so the sheet's own click and input handlers still reach them; the
   // piece fields keep their own handlers. It stays open while the judge stays on the same speaker.
@@ -181,10 +192,10 @@ export function createRoomScreen(env, parts) {
     const priv = stage.querySelector('.zone-private');
     const piece = stage.querySelector('#piece');
     if (!e || (!priv && !piece)) return;
-    if (detailsOpen && detailsOpen !== e.id) detailsOpen = null;
     const t = document.createElement('template');
     t.innerHTML = speakerDetailsHtml(speakerDetailsValue(e, event(r)), detailsOpen === e.id);
     const fold = t.content.firstElementChild;
+    fold.querySelector('summary').id = 'speaker-details-sum'; // drawStage puts the focus back by id after a redraw
     (priv || piece).before(fold);
     const body = fold.querySelector('#speaker-details-body');
     if (piece) body.append(piece);
@@ -261,6 +272,8 @@ export function createRoomScreen(env, parts) {
   // ---- the "Room options" menu ----
   const narrow = () => typeof matchMedia === 'function' && matchMedia('(max-width: 820px)').matches;
   const speakerButton = () => $('#stage [data-sv="open"]');
+  // A recorded round types each time (typed-time-view.js): no clock, so no Speaker view (the item is left out).
+  const recorded = () => Boolean($('#stage #typed-box'));
   const aboutHref = (r) => routeHash('type', r.customEvent ? 'custom' : r.eventId); // the type page, as the event pill had it
   function menuItems() {
     const r = room();
@@ -268,11 +281,13 @@ export function createRoomScreen(env, parts) {
     const run = {
       speaker: openSpeaker,
       roster: toggleRoster,
+      listen: () => openListenSheet(env, room()),
       add: () => act('add'),
       about: () => { const h = aboutHref(room()); if (h) location.hash = h; },
     };
-    return roomMenuItems({ narrow: narrow(), rosterOpen, speakerOn: Boolean(speakerButton()), aboutHref: aboutHref(r) })
-      .map((it) => Object.assign({}, it, { run: run[it.id] }));
+    const extra = views.flatMap((v) => (v.menuItems ? v.menuItems(r, ctx) : []));
+    return roomMenuItems({ narrow: narrow(), rosterOpen, speakerOn: Boolean(speakerButton()), noClock: recorded(), aboutHref: aboutHref(r) }, extra)
+      .map((it) => (it.run ? it : Object.assign({}, it, { run: run[it.id] })));
   }
   // Speaker view: the timer card keeps its own button (timer-view.js) and the code behind it; the room hides that
   // button (app.css) and presses it from the menu. When the view closes, the focus comes back to the menu button.
@@ -293,7 +308,7 @@ export function createRoomScreen(env, parts) {
   function toggleRoster() {
     rosterOpen = !rosterOpen;
     drawRoster();
-    if (!rosterOpen) return;
+    if (!rosterOpen) { env.ui.announce('Roster closed.'); return; }
     const go = $('#roster-full .row-pick[aria-current="true"]') || $('#roster-full .row-pick');
     if (go) go.focus();
     env.ui.announce('Roster open.');
@@ -323,7 +338,7 @@ export function createRoomScreen(env, parts) {
       // context). draw() must always follow, or the header keeps an empty button.
       const go = '<a class="b" id="go-rank"></a>';
       // Step S3 (EXPERIENCE.md §1.1) put the event pill here; the type page now opens from "About this event" in the
-      // "Room options" menu (readability pass), with Speaker view, Roster and Add entry.
+      // "Room options" menu, with Speaker view, Roster and Add entry.
       env.el.innerHTML = `<div class="screen-head room-head"><a class="b quiet back" href="#/">${icon('chevron-left')}My day</a>
           <h1 id="screen-title" tabindex="-1">${esc(roomTitle(r, event(r)))}</h1>
           ${iconButton('ellipsis', 'Room options', 'iconbtn room-more', 'id="room-more"')}
