@@ -21,7 +21,8 @@ import { refusesAction, POINTS_ACTIONS, nextDefaults, startSpeech, updateSpeech,
 import { startTerm, endTerm, hoursDue, setHourScore, poLockLine, HOUR_MS } from './congress/po.js';
 import { rankPool, toggleRank, placeRank, rankModel } from './congress/rank.js';
 import { reviewBlocks, rankProblems } from './congress/review.js';
-import { speechCardHtml, poCardHtml, rankHtml, gridHtml } from './congress/views.js';
+import { poCardHtml, rankHtml, gridHtml } from './congress/views.js';
+import { speechSheetHtml, speechMenuItems } from './congress/speech-sheet.js';
 import { findRound } from './congress/workspace.js';
 
 const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
@@ -193,7 +194,7 @@ test('the points scale is a setting: the grid shows one button for each point on
     assert.equal(c.profile.scale.max, count);
     assert.equal(DIST.scale.max, 8, 'the shared profile is never changed');
     const s = startSpeech(sessionOf(c).session, c.legislators[0].id, { now: 0, makeId });
-    const html = speechCardHtml(c, s, s.live.speechId, 1000);
+    const html = speechSheetHtml(c, s, s.live.speechId, 1000);
     assert.equal((html.match(/data-cact="points" data-value="\d+"/g) || []).length, count, id);
   }
   assert.equal(chamberOf(10, DIST, { scale: { min: 5, max: 2 } }).profile.scale.max, 8, 'a bad scale keeps the rules\' scale');
@@ -413,9 +414,11 @@ test('the NCFL and CHSSA profiles are ranks only: no points, no PO prompt, and t
   assert.equal(c.profile.scale, null);
   let s = sessionOf(c).session;
   s = startSpeech(s, c.legislators[0].id, { now: 0, makeId });
-  const card = speechCardHtml(c, s, s.live.speechId, 1000);
+  const card = speechSheetHtml(c, s, s.live.speechId, 1000);
   assert.doesNotMatch(card, /data-cact="points"/, 'no points buttons');
-  assert.doesNotMatch(card, /data-cact="penalty"/, 'no point penalties');
+  // CHANGED 2026-11-30: the penalties moved from buttons on the card into the speech sheet's "⋯" menu. Old line:
+  //   assert.doesNotMatch(card, /data-cact="penalty"/, 'no point penalties');
+  assert.ok(!speechMenuItems(c, s, s.live.speechId).some((x) => x.value === 'penalty'), 'no point penalties');
   assert.equal(countedPoints({ points: 6, penalty: null }, c.profile, 1), null);
   // The PO term is logged, but no hour ever needs a score, so Rank never locks on it.
   s = startTerm(endSpeech(s, 200000), c.legislators[1].id, 0);

@@ -115,6 +115,7 @@ export function densitySeed(DATA, now) {
       { name: 'room-pcc', hash: '#/round/' + twoRun.id + '/judge', ready: '#runs', speakers: twoRun.entries.length },
       { name: 'room-imp', hash: '#/round/' + prepRoom.id + '/judge', ready: '#timer-card', speakers: prepRoom.entries.length },
       { name: 'congress', hash: '#/round/' + session.id + '/log', ready: '.cg-screen', speakers: chamber.legislators.length },
+      { name: 'congress-setup', hash: '#/chamber/new', ready: '#cg-setup' },
     ],
   };
 }
@@ -135,6 +136,7 @@ export const BUDGETS = Object.freeze({
   'setup-card': 8,
   myday: Object.freeze({ base: 10, perExtraRound: 2 }),
   'room-pcc': Object.freeze({ base: 17, perSpeaker: 1 }), 'room-imp': Object.freeze({ base: 17, perSpeaker: 1 }),
+  'congress-setup': 9, // Congress setup: the back link plus 8 form controls (the rules sit in one closed fold).
 });
 // screen: a seed screen ({ name, speakers? }); rounds: the rounds on the day (My day).
 export function budgetFor(screen, rounds) {
