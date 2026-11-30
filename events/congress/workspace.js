@@ -26,7 +26,8 @@ export function mount(el, env, round, stage) {
   return mountSession(el, env, round.id, stage);
 }
 
-// No Congress shortcuts yet (the page's palette still works on every screen).
+// The Log screen's keys (N, Q, E) live in keys.js and session-screen.js, on the shared registry from core/keys.js;
+// none of them goes through the page's room keys, so this returns no scope (the palette still works on every screen).
 export const keys = () => ({ scope: null, run: () => false });
 
 // The chamber of a session from the page's store.
