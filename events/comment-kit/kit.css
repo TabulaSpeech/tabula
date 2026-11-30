@@ -5,8 +5,9 @@
 .kit-reason-starters { margin-bottom: var(--s2); }
 .kit-chip { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 /* The starters past the first 3 wait behind "More" (kit-view.js sheetStartersHtml). */
-.kit-starters [data-kit-more][hidden] { display: none; }
+.kit-starters [data-kit-more][hidden], .kit-more[hidden] { display: none; }
 .kit-more { justify-self: start; }
+details.kit-starters { margin-top: var(--s2); }
 .kit-note { margin-top: var(--s2); padding: var(--s2) var(--s3); border: 1px solid var(--border-ctl); border-radius: var(--r-md); background: var(--sunk); font-size: var(--fs-2); color: var(--text); }
 .kit-note[hidden] { display: none; }
 .kit-note-text { display: flex; gap: var(--s2); align-items: flex-start; margin: 0; }

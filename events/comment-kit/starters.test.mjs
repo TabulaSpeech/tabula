@@ -22,7 +22,7 @@ test('the sheet fold shows 3 starters and "More"; the rest wait one tap deeper',
     const html = sheetStartersHtml(def, false);
     assert.equal(shown(html), STARTERS_FIRST, id + ': 3 shown');
     assert.equal(hidden(html), all - STARTERS_FIRST, id + ': the rest hidden');
-    assert.match(html, /<button class="b small quiet kit-more" type="button" data-kit-act="more" aria-expanded="false" aria-controls="kit-rows">More<\/button>/);
+    assert.match(html, /<button class="b small quiet kit-more" type="button" data-kit-act="more">More<\/button>/);
     assert.match(html, /<details class="fold kit-starters">/, id + ': closed when asked');
     assert.deepEqual(firstCounts(def), { strength: 2, toWork: 1 });
   }

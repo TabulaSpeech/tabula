@@ -43,27 +43,32 @@ test('closed on first paint; focus opens 3 + More; More shows the rest; leaving 
     await inRoom(async (page) => {
       assert.equal(await isOpen(page), false);
       assert.equal(await chipsShown(page), 0);
-      await page.locator('#notes').focus();
+      // A tap into the box opens the starters under it: the box itself does not move under the finger.
+      await page.locator('#notes').scrollIntoViewIfNeeded();
+      const y0 = (await page.locator('#notes').boundingBox()).y;
+      await page.locator('#notes').click();
       assert.equal(await isOpen(page), true);
+      assert.equal((await page.locator('#notes').boundingBox()).y, y0, 'the box stays where it was');
       assert.equal(await chipsShown(page), 3);
       const more = page.locator('.kit-more');
-      assert.equal(await more.getAttribute('aria-expanded'), 'false');
       await more.click();
-      assert.equal(await more.getAttribute('aria-expanded'), 'true');
-      assert.equal(await more.innerText(), 'Fewer');
+      assert.equal(await more.isVisible(), false, '"More" goes once the rest show');
       assert.ok(await chipsShown(page) > 3);
+      assert.equal(await page.evaluate(() => document.activeElement.matches('.kit-chip[data-kit-more]')), true, 'the focus moves to the first new starter');
       // A starter tap writes and keeps the fold open (the tap is inside the comment area).
       await page.locator('.kit-chip:visible').first().click();
       assert.match(await page.locator('#notes').inputValue(), /\S/);
       assert.equal(await isOpen(page), true);
       // The private note is outside "On the ballot": the fold closes after the tap, and comes back with 3 + More.
       await page.locator('#private-note').click();
+      assert.equal(await isOpen(page), true, 'not at once: nothing moves under the finger');
       await page.waitForFunction(() => !document.querySelector('details.kit-starters').open);
       await page.locator('#notes').focus();
       assert.equal(await chipsShown(page), 3);
-      // The keyboard: Tab out of the area closes it too.
-      await page.locator('#private-note').focus();
+      // The keyboard: Tab through the starters and out of the area closes them too.
+      for (let i = 0; i < 12 && await isOpen(page); i++) await page.keyboard.press('Tab');
       assert.equal(await isOpen(page), false);
+      assert.equal(await page.evaluate(() => Boolean(document.activeElement.closest('.zone-ballot'))), false);
     }, { viewport });
   }
 });
@@ -74,6 +79,35 @@ test('opened by hand, the starters stay open when the focus leaves', async () =>
     assert.equal(await isOpen(page), true);
     await page.locator('#private-note').click();
     await page.waitForTimeout(50);
+    assert.equal(await isOpen(page), true);
+  });
+});
+
+test('closed by hand while writing, the starters stay closed until the judge leaves the area', async () => {
+  await inRoom(async (page) => {
+    await page.locator('#notes').focus();
+    await page.locator('details.kit-starters > summary').click();
+    assert.equal(await isOpen(page), false);
+    await page.locator('#notes').click();
+    assert.equal(await isOpen(page), false, 'a tap back into the box does not reopen them');
+    await page.keyboard.press('Shift+Tab');
+    await page.locator('#private-note').focus();
+    await page.locator('#notes').focus();
+    assert.equal(await isOpen(page), true, 'after leaving, the box opens them again');
+  });
+});
+
+test('dragging a text selection out of the box keeps the starters open', async () => {
+  await inRoom(async (page) => {
+    const notes = page.locator('#notes');
+    await notes.fill('one two three four five');
+    const a = await notes.boundingBox(), b = await page.locator('#private-note').boundingBox();
+    await page.mouse.move(a.x + 10, a.y + 10);
+    await page.mouse.down();
+    await page.mouse.move(b.x + 10, b.y + 10, { steps: 5 });
+    await page.mouse.up();
+    await page.waitForTimeout(500);
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'notes');
     assert.equal(await isOpen(page), true);
   });
 });
@@ -111,6 +145,16 @@ test('the first-room walk step 2 opens the starters once to show them, and step 
     await page.locator('#help-walk [data-hact="next"]').click();
     assert.equal(await isOpen(page), false, 'step 3 puts them away');
     await page.locator('#help-walk [data-hact="back"]').click();
+    assert.equal(await isOpen(page), true);
+    // Skip tips on step 2: the starters go away with the walk.
+    await page.locator('#help-walk [data-hact="skip"]').click();
+    await page.waitForFunction(() => !document.querySelector('details.kit-starters').open);
+  }, { walk: true });
+});
+
+test('in the walk, a judge who goes into the box keeps the starters until leaving the area', async () => {
+  await inRoom(async (page) => {
+    await page.locator('#help-walk [data-hact="next"]').click();
     assert.equal(await isOpen(page), true);
     // The judge goes into the box: from then on the fold behaves as if the box opened it.
     await page.locator('#notes').focus();
