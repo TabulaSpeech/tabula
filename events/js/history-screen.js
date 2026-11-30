@@ -61,6 +61,7 @@ export function historyHtml(allRows, filter) {
     <label class="tick"><input type="checkbox" id="hist-private"> Include names and comments</label>
   </div>
   <p class="field-help">Codes only, unless you tick the box.</p>
+  <p class="hist-season"><a href="#/season">${icon('calendar')}My season</a></p>
   <p class="muted" id="hist-count" role="status">${rows.length} ${rows.length === 1 ? 'round' : 'rounds'}</p>
   <div class="hist-wrap" id="hist-table">${historyTableHtml(rows, historyColumns(rows, f), !allRows.length)}</div>`;
 }
