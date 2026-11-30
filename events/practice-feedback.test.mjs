@@ -72,4 +72,3 @@ test('demo refuses practice transport and screen before any data access', async 
     else delete globalThis.TabulaDemo;
   }
 });
-
