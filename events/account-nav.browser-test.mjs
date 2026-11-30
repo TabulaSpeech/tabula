@@ -323,3 +323,25 @@ test('with the switch off a phone keeps Settings, the mode menu and the offline 
   await context.setOffline(false);
   assert.deepEqual(errors, []);
 });
+
+// Why: with school accounts off by default, every phone judge would otherwise see Settings and the sample link as boxed buttons with smaller targets inside Apps.
+test('phone utilities in Apps look the same as in the account menu', { timeout: 90000 }, async t => {
+  const styles = async (accountOn) => {
+    const { page } = await fixture(t, { accountOn, viewport: { width: 390, height: 740 } });
+    await ready(page);
+    const menu = accountOn ? '#account-menu' : '#apps-menu';
+    await page.waitForFunction((menu) => Boolean(document.querySelector(menu + ' > nav #nav-settings')), menu);
+    await page.locator(menu + ' > summary').click();
+    return page.evaluate((menu) => ['#nav-settings', 'a[href="?demo=events"]'].map((selector) => {
+      const a = document.querySelector(menu + ' > nav > ' + selector), css = getComputedStyle(a);
+      return { selector, display: css.display, minHeight: css.minHeight, justify: css.justifyContent, border: css.borderTopWidth, background: css.backgroundColor, height: a.getBoundingClientRect().height };
+    }), menu);
+  };
+  const on = await styles(true), off = await styles(false);
+  for (const s of off) {
+    assert.equal(s.display, 'flex', s.selector);
+    assert.equal(s.minHeight, '44px', s.selector);
+    assert.ok(s.height >= 44, s.selector);
+  }
+  assert.deepEqual(off, on);
+});
