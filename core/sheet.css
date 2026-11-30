@@ -1,0 +1,41 @@
+/* The shared detail sheet built by core/sheet.js openSheet(). Tokens only (core/tokens.css); neutral chrome.
+   Desktop (820 px and wider): a dialog next to the opener; core/sheet.js sets its left and top.
+   Phone (narrower): a bottom sheet, at most 85dvh tall, with a drag handle (decorative) and a close button.
+   A menu opened inside the sheet lives inside the panel (core/menu.js), so the panel must not keep a transform or a
+   filter at rest (the menu is position: fixed): the slide-in animation has no fill, so its transform ends with it.
+   No coloured side stripes (no-stripes.test.mjs covers core/). */
+.sheet-wrap { position: fixed; inset: 0; z-index: var(--z-dialog); background: var(--scrim); }
+.sheet { position: fixed; box-sizing: border-box; display: flex; flex-direction: column; width: min(27rem, calc(100vw - 24px)); max-height: calc(100dvh - 24px); background: var(--raised); color: var(--text); border: 1px solid var(--border-ctl); border-radius: var(--r-lg); box-shadow: var(--shadow-3); font-size: var(--fs-2); line-height: var(--lh-read); animation: sheet-in var(--dur-1) ease-out; }
+.sheet:focus { outline: none; }
+.sheet:focus-visible { box-shadow: var(--shadow-3), 0 0 0 2px var(--ring); }
+.sheet-handle { display: none; }
+.sheet-head { display: flex; align-items: flex-start; gap: var(--s2); padding: var(--s3) var(--s3) 0 var(--s4); }
+.sheet-title { flex: 1; min-width: 0; margin: var(--s1) 0 0; font-size: var(--fs-4); font-weight: var(--fw-3); line-height: var(--lh-ui); overflow-wrap: anywhere; }
+.sheet-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: var(--s2) var(--s4) var(--s4); overflow-wrap: anywhere; }
+.sheet-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); padding: var(--s2) var(--s3); border-top: 1px solid var(--border); }
+.sheet-foot[hidden] { display: none; }
+.sheet-pos { color: var(--text-2); font-size: var(--fs-1); font-variant-numeric: tabular-nums; }
+.sheet-close, .sheet-nav { display: inline-flex; align-items: center; justify-content: center; gap: var(--s1); min-width: var(--h-md); min-height: var(--h-md); padding: var(--s1) var(--s2); border: 1px solid transparent; border-radius: var(--r-md); background: transparent; color: var(--text); font: inherit; font-size: var(--fs-2); cursor: pointer; }
+.sheet-close { font-size: var(--fs-4); line-height: 1; }
+.sheet-close:hover, .sheet-nav:hover:not(:disabled) { background: var(--fill-quiet); }
+.sheet-close:focus-visible, .sheet-nav:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.sheet-nav:disabled { color: var(--text-3); cursor: default; }
+@keyframes sheet-in { from { opacity: 0; transform: translateY(-4px); } }
+@keyframes sheet-up { from { transform: translateY(100%); } }
+
+/* Phone: a bottom sheet across the full width, with 44 px touch targets. */
+.sheet-wrap[data-layout="sheet"] .sheet { left: 0; right: 0; bottom: 0; top: auto; width: 100%; max-width: none; max-height: 85dvh; border-width: 1px 0 0; border-radius: var(--r-lg) var(--r-lg) 0 0; padding-bottom: env(safe-area-inset-bottom, 0px); animation-name: sheet-up; animation-duration: var(--dur-2); }
+.sheet-wrap[data-layout="sheet"] .sheet-handle { display: block; flex: none; width: 36px; height: 4px; margin: var(--s2) auto 0; border-radius: var(--r-pill); background: var(--border-ctl); }
+.sheet-wrap[data-layout="sheet"] .sheet-head { padding-top: var(--s1); }
+.sheet-wrap[data-layout="sheet"] :is(.sheet-close, .sheet-nav) { min-width: 44px; min-height: 44px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .sheet, .sheet-wrap[data-layout="sheet"] .sheet { animation: none; }
+}
+@media (forced-colors: active) {
+  .sheet { border-color: CanvasText; }
+  .sheet-wrap[data-layout="sheet"] .sheet-handle { background: CanvasText; }
+  .sheet-foot { border-top-color: CanvasText; }
+  .sheet-nav:disabled { color: GrayText; }
+  .sheet:focus-visible { outline: 2px solid Highlight; }
+}
