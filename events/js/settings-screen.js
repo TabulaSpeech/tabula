@@ -26,6 +26,7 @@ import { preferencesHtml, bindPreferences } from '../../core/ai-preferences.js';
 
 const FEEDBACK_SCOPE = [{ id: 'defaults', label: 'Feedback', guidance: false }];
 import { dataRecoveryHtml, downloadRecoveryCopy } from './data-recovery-view.js';
+import { seasonSaveHtml, saveSeasonFile } from '../season/season-screen.js';
 import { timerCueSettingsHtml, timerCueSettingChange, canVibrate } from './timer-cue-view.js';
 import { LIFETIME_KEY, AUTO_DELETE_DAYS, autoDeleteDaysOf, lifetimeValue, autoDeleteHelp, autoDeletePaused, deviceSummaryText, backupSummary, backupSummaryRows, pendingPutBack, putBackRemoved, forgetRemoved, finishLifetimeRecovery, removedText, AUTO_DELETE_TOAST_KEY } from './lifetime.js';
 
@@ -187,6 +188,7 @@ export function settingsHtml(v) {
       <input type="file" id="set-restore" accept=".json,application/json" hidden></div>
     <p class="field-help">See what a backup file holds before you restore it.</p>
     ${checkHtml(v.check)}
+    ${seasonSaveHtml()}
     <h3 id="set-auto-h">Auto-delete old rounds</h3>
     <fieldset class="radios set-auto-options" aria-labelledby="set-auto-h" aria-describedby="set-auto-help">${radios('set-auto', AUTO_DELETE_CHOICES, String(v.autoDelete || 0))}</fieldset>
     <p class="field-help" id="set-auto-help">${esc(autoDeleteHelp(v.autoDelete || 0, !v.autoPaused))}</p>
@@ -493,6 +495,7 @@ export function createSettingsScreen(env) {
     if (id === 'set-restore-btn') return $('#set-restore').click();
     if (id === 'set-clear') return clearDevice();
     if (id === 'set-wrap') return wrapUp();
+    if (id === 'set-season') return saveSeasonFile(env, $('#set-season-comments').checked);
     if (id === 'set-putback') { if (putBackRemoved({ store: env.store, ui: env.ui, refresh: () => env.reload() })) draw('input[name="set-auto"]:checked'); return; }
     if (id === 'set-check-restore') return restoreChecked();
     if (id === 'set-check-close') { checkNo++; checked = null; draw('#set-restore-btn'); return; }
