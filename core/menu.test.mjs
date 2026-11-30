@@ -164,6 +164,12 @@ test('menu.css uses tokens only, 44 px rows on narrow screens, and no motion whe
   assert.doesNotMatch(css, /--accent\b|--ok\b|green/i, 'neutral chrome, no brand colour');
 });
 
+test('a danger item uses the body colour, not the error colour (error colour is for over time and errors only)', () => {
+  const css = read('menu.css');
+  assert.match(css, /\.menu-item\.is-danger \{ color: var\(--text\); \}/);
+  assert.doesNotMatch(css, /--error\b/, 'no error colour anywhere in the menu');
+});
+
 test('menu.js builds items with textContent only, so a label can never inject markup', () => {
   const src = read('menu.js');
   assert.doesNotMatch(src, /innerHTML|insertAdjacentHTML|outerHTML/);

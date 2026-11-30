@@ -51,12 +51,12 @@ export function sheetHtml(room, entry, event, view) {
   const prompts = promptsHtml((event && event.prompts) || [], v.promptsAll);
   // The drawn question (step E10) moved to the top of the card, above the timer (design build, review §2.5:
   // quote-view.js), so the sheet no longer has its own field.
-  return `<div class="sheet" id="sheet">
+  return `<div class="cmt-sheet" id="sheet">
     <section class="zone zone-ballot" aria-labelledby="zone-ballot">
       <h3 class="zone-h" id="zone-ballot">${icon('message-square')}On the ballot</h3>
       ${chips}
       ${prompts}
-      <label class="field sheet-notes" for="notes"><span>Comments for ${esc(entry.code)}</span></label>
+      <label class="field cmt-sheet-notes" for="notes"><span>Comments for ${esc(entry.code)}</span></label>
       <textarea id="notes" rows="7" data-cfield="notes" spellcheck="true"${prompts ? ' aria-describedby="prompts-list"' : ''}>${esc(entry.notes || '')}</textarea>
     </section>
     <section class="zone zone-private" aria-labelledby="zone-private">

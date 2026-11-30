@@ -8,7 +8,7 @@
 .menu-item { display: flex; flex-direction: column; justify-content: center; gap: var(--s0); box-sizing: border-box; width: 100%; min-height: var(--h-md); padding: var(--s1) var(--s3); border: 0; border-radius: var(--r-md); background: transparent; color: inherit; font: inherit; text-align: start; cursor: pointer; }
 .menu-item:hover { background: var(--fill-quiet); }
 .menu-item:focus { outline: none; background: var(--fill-quiet); box-shadow: inset 0 0 0 2px var(--ring); }
-.menu-item.is-danger { color: var(--error); }
+.menu-item.is-danger { color: var(--text); }
 .menu-item[aria-disabled="true"] { color: var(--text-3); cursor: default; }
 .menu-item[aria-disabled="true"]:hover { background: transparent; }
 .menu-label { font-weight: var(--fw-2); }
