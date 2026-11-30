@@ -1,0 +1,26 @@
+/* Review screen: one line of checks, compact comment rows, and the detail sheet's card (core/sheet.js). Tokens only. */
+.review-checks { display: inline-flex; align-items: center; gap: var(--s1); margin: 0; flex: 1 1 16rem; min-width: 0; font-size: var(--fs-2); color: var(--text-2); }
+.review-checks.is-ok { color: var(--text); }
+.review-checks.is-ok svg.i { color: var(--ok); }
+.review-more { margin-left: auto; }
+.review-rows { list-style: none; margin: 0 0 var(--s2); padding: 0; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--panel); }
+.review-row { display: flex; align-items: center; gap: var(--s2); padding: var(--s1) var(--s2) var(--s1) 0; }
+.review-row + .review-row { border-top: 1px solid var(--border); }
+.review-open { flex: 1; min-width: 0; min-height: 44px; display: flex; align-items: center; gap: var(--s2) var(--s3); padding: var(--s2) var(--s3); border: 0; border-radius: var(--r-md); background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.review-open:hover { background: var(--sunk); }
+.review-open:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.review-open .code { font-weight: var(--fw-3); white-space: nowrap; }
+.rr-meta { white-space: nowrap; font-size: var(--fs-2); }
+.rr-line { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rr-reason { font-weight: var(--fw-3); white-space: nowrap; }
+.rr-none { display: inline-block; min-width: 5.5rem; }
+.review-hint { margin: 0 0 var(--s3); font-size: var(--fs-2); }
+.review-sheet-card { margin: 0; }
+.review-sheet-card > .card, .review-sheet .reason-card { border: 0; padding: 0; background: transparent; }
+@media (max-width: 820px) {
+  /* Phones: the first line goes under the code and rank, so the row stays readable; targets stay 44 px. */
+  .review-open { flex-wrap: wrap; row-gap: var(--s1); }
+  .rr-line { flex-basis: 100%; order: 3; }
+  .review-row .b.small { min-height: 44px; min-width: 44px; }
+  .rr-none { min-width: 44px; }
+}

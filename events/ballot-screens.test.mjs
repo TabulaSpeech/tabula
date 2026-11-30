@@ -16,7 +16,7 @@ import { ratingScale, graceLineText } from './js/rank.js';
 import { cutLineText } from './js/profile-layer.js';
 import { boardHtml } from './js/rank-screen.js';
 import { boardCtx } from './js/board.js';
-import { ranksStageHtml, commentsStageHtml, cardHtml, summaryHtml } from './js/review-screen.js';
+import { ranksStageHtml, commentsStageHtml, cardHtml, summaryHtml, menuItems } from './js/review-screen.js';
 
 const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
 const DATA = await loadEventData(async (p) => JSON.parse(read(p)));
@@ -200,8 +200,11 @@ test('Review stage 1 is a ballot preview: Over grace pill only when true, copy b
   //   assert.match(sent, /id="ranks-state">✓ Copied</);
   assert.match(sent, /id="ranks-state"><svg class="i i-14" aria-hidden="true" focusable="false"><use href="#i-circle-check"\/><\/svg>Copied</);
   assert.match(sent, />Copy ranks again</);
-  // Copy all and Print / PDF sit in one toolbar group with the checklist.
-  assert.match(summaryHtml(r), /<ul class="checklist">[\s\S]*<div class="review-tools" role="group"[^>]*>[\s\S]*Copy all[\s\S]*Print \/ PDF/);
+  // Copy all and Print are in the page's "⋯" menu; the top keeps one line of checks.
+  // CHANGED 2026-11-30 because the owner approved the Review simplification (compact rows, detail sheet, page "⋯" menu). Old line:
+  //   assert.match(summaryHtml(r), /<ul class="checklist">[\s\S]*<div class="review-tools" role="group"[^>]*>[\s\S]*Copy all[\s\S]*Print \/ PDF/);
+  assert.match(summaryHtml(r), /<p class="review-checks" id="review-checks">[\s\S]*Still open/);
+  assert.deepEqual(menuItems(r, 'rank').map((i) => i.label).slice(0, 2), ['Copy all', 'Print']);
 });
 
 // Why: on a comments-only ballot the Ranks section, the order toggle and the rank check all asked for something that
@@ -228,7 +231,12 @@ test('comments only: no Ranks stage, no Rank order toggle, no "Says why this ran
   assert.match(rateHtml, /<span>Room notes<\/span>/);
   // A ranked ballot keeps all three.
   const rk = ranked(mk('oo', 'nsda-district', 2));
-  assert.match(commentsStageHtml(rk, { order: 'speaking', editing: null }), /Rank order[\s\S]*Says why this rank[\s\S]*Reason for rank/);
+  // CHANGED 2026-11-30 because the owner approved the Review simplification (compact rows, detail sheet, page "⋯" menu). Old line:
+  //   assert.match(commentsStageHtml(rk, { order: 'speaking', editing: null }), /Rank order[\s\S]*Says why this rank[\s\S]*Reason for rank/);
+  assert.match(menuItems(rk, 'speaking').map((i) => i.label).join('|'), /Show rank order/);
+  assert.match(cardHtml(cards(rk, 'speaking')[0], false), /Says why this rank/);
+  assert.match(commentsStageHtml(rk, { order: 'speaking', editing: null }), /<span>Reason for rank<\/span>/);
+  assert.deepEqual(menuItems(r, 'rank').map((i) => i.label), ['Copy all', 'Print'], 'comments only: no order choice in the menu');
 });
 
 // Why: "Make the cutting tell a clearer, complete story." is advice to work on, and leaving the check open told the

@@ -13,8 +13,12 @@ const label = (mode) => EDIT_MODES.find((m) => m.id === mode)?.label || 'Clarify
 export const diffHtml = (diff) => (diff || []).map((d) => d.op === 'del' ? `<del><span class="sr-only">removed: </span>${esc(d.text)}</del>` : d.op === 'ins' ? `<ins><span class="sr-only">added: </span>${esc(d.text)}</ins>` : esc(d.text)).join('');
 const action = (id, act, text, cls = '', attrs = '') => `<button class="b ${cls}" type="button" data-vact="${act}" data-id="${esc(id)}" data-key="${act}-${esc(id)}"${attrs}>${text}</button>`;
 
+// The AI entry points (the star, More, the selection toolbar) show only when a key is connected and AI is allowed
+// ('own'; 'hosted' when a plan pays). With no key there is no button at all, not a disabled one (Settings connects one).
+export const cleanupShown = (path) => path === 'own' || path === 'hosted';
+
 export function cleanupButtonHtml(c, path, mode = 'full') {
-  if (!path || path === 'none' || !String(c.comment || '').trim()) return '';
+  if (!cleanupShown(path) || !String(c.comment || '').trim()) return '';
   const title = label(mode) + ' feedback with AI';
   return `<span class="ai-edit-actions" role="group" aria-label="AI feedback edits">${action(c.id, 'clean', aiMark('events', 'edit-' + c.id), 'quiet ai-action ai-edit-star', ` aria-label="${esc(title)}" title="${esc(title)}" aria-haspopup="dialog"`)}${iconButton('chevron-down', 'More AI edits', 'b quiet ai-edit-more', `data-vact="clean-more" data-id="${esc(c.id)}" data-key="clean-more-${esc(c.id)}" aria-haspopup="dialog" title="More AI edits"`)}</span>`;
 }
@@ -133,7 +137,7 @@ export function createCleanup(env, hooks) {
     button(c) { return cleanupButtonHtml(c, path(), defaults().mode); },
     panel() { return st ? cleanupPanelHtml(st) : selection ? selectionToolbarHtml(selection, defaults().mode) : ''; },
     select(value) {
-      if (path() === 'none') return;
+      if (!cleanupShown(path())) return;
       if (!value) { if (selection) { selection = null; draw(); } return; }
       const e = room()?.entries.find((x) => x.id === value.id);
       if (!e || sourceText(e) !== value.base) return;

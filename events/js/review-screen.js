@@ -6,14 +6,16 @@
 // Last, "Save a copy": Save as PDF, the one main step once everything is copied.
 // The builders at the top are pure (Node tests call them); createReviewScreen does the DOM.
 import { escapeHtml as esc, showPrintSheet, removePrintSheet } from '../../core/sheets.js';
-import { icon } from './icons.js';
+import { icon, iconButton } from './icons.js';
+import { openSheet } from '../../core/sheet.js';
+import { createMenu } from '../../core/menu.js';
 import { statusPillHtml } from './status-pill.js';
 import { ranksBlock, ranksProblems, cards, checklist, statusText, markCopied, setComment, setReasonReview, copyAllText, printModel, hasRanksStage, rubricLine } from './ballot.js';
 import { findRoom, roomEvent } from './room.js';
 import { roundLine } from './rooms.js';
 import { limitOf } from './timer.js';
 import { trackFeedbackSelection } from './edit-selection.js';
-import { createCleanup } from './cleanup-view.js';
+import { createCleanup, cleanupShown } from './cleanup-view.js';
 import { createRoomComparison } from './room-comparison-view.js';
 import { rankStageLabel, ranksShown, layerOf, notRankedText, reasonLabel } from './profile-layer.js';
 import { OVER_GRACE_PILL } from './rank.js';
@@ -89,40 +91,83 @@ export function cardHtml(c, editing, ai, next) {
   </li>`;
 }
 
-// Stage 2 and the tools as HTML text. view: { order, editing, ai (optional: (card, editing) -> { button, panel }),
-// event (optional: the room's event file, for the PCC run labels) }.
-export function commentsStageHtml(room, view) {
-  const ranked = ranksShown(room.profile);
-  // No ranks (ranks 'off' or comments only, bug 6): no rank order to sort by, so the cards keep speaking order.
-  const list = cards(room, ranked ? view.order : 'speaking', view.event);
+// The first line of a comment for its compact row (the full text is in the detail sheet).
+export function firstLine(text, max = 90) {
+  const line = String(text || '').split('\n').map((l) => l.trim()).find(Boolean) || '';
+  return line.length > max ? line.slice(0, max - 1).trimEnd() + '…' : line;
+}
+
+// A row's status cue: one word per state. Copied (green: done), Empty (caution: nothing to copy yet), or Not copied.
+export function rowCueHtml(text, copied) {
+  if (!String(text || '').trim()) return statusPillHtml('caution', 'Empty', 'circle');
+  return copied ? statusPillHtml('ok', 'Copied', 'circle-check') : statusPillHtml('', 'Not copied');
+}
+
+// One compact comment row as HTML text: a button that opens the detail sheet (code, rank, first line, status cue), the
+// AI edit buttons only when a key is connected (aiButton; '' otherwise: no button at all), and one Copy button. what:
+// the card id or 'reason'. head: the code (or the reason's title) as HTML text. next: nextCopy (the one solid Copy).
+function rowHtml(what, head, meta, text, copied, label, next, aiButton, none = 'No comment yet.') {
+  const line = firstLine(text);
+  return `<li class="review-row" data-row="${esc(what)}">
+    <button class="review-open" type="button" data-vact="open" data-id="${esc(what)}" data-key="open-${esc(what)}" aria-haspopup="dialog">${head}${meta ? `<span class="rr-meta muted">${esc(meta)}</span>` : ''}<span class="rr-line${line ? '' : ' muted'}">${esc(line || none)}</span>${rowCueHtml(text, copied)}</button>
+    ${aiButton || ''}${String(text || '').trim() ? `<button class="${copyClass(what, copied, next)} small" type="button" data-vact="copy" data-what="${esc(what)}" data-key="copy-${esc(what)}" aria-label="${esc((copied ? 'Copied: ' : 'Copy ') + label)}">${copyLabel(copied, 'Copy')}</button>` : '<span class="rr-none" aria-hidden="true"></span>'}
+  </li>`;
+}
+
+export const cardRowHtml = (c, next, aiButton) => rowHtml(c.id, `<span class="code">${esc(c.code)}</span>`, [c.ranked === false ? '' : c.rank ? 'Rank ' + c.rank : 'No rank', c.rating ? 'Rating ' + c.rating : ''].filter(Boolean).join(' · '), c.comment, c.copied, 'comment for ' + c.code, next, aiButton);
+
+// Is the reason for rank part of this ballot? Comments only: no, unless one was written before the rules changed (it
+// still copies).
+export const showsReason = (room, editing) => hasRanksStage(room) || Boolean(String(room.reasonForRank || '').trim()) || editing === 'reason';
+
+// The reason for rank as a full card (in the detail sheet): its text or edit box, Edit, and Copy reason.
+export function reasonCardHtml(room, editing, next) {
   const reason = String(room.reasonForRank || '');
-  const reasonEditing = view.editing === 'reason';
-  const reasonTitle = reasonLabel(room.profile); // the same word as the checklist (§4 repair)
-  // Comments only: no reason for rank either, unless one was written before the rules changed (it still copies).
-  const showReason = hasRanksStage(room) || reason.trim() || reasonEditing;
+  const title = reasonLabel(room.profile); // the same word as the checklist (§4 repair)
+  return `<div class="card reason-card"><div class="card-head"><span>${title}</span>
+      <button class="b small quiet" type="button" data-vact="edit" data-id="reason" data-key="edit-reason" aria-expanded="${editing}">${editing ? 'Done' : icon('pencil') + 'Edit'}</button></div>
+      ${editing ? `<label class="sr-only" for="edit-reason-box">${title}</label><textarea id="edit-reason-box" class="card-edit" data-vfield="reason" rows="4">${esc(reason)}</textarea>` : `<div class="card-text">${reason.trim() ? esc(reason) : `<span class="muted">No ${title.toLowerCase()} yet.</span>`}</div>`}
+      ${reason.trim() ? `<button class="${copyClass('reason', room.reasonCopiedAt, next)}" type="button" data-vact="copy" data-what="reason" data-key="copy-reason">${copyLabel(room.reasonCopiedAt, 'Copy reason')}</button>` : ''}</div>`;
+}
+
+// The order the comment rows use: rank order by default; a ballot with no ranks keeps speaking order.
+export const rowOrder = (room, order) => (ranksShown(room.profile) ? (order === 'speaking' ? 'speaking' : 'rank') : 'speaking');
+
+// Stage 2 as HTML text: one compact row per comment, then the reason for rank, and one hint line. A tap on a row
+// opens the full comment in the detail sheet. view: { order, editing, ai (optional: (card) -> { button }, the AI edit
+// buttons, built only with a connected key), event (optional: the room's event file, for the PCC run labels) }. The
+// order choice, Copy all and Print are in the page's "⋯" menu.
+export function commentsStageHtml(room, view) {
+  const list = cards(room, rowOrder(room, view.order), view.event);
+  const reason = String(room.reasonForRank || '');
+  const title = reasonLabel(room.profile);
   const next = nextCopy(room, list);
-  const toggle = ranked ? `<div class="order-toggle seg-track" role="group" aria-label="Card order">
-      <button class="b small${view.order === 'speaking' ? ' on' : ''}" type="button" data-vact="order" data-order="speaking" data-key="order-speaking" aria-pressed="${view.order === 'speaking'}">Speaking order</button>
-      <button class="b small${view.order === 'rank' ? ' on' : ''}" type="button" data-vact="order" data-order="rank" data-key="order-rank" aria-pressed="${view.order === 'rank'}">Rank order</button></div>` : '';
+  const reasonOn = showsReason(room, view.editing);
   return `<section class="review-stage" aria-labelledby="stage2"><h2 id="stage2" tabindex="-1">${hasRanksStage(room) ? '2. ' : ''}Comments</h2>
-    ${toggle}
-    <ol class="cards">${list.map((c) => cardHtml(c, view.editing === c.id, view.ai && view.ai(c, view.editing === c.id), next)).join('')}</ol>
-    ${showReason ? `<div class="card reason-card"><div class="card-head"><span>${reasonTitle}</span>
-      <button class="b small quiet" type="button" data-vact="edit" data-id="reason" data-key="edit-reason" aria-expanded="${reasonEditing}">${reasonEditing ? 'Done' : icon('pencil') + 'Edit'}</button></div>
-      ${reasonEditing ? `<label class="sr-only" for="edit-reason-box">${reasonTitle}</label><textarea id="edit-reason-box" class="card-edit" data-vfield="reason" rows="4">${esc(reason)}</textarea>` : `<div class="card-text">${reason.trim() ? esc(reason) : `<span class="muted">No ${reasonTitle.toLowerCase()} yet.</span>`}</div>`}
-      ${reason.trim() ? `<button class="${copyClass('reason', room.reasonCopiedAt, next)}" type="button" data-vact="copy" data-what="reason" data-key="copy-reason">${copyLabel(room.reasonCopiedAt, 'Copy reason')}</button>` : ''}</div>` : ''}
+    <ol class="review-rows">${list.map((c) => cardRowHtml(c, next, view.ai ? (view.ai(c) || {}).button : '')).join('')}
+    ${reasonOn ? rowHtml('reason', `<span class="rr-reason"><span>${title}</span></span>`, '', reason, Boolean(room.reasonCopiedAt), title.toLowerCase(), next, '', 'No ' + title.toLowerCase() + ' yet.') : ''}</ol>
+    ${reasonOn ? `<p class="muted review-hint">The ${title.toLowerCase()} goes to every student in the room.</p>` : ''}
   </section>`;
 }
 
-// The top of the screen: the status pill and the checklist in words.
-// One toolbar row (design review §2.10): the status, the checklist, then Copy all and Print / PDF. The ranks have
-// their own copy button in the ballot preview card.
+// The top of the screen: the status pill and one line of checks (what is still open, if anything).
+export function checksLine(room) {
+  // "Reason for rank written" not met reads "no reason for rank".
+  const open = checklist(room).filter((c) => !c.ok).map((c) => (/ written$/.test(c.label) ? 'no ' + c.label.replace(/ written$/, '').toLowerCase() : c.label));
+  return open.length ? `${icon('circle')}<span>Still open: ${esc(open.join(' · '))}</span>` : `${icon('circle-check')}<span>All checks met.</span>`;
+}
 export function summaryHtml(room) {
+  const ok = !checklist(room).some((c) => !c.ok);
   return `<div class="review-summary">${room.state === 'done' ? statusPillHtml('ok', statusText(room), 'circle-check', 'id="review-status"') : statusPillHtml('live', statusText(room), '', 'id="review-status"')}
-    <ul class="checklist">${checklist(room).map((c) => done(c.ok, c.label)).join('')}</ul>
-    <div class="review-tools" role="group" aria-label="Copy and print the whole ballot"><button class="b quiet" type="button" data-vact="copyall" data-key="copyall">${icon('copy')}Copy all</button>
-      <button class="b quiet" type="button" data-vact="print" data-key="print">${icon('printer')}Print / PDF</button></div></div>
+    <p class="review-checks${ok ? ' is-ok' : ''}" id="review-checks">${checksLine(room)}</p></div>
     ${hasRanksStage(room) ? '' : '<p class="muted review-note">Comments only. No ranks to submit.</p>'}`;
+}
+
+// The page "⋯" menu items (core/menu.js): Copy all, Print, and the comment order. Pure: run is attached by the screen.
+export function menuItems(room, order) {
+  const items = [{ label: 'Copy all', value: 'copyall', group: 'out' }, { label: 'Print', value: 'print', group: 'out' }];
+  if (ranksShown(room.profile)) items.push(rowOrder(room, order) === 'rank' ? { label: 'Show speaking order', value: 'order-speaking', group: 'order', hint: 'Now: rank order' } : { label: 'Show rank order', value: 'order-rank', group: 'order', hint: 'Now: speaking order' });
+  return items;
 }
 
 // The last step on the screen: save the ballot as a PDF (the core/sheets.js print sheet: the codes and what the judge
@@ -155,24 +200,91 @@ export async function copyText(text) {
 }
 
 // env: { el, ui, data, now, rooms(), saveRoom(room), go(screen, id) }.
+// The page: Back, the title and the "⋯" menu; one line of checks; 1. the ranks with Copy ranks (the main button);
+// 2. one compact row per comment; 3. Save as PDF. A tap on a row opens the full comment in the shared detail sheet
+// (core/sheet.js): the text, the checks, Edit, Copy, and Previous / Next through the rows in the order shown. AI
+// clean-up lives in the sheet, and only with a connected key (cleanup-view.js cleanupShown).
 export function createReviewScreen(env) {
   let roomId = null;
-  let view = { order: 'speaking', editing: null };
-  let stopSelection = null;
+  let view = { order: 'rank', editing: null };
+  let stopSelection = null, stopSheetSelection = null, sheet = null, menu = null;
   const $ = (s) => env.el.querySelector(s);
+  const sheetOpen = () => Boolean(sheet && sheet.isOpen());
+  const inSheet = (s) => (sheetOpen() ? sheet.el.querySelector(s) : null);
   const room = () => findRoom(env.rooms(), roomId);
   const event = (r) => roomEvent(env.data.events, r);
   const save = (r) => { env.saveRoom(r); return r; };
+  // The AI parts look for their panel and buttons in the open sheet, else in the page.
+  const aiEnv = Object.create(env, { el: { get: () => (sheetOpen() ? sheet.el : env.el) } });
   // "Clean up my comments" (E13). Only with env.ai: a page with no AI part has no clean-up at all.
-  const cleanup = env.ai ? createCleanup(env, { roomId: () => roomId, event: (r) => event(r), draw: (k) => drawEditor(k), changed: (k) => { view.editing = null; draw(k); } }) : null;
+  const cleanup = env.ai ? createCleanup(aiEnv, { roomId: () => roomId, event: (r) => event(r), draw: (k) => drawEditor(k), changed: (k) => { view.editing = null; draw(k); } }) : null;
   const comparison = env.ai ? createRoomComparison(env, { roomId: () => roomId, event, draw: (key) => drawComparison(key), beforeRun: () => cleanup?.reset() }) : null;
-  const viewNow = () => Object.assign({}, view, { ai: cleanup ? (c) => ({ button: cleanup.button(c), panel: '' }) : null, event: event(room()) });
+  const order = () => rowOrder(room(), view.order);
+  const viewNow = () => Object.assign({}, view, { order: order(), ai: cleanup ? (c) => ({ button: cleanup.button(c), panel: '' }) : null, event: event(room()) });
+  // An element with that id first (an edit box), else the control with that data-key: in the open sheet, else the page.
+  function focusOn(key) {
+    if (!key) return;
+    const sel = `[data-key="${CSS.escape(key)}"]`;
+    const el = document.getElementById(key) || inSheet(sel) || $(sel);
+    if (el) el.focus();
+  }
+
+  // The items the sheet walks through: the rows in the order shown, then the reason for rank.
+  const sheetItems = (r) => cards(r, order(), event(r)).map((c) => c.id).concat(showsReason(r, view.editing) ? ['reason'] : []);
+  function sheetTitle(id) {
+    const r = room();
+    if (!r) return '';
+    if (id === 'reason') return reasonLabel(r.profile);
+    const c = cards(r, 'speaking', event(r)).find((x) => x.id === id);
+    return c ? 'Comment · ' + c.code : 'Comment';
+  }
+  function renderSheet(el, id) {
+    const r = room();
+    if (!r) return;
+    const list = cards(r, order(), event(r));
+    const next = nextCopy(r, list);
+    if (id === 'reason') el.innerHTML = reasonCardHtml(r, view.editing === 'reason', next);
+    else {
+      const c = list.find((x) => x.id === id);
+      // The AI star stays on the row; in the sheet, a text selection still offers the AI toolbar (with a key).
+      el.innerHTML = c ? `<ol class="cards review-sheet-card">${cardHtml(c, view.editing === id, null, next)}</ol>` : '';
+    }
+    el.insertAdjacentHTML('beforeend', '<div class="review-sheet-ai" id="review-sheet-ai" data-ai-layer></div>');
+    drawEditor();
+  }
+  function openRow(id) {
+    const r = room();
+    if (!r) return;
+    const items = sheetItems(r);
+    if (!items.includes(id)) return;
+    if (view.editing && view.editing !== id) view.editing = null;
+    if (cleanup) cleanup.reset();
+    sheet = openSheet({
+      items, index: items.indexOf(id),
+      title: (it) => sheetTitle(it),
+      render: (el, it) => renderSheet(el, it),
+      onChange: () => { view.editing = null; if (cleanup) cleanup.reset(); drawEditor(); },
+      opener: () => { const cur = sheet && sheet.item(); return $(`[data-key="open-${CSS.escape(cur || id)}"]`); },
+      onClose: () => {
+        if (stopSheetSelection) stopSheetSelection(); stopSheetSelection = null;
+        if (cleanup) cleanup.reset();
+        const was = view.editing; view.editing = null; sheet = null;
+        if (was) draw();
+      },
+      escLayer: env.ui.escLayer, behind: 'header, main', className: 'review-sheet',
+    });
+    sheet.el.addEventListener('click', onClick);
+    sheet.el.addEventListener('input', onInput);
+    sheet.el.addEventListener('keydown', onKey);
+    mountReviewKit(sheet.body, roomId); // performance check and length note on the edit boxes (they live in the sheet)
+    if (cleanup && cleanupShown(cleanup.path())) stopSheetSelection = trackFeedbackSelection(sheet.el, (value) => cleanup.select(value));
+  }
 
   function drawEditor(focusKey) {
-    const layer = $('#review-ai-layer');
+    const layer = inSheet('#review-sheet-ai') || $('#review-ai-layer');
     if (!layer) return;
     layer.innerHTML = cleanup ? cleanup.panel() : '';
-    if (focusKey) { const el = document.getElementById(focusKey) || $(`[data-key="${CSS.escape(focusKey)}"]`); if (el) el.focus(); }
+    focusOn(focusKey);
     if (cleanup) cleanup.position();
   }
 
@@ -181,10 +293,7 @@ export function createReviewScreen(env) {
     if (action) action.innerHTML = comparison ? comparison.button() : '';
     if (panel) panel.innerHTML = comparison ? comparison.panel() : '';
     drawEditor();
-    if (focusKey) {
-      const el = document.getElementById(focusKey) || $(`[data-key="${CSS.escape(focusKey)}"]`);
-      if (el) el.focus();
-    }
+    focusOn(focusKey);
   }
 
   function draw(focusKey) {
@@ -193,10 +302,10 @@ export function createReviewScreen(env) {
     $('#review-top').innerHTML = summaryHtml(r);
     $('#review-ranks').innerHTML = ranksStageHtml(r);
     $('#review-comments').innerHTML = commentsStageHtml(r, viewNow());
-    $('#review-save').innerHTML = saveStageHtml(r, nextCopy(r, cards(r, view.order, event(r))));
+    $('#review-save').innerHTML = saveStageHtml(r, nextCopy(r, cards(r, order(), event(r))));
     if (comparison) { comparison.invalidate(); drawComparison(); }
-    // An element with that id first (the edit box), else the control with that data-key.
-    if (focusKey) { const el = document.getElementById(focusKey) || $(`[data-key="${CSS.escape(focusKey)}"]`); if (el) el.focus(); }
+    if (sheetOpen()) { const items = sheetItems(r); if (items.includes(sheet.item())) sheet.setItems(items); else sheet.refresh(); }
+    focusOn(focusKey);
     drawEditor();
   }
 
@@ -216,6 +325,22 @@ export function createReviewScreen(env) {
     env.ui.announce(what === 'ranks' ? 'Ranks copied.' : 'Copied.');
   }
 
+  async function copyAll() {
+    const r = room();
+    if (await copyText(copyAllText(r, event(r)))) env.ui.toast('All copied.', { key: 'copy' });
+    else env.ui.toast('This browser blocked copying. Select the text and press Ctrl+C (⌘C on Mac).', { kind: 'error', key: 'copy' });
+  }
+  function print() {
+    const r = room();
+    showPrintSheet(printModel(r, event(r), limitOf(event(r))));
+    window.print();
+  }
+  function menuChose(value) {
+    if (value === 'copyall') return copyAll();
+    if (value === 'print') return print();
+    if (value === 'order-rank' || value === 'order-speaking') { view.order = value.slice(6); draw(); env.ui.announce(view.order === 'rank' ? 'Rank order.' : 'Speaking order.'); }
+  }
+
   async function onClick(ev) {
     const b = ev.target.closest('[data-vact]');
     if (!b) { if (cleanup) cleanup.outside(ev); return; }
@@ -223,30 +348,22 @@ export function createReviewScreen(env) {
     if (act.startsWith('room-')) return comparison && comparison.click(act, b);
     if (act.startsWith('clean')) { comparison?.close(false); return cleanup && cleanup.click(act, b); }
     if (cleanup) cleanup.outside(ev);
+    if (act === 'open') return openRow(b.dataset.id);
     if (act === 'copy') return copy(b.dataset.what);
-    if (act === 'order') { view.order = b.dataset.order; return draw('order-' + view.order); }
     if (act === 'edit') {
       const id = b.dataset.id;
       view.editing = view.editing === id ? null : id;
       if (cleanup && view.editing) cleanup.closeFor(id);
+      if (sheetOpen()) sheet.refresh();
       // Open: the focus goes into the edit box. Done: back to the Edit button (data-key edit-<id>).
-      draw(view.editing === 'reason' ? 'edit-reason-box' : 'edit-' + id);
+      focusOn(view.editing === 'reason' ? 'edit-reason-box' : 'edit-' + id);
       return;
     }
-    if (act === 'copyall') {
-      const r = room();
-      if (await copyText(copyAllText(r, event(r)))) env.ui.toast('All copied.', { key: 'copy' });
-      else env.ui.toast('This browser blocked copying. Select the text and press Ctrl+C (⌘C on Mac).', { kind: 'error', key: 'copy' });
-      return;
-    }
-    if (act === 'print') {
-      const r = room();
-      showPrintSheet(printModel(r, event(r), limitOf(event(r))));
-      window.print();
-    }
+    if (act === 'print') return print();
   }
 
-  // Editing a comment or the reason: saved on every keystroke; a changed text must be copied again (ballot.js).
+  // Editing a comment or the reason (in the sheet): saved on every keystroke; a changed text must be copied again
+  // (ballot.js). The sheet's check list and Copy button and the page's row change in place; the edit box keeps focus.
   function onInput(ev) {
     if (cleanup && cleanup.input(ev)) return;
     const f = ev.target.dataset.vfield;
@@ -255,24 +372,23 @@ export function createReviewScreen(env) {
     if (cleanup && f === 'comment') cleanup.closeFor(ev.target.dataset.id);
     save(f === 'reason' ? setReasonReview(r, ev.target.value, env.now()) : setComment(r, ev.target.dataset.id, ev.target.value, env.now()));
     comparison?.invalidate();
-    $('#review-top').innerHTML = summaryHtml(room());
-    // The card's check list and Copy button change in place (the copy mark is gone now); the edit box keeps focus.
+    const now = room();
+    const list = cards(now, order(), event(now));
+    $('#review-top').innerHTML = summaryHtml(now);
+    $('#review-comments').innerHTML = commentsStageHtml(now, viewNow());
+    $('#review-save').innerHTML = saveStageHtml(now, nextCopy(now, list));
     const id = f === 'reason' ? 'reason' : ev.target.dataset.id;
-    const old = f === 'reason' ? env.el.querySelector('.reason-card') : env.el.querySelector(`[data-card="${CSS.escape(id)}"]`);
+    const old = f === 'reason' ? ev.target.closest('.reason-card') : ev.target.closest('[data-card]');
     if (!old) return;
     const fresh = document.createElement('template');
     // No ai part for a card in edit mode: clean-up is closed while the judge edits (cleanup-view.js view()).
-    const list = cards(room(), view.order, event(room()));
-    const next = nextCopy(room(), list);
-    fresh.innerHTML = f === 'reason' ? commentsStageHtml(room(), viewNow()) : cardHtml(list.find((c) => c.id === id), true, null, next);
-    const src = f === 'reason' ? fresh.content.querySelector('.reason-card') : fresh.content.firstElementChild;
+    const next = nextCopy(now, list);
+    fresh.innerHTML = f === 'reason' ? reasonCardHtml(now, true, next) : cardHtml(list.find((c) => c.id === id), true, null, next);
+    const src = fresh.content.firstElementChild;
     for (const sel of ['.critique', '[data-vact="copy"]']) {
       const a = old.querySelector(sel), b = src.querySelector(sel);
       if (a && b) a.replaceWith(b); else if (a) a.remove(); else if (b) old.append(b);
     }
-    // An edit can change which copy step is next: keep one primary on the screen (top 10 #4).
-    for (const btn of env.el.querySelectorAll('[data-vact="copy"]')) if (!btn.classList.contains('quiet')) btn.className = btn.dataset.what === next ? 'b primary' : 'b';
-    $('#review-save').innerHTML = saveStageHtml(room(), next);
   }
 
   const afterPrint = () => removePrintSheet();
@@ -284,13 +400,13 @@ export function createReviewScreen(env) {
     show(id) {
       const r = findRoom(env.rooms(), id);
       if (!r) { env.ui.toast('That room is not on this device.', { key: 'noroom' }); env.go('rooms'); return; }
-      roomId = id; view = { order: 'speaking', editing: null };
+      roomId = id; view = { order: 'rank', editing: null };
       if (cleanup) cleanup.reset();
       if (comparison) comparison.reset();
       const ev = event(r);
       const back = hasRanksStage(r) ? `<a class="b quiet back" href="#/rank/${encodeURIComponent(id)}">${icon('chevron-left')}${rankStageLabel(r.profile)}</a>` : `<a class="b quiet back" href="#/room/${encodeURIComponent(id)}">${icon('chevron-left')}Room</a>`;
       env.el.innerHTML = `<div class="screen-head">${back}
-          <h1 id="screen-title" tabindex="-1">Review · ${esc([ev ? ev.short : 'Custom', roundLine(r, false)].filter(Boolean).join(' · '))}</h1><span id="review-compare-action"></span></div>
+          <h1 id="screen-title" tabindex="-1">Review · ${esc([ev ? ev.short : 'Custom', roundLine(r, false)].filter(Boolean).join(' · '))}</h1><span id="review-compare-action"></span>${iconButton('ellipsis', 'More review actions', 'b quiet review-more', 'id="review-more" data-key="review-more"')}</div>
         <div id="review-room-comparison"></div><div id="review-top"></div><div id="review-ranks"></div><div id="review-comments"></div><div id="review-save"></div><div id="review-ai-layer" data-ai-layer></div>`;
       env.el.addEventListener('click', onClick);
       env.el.addEventListener('input', onInput);
@@ -299,12 +415,16 @@ export function createReviewScreen(env) {
       window.addEventListener('resize', onPosition);
       window.addEventListener('scroll', onPosition, true);
       window.addEventListener('afterprint', afterPrint);
-      mountReviewKit($('#review-comments'), id); // performance check and length note on the edit boxes
-      if (cleanup && cleanup.path() !== 'none') stopSelection = trackFeedbackSelection(env.el, (value) => cleanup.select(value));
+      const trigger = $('#review-more');
+      if (trigger && typeof trigger.setAttribute === 'function') menu = createMenu(trigger, { items: () => menuItems(room(), view.order), onSelect: menuChose, escLayer: env.ui.escLayer, align: 'end', label: 'More review actions' });
+      if (cleanup && cleanupShown(cleanup.path())) stopSelection = trackFeedbackSelection(env.el, (value) => cleanup.select(value));
       draw();
       $('#screen-title').focus();
     },
     hide() {
+      if (sheetOpen()) sheet.close(false);
+      sheet = null;
+      if (menu) menu.destroy(); menu = null;
       env.el.removeEventListener('click', onClick);
       env.el.removeEventListener('input', onInput);
       env.el.removeEventListener('keydown', onKey);
@@ -313,6 +433,7 @@ export function createReviewScreen(env) {
       window.removeEventListener('scroll', onPosition, true);
       window.removeEventListener('afterprint', afterPrint);
       if (stopSelection) stopSelection(); stopSelection = null;
+      if (stopSheetSelection) stopSheetSelection(); stopSheetSelection = null;
       removePrintSheet();
       if (cleanup) cleanup.reset();
       if (comparison) comparison.reset();

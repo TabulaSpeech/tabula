@@ -10,7 +10,7 @@ import { setNotes, setPrivateNote, toggleCheck } from './js/comments.js';
 import {
   ranksBlock, ranksProblems, critique, cards, checklist, statusText, markCopied, setComment, setReasonReview, copyAllText, printModel,
 } from './js/ballot.js';
-import { ranksStageHtml, cardHtml, commentsStageHtml, summaryHtml } from './js/review-screen.js';
+import { ranksStageHtml, cardHtml, commentsStageHtml, summaryHtml, reasonCardHtml, menuItems } from './js/review-screen.js';
 import { printSheetHtml } from '../core/sheets.js';
 
 const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
@@ -75,7 +75,10 @@ test('stage 2: one card per speaker, each comment on its own, never the private 
   assert.match(cardHtml(Object.assign({}, a, { copied: true }), false), /<use href="#i-check"\/><\/svg>Copied</);
   assert.doesNotMatch(cardHtml(Object.assign({}, a, { comment: '' }), false), /Copy comment/, 'nothing to copy, no button');
   assert.match(cardHtml(a, true), /<textarea id="edit-[^"]+" class="card-edit"/);
-  assert.match(commentsStageHtml(r, { order: 'speaking', editing: null }), />Copy reason</);
+  // CHANGED 2026-11-30 because the owner approved the Review simplification (compact rows, detail sheet, page "⋯" menu). Old line:
+  //   assert.match(commentsStageHtml(r, { order: 'speaking', editing: null }), />Copy reason</);
+  assert.match(commentsStageHtml(r, { order: 'speaking', editing: null }), /data-what="reason"[^>]*aria-label="Copy reason for rank"/);
+  assert.match(reasonCardHtml(r, false), />Copy reason</, 'the detail sheet keeps the full Copy reason');
   assert.doesNotMatch(copyAllText(r, EXP), /blue jacket|Flag:/, 'Copy all carries no private note either');
 });
 
@@ -122,8 +125,11 @@ test('the critique checklist ticks from the text, and the top checklist counts i
   assert.match(html, />Copy comment</, 'unticked checks never hide the copy button');
   const r = updateEntry(base, idOf(base, 'C33'), (e) => setNotes(e, ''), 1);
   assert.deepEqual(checklist(r).map((c) => [c.label, c.ok]), [['4 of 4 ranked', true], ['3 of 4 comments', false], ['Reason for rank written', true]]);
-  assert.match(summaryHtml(r), />Copy all</);
-  assert.match(summaryHtml(r), />Print \/ PDF</);
+  // CHANGED 2026-11-30 because the owner approved the Review simplification (compact rows, detail sheet, page "⋯" menu). Old lines (Copy all and Print are in the "⋯" menu; the top shows what is still open):
+  //   assert.match(summaryHtml(r), />Copy all</);
+  //   assert.match(summaryHtml(r), />Print \/ PDF</);
+  assert.match(summaryHtml(r), /Still open: 3 of 4 comments</);
+  assert.deepEqual(menuItems(r, 'rank').map((i) => i.label).slice(0, 2), ['Copy all', 'Print']);
 });
 
 // Why: the print sheet is the paper ballot when the Wi-Fi is down; it must hold

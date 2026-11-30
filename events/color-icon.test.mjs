@@ -17,7 +17,7 @@ import { makeDay, makeCard, mydayModel } from './js/cards.js';
 import { mydayHtml, roundPill } from './js/myday-screen.js';
 import { historyRows, historyColumns } from './js/history.js';
 import { historyTableHtml } from './js/history-screen.js';
-import { ranksStageHtml, commentsStageHtml, nextCopy } from './js/review-screen.js';
+import { ranksStageHtml, commentsStageHtml, nextCopy, menuItems } from './js/review-screen.js';
 import { rosterRowHtml, statusPill } from './js/room-screen.js';
 import { problemsHtml } from './js/rank-screen.js';
 import { problemTarget, rateRowPill, ballotProgress, ballotFootHtml } from './js/ballot-status.js';
@@ -220,14 +220,20 @@ test('Review: only the next copy step is solid, and copied steps go quiet with "
   assert.equal(step(r), idOf(r, 'A12'));
   assert.equal(primaries(view(r)), 1);
   assert.match(view(r), /id="ranks-state"><svg[^>]*><use href="#i-circle-check"\/><\/svg>Copied<\/span>/);
-  assert.match(view(r), new RegExp('class="b primary" type="button" data-vact="copy" data-what="' + idOf(r, 'A12') + '"'));
+  // CHANGED 2026-11-30 because the owner approved the Review simplification (compact rows, detail sheet, page "⋯" menu): the row's Copy button is small and names its speaker. Old line:
+  //   assert.match(view(r), new RegExp('class="b primary" type="button" data-vact="copy" data-what="' + idOf(r, 'A12') + '"'));
+  assert.match(view(r), new RegExp('class="b primary small" type="button" data-vact="copy" data-what="' + idOf(r, 'A12') + '"'));
   r = markCopied(markCopied(r, idOf(r, 'A12'), NOW), idOf(r, 'B07'), NOW);
   assert.equal(step(r), 'reason');
-  assert.match(view(r), /class="b quiet" type="button" data-vact="copy" data-what="[^"]+" data-key="copy-[^"]+"><svg[^>]*><use href="#i-check"\/><\/svg>Copied</);
+  // CHANGED 2026-11-30 because the owner approved the Review simplification (compact rows, detail sheet, page "⋯" menu): the row's Copy button is small and names its speaker. Old line:
+  //   assert.match(view(r), /class="b quiet" type="button" data-vact="copy" data-what="[^"]+" data-key="copy-[^"]+"><svg[^>]*><use href="#i-check"\/><\/svg>Copied</);
+  assert.match(view(r), /class="b quiet small" type="button" data-vact="copy" data-what="[^"]+" data-key="copy-[^"]+" aria-label="Copied: comment for [^"]+"><svg[^>]*><use href="#i-check"\/><\/svg>Copied</);
   r = markCopied(r, 'reason', NOW);
   assert.equal(step(r), '');
   assert.equal(primaries(view(r)), 0, 'all copied: nothing left to press');
-  assert.match(commentsStageHtml(r, { order: 'speaking', editing: null }), /class="order-toggle seg-track"/);
+  // CHANGED 2026-11-30 because the owner approved the Review simplification (compact rows, detail sheet, page "⋯" menu): the order choice is in the page's "⋯" menu. Old line:
+  //   assert.match(commentsStageHtml(r, { order: 'speaking', editing: null }), /class="order-toggle seg-track"/);
+  assert.match(menuItems(r, 'speaking').map((i) => i.label).join('|'), /Show rank order/);
 });
 
 // Why: on Review OO the blocker sat under the table as a plain card with an outlined button, so judges tried to copy
