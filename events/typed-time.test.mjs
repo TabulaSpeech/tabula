@@ -232,8 +232,13 @@ test('typedTimeParts: clock parts step aside in a recorded round only', () => {
   assert.equal(parts.length, 5);
   assert.equal(parts[0], other);
   assert.equal(parts[3], other);
-  assert.equal(typeof parts[4].footHtml, 'function', 'the delivery fold is the last part under the room');
-  assert.equal(parts[2].footHtml, undefined);
+  // The delivery setting moved from a fold under the room to a "Room options" menu item (fewer controls on the room's first view), so
+  // the last part now gives menuItems where it gave footHtml. Old: typeof parts[4].footHtml === 'function'.
+  assert.equal(typeof parts[4].menuItems, 'function', 'the delivery setting is the last part, as a menu item');
+  assert.equal(parts[4].footHtml, undefined, 'no fold under the room any more');
+  assert.equal(parts[2].menuItems, undefined);
+  assert.deepEqual(parts[4].menuItems(roomOf(OO, ['A1'])).map((i) => i.label), ['Timing: Live timer']);
+  assert.deepEqual(parts[4].menuItems(Object.assign(roomOf(OO, ['A1']), { delivery: 'recorded' })).map((i) => i.label), ['Timing: Type the time']);
   const typed = parts[2];
   const live = roomOf(OO, ['A1']);
   const rec = Object.assign({}, live, { delivery: 'recorded' });

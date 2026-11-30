@@ -2,9 +2,10 @@
 //   1. The first-room walk: 3 short steps (timer, comments, rank and copy), shown the first time this device opens a
 //      room. Skippable, never a modal. The "seen" flag lives in tabulaEvents.help.v1, so it goes into the backup, a
 //      restore brings it back, and Clear this device removes it. Settings has "Show the first-room tips again".
-//   2. "What to listen for": a fold in the room. The bullets are in listen-for.js; the event's line, time limit,
-//      grace and material come from the type page's Guide (events/js/guide.js), one source for both screens.
-//      It is open in the device's first round and closed after that (on a phone it starts closed).
+//   2. "What to listen for": an item in the room's "Room options" menu that opens the words in the shared sheet (it
+//      was a fold above the room). The bullets are in listen-for.js; the event's line,
+//      time limit, grace and material come from the type page's Guide (events/js/guide.js), one source for both
+//      screens. The walk's last step points to the menu. (listenOpen and listenHtml keep the older fold form.)
 //   3. "How to rank": a fold on the Rank screen. The time rule is read from the round's rules profile, never typed.
 // help-view.js draws these and hooks them in; the builders here return data or HTML text (Node tests call them).
 import { escapeHtml as esc } from '../../../core/sheets.js';
@@ -56,6 +57,7 @@ export function walkHtml(i, profile) {
     <p class="help-walk-count muted">First time here? Step ${at + 1} of ${n}</p>
     <h2 class="help-walk-title" id="help-walk-h" tabindex="-1">${esc(s.title)}</h2>
     <p class="help-walk-text">${esc(s.text)}</p>
+    ${last ? '<p class="help-walk-more muted">More help is in Room options (⋯ at the top).</p>' : ''}
     <div class="help-walk-acts">
       ${last ? '' : '<button class="b small quiet" type="button" data-hact="skip">Skip tips</button>'}
       ${at > 0 ? '<button class="b small" type="button" data-hact="back">Back</button>' : ''}
@@ -91,11 +93,14 @@ export function listenOpen(rooms, roomId, narrow) {
   return !narrow && !(rooms || []).some((r) => r && r.id !== roomId && PAST_JUDGING.has(r.state));
 }
 
+// The card's words as HTML text: the room's "Room options" menu opens them in the shared sheet (help-view.js).
+export const listenBodyHtml = (model) => `<div class="help-body">${model.intro ? `<p>${esc(model.intro)}</p>` : ''}${model.facts ? `<p class="muted">${esc(model.facts)}</p>` : ''}
+      <ul>${model.bullets.map((b) => `<li>${esc(b)}</li>`).join('')}</ul></div>`;
+
 export function listenHtml(model, open) {
   return `<details class="fold help-listen" id="help-listen"${open ? ' open' : ''}>
     ${foldSummaryHtml('What to listen for')}
-    <div class="help-body">${model.intro ? `<p>${esc(model.intro)}</p>` : ''}${model.facts ? `<p class="muted">${esc(model.facts)}</p>` : ''}
-      <ul>${model.bullets.map((b) => `<li>${esc(b)}</li>`).join('')}</ul></div></details>`;
+    ${listenBodyHtml(model)}</details>`;
 }
 
 // ---------- 3. how to rank ----------
@@ -134,4 +139,4 @@ export function tipsPartHtml() {
     <p class="field-help">The next room you open shows the ${WALK_STEPS.length} short steps.</p></section>`;
 }
 
-(globalThis.TabulaEvents = globalThis.TabulaEvents || {}).help = Object.freeze({ HELP_KEY, readHelp, walkDue, markWalkSeen, resetWalk, WALK_STEPS, walkHtml, listenBullets, listenModel, listenOpen, listenHtml, rankHelpLines, rankHelpHtml, tipsPartHtml, TIPS_AGAIN });
+(globalThis.TabulaEvents = globalThis.TabulaEvents || {}).help = Object.freeze({ HELP_KEY, readHelp, walkDue, markWalkSeen, resetWalk, WALK_STEPS, walkHtml, listenBullets, listenModel, listenOpen, listenBodyHtml, listenHtml, rankHelpLines, rankHelpHtml, tipsPartHtml, TIPS_AGAIN });
