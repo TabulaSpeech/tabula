@@ -455,6 +455,8 @@ a.pk-pick { text-decoration: none; } /* the Congress row is a link (step S6) */
 @media (max-width: 560px) {
   .pick-row { display: grid; width: 100%; grid-auto-columns: minmax(0, 1fr); }
   .pick { min-height: 44px; }
+  /* Touch targets: ten buttons do not fit one 44 px row on a 360 px phone, so from 7 values up they wrap in rows of 5. */
+  .pick-row:has(> .pick:nth-child(7)) { grid-auto-flow: row; grid-template-columns: repeat(5, minmax(0, 1fr)); }
   .rubric .rub-row { grid-template-columns: 1fr; }
   .rubric .rub-row .rate-err { grid-column: 1; }
   .rate-row:has(.rubric) { grid-template-columns: 1fr; }
@@ -834,3 +836,32 @@ a.brand { flex: none; min-width: 44px; min-height: 44px; }
 /* Work state is a small mark and text. Event categories and time-limit warnings retain their own styles. */
 .row-pick > .pill, .stage-head > .pill, .md-pills > .pill:first-child, .md-card-top > .pill:last-child { border: 0; border-radius: 0; background: transparent; padding: 0; }
 .row-pick > .pill.ok, .stage-head > .pill.ok, .md-pills > .pill.ok:first-child, .md-card-top > .pill.ok:last-child { color: var(--ok); }
+
+/* ---------- Touch targets (docs/events/A11Y.md "Touch targets") ----------
+   Phones: every primary control is at least 44 x 44 CSS px. Small marks (the event pill) keep their look and get a
+   44 px hit area from ::after; everything else grows. events/touch-targets.test.mjs pins these rules. */
+a.md-ev { position: relative; }
+a.md-ev::after { content: ""; position: absolute; left: 50%; top: 50%; width: max(100%, 44px); height: max(100%, 44px); transform: translate(-50%, -50%); }
+@media (max-width: 820px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]), select, .field input, .field select, .ask-field input, .chk-code, #pal-input, .mode-menu select { min-height: 44px; }
+  .pal-row { min-height: 44px; }
+  .md-more, .row-more, .hist-more-btn, .ask-x { min-width: 44px; min-height: 44px; }
+  .board-moves .b.move { min-width: 44px; min-height: 44px; }
+  .board-comment, .prob-jump { min-height: 44px; }
+  .pick-row .pick { min-width: 44px; }
+  .cf-radios .radio, .hist-export .tick { min-height: 44px; min-width: 44px; }
+  .hist-table td a, .ty-rounds a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
+  .toast-act, .toast button.b.quiet { min-height: 44px; min-width: 44px; }
+}
+/* Word-scale buttons keep their 32 px look (a taller row slid under the sticky Review bar at 360 x 740) and get a
+   44 px hit area; 12 px between wrapped lines keeps the hit areas apart. */
+@media (max-width: 820px), (pointer: coarse) {
+  .rate-word { position: relative; min-width: 44px; }
+  .rate-word::after { content: ""; position: absolute; left: 50%; top: 50%; width: max(100%, 44px); height: max(100%, 44px); transform: translate(-50%, -50%); }
+  .rate:has(> .rate-word) { row-gap: var(--s3); }
+}
+/* A touch screen at laptop size (a tablet, a touch laptop) gets the same button height as a phone. */
+@media (pointer: coarse) {
+  a.b, button.b, .iconbtn, .pick, .chk-code { min-height: 44px; }
+  .iconbtn { min-width: 44px; }
+}
