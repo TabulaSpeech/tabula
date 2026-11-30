@@ -52,6 +52,9 @@ test('click opens the menu next to the trigger, with focus on the first item and
   // Danger: the last item, after a separator, with its own class.
   const kids = await menu.evaluate((m) => [...m.children].map((c) => c.getAttribute('role') + (c.classList.contains('is-danger') ? ':danger' : '')));
   assert.deepEqual(kids, ['menuitem', 'menuitem', 'separator', 'menuitem', 'menuitem', 'separator', 'menuitem:danger']);
+  // Body colour, the same as the other items: the error colour is kept for over time and errors.
+  const colours = await menuItems(page).evaluateAll((n) => n.map((b) => getComputedStyle(b).color));
+  assert.equal(colours.at(-1), colours[0], 'the danger item has the body colour');
   // Next to the trigger: just below it, lined up with its left edge.
   const t = await one.boundingBox(), m = await menu.boundingBox();
   assert.ok(Math.abs(m.x - t.x) < 1 && m.y >= t.y + t.height && m.y - (t.y + t.height) < 8, JSON.stringify({ t, m }));
