@@ -96,7 +96,7 @@ function fakeBrowser({ waiting }) {
   return { reg, deps: { win, doc, nav, Channel: null }, main, fire: (name) => (listeners[name] || []).forEach((fn) => fn()) };
 }
 
-// Why: Settings reads this to show the waiting line; if it lagged the gate, the line would show at the wrong times.
+// Why: Settings reads this when it draws; if it lagged the worker (a stale flag), the line would show at the wrong times.
 test('updateWaiting follows the update gate, offline too, and the notice text is unchanged', async () => {
   const quiet = () => ({ roundOpen: false, timerRunning: false });
   const none = fakeBrowser({ waiting: false });
@@ -116,9 +116,9 @@ test('updateWaiting follows the update gate, offline too, and the notice text is
   assert.equal(one.main.kids[0].kids[0].textContent, NOTICE_TEXT);
   // The waiting release took over and this tab reloaded into it: nothing waits.
   one.reg.waiting = null;
-  one.deps.nav.serviceWorker.controller = {};
-  one.fire('winfocus');
-  assert.equal(updateWaiting(), false);
+  assert.equal(updateWaiting(), false, 'read live: no event needed before Settings draws');
+  one.reg.waiting = { postMessage() {} };
+  assert.equal(updateWaiting(), true);
 });
 
 // Why: without the stamp every built page shows only the cache hash; a version.json fetch would again name the newest deployed release.
