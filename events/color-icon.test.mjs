@@ -607,7 +607,9 @@ test('folds: every content disclosure has a plus/minus cue; a right chevron neve
 test('folds: "Elim or panel?" shows its value, "Lines left out" a caution count, Settings Keyboard is closed and off on touch', () => {
   assert.equal(levelSummary('prelim', '1'), 'Prelim · Only me');
   assert.equal(levelSummary('elim', '3'), 'Elim · Panel of 3');
-  assert.match(setupHtml(DATA), /<details class="setup-more fold" id="setup-more"><summary class="fold-row"><span class="fold-label">Elim or panel\?<\/span><span class="fold-value muted" id="setup-more-value">Prelim · Only me<\/span>/);
+  // CHANGED 2026-11-30 because the setup fold now holds Rules and Flight too: it is "Round details", and its value names the rules first. Old line:
+  //   assert.match(setupHtml(DATA), /<details class="setup-more fold" id="setup-more"><summary class="fold-row"><span class="fold-label">Elim or panel\?<\/span><span class="fold-value muted" id="setup-more-value">Prelim · Only me<\/span>/);
+  assert.match(setupHtml(DATA), /<details class="setup-more fold" id="setup-more"><summary class="fold-row"><span class="fold-label">Round details<\/span><span class="fold-value muted" id="setup-more-value">NSDA district rules · Prelim · Only me<\/span>/);
   const parsed = parseRoom('Round 1 Room 214\nA12 Ava\nB07 Ben', { max: 8 });
   assert.match(previewHtml(parsed), /<details class="skipped fold"><summary class="fold-row"><span class="fold-label">Lines left out<\/span><span class="pill caution">1 left out<\/span>/);
   // Settings pages: Keyboard is one row on Timer and signals whose button opens the shortcuts sheet (closed until asked).

@@ -150,7 +150,7 @@ async function walk(browser, engine, profile, theme, server, log, trace) {
     await check(screen, 'the room opens', async () => /^#\/round\//.test(await hash()));
     await shot(screen);
   }
-  await go('#/new/hi'); await page.selectOption('#setup-profile', 'rate-only'); await page.fill('#setup-paste', SIX);
+  await go('#/new/hi'); await page.evaluate(() => { document.querySelector('#setup-more').open = true; }); await page.selectOption('#setup-profile', 'rate-only'); await page.fill('#setup-paste', SIX);
   await click('#setup-start'); await sleep(500);
   await go(`#/round/${(await hash()).split('/')[2]}/rank`);
   await check('Rate', 'the rate-only room opens the Rate screen', async () => /Rate/.test(await page.textContent('#screen')));
