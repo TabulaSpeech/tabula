@@ -114,10 +114,10 @@ test('icons: every svg.i is aria-hidden, from icon() and in the page shell', () 
   assert.match(spriteHtml(), /^<svg id="icon-sprite"[^>]* aria-hidden="true"/);
 });
 
-// Why (test 2): an icon with no word is a guess for most judges; the review allows only six well-known ones (back,
-// more, close, drag, rank up, rank down), and each must have a spoken name or a screen reader says "button".
-test('icons: an icon-only button has an aria-label and uses one of the six allowed icons', () => {
-  assert.deepEqual([...ICON_ONLY].sort(), ['chevron-down', 'chevron-left', 'chevron-up', 'ellipsis', 'grip-vertical', 'x']);
+// Why (test 2): an icon with no word is a guess for most judges; the review allows only seven well-known ones (back,
+// more, close, drag, rank up, rank down, help), and each must have a spoken name or a screen reader says "button".
+test('icons: an icon-only button has an aria-label and uses one of the seven allowed icons', () => {
+  assert.deepEqual([...ICON_ONLY].sort(), ['chevron-down', 'chevron-left', 'chevron-up', 'circle-help', 'ellipsis', 'grip-vertical', 'x']);
   for (const name of ICON_ONLY) {
     const html = iconButton(name, 'More for HI Round 1', 'iconbtn', 'data-act="menu"');
     assert.match(html, /^<button class="iconbtn" type="button" data-act="menu" aria-label="More for HI Round 1"><svg class="i i-20"/);
@@ -660,7 +660,7 @@ test('folds: rule checks are closed on a phone until a flag is set, and open on 
 // Why: 8 outlined "I submitted in Tabroom" buttons competed with Continue on rows where the ballot was not finished; a
 // judge could mark a round submitted by mistake. Owner D5 A (reverses change 2 in §2.1 of the last review): the button
 // stays on the Up next card and on rows whose ranks are in, and waits in ⋯ on rows still judging.
-test('D5-A: on rows still judging the submit button moves into ⋯; Up next and ranks-in rows keep it', () => {
+test('D5-A: on rows still judging the submit button moves into ⋯; Up next and ranks-in rows keep it', async () => {
   const DAY = makeDay({ date: dayOf(NOW), now: NOW - 3600000, makeId: () => 'd1' });
   const make = (ev, over) => {
     const r = Object.assign(room(ev, 'nsda-district'), over || {});
@@ -686,12 +686,16 @@ test('D5-A: on rows still judging the submit button moves into ⋯; Up next and 
   //   for (const x of ranksIn) assert.match(x[2], /data-act="submit">I submitted in Tabroom/, x[1] + ': on the row');
   for (const x of ranksIn) assert.match(x[2], /data-act="submit">Mark submitted/, x[1] + ': on the row');
   // Opened, a judging row's menu lists it first, with Cancel last.
-  const key = judging[0][0].match(/data-item="([^"]+)"/)[1];
-  const open = mydayHtml(m, DAY, DATA.events, NOW, [], key);
-  const row = open.slice(open.indexOf('data-item="' + key + '"'));
-  // CHANGED 2026-11-24 because the owner approved COPY-TRIM-AUDIT.md §1 (E45, DESIGN.md rule 9). Old line:
-  //   assert.match(row.slice(0, row.indexOf('</li>')), /<div class="md-menu"[^>]*>\s*<button class="b small" type="button" data-act="submit">I submitted in Tabroom<\/button>\s*<button[^>]*data-act="room">Change room<\/button>\s*<button class="b small quiet danger-text md-cancel" type="button" data-act="cancel">Cancel round<\/button><\/div>/);
-  assert.match(row.slice(0, row.indexOf('</li>')), /<div class="md-menu"[^>]*>\s*<button class="b small" type="button" data-act="submit">Mark submitted<\/button>\s*<button[^>]*data-act="room">Change room<\/button>\s*<button class="b small quiet danger-text md-cancel" type="button" data-act="cancel">Cancel round<\/button><\/div>/);
+  // CHANGED 2026-11-30: the "⋯" menu is core/menu.js (made on open, not in the HTML); its items are rowMenuItems. Old lines:
+  //   const key = judging[0][0].match(/data-item="([^"]+)"/)[1];
+  //   const open = mydayHtml(m, DAY, DATA.events, NOW, [], key);
+  //   const row = open.slice(open.indexOf('data-item="' + key + '"'));
+  //   assert.match(row.slice(0, row.indexOf('</li>')), /<div class="md-menu"[^>]*>\s*<button class="b small" type="button" data-act="submit">Mark submitted<\/button>\s*<button[^>]*data-act="room">Change room<\/button>\s*<button class="b small quiet danger-text md-cancel" type="button" data-act="cancel">Cancel round<\/button><\/div>/);
+  const { rowMenuItems, itemView } = await import('./js/myday-screen.js');
+  const view = (c) => itemView(m.items.find((it) => it.card.id === c.id), DATA.events);
+  const judgingRow = [ca, cb].find((c) => html.includes('data-item="c:' + c.id + '"') && !next.includes('data-item="c:' + c.id + '"'));
+  assert.deepEqual(rowMenuItems(view(judgingRow), true).map((i) => [i.label, Boolean(i.danger)]), [['Mark submitted', false], ['Change room', false], ['Cancel round', true]]);
+  assert.ok(!rowMenuItems(view(ca.id === judgingRow.id ? cb : ca), false).some((i) => i.value === 'submit'), 'Up next passes false: its own button shows it');
 });
 
 // Why: §5.1 sets 44 px targets on a phone; a 28 px "Edit" or "Show all" next to other controls is a mis-tap that opens

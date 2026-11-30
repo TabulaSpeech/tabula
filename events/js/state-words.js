@@ -39,6 +39,17 @@ export const ROOM_SHORT_WORDS = Object.freeze({
   done: 'Copied',
 });
 
+// The short form of each card word, for a My day row at 340 px. The long word stays in the row's accessible name, so
+// a screen reader always hears the full word; the Up next card shows the long word.
+export const CARD_SHORT_WORDS = Object.freeze({
+  notStarted: NOT_STARTED_WORD,
+  judging: 'Judging',
+  ranksIn: 'Ranks copied',
+  submitted: 'Submitted',
+  done: 'Done',
+  cancelled: 'Cancelled',
+});
+
 // The word for a room's stage; an unknown or missing state reads as not started (the old fallback was setup).
 export const roomWord = (state) => (Object.prototype.hasOwnProperty.call(ROOM_WORDS, state) ? ROOM_WORDS[state] : ROOM_WORDS.setup);
 
@@ -48,4 +59,4 @@ export const saysCommentsOpen = (word) => word === COMMENTS_OPEN_WORD || word ==
 // The action that starts a new round, everywhere (My day, the type page, the palette).
 export const START_ROUND = 'Start a round';
 
-(globalThis.TabulaEvents = globalThis.TabulaEvents || {}).stateWords = Object.freeze({ CARD_WORDS, ROOM_WORDS, ROOM_SHORT_WORDS, RANKS_IN_WORD, NOT_STARTED_WORD, ALL_COPIED_WORD, COMMENTS_OPEN_WORD, roomWord, saysCommentsOpen, START_ROUND });
+(globalThis.TabulaEvents = globalThis.TabulaEvents || {}).stateWords = Object.freeze({ CARD_WORDS, CARD_SHORT_WORDS, ROOM_WORDS, ROOM_SHORT_WORDS, RANKS_IN_WORD, NOT_STARTED_WORD, ALL_COPIED_WORD, COMMENTS_OPEN_WORD, roomWord, saysCommentsOpen, START_ROUND });

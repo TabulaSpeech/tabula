@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { loadEventData } from './js/data.js';
 import { createRoom, ENABLED_EVENTS } from './js/room.js';
 import { dayOf, roomRow, STATE_LABEL } from './js/rooms.js';
-import { CARD_WORDS, ROOM_WORDS, RANKS_IN_WORD, COMMENTS_OPEN_WORD, roomWord, START_ROUND } from './js/state-words.js';
+import { CARD_WORDS, CARD_SHORT_WORDS, ROOM_WORDS, RANKS_IN_WORD, COMMENTS_OPEN_WORD, roomWord, START_ROUND } from './js/state-words.js';
 import { makeDay, makeCard, mydayModel, STATUS_WORDS } from './js/cards.js';
 import { mydayHtml } from './js/myday-screen.js';
 import { historyRows, historyColumns, exportTable } from './js/history.js';
@@ -64,7 +64,18 @@ test('My day shows the card word from state-words.js', () => {
   const cards = [card(), card({ roundId: judging.id }), card({ roundId: copied.id }), card({ status: 'cancelled', cancelledAt: NOW - 10 })];
   const m = mydayModel({ day: DAY, cards, rounds: [judging, copied], now: NOW });
   const html = mydayHtml(m, DAY, DATA.events, NOW, []);
-  for (const id of ['notStarted', 'judging', 'ranksIn', 'cancelled']) assert.ok(html.includes('>' + CARD_WORDS[id] + '<'), id + ' shows ' + CARD_WORDS[id]);
+  // CHANGED 2026-11-30: a row shows the short word (CARD_SHORT_WORDS) and keeps the full word in its accessible name;
+  // the Up next card still shows the full word. Old line:
+  //   for (const id of ['notStarted', 'judging', 'ranksIn', 'cancelled']) assert.ok(html.includes('>' + CARD_WORDS[id] + '<'), id + ' shows ' + CARD_WORDS[id]);
+  const next = html.slice(html.indexOf('class="md-next-card"'), html.indexOf('</section>'));
+  const nextId = m.items.find((it) => next.includes('aria-label="HI Round 1, ' + CARD_WORDS[it.status] + '"')).status;
+  assert.ok(next.includes('>' + CARD_WORDS[nextId] + '<'), 'Up next shows the full word ' + CARD_WORDS[nextId]);
+  const rows = [...html.matchAll(/<li class="md-row"[^>]*aria-label="HI Round 1, ([^"]+)">([\s\S]*?)<\/li>/g)];
+  for (const id of ['notStarted', 'judging', 'ranksIn', 'cancelled'].filter((x) => x !== nextId)) {
+    const row = rows.find((x) => x[1] === CARD_WORDS[id]);
+    assert.ok(row, id + ': the row has ' + CARD_WORDS[id] + ' in its accessible name');
+    assert.ok(row[2].includes('>' + CARD_SHORT_WORDS[id] + '<'), id + ' shows ' + CARD_SHORT_WORDS[id]);
+  }
   assert.match(html, new RegExp('id="md-start"[^>]*>[\\s\\S]*?</svg>' + START_ROUND + '</a>'), 'My day starts a round with the one verb');
   assert.match(read('./sample-guide/journey.js'), /aria-label="Leave sample · Start a real round"/);
   assert.doesNotMatch(read('./sample-guide/journey.js'), /New real round/);

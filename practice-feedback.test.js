@@ -55,3 +55,33 @@ test('round switch discards a pending draft preview and its visible draft',async
   assert.equal(f.controller.getState().draft,undefined);
   assert.equal(f.posts(),0);
 });
+
+// Answers the student list (and the send) with one fixed reply, so each server answer can be checked on screen.
+function refusing(status,data){const f=fixture({fetcher:async(url,init)=>{if(url.endsWith('/me'))return f.response(200,{id:ids.account});if(url.endsWith('/me/profile'))return f.response(200,{programs:[{id:ids.program,name:'School',role:'coach'}]});return f.response(status,data);}});return f;}
+const NOT_AVAILABLE='Team saving is not available yet. Practice is still available.';
+// Why: a school whose team saving is off must see the calm not-available state, not an error.
+test('503 team_data_off shows the not-available state',async()=>{const f=refusing(503,{error:'team_data_off'});await f.controller.open();f.controller.purpose(true);await f.controller.chooseProgram(ids.program);assert.equal(f.controller.getState().message,NOT_AVAILABLE);assert.equal(P.errorText({status:503,data:{error:'team_data_off'}}),NOT_AVAILABLE);});
+// Why: a school without the feature (403 team_data_not_enabled) must see the same not-available state, not "cannot send".
+test('403 team_data_not_enabled shows the not-available state',async()=>{const f=refusing(403,{error:'team_data_not_enabled'});await f.controller.open();f.controller.purpose(true);await f.controller.chooseProgram(ids.program);assert.equal(f.controller.getState().message,NOT_AVAILABLE);assert.equal(P.errorText({status:403,data:{error:'team_data_not_enabled'}}),NOT_AVAILABLE);});
+// Why: a real permission refusal must keep its own message, so a coach is never told "not available yet" when the account is not allowed.
+test('other 403 answers, and the code on other statuses, keep their current state',async()=>{
+  for(const [data,want] of [[{error:'not_allowed'},'Only an authorized coach can send this feedback.'],[{error:'something_else'},'This account cannot send feedback for this program.'],[{},'This account cannot send feedback for this program.'],[null,'This account cannot send feedback for this program.']]){
+    const f=refusing(403,data);await f.controller.open();f.controller.purpose(true);await f.controller.chooseProgram(ids.program);
+    assert.equal(f.controller.getState().message,want,JSON.stringify(data));assert.equal(P.errorText({status:403,data}),want);
+  }
+  assert.equal(P.errorText({status:401,data:{error:'team_data_not_enabled'}}),'Sign in, then reopen focused feedback.','the code only counts on a 403');
+  assert.equal(P.errorText({status:500,data:{error:'team_data_not_enabled'}}),'Could not confirm the send. Keep your draft and try again.','the code only counts on a 403');
+});
+// Why: if the feature is turned off for the school between review and send, the coach must see why, with the draft kept for a retry.
+test('403 team_data_not_enabled on send shows the not-available state',async()=>{
+  let refuse=false;
+  const f=fixture({fetcher:async(url,init)=>{
+    if(url.endsWith('/me'))return f.response(200,{id:ids.account});
+    if(url.endsWith('/me/profile'))return f.response(200,{programs:[{id:ids.program,name:'School',role:'coach'}]});
+    if(url.endsWith('/students'))return f.response(200,{students:[{id:ids.student,name:'Sam',practiceBallots:true}],season:{id:'season_123456'},retention:keep()});
+    return refuse?f.response(403,{error:'team_data_not_enabled'}):f.response(201,{id:'feedback_123456',taskId:'task_123456',studentId:ids.student});
+  }});
+  await f.start();await f.controller.preview();assert.equal(f.controller.getState().stage,'preview');
+  refuse=true;await f.controller.send();
+  assert.equal(f.controller.getState().message,NOT_AVAILABLE);assert.notEqual(f.controller.getState().stage,'sent');
+});

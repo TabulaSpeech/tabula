@@ -17,6 +17,7 @@ import { boardCtx, ratingsOf, withRating } from './board.js';
 import { layerOf, layerProblems } from './profile-layer.js';
 import { rateCellsHtml, rateInputOf, digitValue, rubricGridHtml, scoreClick, scoreInput, scoreKey, isScoreBox } from './score-view.js';
 import { rateKeymap, rateDigit, keyOf } from './keys.js';
+import { singleKeysOn } from './settings.js';
 import { entryOf, findRoom, present, roomEvent } from './room.js';
 import { roundLine } from './rooms.js';
 import { limitOf, clockText } from './timer.js';
@@ -206,7 +207,7 @@ export function createRateScreen(env) {
     const sk = scoreKey(ev, r, env.now()); // the arrows and digits inside a rubric row of number buttons
     if (sk) { ev.preventDefault(); if (sk.room !== r) commit(sk.room, sk.focusKey); return; }
     const t = document.activeElement;
-    const action = rateKeymap.keyAction(keyOf(ev), { scopes: ['rate'], focus: focusKind(t) });
+    const action = rateKeymap.keyAction(keyOf(ev), { scopes: ['rate'], focus: focusKind(t), singleKeysOn: singleKeysOn(env.settings && env.settings()) });
     if (!action) return;
     if (action === 'rateEnter') {
       // Enter goes on from the panel, a rating cell or a rubric number row; on any other control (Close, Previous,

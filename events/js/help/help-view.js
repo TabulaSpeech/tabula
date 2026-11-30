@@ -73,9 +73,13 @@ export function mountTipsPart(env, el) {
   holder.innerHTML = tipsPartHtml();
   const part = holder.firstElementChild;
   if (about) about.parentNode.insertBefore(part, about); else el.appendChild(part);
-  part.querySelector('#help-tips-again').addEventListener('click', () => {
-    resetWalk(env.store);
-    walkShownHere = false;
-    env.ui.toast('The tips show in the next room you open.', { key: 'help-tips' });
-  });
+  part.querySelector('#help-tips-again').addEventListener('click', () => tipsAgain(env));
+}
+
+// "Show tips again" (the Settings line and the header's Help menu, help-menu.js): the next room this device opens
+// shows the first-room walk. env: { ui, store }.
+export function tipsAgain(env) {
+  resetWalk(env.store);
+  walkShownHere = false;
+  env.ui.toast('The tips show in the next room you open.', { key: 'help-tips' });
 }
