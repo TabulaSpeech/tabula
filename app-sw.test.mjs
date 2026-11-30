@@ -111,7 +111,8 @@ test('the deploy runs every *.test file; only the browser test is left to the fu
   // Why: both approved UI and Flow browser suites must remain covered by CI.
   // CHANGED 2026-11-30 because the keyboard workflow adds flow-keys.browser-test.mjs (docs/design/KEYBOARD.md), which CI must run. Old line:
   // assert.deepEqual(rootOnly.sort(), ['demo-journey.browser-test.mjs', 'disclosure.browser-test.mjs', 'family-header.browser-test.mjs', 'flow-source.browser-test.mjs', 'mobile-flow.browser-test.mjs', 'offline-open.browser-test.mjs', 'practice-feedback.browser-test.mjs']);
-  assert.deepEqual(rootOnly.sort(), ['demo-journey.browser-test.mjs', 'disclosure.browser-test.mjs', 'family-header.browser-test.mjs', 'flow-keys.browser-test.mjs', 'flow-source.browser-test.mjs', 'mobile-flow.browser-test.mjs', 'offline-open.browser-test.mjs', 'practice-feedback.browser-test.mjs']);
+  // CHANGED 2026-11-30 again: the shared options menu adds menu.browser-test.mjs, which CI must run.
+  assert.deepEqual(rootOnly.sort(), ['demo-journey.browser-test.mjs', 'disclosure.browser-test.mjs', 'family-header.browser-test.mjs', 'flow-keys.browser-test.mjs', 'flow-source.browser-test.mjs', 'menu.browser-test.mjs', 'mobile-flow.browser-test.mjs', 'offline-open.browser-test.mjs', 'practice-feedback.browser-test.mjs']);
   for (const file of rootOnly) assert.ok(!/\.test\.[cm]?js$/.test(file), 'the deploy pattern does not list browser tests: ' + file);
 });
 
