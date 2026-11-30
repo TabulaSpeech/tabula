@@ -54,6 +54,7 @@ export function mountSession(el, env, sessionId, stage) {
   // (a timer-tick draw), so leave it alone.
   // While the speech sheet is open the focus stays in it: a draw only repaints the page behind.
   function draw(focusKey, keep) {
+    if (gone) return; // an Undo in the toast after the judge left the Log must not draw over the next screen
     const { s, c } = parts();
     if (!s || !c) { unwatch(); el.innerHTML = '<p class="muted">This session is not on this device.</p><a class="b" href="#/chamber">Chambers</a>'; return; }
     if (speechSheet && speechSheet.isOpen()) { focusKey = null; keep = true; }
@@ -84,12 +85,12 @@ export function mountSession(el, env, sessionId, stage) {
   }
 
   // The data-key of the focused control on the page, if any.
-  const here = () => { const a = document.activeElement; return a && a !== document.body && el.contains(a) && a.dataset ? a.dataset.key || null : null; };
+  const here = () => { const a = document.activeElement; return a && a !== document.body && (el.contains(a) || (speechSheet && speechSheet.contains(a))) && a.dataset ? a.dataset.key || null : null; };
   const find = (sel) => (speechSheet && speechSheet.find(sel)) || el.querySelector(sel);
 
   // Open the speech sheet on one speech (or show that speech in the open sheet). focusKey: the control to focus in it.
   function openSpeech(id, focusKey) {
-    if (!speechSheet) return;
+    if (!speechSheet || gone) return;
     if (!speechSheet.isOpen()) openedFrom = here();
     view.selectedId = id; view.picking = false;
     draw(null, true);
@@ -190,7 +191,7 @@ export function mountSession(el, env, sessionId, stage) {
       }
       case 'open': return s.live ? openSpeech(s.live.speechId, 'go') : undefined;
       // Q, the main button or the sticky bar: the focus stays on the same spot ("go" in the sheet, "bar-go" on the bar).
-      case 'questions': save(startQuestions(s, now)); return after(b.dataset.key || here() || 'go');
+      case 'questions': save(startQuestions(s, now)); return after(b.dataset.key || here());
       // After the end, the sheet shows the ended speech with the focus in its comment box: the comment is the next task.
       // (A tap on a cell does not focus the box, so a phone keyboard does not cover the points while browsing.)
       case 'end': {
@@ -220,6 +221,7 @@ export function mountSession(el, env, sessionId, stage) {
         const id = view.selectedId;
         const at = s.speeches.findIndex((x) => x.id === id);
         const was = s.speeches[at];
+        const wasLive = s.live && s.live.speechId === id ? s.live : null;
         const next = removeSpeech(s, id);
         save(next);
         closeKey = next.live ? 'open' : 'next';
@@ -227,7 +229,8 @@ export function mountSession(el, env, sessionId, stage) {
         // Undo puts the speech back in its place and opens it again in the sheet.
         env.ui.toast('Speech removed.', { key: 'cg-undo', action: { label: 'Undo', name: 'Undo: remove speech', run: () => {
           const cur = parts().s;
-          if (cur && was && !cur.speeches.some((x) => x.id === id)) { const speeches = cur.speeches.slice(); speeches.splice(Math.min(at, speeches.length), 0, was); save(Object.assign({}, cur, { speeches })); }
+          // A live speech comes back live, its timer still counting from when it started, unless another is live now.
+          if (cur && was && !cur.speeches.some((x) => x.id === id)) { const speeches = cur.speeches.slice(); speeches.splice(Math.min(at, speeches.length), 0, was); save(Object.assign({}, cur, { speeches }, wasLive && !cur.live ? { live: wasLive } : {})); }
           openSpeech(id, null);
         } } });
         return undefined;

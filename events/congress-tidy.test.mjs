@@ -199,15 +199,16 @@ function rig(chamber, session, now) {
     querySelector: (sel) => (sel === '#screen-title' ? title : null), contains: (x) => x === title || Boolean(x && x.inEl),
     addEventListener(t, f) { this.listeners[t] = f; }, removeEventListener(t) { delete this.listeners[t]; } };
   const sheets = [];
-  const comment = { tagName: 'TEXTAREA', id: 'cg-comment', dataset: { key: 'comment' }, focus() { doc.activeElement = comment; } };
+  const comment = { tagName: 'TEXTAREA', id: 'cg-comment', value: '', dataset: { key: 'comment', cfield: 'comment' }, focus() { doc.activeElement = comment; } };
   const openSheet = (o) => {
     let items = o.items.slice(), at = o.index, open = true;
     const sb = { html: '', set innerHTML(v) { this.html = v; } };
-    const panel = { addEventListener() {}, removeEventListener() {}, contains: (x) => x === panel || x === comment,
+    const panel = { listeners: {}, addEventListener(t, f) { this.listeners[t] = f; }, removeEventListener(t) { delete this.listeners[t]; }, contains: (x) => x === panel || x === comment || Boolean(x && x.inSheet),
       querySelector: (sel) => (sel === '[data-key="comment"]' && sb.html.includes('id="cg-comment"') ? comment : null) };
     const paint = () => o.render(sb, items[at], at);
     paint();
-    const sh = { el: panel, body: sb, item: () => items[at], setItems(l, i) { items = l.slice(); at = i; paint(); }, refresh: paint, close() { if (open) { open = false; o.onClose({ index: at }); } } };
+    const sh = { el: panel, body: sb, item: () => items[at], setItems(l, i) { items = l.slice(); at = i; paint(); }, refresh: paint, close() { if (open) { open = false; o.onClose({ index: at }); } },
+      isOpen: () => open, go(i) { at = i; paint(); o.onChange(at, items[at]); } };
     sheets.push(sh);
     return sh;
   };
@@ -217,13 +218,17 @@ function rig(chamber, session, now) {
   globalThis.CSS = { escape: (x) => x };
   globalThis.setInterval = () => 1;
   globalThis.clearInterval = () => {};
-  const unmount = mountSession(el, { store, now: () => now, ui: { toast() {}, announce() {}, askIsOpen: () => false }, openSheet }, session.id, 'log');
+  const toasts = [];
+  const unmount = mountSession(el, { store, now: () => now, ui: { toast: (msg, o) => toasts.push(Object.assign({ msg }, o)), announce() {}, askIsOpen: () => false }, openSheet }, session.id, 'log');
   const press = (key) => {
     const ev = { key, code: 'Key' + key.toUpperCase(), metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, repeat: false, isComposing: false, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
     for (const f of keyListeners.slice()) f(ev);
     return ev;
   };
-  return { io, el, doc, sheets, comment, press, restore: () => { unmount(); Object.assign(globalThis, saved); } };
+  const sheetTap = (dataset) => sheets.at(-1).el.listeners.click({ target: { closest: () => ({ dataset, disabled: false, inSheet: true }) } });
+  let down = false;
+  const leave = () => { if (!down) { down = true; unmount(); } };
+  return { io, el, doc, sheets, comment, press, toasts, sheetTap, leave, restore: () => { leave(); Object.assign(globalThis, saved); } };
 }
 
 test('E in the speech phase ends the speech; the sheet shows the ended speech with the focus in its comment', () => {
@@ -261,5 +266,62 @@ test('Q acts only in the speech phase, with the focus in the open sheet; N waits
     r.sheets[0].close();
     r.doc.activeElement = r.doc.body;
     assert.match(r.el.html, /data-cact="open"/, 'closed while live: the Open button shows');
+  } finally { r.restore(); }
+});
+
+test('Remove then Undo: the live speech comes back live with its timer, and the sheet opens on it again', () => {
+  const { chamber, session } = chamberOf('nsda-district');
+  const s = startSpeech(session, chamber.legislators[0].id, { now: 0, makeId });
+  const r = rig(chamber, s, 40000);
+  try {
+    r.el.listeners.click({ target: { closest: () => ({ dataset: { cact: 'open' }, disabled: false, inEl: true }) } });
+    r.sheetTap({ cact: 'remove' });
+    assert.equal(r.io.read().sessions[0].speeches.length, 0, 'removed');
+    assert.equal(r.io.read().sessions[0].live, null);
+    assert.equal(r.sheets[0].isOpen(), false, 'the sheet closed');
+    assert.match(r.el.html, /data-cact="next"/);
+    const undo = r.toasts.at(-1);
+    assert.equal(undo.action.label, 'Undo');
+    undo.action.run();
+    const back = r.io.read().sessions[0];
+    assert.equal(back.speeches.length, 1);
+    assert.deepEqual(back.live, s.live, 'the timer goes on from when the speech started');
+    assert.equal(r.sheets.length, 2, 'Undo opens the sheet again');
+    assert.equal(r.sheets[1].item(), s.live.speechId);
+  } finally { r.restore(); }
+});
+
+test('an Undo after leaving the Log draws nothing and opens no sheet', () => {
+  const { chamber, session } = chamberOf('nsda-district');
+  const s = endSpeech(startSpeech(session, chamber.legislators[0].id, { now: 0, makeId }), 1000);
+  const r = rig(chamber, s, 2000);
+  try {
+    r.el.listeners.click({ target: { closest: () => ({ dataset: { cact: 'select', id: s.speeches[0].id }, disabled: false, inEl: true }) } });
+    r.sheetTap({ cact: 'remove' });
+    r.leave();
+    r.el.html = 'another screen';
+    r.toasts.at(-1).action.run();
+    assert.equal(r.el.html, 'another screen', 'the next screen is left alone');
+    assert.equal(r.sheets.length, 1, 'no new sheet');
+    assert.equal(r.io.read().sessions[0].speeches.length, 1, 'the speech is still put back');
+  } finally { r.restore(); }
+});
+
+test('Previous / Next moves the chosen grid cell, and a comment saves to the speech it was typed on', () => {
+  const { chamber, session } = chamberOf('nsda-district');
+  let s = endSpeech(startSpeech(session, chamber.legislators[0].id, { now: 0, makeId }), 1000);
+  s = endSpeech(startSpeech(s, chamber.legislators[1].id, { now: 2000, makeId }), 3000);
+  const [a, b] = s.speeches.map((x) => x.id);
+  const r = rig(chamber, s, 4000);
+  try {
+    r.el.listeners.click({ target: { closest: () => ({ dataset: { cact: 'select', id: b }, disabled: false, inEl: true }) } });
+    assert.match(r.el.html, new RegExp(`class="cg-cell on[^"]*"[^>]*data-id="${b}"`));
+    r.comment.value = 'On the second speech';
+    r.sheets[0].el.listeners.input({ target: r.comment });
+    r.sheets[0].go(0);
+    assert.match(r.el.html, new RegExp(`class="cg-cell on[^"]*"[^>]*data-id="${a}"`), 'the chosen cell follows');
+    const saved = r.io.read().sessions[0].speeches;
+    assert.equal(saved.find((x) => x.id === b).comment, 'On the second speech');
+    assert.equal(saved.find((x) => x.id === a).comment, '');
   } finally { r.restore(); }
 });

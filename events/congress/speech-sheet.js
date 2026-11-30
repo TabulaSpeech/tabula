@@ -179,13 +179,16 @@ export function createSpeechSheet(deps) {
       opener: () => deps.opener(),
       escLayer: env.ui.escLayer, behind: 'header, main', className: 'cg-sheet',
       onChange: (i, sid) => deps.moved(sid),
-      onClose: () => { const el = sheet && sheet.el; drop(); sheet = null; if (el) unbind(el); deps.closed(); },
+      onClose: () => { const el = sheet && sheet.el; drop(); sheet = null; if (el) unbind(el); unfit(); deps.closed(); },
     });
     bind(sheet.el);
+    // A turn of the phone or a resize changes the body width: measure the cells again.
+    if (typeof addEventListener === 'function') addEventListener('resize', fit);
     fit();
     focusIn(focusKey);
   }
 
+  const unfit = () => { if (typeof removeEventListener === 'function') removeEventListener('resize', fit); };
   const kinds = ['click', 'input', 'change', 'focusout'];
   const bind = (el) => { for (const k of kinds) el.addEventListener(k, deps.on[k]); };
   const unbind = (el) => { for (const k of kinds) el.removeEventListener(k, deps.on[k]); };
@@ -207,6 +210,6 @@ export function createSpeechSheet(deps) {
     item: () => (sheet ? sheet.item() : null),
     contains: (n) => Boolean(sheet && n && sheet.el.contains(n)),
     find: (sel) => (sheet ? sheet.el.querySelector(sel) : null),
-    destroy: () => { if (sheet) { const el = sheet.el; sheet.close(false); unbind(el); } drop(); },
+    destroy: () => { if (sheet) { const el = sheet.el; sheet.close(false); unbind(el); } drop(); unfit(); },
   };
 }

@@ -89,6 +89,16 @@ test('Congress: the setup fold, the speech sheet with one menu, the sticky bar, 
     assert.equal(boxes.length, 8);
     assert.equal(new Set(boxes.map((b) => b.top)).size, width === 390 ? 2 : 1, `@${width}: rows of cells`);
     for (const b of boxes) assert.ok(b.w >= 44 && b.h >= 44, `@${width}: a cell is ${b.w}x${b.h}`);
+    if (width === 390) {
+      // A turn or resize measures the cells again: one row in the wide dialog, two again on the phone.
+      const rows = () => page.evaluate(() => new Set([...document.querySelectorAll('.sheet .cg-pt')].map((x) => Math.round(x.getBoundingClientRect().top))).size);
+      await page.setViewportSize({ width: 1280, height: 844 });
+      await page.waitForFunction(() => getComputedStyle(document.querySelector('.cg-pt-grid')).getPropertyValue('--cols').trim() === '8');
+      assert.equal(await rows(), 1, 'resized wide: one row');
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.waitForFunction(() => getComputedStyle(document.querySelector('.cg-pt-grid')).getPropertyValue('--cols').trim() === '4');
+      assert.equal(await rows(), 2, 'back on the phone: two rows');
+    }
     // A cell sets the points (solid) and tapping it again clears them; the focus stays on the cell.
     await sheet.locator('.cg-pt', { hasText: '6' }).click();
     assert.equal(await sheet.locator('.cg-pt.on').textContent(), '6');
