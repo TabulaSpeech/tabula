@@ -107,7 +107,7 @@ export function mountDemo(env) {
     const label = chapter === 0 ? 'Begin' : chapter === 1 ? 'Try the timer' : chapter === 2 ? 'Try notes' : chapter === 3 ? 'Try review' : chapter === 4 ? 'Try ranking' : 'Try copying';
     box.innerHTML = `<div class="demo-top"><span class="demo-count" aria-label="Sample, chapter ${chapter+1} of ${chapters.length}, ${mode === 'watch' ? 'Watch example' : 'Practice'}">Sample · ${chapter+1}/${chapters.length}</span><div class="demo-tools">
       <div class="demo-chapter-pick"><select aria-label="Demo chapters" data-chapters><option value="" selected disabled>Chapters</option>${chapters.map((v,i)=>`<option value="${i}">${i+1}. ${esc(v.title)}</option>`).join('')}</select></div>
-      <button class="b quiet small" data-demo="more" aria-expanded="${expanded}" aria-controls="demo-detail">Details</button><a class="b quiet small" href="./#/new" aria-label="Leave sample · New real round">Exit</a></div></div>
+      <button class="b quiet small" data-demo="more" aria-expanded="${expanded}" aria-controls="demo-detail">Details</button><a class="b quiet small" href="./#/new" aria-label="Leave sample · Start a real round">Exit</a></div></div>
       <div class="demo-task"><h2 tabindex="-1" id="demo-heading">${esc(c.title)}</h2><p data-instruction role="status">${esc(status || (mode==='watch'?c.text:c.try))}</p></div>
       <div class="demo-actions">${mode==='watch' && chapter===1?`<button class="b primary" data-demo="play">${playing?'Pause':'Play captions'}</button>`:''}
       <button class="b ${mode==='watch' && chapter!==1?'primary':'quiet'}" data-demo="try">${mode==='watch'?label:'Watch'}</button>

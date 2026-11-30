@@ -6,7 +6,8 @@
 // Step S3: the home row is "My day", and "Start a round" opens the type picker (#/pick).
 // "Guide: <event>" rows open the type page (#/type/<eventId>): one for each enabled event, and one for Custom.
 import { routeHash } from './routes.js';
-import { roundLine, STATE_LABEL } from './rooms.js';
+import { roundLine } from './rooms.js';
+import { roomWord, START_ROUND } from './state-words.js';
 import { roomText } from './cards.js';
 import { roomEvent, CUSTOM_EVENT } from './room.js';
 
@@ -23,12 +24,13 @@ export function paletteRows(ctx) {
   rows.push({ id: 'go-rooms', label: 'My day', group: 'Go to', alias: ['home', 'today', 'rooms'], hash: routeHash('rooms') });
   rows.push({ id: 'go-history', label: 'History', group: 'Go to', alias: ['table', 'export', 'csv', 'tsv'], hash: routeHash('history') });
   rows.push({ id: 'go-settings', label: 'Settings', group: 'Go to', alias: ['backup', 'restore', 'theme', 'keys', 'offline'], hash: routeHash('settings') });
-  rows.push({ id: 'pick', label: 'Start a round', group: 'New', alias: ['pick', 'ballot', 'card'], hash: routeHash('pick') });
+  // One verb for one action: "Start a round" is the only way to start one (the old "New round" row, #/new, is merged in
+  // here; #/new itself still opens for old links). Its words also find it.
+  rows.push({ id: 'pick', label: START_ROUND, group: 'New', alias: ['pick', 'ballot', 'card', 'start', 'room', 'new round'], hash: routeHash('pick') });
   rows.push({ id: 'go-chambers', label: 'Congress chambers', group: 'Go to', alias: ['congress', 'chamber', 'house', 'senate'], hash: routeHash('chamber') });
   rows.push({ id: 'new-chamber', label: 'New Congress chamber', group: 'New', alias: ['congress', 'chamber', 'scorer'], hash: routeHash('chamber', 'new') });
-  rows.push({ id: 'new', label: 'New round', group: 'New', alias: ['start', 'room'], hash: routeHash('setup') });
   for (const ev of c.choices || []) {
-    rows.push({ id: 'new-' + ev.id, label: 'New ' + (ev.short || ev.name) + ' round', group: 'New', alias: [ev.name], hash: routeHash('setup', ev.id) });
+    rows.push({ id: 'new-' + ev.id, label: START_ROUND + ': ' + (ev.short || ev.name), group: 'New', alias: [ev.name, 'new ' + (ev.short || ev.name) + ' round'], hash: routeHash('setup', ev.id) });
   }
   for (const ev of (c.choices || []).concat([{ id: CUSTOM_EVENT, name: 'Custom event', short: 'Custom event' }])) {
     rows.push({ id: 'guide-' + ev.id, label: 'Guide: ' + (ev.short || ev.name), group: 'Guide', alias: [ev.name, 'Guide ' + ev.name, 'rules', 'about'], hash: routeHash('type', ev.id) });
@@ -38,7 +40,7 @@ export function paletteRows(ctx) {
     const short = ev ? ev.short || ev.name : 'Custom';
     const line = roundLine(r, true) || 'Untitled round';
     // hint: the room and the state, shown at the right of the row (design review §2.13).
-    const hint = [roomText(r.roomLabel), STATE_LABEL[r.state] || STATE_LABEL.setup].filter(Boolean).join(' · ');
+    const hint = [roomText(r.roomLabel), roomWord(r.state)].filter(Boolean).join(' · ');
     rows.push({ id: 'open-' + r.id, label: 'Open ' + short + ' · ' + line, group: 'Rounds', hint, alias: [ev ? ev.name : 'Custom event'], hash: routeHash('round', r.id) });
   }
   // A stable sort by group: rows keep their order inside a group.

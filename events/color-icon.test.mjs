@@ -305,8 +305,12 @@ test('History: no solid state pills; Copied is green, in progress is a tint, Com
   const html = historyTableHtml(rows, historyColumns(rows, {}));
   assert.equal(primaries(html), 0);
   assert.doesNotMatch(html, /pill solid/);
-  assert.match(html, /<span class="pill ok"><svg[^>]*><use href="#i-circle-check"\/><\/svg>Copied<\/span>/);
-  assert.match(html, /<span class="pill live">[\s\S]*?Review<\/span> <span class="pill caution">Comments open<\/span>/);
+  // CHANGED 2026-11-30 because the architect approved one word per state (state-words.js): done is "All copied". Old line:
+  //   assert.match(html, /<span class="pill ok"><svg[^>]*><use href="#i-circle-check"\/><\/svg>Copied<\/span>/);
+  assert.match(html, /<span class="pill ok"><svg[^>]*><use href="#i-circle-check"\/><\/svg>All copied<\/span>/);
+  // CHANGED 2026-11-30 because the architect approved one word per state (state-words.js): review reads "Comments open" in one pill, not a second caution pill. Old line:
+  //   assert.match(html, /<span class="pill live">[\s\S]*?Review<\/span> <span class="pill caution">Comments open<\/span>/);
+  assert.match(html, /<span class="pill live">[\s\S]*?Comments open<\/span><\/td>/);
 });
 
 // Why: "Ready for offline" was a plain sentence; at a school with no Wi-Fi, a judge must see at a glance whether the

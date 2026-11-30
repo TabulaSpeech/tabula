@@ -169,7 +169,7 @@ export function createSetupScreen(env) {
 
   return {
     scope: 'setup',
-    // eventId: the event to pick at the start (#/new/<eventId>, the palette's "New HI round"; step S2). An id that is
+    // eventId: the event to pick at the start (#/new/<eventId>, the palette's "Start a round: HI"; step S2). An id that is
     // not an enabled event is ignored, so the judge picks as before.
     // opts.cardId: the ballot card to start (#/start/<cardId>). A card that is not on this device, or that already has
     // its round, goes back to My day with a word (a reload must never make a second round for one card).
