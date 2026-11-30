@@ -64,7 +64,7 @@ test('503 team_data_off shows the not-available state',async()=>{const f=refusin
 // Why: a school without the feature (403 team_data_not_enabled) must see the same not-available state, not "cannot send".
 test('403 team_data_not_enabled shows the not-available state',async()=>{const f=refusing(403,{error:'team_data_not_enabled'});await f.controller.open();f.controller.purpose(true);await f.controller.chooseProgram(ids.program);assert.equal(f.controller.getState().message,NOT_AVAILABLE);assert.equal(P.errorText({status:403,data:{error:'team_data_not_enabled'}}),NOT_AVAILABLE);});
 // Why: a real permission refusal must keep its own message, so a coach is never told "not available yet" when the account is not allowed.
-test('other 403 answers keep their current state',async()=>{
+test('other 403 answers, and the code on other statuses, keep their current state',async()=>{
   for(const [data,want] of [[{error:'not_allowed'},'Only an authorized coach can send this feedback.'],[{error:'something_else'},'This account cannot send feedback for this program.'],[{},'This account cannot send feedback for this program.'],[null,'This account cannot send feedback for this program.']]){
     const f=refusing(403,data);await f.controller.open();f.controller.purpose(true);await f.controller.chooseProgram(ids.program);
     assert.equal(f.controller.getState().message,want,JSON.stringify(data));assert.equal(P.errorText({status:403,data}),want);
@@ -85,4 +85,3 @@ test('403 team_data_not_enabled on send shows the not-available state',async()=>
   refuse=true;await f.controller.send();
   assert.equal(f.controller.getState().message,NOT_AVAILABLE);assert.notEqual(f.controller.getState().stage,'sent');
 });
-
