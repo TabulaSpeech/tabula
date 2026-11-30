@@ -136,3 +136,26 @@ test('transport refuses a team call without a valid account id and never invents
   assert.equal(accountChanged({ status: 409, data: { error: 'account_changed' } }), true);
   assert.equal(accountChanged({ status: 409, data: { error: 'idempotency_conflict' } }), false);
 });
+
+// Why: a coach who signs in on a shared device must never see, edit or send another account's saved feedback, and that account's older attempts must come back only when the same account signs in again.
+test('saved drafts are keyed by account id: another account never sees them, and the same account gets them back', async () => {
+  const other = 'coach_5678';
+  const otherBase = 'tabulaEvents.programPractice.v1.' + other + '.' + PROGRAM + '.' + STUDENT + '.none';
+  const seed = { [BASE_KEY + '.current']: 'practice_1234', [BASE_KEY + '.practice_1234']: { eventId: 'practice_1234', roomId: 'practice_5678', worked: 'First account text', improve: 'x', nextTask: 'y' } };
+  const h = harness({ seed, me: () => reply(200, { id: other }) });
+  await h.screen.show();
+  assert.doesNotMatch(h.el.innerHTML, /First account text/);
+  assert.match(h.el.innerHTML, /<textarea id="practice-worked"[^>]*><\/textarea>/, 'the signed-in account starts with an empty draft');
+  assert.deepEqual(h.store.get(BASE_KEY + '.practice_1234', null), seed[BASE_KEY + '.practice_1234'], 'the earlier account’s attempt stays on the device, untouched');
+  assert.equal(h.store.get(BASE_KEY + '.current', null), 'practice_1234');
+  const mine = h.store.get(otherBase + '.current', null);
+  assert.ok(h.store.memory.has(otherBase + '.' + mine), 'the new draft is saved under the signed-in account id');
+  for (const k of h.store.memory.keys()) assert.ok(k.startsWith(BASE_KEY + '.') || k.startsWith(otherBase + '.'), k);
+  // A link that names the first account's attempt still does not open it for another account.
+  globalThis.location.hash += '&attempt=practice_1234';
+  await h.screen.show();
+  assert.doesNotMatch(h.el.innerHTML, /First account text/);
+  const back = harness({ seed: Object.fromEntries(h.store.memory) });
+  await back.screen.show();
+  assert.match(back.el.innerHTML, /First account text/, 'the same account sees its own attempt again');
+});
