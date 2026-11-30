@@ -16,9 +16,10 @@
   body.mobile-flow-enabled #mobile-speech { min-height: 44px; font-size: var(--fs-4); font-weight: var(--fw-4); }
   body.mobile-flow-enabled .mobile-view-line { display: flex; align-items: center; gap: var(--s2); min-height: var(--h-sm); color: var(--text-2); font-size: var(--fs-1); flex-wrap: wrap; }
   body.mobile-flow-enabled #mobile-return { min-height: 44px; margin-left: auto; }
-  body.mobile-flow-enabled .mobile-flow-actions { display: flex; gap: var(--s2); }
-  /* Labels may wrap inside the button, so wider system fonts never push the row past a 320px screen. */
-  body.mobile-flow-enabled .mobile-flow-actions button { min-height: 44px; flex: 1; min-width: 0; padding: 0 var(--s1); white-space: normal; overflow-wrap: anywhere; line-height: var(--lh-ui); }
+  body.mobile-flow-enabled .mobile-flow-actions { display: flex; flex-wrap: wrap; gap: var(--s2); }
+  /* Two-word labels may wrap between words; a word never breaks. When the four buttons cannot share one row
+     (narrow screen, wider system fonts), the row wraps instead of pushing the page past the screen. */
+  body.mobile-flow-enabled .mobile-flow-actions button { min-height: 44px; flex: 1; padding: 0 var(--s1); white-space: normal; line-height: var(--lh-ui); }
   body.mobile-flow-enabled .flowbar { display: block; margin-top: var(--s1); }
   body.mobile-flow-enabled .flow-arguments-label, body.mobile-flow-enabled .flowbar > .tip-wrap { display: none; }
   body.mobile-flow-enabled .flow-arguments { display: block; }
