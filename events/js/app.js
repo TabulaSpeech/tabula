@@ -296,7 +296,7 @@ function boot(data) {
   // One key handler for the page: core/keys.js matches the key in the 'global' scope and the showing screen's scope.
   document.addEventListener('keydown', (ev) => {
     if (ev.defaultPrevented || (isDemo && env.el.inert) || !writer.isHeld() || store.journal.state().blocked) return;
-    if (document.querySelector('.sheet-wrap')) return; // an open detail sheet (core/sheet.js) handles its own keys
+    if (document.querySelector('.sheet-wrap')) return; // any open shared sheet (core/sheet.js) is modal: no app key, ⌘K included
     const key = keyOf(ev);
     // ⌘K again closes the open palette (its own dialog makes every other shortcut wait).
     if (palette.isOpen()) {

@@ -410,6 +410,7 @@ a.pk-pick { text-decoration: none; } /* the Congress row is a link (step S6) */
 .rub-label { min-width: 9rem; font-size: var(--fs-2); }
 .rub-num { width: 3.2rem; text-align: center; font: inherit; min-height: var(--h-md); border: 1px solid var(--border-ctl); border-radius: var(--r-md); background: var(--panel); color: var(--text); }
 .rub-num[aria-invalid="true"] { border-color: var(--error); }
+/* ---------- Rate screen: row list, rating sheet, footer link, Rank row detail (rate-screen.js). Start. ---------- */
 /* The Rate list: one full-width row button per speaker, at least 56 px tall. The code in mono, the time under it,
    and a 44 px value cell on the right: solid ink with the rating, or "—" in a caution outline while not rated (an
    unfinished warning is caution). A tap opens the speaker's rating sheet. */
@@ -458,6 +459,7 @@ a.pk-pick { text-decoration: none; } /* the Congress row is a link (step S6) */
   .rv.on, .rate-cell.on { background: Highlight; color: HighlightText; border-color: Highlight; forced-color-adjust: none; }
   .rv.open { border-style: dashed; }
 }
+/* ---------- Rate screen. End. ---------- */
 .board-main > .pill { align-self: flex-start; justify-self: start; width: max-content; }
 
 /* Step S5 (EXPERIENCE.md §3): the phase bar (js/phase-bar.js, shared by F4 and later F3 and the F2 cross-ex) and the

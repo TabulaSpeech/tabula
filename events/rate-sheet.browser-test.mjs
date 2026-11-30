@@ -200,3 +200,20 @@ test('Rate, wide scale: Tab leaves the number box for the next control, Enter on
   assert.equal(top, true, 'the row focus came back to is in view');
   assert.deepEqual(errors, []);
 });
+
+test('any shared sheet stops the app keys: Ctrl+K does not open the palette over the picker confirm sheet', { timeout: 120000 }, async (t) => {
+  const { page, errors } = await fixture(t);
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await page.goto(HOST + '/#/pick');
+  await page.locator('html[data-ready="true"]').waitFor();
+  await page.locator('.pk-pick').first().click();
+  await page.locator('.sheet-wrap').waitFor();
+  await page.keyboard.press('Control+k');
+  assert.equal(await page.locator('#pal-input').filter({ visible: true }).count(), 0, 'the palette stays shut');
+  assert.equal(await page.locator('.sheet-wrap').count(), 1, 'the sheet stays open');
+  await page.keyboard.press('Escape');
+  await page.locator('.sheet-wrap').waitFor({ state: 'detached' });
+  await page.keyboard.press('Control+k');
+  assert.equal(await page.locator('#pal-input').filter({ visible: true }).count(), 1, 'with no sheet open, Ctrl+K opens the palette');
+  assert.deepEqual(errors, []);
+});
