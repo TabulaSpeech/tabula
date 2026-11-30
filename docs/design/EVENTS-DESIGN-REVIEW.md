@@ -233,7 +233,7 @@ What is wrong today:
 Change:
 
 1. **A labelled cut line** under rank N: "Top 3 get a rank. The rest are not ranked on the ballot." Remove the per-row "Not in top 3" pill.
-2. When any entry is over grace, a quiet labelled line under rank 1: "Rank 1 needs a speaker inside grace." (EVENTS-VISUAL-DEPTH.md §8 move 3.)
+2. When the entry ranked 1st is over grace, a quiet labelled line under rank 1: "Rank 1 needs a speaker inside grace." (EVENTS-VISUAL-DEPTH.md §8 move 3.) Owner decision 2026-11-30: the line shows only when rank 1 is over grace; before, it showed when any entry was over grace, and lay judges read it as a fault of the speaker ranked 1st.
 3. D3 mini track on each row.
 4. One line of the judge's comment (the first sentence, grey) under the name, and the piece title for F1. Tap opens the full comment in a sheet. The first-sentence cut lives in one pure helper (next to `comments.js`), used by the rank rows and the roster; the screens do not copy it.
 

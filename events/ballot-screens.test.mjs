@@ -7,12 +7,12 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { loadEventData } from './js/data.js';
 import { createRoom, updateEntry } from './js/room.js';
-import { openBoard, withRating, withRanks } from './js/board.js';
+import { openBoard, withRating, withRanks, ranksOf } from './js/board.js';
 import { withRubric, layerOf } from './js/profile-layer.js';
 import { firstSentence, setNotes } from './js/comments.js';
 import { critique, cards, statusText } from './js/ballot.js';
 import { buttonValues, ratingHtml, rubricHtml, rubricTotalText, scoreClick, scoreKey, SHORT_SCALE_MAX } from './js/score-view.js';
-import { ratingScale, graceLineText } from './js/rank.js';
+import { ratingScale, graceLineText, moveDown } from './js/rank.js';
 import { cutLineText } from './js/profile-layer.js';
 import { boardHtml } from './js/rank-screen.js';
 import { boardCtx } from './js/board.js';
@@ -140,19 +140,46 @@ test('top N: one labelled cut line under rank N, no per-row pill, and the rows b
 });
 
 // Why: the noFirst rule used to show only after a refused move (§2.8); the judge must see "Rank 1 needs a speaker
-// inside grace" while a speaker is over grace, and never see it when the rule does not apply.
-test('the grace line shows under rank 1 only while a speaker is over grace under the noFirst rule', () => {
+// inside grace" while the speaker ranked 1st is over grace, and never see it when the rule does not apply.
+// CHANGED 2026-11-30 because the owner decided the line shows only when the speaker ranked 1st is over grace (lay
+// judges read it as a fault of that speaker). Old test name: "the grace line shows under rank 1 only while a speaker
+// is over grace under the noFirst rule". Old lines (A3, ranked 3rd, over grace showed the line):
+//   const r = over(plain, 2);
+//   assert.equal(graceLineText(boardCtx(r)), 'Rank 1 needs a speaker inside grace.');
+//   const flag = over(ranked(mk('oo', prof('nsda-district', { overtime: { grace: 30, effect: 'flagOnly' } }), 3)), 2);
+test('the grace line shows under rank 1 only while the speaker ranked 1st is over grace under the noFirst rule', () => {
   const plain = ranked(mk('oo', 'nsda-district', 3));
-  assert.equal(graceLineText(boardCtx(plain)), '');
-  const r = over(plain, 2);
-  assert.equal(graceLineText(boardCtx(r)), 'Rank 1 needs a speaker inside grace.');
+  assert.equal(graceLineText(boardCtx(plain), ranksOf(plain)), '');
+  const other = over(plain, 2);
+  assert.equal(graceLineText(boardCtx(other), ranksOf(other)), '', 'A3 over grace, A1 ranked 1st in time: no line');
+  assert.doesNotMatch(boardHtml(other, { tapMode: false, limit: 600, now: 3000 }), /grace-line/);
+  const r = over(plain, 0);
+  assert.equal(graceLineText(boardCtx(r), ranksOf(r)), 'Rank 1 needs a speaker inside grace.');
   const rows = boardHtml(r, { tapMode: false, limit: 600, now: 3000 }).split('<li ').slice(1);
   // CHANGED 2026-11-24 because the owner approved EVENTS-COLOR-ICON-REVIEW.md (§5.3: the grace line has an info icon). Old line:
   //   assert.match(rows[0], /class="board-line grace-line">Rank 1 needs a speaker inside grace\.</);
   assert.match(rows[0], /class="board-line grace-line"><svg class="i i-16" aria-hidden="true" focusable="false"><use href="#i-info"\/><\/svg>Rank 1 needs a speaker inside grace\.</);
   assert.doesNotMatch(rows.slice(1).join(''), /grace-line/);
-  const flag = over(ranked(mk('oo', prof('nsda-district', { overtime: { grace: 30, effect: 'flagOnly' } }), 3)), 2);
-  assert.equal(graceLineText(boardCtx(flag)), '', 'flagOnly: the tab room applies the penalty, the judge may rank 1st');
+  const flag = over(ranked(mk('oo', prof('nsda-district', { overtime: { grace: 30, effect: 'flagOnly' } }), 3)), 0);
+  assert.equal(graceLineText(boardCtx(flag), ranksOf(flag)), '', 'flagOnly: the tab room applies the penalty, the judge may rank 1st');
+});
+
+// Why: the line must follow the board live; if it stayed after the judge moved the over-grace speaker out of rank 1,
+// or did not come back when that speaker is at rank 1 again, the judge would read the wrong speaker as at fault.
+test('the grace line goes when the over-grace speaker moves out of rank 1 and comes back when that speaker is at rank 1 again', () => {
+  const r = over(ranked(mk('oo', 'nsda-district', 3)), 0);
+  const view = { tapMode: false, limit: 600, now: 3000 };
+  assert.match(boardHtml(r, view), /grace-line/);
+  const ctx = boardCtx(r);
+  const down = moveDown(ranksOf(r), r.entries[0].id, ctx);
+  assert.equal(down.refused, undefined);
+  const moved = withRanks(r, down.ranks, 4000);
+  assert.equal(graceLineText(ctx, ranksOf(moved)), '');
+  assert.doesNotMatch(boardHtml(moved, view), /grace-line/, 'A1 now 2nd, A2 in time at rank 1: no line');
+  // Back at rank 1 (a board saved that way, or the flag set on the timer while A1 holds rank 1): the line shows again.
+  const back = withRanks(moved, ranksOf(r), 5000);
+  const rows = boardHtml(back, view).split('<li ').slice(1);
+  assert.match(rows[0], /grace-line">.*Rank 1 needs a speaker inside grace\.</);
 });
 
 // Why: judges forgot who was who at rank time and went back to the room (§2.8); each row must remind them with the
