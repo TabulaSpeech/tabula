@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { sitesFor, signinFor, navigationHtml } from './js/account-nav.js';
+import { sitesFor, signinFor, navigationHtml as anyNavigationHtml } from './js/account-nav.js';
+import { SCHOOL_ACCOUNT_ON } from './js/account-flags.js';
+import { parseRoute } from './js/routes.js';
+
+// The tests below this seam check the account menu as it renders with school accounts on.
+const navigationHtml = (href) => anyNavigationHtml(href, { accountOn: true });
 
 // Why: testing an account route on staging must never open a production account.
 test('account and sibling destinations stay in the Events environment', () => {
@@ -58,4 +63,30 @@ test('sign-in preserves known sample and AI-off modes while dropping unrelated i
   const href = 'https://events.tabulaspeech.dev/?demo=events&ai=off#/round/demo-hi/judge';
   assert.equal(new URL(signinFor(href)).searchParams.get('return'), href);
   assert.equal(new URL(signinFor(href.replace('&ai=off', '&token=fixture&ai=off'))).searchParams.get('return'), href);
+});
+
+// Why: school accounts have no approved data policy or storage yet; shipping the switch on would offer judges sign-in and school pages that cannot keep their data safely.
+test('the school account switch is off', () => {
+  assert.equal(SCHOOL_ACCOUNT_ON, false);
+});
+
+// Why: with school accounts off, a judge must see no sign-in or account page that would suggest their data leaves the device.
+test('with the switch off there is no account menu, and Help is in the apps menu', () => {
+  for (const href of ['https://events.tabulaspeech.com/', 'https://events.tabulaspeech.dev/?demo=events#/round/demo-hi/judge']) {
+    for (const html of [anyNavigationHtml(href), anyNavigationHtml(href, { accountOn: false })]) {
+      assert.doesNotMatch(html, /id="account-menu"|sr-only">Account|#i-user-circle|data-events-signin/);
+      for (const label of ['Sign in', 'School access', 'Your data', 'Profile', 'Sign-in settings']) assert.equal(html.includes('>' + label + '<'), false, label);
+      assert.doesNotMatch(html, /Sign in from Tabula home|\/signin\/|\/profile\/|\/teams\/|\/data\/|\/settings\//);
+      assert.match(html, /<nav class="account-nav-panel" aria-label="Tabula apps">[\s\S]*>Help<span class="sr-only"> \(opens a new tab\)<\/span><\/a>[\s\S]*<\/nav>/);
+      assert.equal((html.match(/<details/g) || []).length, 1);
+    }
+  }
+});
+
+// Why: an old practice link must not open a screen that calls the team service while school accounts are off.
+test('with the switch off the practice address is the rooms screen', () => {
+  for (const hash of ['#/practice-feedback', '#/practice-feedback?team=program_1234&student=student_1234']) {
+    assert.equal(parseRoute(hash).screen, 'rooms');
+    assert.equal(parseRoute(hash, { accountOn: true }).screen, 'practice-feedback');
+  }
 });

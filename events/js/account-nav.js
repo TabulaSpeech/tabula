@@ -3,6 +3,7 @@
 import { escapeHtml as esc } from '../../core/sheets.js';
 import { icon } from './icons.js';
 import { parseRoute } from './routes.js';
+import { SCHOOL_ACCOUNT_ON } from './account-flags.js';
 
 export function sitesFor(href) {
   let url;
@@ -33,20 +34,25 @@ function link(label, href, extra = '') {
   return `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer"${extra}>${esc(label)}<span class="sr-only"> (opens a new tab)</span></a>`;
 }
 
-export function navigationHtml(href) {
+// With school accounts off there is no account menu at all: no sign-in, no account pages, and Help sits in Apps.
+// accountOn is a test seam; the page always uses SCHOOL_ACCOUNT_ON.
+export function navigationHtml(href, { accountOn = SCHOOL_ACCOUNT_ON } = {}) {
   const sites = sitesFor(href);
   if (!sites) return '';
   const demo = new URL(href).searchParams.get('demo');
   const sample = demo !== null && !['off', '0', 'false'].includes(demo.trim().toLowerCase());
-  return `<details class="account-nav-menu fold" id="apps-menu">
+  const apps = `<details class="account-nav-menu fold" id="apps-menu">
     <summary class="fold-row"><span class="sr-only">Apps</span>${icon('apps-grid', 24)}</summary>
     <nav class="account-nav-panel" aria-label="Tabula apps">
       ${link('Tabula home', sites.home + '/')}
       ${link('Debate', sites.debate + '/')}
       ${link('Learn', sites.apex + '/learn/')}
+      ${accountOn ? '' : link('Help', sites.apex + '/learn/')}
       <p class="account-nav-note">Links open in a new tab. This Events screen stays open.</p>
     </nav>
-  </details>
+  </details>`;
+  if (!accountOn) return apps;
+  return `${apps}
   <details class="account-nav-menu fold" id="account-menu">
     <summary class="fold-row"><span class="sr-only">Account</span><span class="events-avatar">${icon('user-circle', 24)}</span></summary>
     <nav class="account-nav-panel" aria-label="Tabula account">
@@ -61,8 +67,8 @@ export function navigationHtml(href) {
   </details>`;
 }
 
-export function mountAccountNavigation({ el, win = window, doc = document }) {
-  el.innerHTML = navigationHtml(win.location.href);
+export function mountAccountNavigation({ el, win = window, doc = document, accountOn = SCHOOL_ACCOUNT_ON }) {
+  el.innerHTML = navigationHtml(win.location.href, { accountOn });
   const menus = [...el.querySelectorAll('details')];
   const close = (except) => menus.forEach((menu) => { if (menu !== except && !(except && menu.contains(except))) menu.open = false; });
   menus.forEach((menu) => menu.querySelector('summary').addEventListener('click', () => close(menu)));
@@ -85,11 +91,12 @@ export function mountAccountNavigation({ el, win = window, doc = document }) {
     if (!anchor) return;
     refresh();
     close();
-    (mobile.matches ? el.querySelector('#account-menu > summary') : anchor.closest('details').querySelector('summary')).focus();
+    (mobile.matches ? el.querySelector(':scope > details > summary') : anchor.closest('details').querySelector('summary')).focus();
   });
   const mobile = win.matchMedia('(max-width: 560px)');
-  const panel = el.querySelector('#account-menu > nav');
-  const controls = ['#apps-menu', '#nav-settings', '.bar-nav a[href="?demo=events"]', '#mode-menu', '#offline-chip'].map(selector => {
+  // On a phone one menu holds the header's utilities: the account menu, or Apps when there is no account menu.
+  const panel = el.querySelector(accountOn ? '#account-menu > nav' : '#apps-menu > nav');
+  const controls = [...(accountOn ? ['#apps-menu'] : []), '#nav-settings', '.bar-nav a[href="?demo=events"]', '#mode-menu', '#offline-chip'].map(selector => {
     const node = doc.querySelector(selector), slot = doc.createComment('mobile utility home');
     node.before(slot); return { node, slot };
   });

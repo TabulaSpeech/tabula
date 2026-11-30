@@ -12,6 +12,8 @@ test('account header on every team request; a changed account clears the practic
   const context = await browser.newContext({ serviceWorkers: 'block' });
   const requests = [], errors = [];
   let signedIn = 'coach_1234';
+  // Test seam: the school-account switch served as on, so this screen runs in the real page.
+  await context.route('**/events/js/account-flags.js', (route) => route.fulfill({ contentType: 'text/javascript', body: 'export const SCHOOL_ACCOUNT_ON = true;\n' }));
   await context.route('**/api/v1/**', async (route) => {
     const req = route.request(), path = new URL(req.url()).pathname, header = req.headers()['x-tabula-account'] ?? null;
     requests.push({ path, method: req.method(), header });

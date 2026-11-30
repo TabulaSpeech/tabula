@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
+import { loadEventData } from './js/data.js';
+import { createRoom } from './js/room.js';
 import { serve } from './tools/serve.mjs';
 const require = createRequire(import.meta.url);
 const ROOT = new URL('../', import.meta.url).pathname;
@@ -10,6 +12,8 @@ const hash = '#/practice-feedback?team=program_1234&student=student_1234';
 async function harness(browser, opts = {}) {
   const context = await browser.newContext({ viewport: { width: opts.width || 1440, height: 1000 }, serviceWorkers: 'block' });
   const sent = []; let fail = Boolean(opts.fail);
+  // Test seam: the school-account switch served as on, so this screen runs in the real page.
+  await context.route('**/events/js/account-flags.js', (route) => route.fulfill({ contentType: 'text/javascript', body: 'export const SCHOOL_ACCOUNT_ON = true;\n' }));
   await context.route('**/api/v1/**', async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path.endsWith('/practice-feedback') && route.request().method() === 'POST') {
@@ -43,8 +47,11 @@ test('coach opens real timer, previews, cancels, retries exact saved feedback an
       await page.waitForTimeout(1100);
       await page.locator('[data-key="startstop"]').first().click();
       const oldTimerUrl = page.url();
+      assert.equal(await page.getByRole('link', { name: 'Review practice feedback' }).getAttribute('href'), '#/practice-feedback');
       await page.getByRole('link', { name: 'Review practice feedback' }).click();
       await page.getByLabel('What worked', { exact: true }).fill('The main point came first.');
+      // The old link's ids leave the address and its history entry once the screen holds the selection.
+      assert.equal(page.url(), server.url + '/events/#/practice-feedback');
       await page.getByLabel('One thing to improve', { exact: true }).fill('Pause before the example.');
       await page.getByLabel('Next practice task', { exact: true }).fill('Repeat the opening with a pause.');
       await page.getByRole('button', { name: 'Review before sending' }).click();
@@ -72,6 +79,7 @@ test('coach opens real timer, previews, cancels, retries exact saved feedback an
       if (process.env.PRACTICE_SCREENSHOTS) await page.screenshot({ path: process.env.PRACTICE_SCREENSHOTS + '/practice-sent-' + width + '.png', fullPage: true });
       await page.getByRole('button', { name: 'New practice', exact: true }).click();
       assert.equal(await page.getByLabel('What worked', { exact: true }).inputValue(), '');
+      assert.equal(page.url(), server.url + '/events/#/practice-feedback');
       await page.goto(oldTimerUrl);
       await page.getByRole('link', { name: 'Review practice feedback' }).click();
       await page.getByText('Sent. This student and the team’s coaches can see the feedback and the next task.', { exact: true }).waitFor();
@@ -93,5 +101,30 @@ test('permission and consent errors remain explicit and cannot send', { timeout:
       if (!opts.refused) assert.equal(await page.getByRole('button', { name: 'Review before sending' }).isDisabled(), true);
       assert.equal(sent.length, 0); await context.close();
     }
+  } finally { await browser.close(); await server.close(); }
+});
+
+// Why: while school accounts are off, an old practice link must not reach the team service or keep a student id in the address, and a saved practice room must not offer the feedback link.
+test('with the switch off the practice screen, its link and its team calls are gone', { timeout: 60000 }, async () => {
+  const server = await serve(ROOT); const { chromium } = require('playwright'); const browser = await chromium.launch();
+  try {
+    const context = await browser.newContext({ serviceWorkers: 'block' });
+    const calls = []; await context.route('**/api/v1/**', (route) => { calls.push(route.request().url()); return route.fulfill({ status: 500, json: {} }); });
+    const page = await context.newPage(); const errors = []; page.on('pageerror', (e) => errors.push(e.message));
+    await page.goto(server.url + '/events/' + hash);
+    await page.locator('#screen-title').waitFor();
+    assert.equal(await page.locator('#screen-title').textContent(), 'My day');
+    assert.equal(page.url(), server.url + '/events/#/');
+    assert.equal(await page.locator('#practice-form').count(), 0);
+    // A practice room saved while the switch was on keeps its timer but shows no feedback link.
+    const data = await loadEventData(async (path) => JSON.parse(readFileSync(new URL(path, import.meta.url))));
+    const room = createRoom({ event: data.events.get('oo'), profile: data.profiles.get('nsda-district'), entries: [{ code: 'OO1' }], round: 'Practice', now: Date.now() });
+    room.purpose = 'practice'; room.practiceFeedback = { program: 'program_1234', student: 'student_1234', task: null, attempt: null };
+    await page.evaluate((room) => localStorage.setItem('tabulaEvents.rooms.v1', JSON.stringify([room])), room);
+    await page.goto(server.url + '/events/#/round/' + room.id + '/judge');
+    await page.locator('#notes').waitFor();
+    assert.equal(await page.getByRole('link', { name: 'Review practice feedback' }).count(), 0);
+    assert.deepEqual(calls, []); assert.deepEqual(errors, []);
+    await context.close();
   } finally { await browser.close(); await server.close(); }
 });

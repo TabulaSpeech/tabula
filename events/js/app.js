@@ -40,6 +40,7 @@ import { createRateScreen } from './rate-screen.js';
 import { createCrossExView } from './cross-ex-view.js';
 import { createReviewScreen } from './review-screen.js';
 import { createPracticeFeedbackScreen, createPracticeFeedbackLink } from './practice-feedback.js';
+import { SCHOOL_ACCOUNT_ON } from './account-flags.js';
 import { createHistoryScreen } from './history-screen.js';
 import { createSettingsScreen } from './settings-screen.js';
 import { createSeasonScreen } from '../season/season-screen.js';
@@ -217,12 +218,13 @@ function boot(data) {
   const screens = { rooms: createMydayScreen(env), setup: createSetupScreen(env), history: createHistoryScreen(env), settings: createSettingsScreen(env),
     pick: createPickerScreen(env), type: createTypeScreen(env), chamber: createChamberScreen(env) };
   resumeSettingsRecovery = (result) => screens.settings.finishRecovery(result);
-  screens['practice-feedback'] = createPracticeFeedbackScreen(env);
+  // School-account screen: not registered while the switch is off, so its address shows My day and it never calls the team service.
+  if (SCHOOL_ACCOUNT_ON) screens['practice-feedback'] = createPracticeFeedbackScreen(env);
   screens.season = createSeasonScreen(env); // My season (#/season), reached from History
   screens.start = { scope: 'setup', show: (cardId) => screens.setup.show(null, { cardId }) }; // #/start/<cardId>: setup filled from the card
   // The room workspace's stages are the shipped screens, made once here (only app.js makes screens).
   // Step S4: the F2 cross-ex part under the timer, and the Rate screen for a profile with ranks off (room-workspace.js).
-  env.roomScreens = { judge: createRoomScreen(env, [createQuoteView(), createTimerView(), createPieceView(), createCrossExView(), createCommentView(), createPracticeFeedbackLink()]), rank: createRankScreen(env), rate: createRateScreen(env), review: createReviewScreen(env) };
+  env.roomScreens = { judge: createRoomScreen(env, [createQuoteView(), createTimerView(), createPieceView(), createCrossExView(), createCommentView(), ...(SCHOOL_ACCOUNT_ON ? [createPracticeFeedbackLink()] : [])]), rank: createRankScreen(env), rate: createRateScreen(env), review: createReviewScreen(env) };
   // Step S5: the F4 workspace's judge stage (PCC), a Room screen with the run parts (runs-view.js).
   env.runsScreens = { judge: createRoomScreen(env, [createQuoteView(), ...createRunsParts(), createCommentView()]) };
   // The showing screen: { scope, run(action), hide() }. A round's comes from its workspace (keys and mount).
@@ -256,6 +258,8 @@ function boot(data) {
 
   route = function () {
     const no = ++routeNo;
+    // An old practice address (it held a student selection) is cleared when that screen is off; My day shows.
+    if (!SCHOOL_ACCOUNT_ON && /^#\/practice-feedback/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search + '#/');
     const r = parseRoute(location.hash);
     if (current && current.hide) current.hide();
     current = null;

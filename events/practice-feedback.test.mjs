@@ -30,7 +30,7 @@ test('approved retention preview names both service deadlines', () => {
 // Why: an account must be identified by a validated ID, not a speaker name or a forwarded display label.
 test('practice launch keeps only validated opaque context', () => {
   assert.deepEqual(practiceParams(practiceHash(p)), p);
-  assert.equal(parseRoute(practiceHash(p)).screen, 'practice-feedback');
+  assert.equal(parseRoute(practiceHash(p), { accountOn: true }).screen, 'practice-feedback');
   assert.equal(practiceParams('#/practice-feedback?team=bad&student=bad'), null);
   assert.equal(practiceParams(practiceHash({ ...p, task: '../private' })), null);
 });
@@ -73,4 +73,16 @@ test('demo refuses practice transport and screen before any data access', async 
     if (original) Object.defineProperty(globalThis, 'TabulaDemo', original);
     else delete globalThis.TabulaDemo;
   }
+});
+
+// Why: a team or student id in the address stays in browser history and shared links, so a coach could leak a student's identity by sharing a screen link.
+test('the practice address never carries a team or student id', () => {
+  const hash = practiceHash({ ...p, task: 'task_123456', attempt: 'practice_1234' });
+  assert.equal(hash, '#/practice-feedback');
+  assert.equal(hash.includes('?'), false);
+  for (const id of [p.program, p.student, 'task_123456', 'practice_1234']) assert.equal(hash.includes(id), false);
+  assert.deepEqual(practiceParams(hash), { ...p, task: 'task_123456', attempt: 'practice_1234' });
+  // An old link is read once into this tab; the selection then opens from the plain address.
+  assert.deepEqual(practiceParams('#/practice-feedback?team=program_5678&student=student_5678'), { program: 'program_5678', student: 'student_5678', task: null, attempt: null });
+  assert.deepEqual(practiceParams('#/practice-feedback'), { program: 'program_5678', student: 'student_5678', task: null, attempt: null });
 });

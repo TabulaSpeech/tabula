@@ -197,7 +197,7 @@ In short:
 - **Scorer (build first):** setup from a paste of up to 30 codes, a live speech log with one tap for each speech, points and comment while the student speaks, a PO card that asks for a score at each full hour, and a top-N rank that stays locked until the PO points are in.
 - **Parliamentarian:** the official speech log, precedence and recency lists, an election tally, and a full-chamber rank across sessions.
 - **Presiding officer** (a student, Student mode, later): a recognition queue from the preset recency list.
-- **Coach:** each student's speeches across sessions, from imported files.
+- **Review across sessions:** each student's speeches over several sessions, from imported files.
 
 It reuses `parse.js`, the comment sheet, AI clean-up, `core/points`, `core/ranks` (with a new top-N cap), `core/clock`, Review and copy, and the store. It does **not** use `room.js`, `MAX_ENTRIES`, or the rank-rating rule in `rank.js`.
 
@@ -251,7 +251,7 @@ Coach and student devices hold names and comments about minors.
 |---|---|
 | Comments leak through a link | Results go back by file or paste only, never by link |
 | Shared or school device | A "Shared device" switch clears student data on exit |
-| Data kept forever | A "Delete my data" action in each mode. A prompt on coach devices to clear data after the season. |
+| Data kept forever | A "Delete my data" action in each mode. A reminder on a device to clear old data at the end of the year. |
 | AI sends a minor's comment to a model | The code scrub runs on every AI call in Practice mode. AI clean-up is off by default in Student mode. |
 | Names in URLs | Nothing goes in a URL query string. Codes are the default; names are optional. |
 
@@ -292,7 +292,7 @@ All records stay on the device under `tabulaEvents.*`. Names and comments never 
 
 The `rooms.v1` key and its shape stay. The record gets wider:
 
-- `family` (derived), `mode: 'tournament'|'practice'`, `level: 'prelim'|'elim'`, `panel? {size, note}`, `dayId?`, `cardId?`, `roomLabel?`, `programId?` (never shown in Student mode).
+- `family` (derived), `mode: 'tournament'|'practice'`, `level: 'prelim'|'elim'`, `panel? {size, note}`, `dayId?`, `cardId?`, `roomLabel?`, `programId?` (an optional team id, never shown in Student mode).
 - **Entry** adds `runs?[{side, startedAt, ms}]` (F4), `topic?` (F3, F4), `school?` (F2 cross-ex warning), `groupName?` (F7), `crossEntry? {note, expectedAt?}`.
 
 ### 8.3 Day and card records

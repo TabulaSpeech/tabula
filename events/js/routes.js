@@ -11,9 +11,13 @@
 // ballot card. #/type/<eventId> is the type page (Guide, Rules, Rounds).
 // The room, rank and review routes are aliases of #/round/<id>/judge, /rank and /review: old bookmarks and live rooms
 // keep working. roundTarget gives the one round-and-stage shape for all four.
+// #/practice-feedback is a school-account screen: it exists only while SCHOOL_ACCOUNT_ON is true (account-flags.js).
+// Its student selection is never in the address; an old address with a query still opens it, and the screen clears it.
 // Every events/js file is an ES module with named exports; only app.js boots the page.
+import { SCHOOL_ACCOUNT_ON } from './account-flags.js';
 
-export const SCREENS = Object.freeze(['rooms', 'setup', 'room', 'rank', 'review', 'round', 'history', 'settings', 'pick', 'start', 'type', 'chamber', 'practice-feedback', 'season']);
+export const SCREENS = Object.freeze(['rooms', 'setup', 'room', 'rank', 'review', 'round', 'history', 'settings', 'pick', 'start', 'type', 'chamber', 'practice-feedback', 'season']
+  .filter((screen) => SCHOOL_ACCOUNT_ON || screen !== 'practice-feedback'));
 const WITH_ID = ['room', 'rank', 'review'];
 const ID_RE = /^[A-Za-z0-9_-]{1,40}$/;
 const STAGE_RE = /^[a-z]{1,20}$/;
@@ -24,9 +28,9 @@ const PLAIN = ['history', 'settings', 'pick', 'season'];
 const ALIAS_STAGE = Object.freeze({ room: 'judge', rank: 'rank', review: 'review' });
 
 // The route for a hash: { screen, id } (a round route adds stage, null when the hash names none). Anything unknown
-// (or a room screen with a bad id) is the Rooms list.
-export function parseRoute(hash) {
-  if (/^#\/practice-feedback\?/.test(String(hash || ''))) return { screen: 'practice-feedback', id: null };
+// (or a room screen with a bad id) is the Rooms list. accountOn is a test seam; the page always uses the switch.
+export function parseRoute(hash, { accountOn = SCHOOL_ACCOUNT_ON } = {}) {
+  if (/^#\/practice-feedback(\?|$)/.test(String(hash || ''))) return { screen: accountOn ? 'practice-feedback' : 'rooms', id: null };
   const parts = String(hash || '').replace(/^#\/?/, '').split('/').filter(Boolean);
   if (!parts.length) return { screen: 'rooms', id: null };
   if (parts[0] === 'new' && parts.length === 1) return { screen: 'setup', id: null };
