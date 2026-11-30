@@ -126,6 +126,8 @@ function slotBallotCount(round) {
   const n = whole(round.ballotCount) ? round.ballotCount : all.filter((s) => s.getsBallot === true).length;
   return { n: Math.min(n, of), of };
 }
+// How many got the ballot, from the ballot reply: the server's sentCount when present, else the length of sentTo.
+const slotSentCount = (b) => (Number.isInteger(b.sentCount) && b.sentCount >= 0 ? b.sentCount : Array.isArray(b.sentTo) ? b.sentTo.length : 0);
 // The round as the sheet keeps it: ids and names to score by, with no per-debater ballot mark.
 const slotKeepRound = (r) => ({ id: r.id, aff: r.aff.map((s) => ({ id: s.id, name: s.name })), neg: r.neg.map((s) => ({ id: s.id, name: s.name })) });
 
@@ -231,7 +233,7 @@ async function slotSend() {
   slot.busy = true; slot.msg = ''; drawSlotSheet();
   const r = await slotCall(encodeURIComponent(slot.round.id) + '/ballot', b.body);
   slot.busy = false;
-  if (r.status === 200 && r.body && r.body.ok) slot.sent = { n: Math.min(Array.isArray(r.body.sentTo) ? r.body.sentTo.length : 0, slot.count.of), of: slot.count.of };
+  if (r.status === 200 && r.body && r.body.ok) slot.sent = { n: Math.min(slotSentCount(r.body), slot.count.of), of: slot.count.of };
   else slot.msg = slotErrorText(r.status, r.body);
   drawSlotSheet();
 }

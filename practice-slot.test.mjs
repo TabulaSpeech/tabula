@@ -274,3 +274,19 @@ test('ballotCount and debaterCount are used when present; else getsBallot is cou
   await T.slotSend();
   assert.match(card(), /Sent to 2 of 4\./);
 });
+
+// Why: the server may send a count instead of ids after sending; the sheet must show it, and fall back to sentTo only when it is absent.
+test('after sending, sentCount is used when present; else sentTo is counted', async () => {
+  const { T, card } = load({ on: true, replies: [{ status: 200, body: ROUND }, { status: 200, body: { ok: true, sentCount: 2 } }] });
+  T.openSlotSheet(); T.slot.code = 'KQXWMRTZ'; await T.slotOpenRound(); await T.slotSend();
+  assert.match(card(), /<p role="status">Sent to 2 of 4\.<\/p>/);
+  const both = load({ on: true, replies: [{ status: 200, body: ROUND }, { status: 200, body: { ok: true, sentCount: 1, sentTo: ['stu_ana', 'stu_cy', 'stu_di'] } }] });
+  both.T.openSlotSheet(); both.T.slot.code = 'KQXWMRTZ'; await both.T.slotOpenRound(); await both.T.slotSend();
+  assert.match(both.card(), /Sent to 1 of 4\./, 'sentCount wins over sentTo');
+  const big = load({ on: true, replies: [{ status: 200, body: ROUND }, { status: 200, body: { ok: true, sentCount: 9, sentTo: ['stu_ana'] } }] });
+  big.T.openSlotSheet(); big.T.slot.code = 'KQXWMRTZ'; await big.T.slotOpenRound(); await big.T.slotSend();
+  assert.match(big.card(), /Sent to 4 of 4\./, 'capped at the number of debaters');
+  const bad = load({ on: true, replies: [{ status: 200, body: ROUND }, { status: 200, body: { ok: true, sentCount: '2', sentTo: ['stu_ana', 'stu_cy', 'stu_di'] } }] });
+  bad.T.openSlotSheet(); bad.T.slot.code = 'KQXWMRTZ'; await bad.T.slotOpenRound(); await bad.T.slotSend();
+  assert.match(bad.card(), /Sent to 3 of 4\./, 'a non-integer sentCount falls back to sentTo');
+});
