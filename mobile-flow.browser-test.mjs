@@ -50,10 +50,10 @@ test('compact cards open independent detail in light and dark at phone and deskt
     const panel=page.locator('.flow-entry-detail');
     assert.equal(await panel.isVisible(),true);
     assert.ok((await panel.boundingBox()).width<=width);
-    await page.getByLabel('☷ Detail',{exact:true}).selectOption('brief');
+    await page.getByLabel('Level of detail',{exact:true}).selectOption('brief');
     assert.equal(await page.evaluate(id=>R.flowDetailLevels[id],fixture.source),'brief');
     assert.equal(await page.evaluate(()=>R.flowLevel),globalLevel);
-    await page.getByLabel('☷ Detail',{exact:true}).selectOption('detailed');
+    await page.getByLabel('Level of detail',{exact:true}).selectOption('detailed');
     await page.getByRole('button',{name:'Close entry details',exact:true}).press('Escape');
     assert.equal(await page.locator('.flow-entry-detail').count(),0);
     assert.equal(await card.evaluate(el=>el===document.activeElement),true);
@@ -111,11 +111,11 @@ test('density and shorthand affect only the display and item detail survives rel
   await page.getByLabel('Titles',{exact:true}).selectOption('short');
   assert.equal(await item.locator('.item-title').innerText(),'Transit saves money');
   await page.locator('[data-item-shorthand]').press('Escape');
-  await item.click();await page.getByLabel('☷ Detail',{exact:true}).selectOption('brief');
+  await item.click();await page.getByLabel('Level of detail',{exact:true}).selectOption('brief');
   await page.getByRole('button',{name:'Close entry details',exact:true}).click();
   assert.equal(await page.evaluate(()=>JSON.stringify(R.itemFlow)),before);
   await page.reload();await item.waitFor();await item.click();
-  assert.equal(await page.getByLabel('☷ Detail',{exact:true}).inputValue(),'brief');
+  assert.equal(await page.getByLabel('Level of detail',{exact:true}).inputValue(),'brief');
   assert.equal(await page.locator('#flow-detail-title').innerText(),'Transit access lowers household costs');
 }));
 // Why: selecting Standard must not expose Detailed source text, while personal notes must remain available at every level.
@@ -127,7 +127,7 @@ test('each detail level shows only its selected source variant and preserves per
   },fixture.source);
   await page.locator(`[data-entry="${fixture.source}"] .item-text`).click();
   for(const [level,expected] of [['brief','Short claim'],['standard','Normal warrant'],['detailed','Full evidence and reasoning']]){
-    await page.getByLabel('☷ Detail',{exact:true}).selectOption(level);
+    await page.getByLabel('Level of detail',{exact:true}).selectOption(level);
     const panel=page.locator('.flow-entry-detail');
     assert.equal(await panel.locator('.detail-summary').innerText(),expected);
     for(const other of ['Short claim','Normal warrant','Full evidence and reasoning'].filter(s=>s!==expected))assert.equal((await panel.innerText()).includes(other),false);
@@ -138,7 +138,7 @@ test('each detail level shows only its selected source variant and preserves per
   await page.locator('.item-editor button[type="submit"]').click();
   await page.locator(`[data-entry="${fixture.source}"] .item-text`).click();
   for(const level of ['brief','standard','detailed']){
-    await page.getByLabel('☷ Detail',{exact:true}).selectOption(level);
+    await page.getByLabel('Level of detail',{exact:true}).selectOption(level);
     assert.equal(await page.locator('.flow-entry-detail .personal-note p').innerText(),'My comparison of the timeframes');
   }
 }));
@@ -469,5 +469,21 @@ test('detail anchors to its card and status icons set explicit overrides',async(
     await card.getByRole('button',{name:'Not read',exact:true}).click();
     await page.reload();await page.locator('.flow-item').first().waitFor();
     assert.equal(await page.evaluate(id=>R.itemFlow.items.find(e=>e.id===id).status,fixture.source),'unread');
+  },{width,height:1000});
+});
+
+// Why: compact controls must keep the content readable and remain reachable on the narrowest phone layout.
+test('detail controls share one footer row and the level picker stays out of the text',async()=>{
+  for(const width of [320,390,1440])await pageFor(async page=>{
+    const fixture=await sample(page);await page.locator(`[data-entry="${fixture.source}"] .item-text`).click();
+    const panel=page.locator('.flow-entry-detail'), picker=page.getByLabel('Level of detail',{exact:true});
+    assert.ok((await picker.boundingBox()).width<(await panel.boundingBox()).width/2);
+    assert.equal(await panel.locator('label[for="entry-detail-level"]').count(),0);
+    const boxes=await panel.locator('.flow-detail-footer button').evaluateAll(ns=>ns.map(n=>{const r=n.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height,right:r.right};}));
+    assert.equal(boxes.length,6);
+    for(const b of boxes){assert.ok(Math.abs(b.y-boxes[0].y)<1);assert.equal(b.height,44);assert.ok(b.width>=44);assert.ok(b.right<=width);}
+    assert.ok(boxes[3].x>=boxes[2].right);
+    const colors=await panel.locator('[data-read-status]').evaluateAll(ns=>ns.map(n=>getComputedStyle(n).color));assert.equal(new Set(colors).size,3);
+    assert.equal(await panel.locator('[data-read-status] span').first().evaluate(n=>getComputedStyle(n).fontSize),'14px');
   },{width,height:1000});
 });

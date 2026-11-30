@@ -67,3 +67,8 @@ T/, o/w and Ø require an explicit symbol or a manual selection. Do not derive d
 ## Approved follow-up
 
 Connor said “Yep, implement and push all these changes” after approving: detail anchored over the selected card; a clickable label badge with a compact picker; direct unconfirmed/read/not-read icon controls at the bottom of the opened card; removing persistent movement helper text in favor of handle tooltips. The pencil remains restricted to user-entered/edited personal notes. AI evidence is not relabeled as user advice. This supersedes the side-panel placement and label/read-status dropdowns.
+
+
+### Detail control polish
+
+The user requested smaller colored read symbols, one footer row with editing/navigation on the left and reading states on the right, and removal of the duplicate detail heading and full-width picker. Symbols are 14px inside 44px targets: amber unconfirmed, green confirmed read, red explicitly not read. Shapes and selected outlines preserve non-color cues. Edit, Previous, Next and status controls share a row. On the narrowest screens, navigation uses accessible arrows. The selected detail level sits in a quiet compact control in the header, with an accessible name but no duplicate visible label.

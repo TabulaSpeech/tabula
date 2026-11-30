@@ -41,7 +41,7 @@ const FlowItems = (() => {
   });
   function statusHtml(entry) {
     const icons = {unconfirmed: '○', read: '✓', unread: '⊘'};
-    return `<div class="item-read-controls" role="group" aria-label="Read status">${['unconfirmed', 'read', 'unread'].map(status => `<button type="button" data-read-status="${status}" aria-label="${esc(A.LABELS[status])}" data-tip="${esc(A.LABELS[status])}" aria-pressed="${entry.status === status}">${icons[status]}</button>`).join('')}</div>`;
+    return `<div class="item-read-controls" role="group" aria-label="Read status">${['unconfirmed', 'read', 'unread'].map(status => `<button type="button" data-read-status="${status}" aria-label="${esc(A.LABELS[status])}" data-tip="${esc(A.LABELS[status])}" aria-pressed="${entry.status === status}"><span aria-hidden="true">${icons[status]}</span></button>`).join('')}</div>`;
   }
   function showLabelPicker(entry) {
     if (!detailDialog) detailOpener = document.activeElement;
@@ -78,15 +78,15 @@ const FlowItems = (() => {
     const node = document.createElement('dialog');
     node.className = 'flow-entry-detail'; node.dataset.anchored = 'true';
     node.setAttribute('aria-labelledby', 'flow-detail-title');
-    node.innerHTML = `<div class="flow-detail-head"><span>${esc(entry.speech || 'Speech unspecified')}</span><button type="button" data-detail-close aria-label="Close entry details">×</button></div>
+    node.innerHTML = `<div class="flow-detail-head"><span>${esc(entry.speech || 'Speech unspecified')}</span><select id="entry-detail-level" aria-label="Level of detail">${L.FLOW_LEVELS.map(x => `<option value="${x}"${x === selected ? ' selected' : ''}>${x[0].toUpperCase() + x.slice(1)}</option>`).join('')}</select><button type="button" data-detail-close aria-label="Close entry details">×</button></div>
       ${notationHtml(entry, true)}<h2 id="flow-detail-title">${esc(entry.title)}</h2><div class="detail-citation">${FlowSource.html(entry)}${esc([entry.author, entry.date].filter(Boolean).join(' · '))}</div>
-      <label for="entry-detail-level">☷ Detail</label><select id="entry-detail-level">${L.FLOW_LEVELS.map(x => `<option value="${x}"${x === selected ? ' selected' : ''}>${x[0].toUpperCase() + x.slice(1)}</option>`).join('')}</select>
+
       ${summary !== entry.title ? `<p class="detail-summary">${esc(summary)}</p>` : ''}
       ${entry.notes && (personal || (selected === 'detailed' && entry.notes !== summary)) ? `<section class="${personal ? 'personal-note' : 'source-note'}"><h3>${personal ? 'My notes' : 'Source notes'}</h3><p>${esc(entry.notes)}</p></section>` : ''}
       ${selected === 'detailed' ? (entry.observations || []).map(e => `<blockquote>${esc(e.quote)}</blockquote>`).join('') : ''}
       ${entry.links.length ? `<h3>Answers</h3><ul>${entry.links.map(id => A.byId(flow().items, id)).filter(Boolean).map(e => `<li>${esc((e.speech || '') + ' · ' + e.title)}</li>`).join('')}</ul>` : ''}
 
-      ${statusHtml(entry)}<div class="flow-detail-actions"><button type="button" data-detail-edit>Edit entry</button><button type="button" data-detail-previous>Previous</button><button type="button" data-detail-next>Next</button></div>`;
+      <div class="flow-detail-footer"><div class="flow-detail-actions"><button type="button" data-detail-edit aria-label="Edit entry">Edit</button><button type="button" data-detail-previous aria-label="Previous"><span class="detail-nav-label">Previous</span><span class="detail-nav-arrow" aria-hidden="true">‹</span></button><button type="button" data-detail-next aria-label="Next"><span class="detail-nav-label">Next</span><span class="detail-nav-arrow" aria-hidden="true">›</span></button></div>${statusHtml(entry)}</div>`;
     document.body.append(node); detailDialog = node;
     const adjacent = (step) => {
       const ids = [...grid.querySelectorAll('.flow-item')].map(el => getItem(el)).filter(e => e?.speech === entry.speech);
