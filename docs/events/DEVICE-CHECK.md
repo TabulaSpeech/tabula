@@ -70,6 +70,7 @@ Mark each step pass or fail. On a fail, write what you saw and take a screenshot
 10. Lock the screen (power button) for 30 seconds, then unlock. Is the timer still running, with the right time?
 11. Switch to another app (or another tab) for 30 seconds, then come back. Is the time still right?
 12. Tap Stop. Type a comment. Tap Next speaker. Repeat steps 8 and 12 for all six speakers (short times are fine).
+    iOS scroll lock and menu position: tap ⋯ (Room options). The menu opens next to the button, inside the screen, upright and sideways (also on a phone with a notch). Tap What to listen for: the page behind the sheet does not scroll; close it and the page is where it was.
 
 **E. Rank**
 

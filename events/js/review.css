@@ -26,6 +26,3 @@
   .rr-none { min-width: 44px; }
   .review-row .ai-edit-actions > .b { min-width: 44px; min-height: 44px; }
 }
-/* The Room's comment area is also class "sheet" (comment-view.js, app.css). core/sheet.css styles .sheet as the shared
-   dialog, so reset it here for the Room's #sheet and keep the app.css layout. */
-#sheet.sheet { all: unset; display: grid; gap: var(--s3); margin-top: var(--s4); }
