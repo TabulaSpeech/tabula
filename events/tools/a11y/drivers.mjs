@@ -22,7 +22,7 @@ async function go(page, hash) {
 export async function newRoom(page, eventId, paste = PASTE, profile = '') {
   await go(page, '#/new/' + eventId);
   await page.waitForSelector('#setup-paste');
-  if (profile) await page.selectOption('#setup-profile', profile);
+  if (profile) { await page.evaluate(() => { document.querySelector('#setup-more').open = true; }); await page.selectOption('#setup-profile', profile); }
   await page.fill('#setup-paste', paste);
   await page.click('#setup-start');
   await page.waitForSelector('#stage');
