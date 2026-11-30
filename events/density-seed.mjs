@@ -65,6 +65,18 @@ export function densitySeed(DATA, now) {
   twoRun.current = twoRun.entries[1].id;
   twoRun.updatedAt = twoRun.createdAt + 25 * MIN;
 
+  // An Impromptu room (prep in the room on a shared limit): 4 speakers, the 1st done, the 2nd up now with prep stopped
+  // at 1:30. Dated last week, so My day shows the same rounds as before; History lists it.
+  const imp = DATA.events.get('imp');
+  const prepRoom = createRoom({ event: imp, profile: district, entries: entries(4), tournament: 'Example Classic', round: 'Round 4', now: now - 7 * 24 * 60 * MIN, makeId });
+  prepRoom.entries = prepRoom.entries.map((e, i) => {
+    if (i === 0) return Object.assign(spoke(e, 300, 'Clear structure from a short prep.'), { timing: Object.assign({}, e.timing, { usedMs: 300000, prepMs: 60000 }) });
+    if (i === 1) return Object.assign({}, e, { status: 'speaking', timing: Object.assign({}, e.timing, { prepMs: 90000 }) });
+    return e;
+  });
+  prepRoom.current = prepRoom.entries[1].id;
+  prepRoom.updatedAt = prepRoom.createdAt + 20 * MIN;
+
   // A Congress chamber (its own key, never rooms.v1): 12 legislators, session 1 with 3 speeches. Last week too.
   const cgAt = now - 7 * 24 * 60 * MIN;
   const chamberCodes = Array.from({ length: 12 }, (_, i) => ({ code: String(1001 + i), name: '' }));
@@ -77,7 +89,7 @@ export function densitySeed(DATA, now) {
   const cards = [rate, review, room].map((r) => cardForRound(r, day, now, makeId));
   cards.push(makeCard({ day, event: hi, tournament, round: 'Round 3', flight: '', level: 'prelim', roomLabel: '214', now, makeId }));
 
-  const rounds = [rate, review, room, ...older, twoRun];
+  const rounds = [rate, review, room, ...older, twoRun, prepRoom];
   return {
     storage: { [ROOMS_KEY]: rounds, [DAYS_KEY]: [day], [CARDS_KEY]: cards, [CONGRESS_KEY]: { v: 1, chambers: [chamber], sessions: [session], prefs: {} } },
     rounds: cards.length,
@@ -98,8 +110,9 @@ export function densitySeed(DATA, now) {
       { name: 'setup', hash: '#/new', ready: '#setup-paste' },
       { name: 'history', hash: '#/history', ready: '#hist-table' },
       { name: 'picker', hash: '#/pick', ready: '.pk-pick' },
-      // Measured for later rows; no budget yet.
+      // The two-run and prep rooms have budgets (2026-11-30); the Congress log has none yet.
       { name: 'room-pcc', hash: '#/round/' + twoRun.id + '/judge', ready: '#runs', speakers: twoRun.entries.length },
+      { name: 'room-imp', hash: '#/round/' + prepRoom.id + '/judge', ready: '#timer-card', speakers: prepRoom.entries.length },
       { name: 'congress', hash: '#/round/' + session.id + '/log', ready: '.cg-screen', speakers: chamber.legislators.length },
     ],
   };
@@ -113,11 +126,13 @@ export function densitySeed(DATA, now) {
 //   Rate 12; Review 6, plus 2 for each speaker (the seed has 6: 6 + 2 x 6 = 18); Settings 8, and 8 on each
 //   Settings page; Setup 8;
 //   My day 10, plus 2 for each round after the first on the day (the seed has 4 rounds, one not started: 10 + 2 x 3
-//   = 16). History, the picker, the two-run room and the Congress log have no budget yet.
+//   = 16); the two-run room 17 and the prep room 17, each plus 1 for each speaker chip (the seed rooms have 4).
+//   History, the picker and the Congress log have no budget yet.
 export const BUDGETS = Object.freeze({
   room: Object.freeze({ base: 15, perSpeaker: 1 }), rate: 12, review: Object.freeze({ base: 6, perSpeaker: 2 }), settings: 8, setup: 8,
   'settings-timer': 8, 'settings-rounds': 8, 'settings-ai': 8, 'settings-about': 8,
   myday: Object.freeze({ base: 10, perExtraRound: 2 }),
+  'room-pcc': Object.freeze({ base: 17, perSpeaker: 1 }), 'room-imp': Object.freeze({ base: 17, perSpeaker: 1 }),
 });
 // screen: a seed screen ({ name, speakers? }); rounds: the rounds on the day (My day).
 export function budgetFor(screen, rounds) {

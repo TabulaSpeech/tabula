@@ -64,7 +64,7 @@ export function adjustBodyHtml(model) {
       <label class="adjust-set-label" for="adjust-set-input">${esc(m.setLabel)}</label>
       <div class="adjust-set-row"><input id="adjust-set-input" class="adjust-set-input" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="4:30" aria-describedby="adjust-set-error">
       <button class="b" type="submit" data-adjust="set">Set</button></div>
-      <p class="field-error adjust-set-error" id="adjust-set-error" data-adjust="error" hidden></p>
+      <p class="form-err adjust-set-error" id="adjust-set-error" data-adjust="error" hidden></p>
     </form>
     <button class="b quiet adjust-reset" type="button" data-adjust="reset">${icon('rotate-ccw')}Reset time</button>
   </div>`;
@@ -106,7 +106,8 @@ export function primaryLabel(state) {
 export function nudgeDue(s) {
   const o = s || {};
   if (o.nudge === false) return false;
-  const a = Number(o.startedAt), b = Number(o.stoppedAt);
+  const num = (v) => (v == null || v === '' ? NaN : Number(v)); // no start or stop yet is not a short run
+  const a = num(o.startedAt), b = num(o.stoppedAt);
   if (Number.isFinite(a) && Number.isFinite(b) && b >= a && b - a <= SHORT_RUN_MS) return true;
   return Number(o.limit) > 0 && Number(o.used) > Number(o.limit);
 }

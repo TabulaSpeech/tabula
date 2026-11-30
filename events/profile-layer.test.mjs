@@ -25,7 +25,7 @@ import { keyMatches } from '../core/keys.js';
 import { withSetting, drawGapOf } from './js/settings.js';
 import { migrateSettings } from './js/migrate.js';
 import { profileChoices, shapeChoices, setupHtml } from './js/setup-screen.js';
-import { rosterHtml } from './js/room-screen.js';
+import { rosterHtml, rowMenuItems } from './js/room-screen.js';
 
 const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
 const readJson = (p) => JSON.parse(read(p));
@@ -267,7 +267,11 @@ test('cross-entered: not a no show, stays on the board, and Next speaker comes b
   r = clearCrossEntered(r, b, 5);
   assert.equal(r.entries[1].status, 'waiting');
   assert.equal('crossEntry' in r.entries[1], false);
-  assert.match(rosterHtml(markCrossEntered(r, b, '', 6).room, b), /Cross-entered: speaks later[\s\S]*Back in the room/);
+  // CHANGED 2026-11-30 because the row's "⋯" menu is a core/menu.js menu now; its items come from rowMenuItems. Old line:
+  //   assert.match(rosterHtml(markCrossEntered(r, b, '', 6).room, b), /Cross-entered: speaks later[\s\S]*Back in the room/);
+  const crossed = markCrossEntered(r, b, '', 6).room;
+  assert.match(rosterHtml(crossed, b), /Cross-entered: speaks later/);
+  assert.ok(rowMenuItems(crossed, entryOf(crossed, b), 2).some((it) => it.id === 'uncross' && it.label === 'Back in the room'), 'Back in the room is in its menu');
 });
 
 // ---------- the F2 cross-ex in elims ----------
