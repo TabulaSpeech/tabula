@@ -220,7 +220,8 @@ export function createSettingsScreen(env) {
       $('#set-recovery-h')?.focus();
       return;
     }
-    env.el.innerHTML = settingsHtml({ settings: env.settings(), ai: aiView(), keys: keySheetHtml(keymap.shortcutRows(mac(), true)), offline, kept, release: currentRelease(), updateWaiting: updateWaiting(), vibrate: canVibrate(),
+    env.el.innerHTML = settingsHtml({ settings: env.settings(), ai: aiView(), keys: keySheetHtml(keymap.shortcutRows(mac(), true)), offline, kept, release: currentRelease(), updateWaiting: updateWaiting(), // read at each draw; the gate's notice covers an update found while Settings is open
+      vibrate: canVibrate(),
       autoDelete: autoDeleteDaysOf(env.store.get(LIFETIME_KEY, null)), autoPaused: autoDeletePaused(env.store, env.now()), putBack: pendingPutBack(), check: checked });
     mountTipsPart(env, env.el);
     const preferences = $('#event-ai-preferences');

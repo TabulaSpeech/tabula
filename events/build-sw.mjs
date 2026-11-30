@@ -12,7 +12,7 @@
 // The release name is a content hash of that list (each path and its bytes). A change to any cached byte changes the
 // hash, so sw-files.js changes, so the browser installs a new worker and replaces the whole cache at once.
 // events/sw.test.mjs fails while sw-files.js is out of date.
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
@@ -109,6 +109,7 @@ export function stampedRelease(src, v) {
 /** Write version.json's { sha, builtAt } into the built copy of release.js. out: the events output folder (a path). */
 export function stampRelease(out) {
   const file = join(out, RELEASE_FILE);
+  if (!existsSync(file)) throw new Error('build-events: ' + RELEASE_FILE + ' is not in the output, so the release id cannot be written');
   writeFileSync(file, stampedRelease(read(file), JSON.parse(read(join(out, 'version.json')))));
 }
 

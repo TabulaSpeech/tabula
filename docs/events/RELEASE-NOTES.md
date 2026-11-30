@@ -14,7 +14,8 @@ The id always names the release that runs the page, also while a newer release w
   caches that file with the rest of the release. So the page reads the id from its own files, with no network. A `+`
   after the commit means the build had changes that were not committed. The build also writes the same values to
   `version.json` (`{ "sha", "builtAt" }`, the same shape as the debate app), which shows which release is live on the
-  host. The page does not read it.
+  host. The page does not read it. A deploy that changes no file the page loads does not install a new release, so
+  a device can show an earlier commit than `version.json` for the same files.
 - **The page run from the repo:** `release.js` is empty there, so the page shows the release the service worker saved
   on the device, for example `offline 387a7ee`. That name is a hash of every file the page loads (`events/sw-files.js`).
 - **Neither:** `unknown`.
