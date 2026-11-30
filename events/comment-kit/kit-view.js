@@ -45,7 +45,7 @@ export function tagChipHtml(t, marks) {
 // Every chip is drawn; fitTagRow hides the ones past the second line on the page and fills in "More (N)".
 export function tagRowHtml(tags, entryTags) {
   if (!tags || !tags.length) return '';
-  return `<div class="chip-group tag-row" role="group" aria-labelledby="tags-title">
+  return `<div class="chip-group tag-row" role="group" aria-labelledby="tags-title" aria-describedby="tags-hint">
       <p class="chip-title" id="tags-title">${esc(TAG_TITLE)}</p>
       <p class="field-help tag-hint" id="tags-hint">${esc(TAG_HINT)}</p>
       <div class="chips tag-chips">${tags.map((t) => tagChipHtml(t, tagMarks(entryTags, t.id))).join('')}<button class="chip tag-more" type="button" data-cact="tag-more" hidden>More</button></div></div>`;
@@ -350,11 +350,12 @@ export function syncWalkStarters(root) {
 }
 
 // The comment sheet (comment-view.js). sheet: the #sheet element; def: the room's event file; entryId: the speaker;
-// settings: the device settings (the "Sentence starters" choice, settings.js startersModeOf).
+// settings: the device settings (the "Sentence starters" choice, settings.js startersModeOf); tagOpts: the Tags row's
+// options (mountTagRow; left out: no Tags row). Returns the Tags row's { destroy() }, or null.
 export function mountCommentKit(sheet, def, entryId, settings, tagOpts) {
-  if (!sheet) return;
+  if (!sheet) return null;
   const box = sheet.querySelector('#notes');
-  if (!box) return;
+  if (!box) return null;
   const mode = startersModeOf(settings);
   const update = attach(box, def, 'notes:' + (entryId || ''), 'after', sheetStartersHtml(def, mode === 'open' ? !handClosed : handOpen));
   const fold = box.dataset.kit && box.closest('.zone-ballot, #sheet')?.querySelector('details.kit-starters');
@@ -398,7 +399,7 @@ export function mountTagRow(root, opts) {
   }
   function paintAll(id) {
     for (const c of doc.querySelectorAll('.tag-chip[data-tag]')) if (!id || c.dataset.tag === id) paintChip(c);
-    paintMore();
+    fit(); // a marked chip is wider (the glyph, bold), so the two lines are counted again
   }
   function apply(id, kind, on) {
     const t = byId(id);
@@ -453,6 +454,9 @@ export function mountTagRow(root, opts) {
       for (let i = n; i < chips.length; i++) chips[i].hidden = true;
       // "More" takes a place too: hide one more chip while it falls onto a third line.
       while (n > 0 && chipsInLines(chips.slice(0, n).map((c) => c.offsetTop).concat(more.offsetTop)) <= n) { chips[--n].hidden = true; }
+      // The focus never lands on a hidden chip: it moves to "More", where the hidden tags are.
+      const focused = chips.find((c) => c.hidden && c === doc.activeElement);
+      if (focused) more.focus();
     }
     paintMore();
   }
@@ -480,7 +484,11 @@ export function mountTagRow(root, opts) {
         body.innerHTML = `<p class="field-help">${esc(TAG_HINT)}</p>${search}<div class="tag-sheet-list"></div>`;
         body.addEventListener('keydown', onKey);
         const box = body.querySelector('#tag-search');
-        if (box) box.addEventListener('input', () => { query = box.value; draw(body); });
+        if (box) box.addEventListener('input', () => {
+          query = box.value; draw(body);
+          const n = body.querySelectorAll('.tag-chip').length;
+          if (o.announce) o.announce(n === 1 ? '1 tag' : n + ' tags');
+        });
         draw(body);
       },
       onClose() { for (const c of unbind.splice(0)) { const m = menus.get(c); if (m) m.destroy(); menus.delete(c); } sheet = null; },
@@ -491,12 +499,19 @@ export function mountTagRow(root, opts) {
   row.addEventListener('keydown', onKey);
   more.addEventListener('click', openMore);
   fit();
+  // Fit again when the row's width changes (a turned phone, a late web font, the stage growing).
   const onResize = () => fit();
-  win.addEventListener('resize', onResize);
+  const watch = typeof win.ResizeObserver === 'function' ? new win.ResizeObserver(onResize) : null;
+  if (watch) watch.observe(row); else win.addEventListener('resize', onResize);
   return {
     destroy() {
-      win.removeEventListener('resize', onResize);
-      if (sheet) sheet.close(false);
+      if (watch) watch.disconnect(); else win.removeEventListener('resize', onResize);
+      // A redraw while the sheet is open: the focus goes back to the new row's "More", or the comment box.
+      if (sheet) {
+        sheet.close(false);
+        const to = doc.querySelector('.tag-row .tag-more:not([hidden])') || doc.getElementById('notes');
+        if (to && (!doc.activeElement || doc.activeElement === doc.body)) to.focus();
+      }
       for (const m of menus.values()) m.destroy();
       menus.clear();
     },

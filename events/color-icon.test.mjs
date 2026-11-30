@@ -175,7 +175,7 @@ test('icons: the sprite module is a static import the service worker caches', ()
 // Why: the review's root finding — one dark fill did seven jobs, so the eye could not find the next step. Only the
 // primary action and the D4-B number cells may be solid; any other rule that paints the solid fill brings it back.
 test('fill budget: only the primary, the number cells, the signal card and data bars paint the solid fill', () => {
-  // CHANGED 2026-11-30 because a marked tag chip in the one Tags row is solid, like a selected cell (saved pick), so
+  // CHANGED 2026-11-30 because a marked tag chip in the one Tags row is solid, like a selected cell, so
   // kit.css is scanned too and .tag-chip.on is allowed. Old lines:
   //   const ALLOWED = [/^(a|button)\.b\.primary(:hover|:active)?$/, /^\.pick\.on$/, /^\.rate-word\.on$/, /^\.cg-cell\.on$/, /^\.signal-chip$/, /^\.track-fill$/];
   //   for (const file of ['./app.css', './congress/congress.css']) {
@@ -489,7 +489,11 @@ test('prompts: open above the comments box, three then "Show all (N)", linked wi
   assert.doesNotMatch(promptsHtml(['One', 'Two'], false), /Show all/, 'nothing hidden, no button');
   assert.equal(promptsHtml([], false), '');
   const custom = sheetHtml(r, r.entries[0], Object.assign({}, OO, { prompts: [] }));
-  assert.doesNotMatch(custom, /aria-describedby/, 'no prompts, no link to them');
+  // CHANGED 2026-11-30 because the Tags row's group now points to its own hint with aria-describedby; the check is on
+  // the comment box, as its message says. Old line:
+  //   assert.doesNotMatch(custom, /aria-describedby/, 'no prompts, no link to them');
+  assert.doesNotMatch(custom, /<textarea id="notes"[^>]*aria-describedby/, 'no prompts, no link to them');
+  assert.doesNotMatch(custom, /prompts-list/, 'no prompts, no link to them');
 });
 
 // Why: a whole-room field inside one speaker's card confused judges (and showed on events with no ranks). It is one

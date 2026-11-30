@@ -160,12 +160,12 @@ export function createCommentView() {
       mountRoomReasonKit(foot, event(room()), (room() || {}).id); // reason starters, performance check, length note
     },
     mounted() {
+      if (tagRow) { tagRow.destroy(); tagRow = null; }
       const box = $('#sheet');
       if (!box) return;
       box.addEventListener('input', onInput);
       box.addEventListener('click', onClick);
       for (const t of ['keyup', 'mouseup', 'touchend', 'select', 'input', 'blur']) box.addEventListener(t, keepCursor, true);
-      if (tagRow) tagRow.destroy();
       const ev0 = event(room());
       // sentence starters, performance check, length note, and the Tags row
       tagRow = mountCommentKit(box, ev0, (room() || {}).current, env().settings(), {

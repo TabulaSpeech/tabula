@@ -117,9 +117,10 @@ test('at 390 px the chips wrap to two lines at most; with more tags the last chi
     await page.evaluate(() => {
       const row = document.querySelector('.tag-row .tag-chips');
       for (const c of row.querySelectorAll('.tag-chip')) c.textContent += ' with a much longer label';
-      window.dispatchEvent(new Event('resize'));
+      // The row fits again when its width changes (a ResizeObserver; no window resize event).
+      row.closest('.tag-row').style.width = (row.clientWidth - 1) + 'px';
     });
-    await settle(page);
+    await page.waitForFunction(() => !document.querySelector('.tag-more').hidden);
     const more = page.locator('.tag-more');
     assert.equal(await more.isVisible(), true);
     const shown = await page.locator('.tag-row .tag-chip:visible').count();
@@ -129,6 +130,13 @@ test('at 390 px the chips wrap to two lines at most; with more tags the last chi
     // Mark the first tag, then open the sheet: "Used in this room" first, no search for 5 tags.
     await page.locator('.tag-row .tag-chip').first().click();
     await page.locator('.menu .menu-item', { hasText: 'Strength' }).click();
+    // Marking makes the chip wider (the glyph, bold): the row is counted again and still stops at two lines.
+    for (const i of [shown - 1, 0]) {
+      await page.locator('.tag-row .tag-chip:visible').nth(Math.max(0, i)).focus();
+      await page.keyboard.press('+');
+    }
+    const lines3 = await page.$$eval('.tag-row .tag-chips > :not([hidden])', (els) => new Set(els.map((e) => e.offsetTop)).size);
+    assert.ok(lines3 <= 2, lines3 + ' lines after marking');
     await more.click();
     const sheet = page.locator('.sheet.tag-sheet[role="dialog"]');
     await sheet.waitFor();
