@@ -13,9 +13,8 @@ import { PREFIX, ROOMS_KEY, SETTINGS_KEY, DAYS_KEY, CARDS_KEY } from './store.js
 import { KEYS_KEY } from './ai-key.js';
 import { migrateRooms, migrateSettings, migrateDays, migrateCards, RANKS_DUE_DEFAULT } from './migrate.js';
 import { backupDue } from '../../core/keep-data.js';
-import { CONGRESS_KEY, congressToday, chamberSessions } from '../congress/store.js';
+import { CONGRESS_KEY, congressToday, chamberSessions, sessionOnDay } from '../congress/store.js';
 import { handedIn } from '../congress/chamber.js';
-import { dayOf } from './rooms.js';
 
 // The F2 draw gaps in minutes (step S4, EXPERIENCE.md §3: 7 or 10, not confirmed, so the judge picks) and the gap of a
 // settings record (an unknown value reads as the first, the migration default).
@@ -180,11 +179,11 @@ export function lastChangeAt(rounds, cards, congress) {
 // Today's Congress chambers (congress/store.js congressToday), each with open: true while the chamber still has work
 // today. A chamber is done for the day once it has a session today and every session today is handed in (ranks copied
 // or marked submitted). A chamber made today with no session yet is still open. state: the migrated Congress value.
+// A session counts for today when any of its times falls today (congress/store.js sessionOnDay), the same test
+// congressToday uses, so a session started yesterday and handed in today counts as today's.
 export function congressDay(state, now) {
-  const today = dayOf(now);
-  const on = (t) => Number.isFinite(t) && dayOf(t) === today;
   return congressToday(state, now).map((c) => {
-    const todays = chamberSessions(state, c.id).filter((x) => on(x.startedAt) || on(x.createdAt) || on(x.updatedAt));
+    const todays = chamberSessions(state, c.id).filter((x) => sessionOnDay(x, now));
     return Object.assign({}, c, { open: !todays.length || todays.some((x) => !handedIn(x)) });
   });
 }

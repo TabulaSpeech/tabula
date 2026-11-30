@@ -1,4 +1,4 @@
-// Tabula Speech Events: the service worker (docs/events/LANDING.md §4.1, step E2). It lets the page open with the
+// Tabula Speech Events: the service worker. It lets the page open with the
 // network off. Its scope is events/ only (the folder it sits in), so it never controls the debate app.
 //
 // One release = one cache, named 'tabula-events-' + a content hash of every file the page loads (events/sw-files.js,

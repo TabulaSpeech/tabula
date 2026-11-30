@@ -1,4 +1,4 @@
-// Speech Events step E9 (docs/events/LANDING.md §4.1, family F1b interp): the piece an entry performs (title and
+// Speech Events, interp events (family F1b): the piece an entry performs (title and
 // author) and the two performers of a pair event (Duo). Pure: no DOM, no storage.
 //
 // - Title and author are optional and stay on the device (ARCHITECTURE.md §6.3: "names, piece titles and authors are

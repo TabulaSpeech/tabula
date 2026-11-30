@@ -1,4 +1,4 @@
-// Tests for step E8 (docs/events/LANDING.md §4.1): review and copy in two stages, and the print sheet
+// Tests for review and copy in two stages (ranks first, then comments), and the print sheet
 // (events/js/ballot.js, events/js/review-screen.js). Run with: node --test
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -31,7 +31,7 @@ const idOf = (r, code) => r.entries.find((e) => e.code === code).id;
 
 // Why: the tab room wants ranks first, and Tabroom locks them on submit (DESIGN.md §4.7); the ranks block must carry
 // every entry's rank, rating and over-time answer, in the order the online ballot lists them, so nothing is typed
-// against the wrong code (LANDING.md E8 "ranks and ratings copy first").
+// against the wrong code. Ranks and ratings copy first, before any comment.
 test('stage 1: the ranks block lists code, rank, rating and over time, in speaking order', () => {
   const r0 = judged('nsda-invitational');
   const r = [['A12', '95'], ['B07', '80'], ['C33', '88'], ['D41', '97']].reduce((x, [code, v]) => withRating(x, idOf(r0, code), v, 7), r0);
@@ -57,7 +57,7 @@ test('stage 1 refuses to copy until the board is right, and names why', () => {
   assert.match(html, /href="#\/rank\//);
 });
 
-// Why: each comment copies on its own (LANDING.md E8), because the online ballot has one box per speaker; a comment
+// Why: each comment copies on its own, because the online ballot has one box per speaker; a comment
 // that carried the private note or a rule-check flag would show the student the judge's private memory.
 test('stage 2: one card per speaker, each comment on its own, never the private note or a flag', () => {
   const r = judged('nsda-district');
@@ -126,7 +126,7 @@ test('the critique checklist ticks from the text, and the top checklist counts i
   assert.match(summaryHtml(r), />Print \/ PDF</);
 });
 
-// Why: the print sheet is the paper ballot when the Wi-Fi is down (LANDING.md E8 "print sheet test"); it must hold
+// Why: the print sheet is the paper ballot when the Wi-Fi is down; it must hold
 // every rank and comment and never the private note or a flag.
 test('the print sheet has the facts, the ranks table, each comment and the reason, and nothing private', () => {
   const r = judged('nsda-district');

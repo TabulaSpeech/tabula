@@ -1,4 +1,4 @@
-// Tabula Speech Events: the event loader (docs/events/LANDING.md §4.1, step E1). It reads events/published.json, then
+// Tabula Speech Events: the event loader. It reads events/published.json, then
 // every event and rules profile file it lists, and loads them through the shared registry (core/defs.js), so every
 // version stays findable and an old room opens with the rules it was judged under. No DOM: the app passes in how to
 // read a file (fetch in the page, the file system in tests).

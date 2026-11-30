@@ -1,5 +1,5 @@
-// Speech Events step E13: the judge's own AI key (docs/events/LANDING.md §4.1; ARCHITECTURE.md §7, §11). It keeps the
-// key, picks a cheap model from the provider's live list, and makes the one clean-up call. Hosted AI is step E14.
+// Speech Events: the judge's own AI key (see ARCHITECTURE.md). The key stays on this device. This file keeps the
+// key, picks a cheap model from the provider's live list, and makes the one clean-up call.
 //
 // Why here and not debate's js/ai.js callAI: the events page must not load debate files, and callAI also runs the
 // hosted path, the subscription helper, the demo and debate's name swap. The shared parts it needs (providers, model

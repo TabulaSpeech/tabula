@@ -1,4 +1,4 @@
-// Speech Events step E5 (docs/events/LANDING.md §4.1): the timer rules for one entry. Pure: the time is passed in.
+// Speech Events: the timer rules for one entry. Pure: the time is passed in.
 // The clock math comes from core/clock.js (leftAt, restoreTimer, timeStage, stickyOver); this file adds what a speech
 // room needs: the limit and grace of the room, the sticky over-grace flag (N4), the signal points (N5), the ±10 s
 // corrections and "Set time".
