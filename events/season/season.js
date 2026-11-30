@@ -30,10 +30,11 @@ export function speechSeasonRounds(rooms, events, opts) {
 // Counts for the top of the page: { rounds, byEvent: [{ label, n }], byTournament: [{ label, n }], apps: [{ label, n }] },
 // each list biggest first, then by name. A round with no tournament counts under "No tournament".
 export const NO_TOURNAMENT = 'No tournament';
-const tally = (rounds, keyOf) => {
+// Names that differ only in letter case count as one, shown as first seen (the same rule as core mergeRounds).
+const tally = (rounds, labelOf) => {
   const m = new Map();
-  for (const r of rounds) { const k = keyOf(r); m.set(k, (m.get(k) || 0) + 1); }
-  return [...m].map(([label, n]) => ({ label, n })).sort((a, b) => b.n - a.n || a.label.localeCompare(b.label));
+  for (const r of rounds) { const label = labelOf(r); const k = label.toLowerCase(); const had = m.get(k); m.set(k, { label: had ? had.label : label, n: (had ? had.n : 0) + 1 }); }
+  return [...m.values()].sort((a, b) => b.n - a.n || a.label.localeCompare(b.label));
 };
 export function seasonCounts(rounds) {
   const list = Array.isArray(rounds) ? rounds : [];
@@ -48,13 +49,15 @@ export function seasonCounts(rounds) {
 // The rounds folded by tournament: [{ tournament, first, last, rounds }], the newest tournament first. first and last
 // are the earliest and latest dates (YYYY-MM-DD). rounds: newest first. Rounds with no tournament fold together.
 export function groupByTournament(rounds) {
+  // The key is the name in lower case ('' for none), so "Lakeside" and "lakeside" fold together and a tournament
+  // really named "No tournament" stays apart from the rounds with none.
   const groups = new Map();
   for (const r of Array.isArray(rounds) ? rounds : []) {
-    const key = r.tournament || NO_TOURNAMENT;
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(r);
+    const key = (r.tournament || '').toLowerCase();
+    if (!groups.has(key)) groups.set(key, { tournament: r.tournament || NO_TOURNAMENT, list: [] });
+    groups.get(key).list.push(r);
   }
-  return [...groups].map(([tournament, list]) => {
+  return [...groups.values()].map(({ tournament, list }) => {
     const sorted = list.slice().sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
     return { tournament, first: sorted[sorted.length - 1].date, last: sorted[0].date, rounds: sorted };
   }).sort((a, b) => (a.last < b.last ? 1 : a.last > b.last ? -1 : a.tournament.localeCompare(b.tournament)));

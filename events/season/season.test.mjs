@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { loadEventData } from '../js/data.js';
 import { createRoom } from '../js/room.js';
 import { dayOf } from '../js/rooms.js';
-import { parse } from '../../core/season-file.js';
+import { parse, build } from '../../core/season-file.js';
 import { speechSeasonRounds, seasonCounts, groupByTournament, NO_TOURNAMENT } from './season.js';
 import { seasonSaveHtml, saveSeasonFile, seasonHtml, openedHtml, createSeasonScreen } from './season-screen.js';
 import { parseRoute, routeHash } from '../js/routes.js';
@@ -193,4 +193,49 @@ test('the page opens a season file into memory, shows a clear error for a bad on
   s.hide();
   s.show();
   assert.match(el.innerHTML, /<strong>1 round<\/strong>/, 'opened files are gone after leaving the page');
+});
+
+test('tournament names that differ only in case fold and count as one; a real "No tournament" stays apart', () => {
+  const rounds = [
+    { app: 'events', date: '2026-11-21', tournament: 'Lakeside', event: 'OO', round: 'R1' },
+    { app: 'debate', date: '2026-11-22', tournament: 'lakeside', event: 'LD', round: 'R1' },
+    { app: 'debate', date: '2026-10-01', tournament: 'No tournament', event: 'LD', round: 'R1' },
+    { app: 'debate', date: '2026-10-01', event: 'LD', round: 'R2' },
+  ];
+  assert.deepEqual(groupByTournament(rounds).map((g) => [g.tournament, g.rounds.length]), [['Lakeside', 2], ['No tournament', 1], ['No tournament', 1]]);
+  assert.deepEqual(seasonCounts(rounds).byTournament[0], { label: 'Lakeside', n: 2 });
+});
+
+test('opening this device\'s own file shows each round once, even with a long or odd tournament name', async () => {
+  const el = fakeEl();
+  const long = 'L'.repeat(150) + '\nInvitational';
+  const env = { el, data: DATA, now: () => DAY2, rooms: () => [ranked(room('oo', { tournament: long }))], ui: { toast() {} } };
+  const s = createSeasonScreen(env);
+  s.show();
+  const own = JSON.stringify(build(speechSeasonRounds(env.rooms(), DATA.events), { app: 'events', now: DAY2 }));
+  el.input.files = [{ name: 'own.json', text: async () => own }];
+  await el.handlers.change({ target: el.input });
+  assert.match(el.innerHTML, /<strong>1 round<\/strong>/);
+});
+
+test('two files opened quickly both stay; a too-big file is refused before it is read', async () => {
+  const el = fakeEl();
+  const env = { el, data: DATA, now: () => DAY2, rooms: () => [], ui: { toast() {} } };
+  const s = createSeasonScreen(env);
+  s.show();
+  const file = (event) => JSON.stringify({ kind: 'tabula-season', version: 1, app: 'debate', rounds: [{ date: '2026-10-02', tournament: 'Fall', event, round: 'R1' }] });
+  let release;
+  const slow = new Promise((r) => { release = r; });
+  el.input.files = [{ name: 'a.json', text: async () => { await slow; return file('LD'); } }];
+  const first = el.handlers.change({ target: el.input });
+  el.input.files = [{ name: 'b.json', text: async () => file('PF') }];
+  await el.handlers.change({ target: el.input });
+  release();
+  await first;
+  assert.match(el.innerHTML, /<strong>2 rounds<\/strong>/);
+  let read = false;
+  el.input.files = [{ name: 'big.json', size: 6 * 1024 * 1024, text: async () => { read = true; return ''; } }];
+  await el.handlers.change({ target: el.input });
+  assert.equal(read, false);
+  assert.match(el.innerHTML, /too big/);
 });

@@ -4,7 +4,7 @@
 // createSeasonScreen does the DOM.
 import { escapeHtml as esc } from '../../core/sheets.js';
 import { downloadFile } from '../../core/store.js';
-import { build, fileName, parse, mergeRounds, appLabel, SeasonFileError } from '../../core/season-file.js';
+import { build, fileName, parse, mergeRounds, appLabel, SeasonFileError, MAX_FILE_CHARS } from '../../core/season-file.js';
 import { dayOf } from '../js/rooms.js';
 import { statusPillHtml } from '../js/status-pill.js';
 import { foldSummaryHtml, foldValueHtml } from '../js/fold.js';
@@ -115,8 +115,9 @@ export function createSeasonScreen(env) {
   let opened = []; // [{ name, app, savedAt, includesComments, rounds }], memory only
   let error = '';
   let shown = false;
-  let readNo = 0;
-  const local = (withComments) => speechSeasonRounds(env.rooms(), env.data.events, { includeComments: withComments });
+  let visit = 0; // goes up on each hide, so a read that finishes after the judge left is dropped
+  // This device's rounds go through the same clean-up as a file's, so opening this device's own file shows each round once.
+  const local = (withComments) => build(speechSeasonRounds(env.rooms(), env.data.events, { includeComments: withComments }), { app: APP, includeComments: withComments }).rounds;
   const merged = (withComments) => mergeRounds(local(withComments), ...opened.map((f) => (withComments ? f.rounds : f.rounds.map(({ comments, ...r }) => r))));
 
   function draw(focusSel) {
@@ -129,11 +130,14 @@ export function createSeasonScreen(env) {
     const file = input.files && input.files[0];
     input.value = '';
     if (!file) return;
-    const no = ++readNo;
-    let text;
-    try { text = await file.text(); } catch { text = null; }
-    if (!shown || no !== readNo) return;
+    const at = visit;
+    let text = null;
+    // The size is checked before the read, so a huge file picked by mistake never fills the memory.
+    const tooBig = Number(file.size) > MAX_FILE_CHARS;
+    if (!tooBig) { try { text = await file.text(); } catch { text = null; } }
+    if (!shown || at !== visit) return;
     try {
+      if (tooBig) throw new SeasonFileError('This file is too big to be a season file.');
       if (text == null) throw new SeasonFileError('This file could not be read.');
       const p = parse(text);
       opened = opened.concat([Object.assign({ name: String(file.name || '').slice(0, 80) }, p)]);
@@ -167,7 +171,7 @@ export function createSeasonScreen(env) {
       draw('#sea-open');
     }
   }
-  function onChange(e) { if (e.target.id === 'sea-file') openFile(e.target); }
+  function onChange(e) { if (e.target.id === 'sea-file') return openFile(e.target); }
 
   return {
     scope: 'season',
@@ -178,7 +182,7 @@ export function createSeasonScreen(env) {
       draw('#screen-title');
     },
     hide() {
-      shown = false; readNo++;
+      shown = false; visit++;
       opened = []; error = ''; // opened files live only while the page shows
       env.el.removeEventListener('click', onClick);
       env.el.removeEventListener('change', onChange);

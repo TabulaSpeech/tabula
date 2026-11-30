@@ -21,6 +21,7 @@ export const MAX_ROUNDS = 5000;
 
 const APP_ID = /^[a-z][a-z0-9-]{0,19}$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const appId = (v) => typeof v === 'string' && APP_ID.test(v);
 const APP_LABEL = Object.freeze({ events: 'Speech Events', debate: 'Tabula Debate' });
 
 /** The name an app id shows as: "Speech Events", "Tabula Debate", or the id itself. */
@@ -39,10 +40,10 @@ const realDay = (d) => { if (!DAY.test(d)) return false; const t = new Date(d + 
 // One round in the file's shape, or null when it has no real date or no event. withComments keeps names and comments.
 function cleanRound(r, fallbackApp, withComments) {
   if (!r || typeof r !== 'object' || Array.isArray(r)) return null;
-  const date = line(r.date, 10);
+  const date = line(r.date, 20);
   const event = line(r.event, 80);
   if (!realDay(date) || !event) return null;
-  const app = APP_ID.test(r.app) ? r.app : fallbackApp;
+  const app = appId(r.app) ? r.app : fallbackApp;
   const out = { app, date };
   const tournament = line(r.tournament);
   if (tournament) out.tournament = tournament;
@@ -84,7 +85,7 @@ const order = (a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0)
  */
 export function build(rounds, opts) {
   const o = opts || {};
-  if (!APP_ID.test(o.app || '')) throw new TypeError('season-file build: opts.app must be a short app id such as "events".');
+  if (!appId(o.app)) throw new TypeError('season-file build: opts.app must be a short app id such as "events".');
   const withComments = o.includeComments === true;
   const at = o.now == null ? new Date() : new Date(o.now);
   const list = (Array.isArray(rounds) ? rounds : []).map((r) => cleanRound(r, o.app, withComments)).filter(Boolean).sort(order).slice(0, MAX_ROUNDS);
@@ -92,7 +93,7 @@ export function build(rounds, opts) {
 }
 
 /** The file name for a season file saved by app on a day (YYYY-MM-DD). */
-export const fileName = (app, day) => 'tabula-' + (APP_ID.test(app || '') ? app : 'app') + '-season-' + String(day || '').slice(0, 10) + '.json';
+export const fileName = (app, day) => 'tabula-' + (appId(app) ? app : 'app') + '-season-' + String(day || '').slice(0, 10) + '.json';
 
 /**
  * Read the text of a season file. Returns { app, savedAt, includesComments, rounds } in the same shape build() makes.
@@ -109,7 +110,7 @@ export function parse(input) {
   if (j.kind !== SEASON_KIND) throw new SeasonFileError('This is not a season file.');
   if (!Number.isInteger(j.version) || j.version < 1) throw new SeasonFileError('This season file is damaged: it has no version.');
   if (j.version > SEASON_VERSION) throw new SeasonFileError('This season file is from a newer version of Tabula. Update the app, then open it again.');
-  if (!APP_ID.test(j.app || '')) throw new SeasonFileError('This season file is damaged: it does not say which app saved it.');
+  if (!appId(j.app)) throw new SeasonFileError('This season file is damaged: it does not say which app saved it.');
   if (!Array.isArray(j.rounds)) throw new SeasonFileError('This season file is damaged: it has no list of rounds.');
   if (j.rounds.length > MAX_ROUNDS) throw new SeasonFileError('This season file has more rounds than Tabula can open.');
   const withComments = j.includesComments === true;

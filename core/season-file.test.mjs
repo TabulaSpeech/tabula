@@ -118,3 +118,13 @@ test('the module stays pure: no DOM, no storage, no network', () => {
   assert.doesNotMatch(src, /\b(fetch|XMLHttpRequest|WebSocket|sendBeacon|localStorage|sessionStorage|indexedDB|document\.)\b/);
   assert.doesNotMatch(src, /^\s*import\b/m);
 });
+
+test('a non-text app or a date with junk after it never gets in', () => {
+  const good = build([round()], { app: 'events', now: NOW });
+  const bad = Object.assign({}, good, { rounds: [Object.assign({}, good.rounds[0], { app: ['debate'] }), Object.assign({}, good.rounds[0], { app: ['x'], round: 'Round 2' })] });
+  const p = parse(JSON.stringify(bad));
+  assert.deepEqual(p.rounds.map((r) => r.app), ['events', 'events']);
+  assert.throws(() => parse(JSON.stringify(Object.assign({}, good, { app: ['events'] }))), SeasonFileError);
+  assert.throws(() => build([], { app: ['events'] }), TypeError);
+  assert.equal(build([round({ date: '2026-10-02junk' })], { app: 'events' }).rounds.length, 0);
+});
