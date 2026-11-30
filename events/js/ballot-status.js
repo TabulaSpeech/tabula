@@ -79,10 +79,32 @@ export function ballotProgress(room, stage) {
 // "Review and copy" on the right, the screen's one primary. It is never disabled (§5.1 rule 1): while work is open, a
 // tap takes the judge to the first open row (data-open), and the word says what is left. Only the Rank and Rate screens
 // draw it, so it never shows with the Room's sticky timer bar (OD1).
+// On the Rate screen (design study 2026-11-30) the count is also the way to the work left: while a speaker is not
+// rated (or, with no rating scale, not fully scored), a button "Go to first unrated" sits under the count and opens
+// that speaker's rating sheet (data-rate, rate-screen.js). The count stays the one live status line, outside the
+// button (a live region inside a button drops out of the button's name).
 export function ballotFootHtml(room, stage) {
   const p = ballotProgress(room, stage);
+  const todo = stage === 'rate' ? firstUnrated(room) : null;
+  if (todo) {
+    return `<span class="bf-left"><span class="bf-progress" id="bf-progress" role="status">${icon('circle', 14)}${esc(p.word)}</span><button class="bf-go" type="button" data-rate="${esc(todo.id)}">${esc(todo.label)}${icon('arrow-right', 14)}</button></span>
+    <a class="b primary" id="go-review" href="#/review/${encodeURIComponent(room.id)}" data-open="${esc(p.open || todo.id)}">Review and copy${icon('arrow-right', 20)}</a>`;
+  }
   return `<span class="bf-progress" id="bf-progress" role="status">${p.open ? icon('circle', 14) : icon('circle-check', 14)}${esc(p.word)}</span>
     <a class="b primary" id="go-review" href="#/review/${encodeURIComponent(room.id)}"${p.open ? ` data-open="${esc(p.open)}"` : ''}>Review and copy${icon('arrow-right', 20)}</a>`;
+}
+
+// The first speaker on a Rate screen with work left, in speaking order: { id, label } or null. With a rating scale,
+// the first without a valid rating ("Go to first unrated"); with only a rubric, the first not fully scored ("Go to
+// first unscored").
+export function firstUnrated(room) {
+  const list = present(room);
+  const scale = ratingScale(room.profile);
+  if (scale.kind !== 'none') { const e = list.find((x) => !ratedOk(x.rating, scale)); return e ? { id: e.id, label: 'Go to first unrated' } : null; }
+  const rubric = layerOf(room.profile).rubric;
+  if (!rubric.length) return null;
+  const e = list.find((x) => !rubric.every((c) => rubricScored(x, c)));
+  return e ? { id: e.id, label: 'Go to first unscored' } : null;
 }
 
 // The rubric block to open first (§5.4): the first speaker not fully scored, else none. list: the rows in screen order.

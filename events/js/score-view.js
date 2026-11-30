@@ -75,6 +75,13 @@ export function rubricTotalText(e, rubric) {
 // bold total line went). open: this speaker's block is the open one (ballot-nav.js createRubricFolds).
 export function rubricHtml(e, rubric, open) {
   if (!rubric.length) return '';
+  return `<details class="fold rub-fold" data-rubfold="${esc(e.id)}"${open ? ' open' : ''}>${foldSummaryHtml('Rubric for ' + esc(e.code), foldValueHtml(rubricTotalText(e, rubric)))}
+    ${rubricGridHtml(e, rubric)}</details>`;
+}
+
+// The rubric grid alone, with no fold (the rating sheet on the Rate screen shows it open). '' when there is no rubric.
+export function rubricGridHtml(e, rubric) {
+  if (!rubric.length) return '';
   const s = rubricScores(e);
   const rows = rubric.map((c) => {
     const v = s[c.id] == null ? '' : String(s[c.id]);
@@ -92,8 +99,47 @@ export function rubricHtml(e, rubric, open) {
       <button class="b small" type="button" data-rub="plus" data-id="${esc(e.id)}" data-crit="${esc(c.id)}" data-key="rplus-${esc(e.id)}-${esc(c.id)}" aria-label="Raise ${esc(c.label)} for ${esc(e.code)}"${v !== '' && Number(v) >= c.max ? ' disabled' : ''}>+</button></span>
       ${errHtml}</div>`;
   }).join('');
-  return `<details class="fold rub-fold" data-rubfold="${esc(e.id)}"${open ? ' open' : ''}>${foldSummaryHtml('Rubric for ' + esc(e.code), foldValueHtml(rubricTotalText(e, rubric)))}
-    <div class="rubric" role="group" aria-label="Rubric for ${esc(e.code)}">${rows}</div></details>`;
+  return `<div class="rubric" role="group" aria-label="Rubric for ${esc(e.code)}">${rows}</div>`;
+}
+
+// ---------- the rating sheet (Rate screen, design study 2026-11-30) ----------
+// The input the sheet shows for a scale (rank.js ratingScale):
+//   { kind: 'cells', values, ten } — one solid square per value: a word scale (one per word), or a point scale whose
+//     steps fit in SHORT_SCALE_MAX cells (buttonValues). ten: the scale is 1 to 10 in steps of 1 (2 rows of 5 cells,
+//     one row of 10 from 560 px; the digit keys and their hint are for this scale only).
+//   { kind: 'field' } — any other point scale: the − box + of ratingHtml.
+//   { kind: 'none' } — no rating.
+export function rateInputOf(scale) {
+  if (!scale || scale.kind === 'none') return { kind: 'none' };
+  if (scale.kind === 'words') return { kind: 'cells', values: scale.words.slice(), ten: false };
+  const values = buttonValues(scale);
+  if (!values) return { kind: 'field' };
+  return { kind: 'cells', values, ten: isTenScale(scale) };
+}
+export const isTenScale = (scale) => Boolean(scale && scale.kind === 'points' && Number(scale.min) === 1 && Number(scale.max) === 10 && Number(scale.step) === 1);
+
+// The value of a digit key on a scale, or null: 1–9 pick that number when it is on the scale, and 0 picks 10 on a
+// 1 to 10 scale only. Word scales and the − box + field take no digit (the field types its own).
+export function digitValue(scale, digit) {
+  const input = rateInputOf(scale);
+  const d = Number(digit);
+  if (input.kind !== 'cells' || scale.kind !== 'points' || !Number.isInteger(d) || d < 0 || d > 9) return null;
+  if (d === 0) return input.ten ? 10 : null;
+  return input.values.includes(d) ? d : null;
+}
+
+// The rating input of one entry inside the sheet, as HTML text. Cells are buttons with aria-pressed (not a radio
+// group), so the sheet keeps the arrow keys for Previous and Next. err: the line under the cells ('' for none).
+export function rateCellsHtml(e, value, scale, err) {
+  const input = rateInputOf(scale);
+  if (input.kind === 'none') return '';
+  if (input.kind === 'field') return ratingHtml(e, value, scale, err);
+  const blank = value == null || String(value).trim() === '';
+  const on = (v) => !blank && (scale.kind === 'words' ? String(value) === v : Number(value) === Number(v));
+  const label = 'Rating for ' + e.code + (scale.kind === 'points' ? ', ' + scale.min + ' to ' + scale.max : '');
+  const cells = input.values.map((v) => `<button class="rate-cell${on(v) ? ' on' : ''}" type="button" data-rcell="${esc(v)}" data-id="${esc(e.id)}" data-key="cell-${esc(e.id)}-${esc(v)}" aria-pressed="${on(v)}">${esc(v)}</button>`).join('');
+  return `<div class="rate-cells${input.ten ? ' ten' : ''}${scale.kind === 'words' ? ' words' : ''}" role="group" aria-label="${esc(label)}" aria-describedby="rate-err-${esc(e.id)}">${cells}</div>
+    <p class="rate-err" id="rate-err-${esc(e.id)}">${esc(err)}</p>`;
 }
 
 // Is v the number already stored? A number tapped again clears it, as a rating word does.

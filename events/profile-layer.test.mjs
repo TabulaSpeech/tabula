@@ -11,7 +11,7 @@ import { layerOf, stagesOf, rankStageLabel, shownRank, layerProblems, rubricTota
 import { ranksBlock, checklist, markCopied, statusText, cards, copyAllText, printModel } from './js/ballot.js';
 import { stages, mount, rankModel } from './js/room-workspace.js';
 import { boardHtml, problemsHtml } from './js/rank-screen.js';
-import { rateListHtml } from './js/rate-screen.js';
+import { rateListHtml, rateSheetHtml } from './js/rate-screen.js';
 import { rubricHtml } from './js/score-view.js';
 import { ranksStageHtml, cardHtml, summaryHtml } from './js/review-screen.js';
 import { frameLine, frameHtml, overtimeNote, panelOf, makePanel, PANEL_OVERTIME_NOTE } from './js/round-frame.js';
@@ -160,11 +160,15 @@ test('ranks off: the round opens the Rate screen, needs a rating for each entry,
   mount(env.el, env, r, 'rank')();
   mount(env.el, env, mk('hi', 'nsda-district', 3), 'rank')();
   assert.deepEqual(shown, ['rate', 'rank']);
-  // Design review 2026-11-24 (top 10 #5, bug 5): a 1 to 10 scale is short (DESIGN.md §4.6), so each speaker gets a
-  // row of 10 number buttons, not the − / + stepper this line pinned before.
+  // Design review 2026-11-24 (top 10 #5, bug 5): a 1 to 10 scale is short (DESIGN.md §4.6), so a speaker gets 10
+  // number buttons, not the − / + stepper. Updated for the design study 2026-11-30 (rate one speaker at a time): the
+  // list holds one row button per speaker, and the 10 buttons are in that speaker's rating sheet.
   const rateHtml = rateListHtml(r, { limit: 600, now: 1 });
-  assert.equal((rateHtml.match(/data-ract="pick"/g) || []).length, 30, '10 number buttons for each of the 3 speakers');
-  assert.doesNotMatch(rateHtml, /data-ract="plus"/);
+  assert.equal((rateHtml.match(/data-rate="/g) || []).length, 3, 'one row button for each of the 3 speakers');
+  assert.doesNotMatch(rateHtml, /data-ract="pick"|data-rcell/);
+  const sheetHtml = rateSheetHtml(r, r.entries[0].id, {});
+  assert.equal((sheetHtml.match(/data-rcell="/g) || []).length, 10, '10 number buttons in the sheet');
+  assert.doesNotMatch(sheetHtml, /data-ract="plus"/);
 });
 
 // Why: a rubric ballot is scored per criterion (§2.4: a grid of steppers); a missing criterion must stop the copy,

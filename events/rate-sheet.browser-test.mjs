@@ -1,0 +1,171 @@
+// Why: rating moved into a detail sheet; this checks in a real browser that a row opens it, a digit rates without moving on, Enter moves on, the app keys wait, and focus comes back to the row.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, extname } from 'node:path';
+import { build } from '../build-events.mjs';
+import { loadEventData } from './js/data.js';
+import { densitySeed } from './density-seed.mjs';
+
+const require = createRequire(import.meta.url);
+const { chromium } = require('playwright');
+const HOST = 'https://events.tabulaspeech.dev';
+const SEED_PAGE = '/__rate-sheet-seed';
+const MIME = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.json': 'application/json', '.woff2': 'font/woff2', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' };
+const DATA = await loadEventData(async (p) => JSON.parse(readFileSync(new URL(p, import.meta.url))));
+
+async function fixture(t) {
+  const temp = mkdtempSync(join(tmpdir(), 'events-rate-sheet-'));
+  const out = build(join(temp, 'build'));
+  const browser = await chromium.launch();
+  const context = await browser.newContext({ serviceWorkers: 'block' });
+  const errors = [];
+  context.on('page', (page) => { page.on('pageerror', (e) => errors.push(e.message)); });
+  await context.route('**/*', async (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin !== HOST) return route.fulfill({ contentType: 'text/html', body: '<h1>Elsewhere</h1>' });
+    if (url.pathname === SEED_PAGE) return route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>seed</title>' });
+    const file = join(out, url.pathname === '/' ? 'index.html' : url.pathname);
+    if (!existsSync(file)) return route.fulfill({ status: 404, body: '' });
+    return route.fulfill({ contentType: MIME[extname(file)] || 'application/octet-stream', body: readFileSync(file) });
+  });
+  t.after(async () => { await browser.close(); rmSync(temp, { recursive: true, force: true }); });
+  const page = await context.newPage();
+  const now = new Date().setHours(12, 0, 0, 0);
+  await page.clock.setFixedTime(now);
+  const seed = densitySeed(DATA, now);
+  await page.goto(HOST + SEED_PAGE);
+  await page.evaluate((items) => { localStorage.clear(); for (const [k, v] of Object.entries(items)) localStorage.setItem(k, JSON.stringify(v)); }, seed.storage);
+  return { page, errors, rate: seed.screens.find((s) => s.name === 'rate') };
+}
+
+async function openRate(page, rate, width) {
+  await page.setViewportSize({ width, height: 844 });
+  await page.goto('about:blank');
+  await page.goto(HOST + '/' + rate.hash);
+  await page.locator('html[data-ready="true"]').waitFor();
+  await page.locator(rate.ready).first().waitFor();
+}
+
+// The sheet's visible controls (the dialog only).
+const sheetControls = (page) => page.evaluate(() => [...document.querySelectorAll('.sheet button, .sheet a[href], .sheet input, .sheet textarea, .sheet select')]
+  .filter((el) => el.checkVisibility() && el.getBoundingClientRect().width > 1).length);
+// The Rate screen's own visible controls (header excluded).
+const screenControls = (page) => page.evaluate(() => [...document.querySelectorAll('#screen button, #screen a[href], #screen input, #screen textarea, #screen select, #screen summary')]
+  .filter((el) => el.checkVisibility() && el.getBoundingClientRect().width > 1).length);
+
+test('Rate: one row per speaker; the sheet rates by tap, digit and Enter; app keys wait; focus returns', { timeout: 120000 }, async (t) => {
+  const { page, errors, rate } = await fixture(t);
+  for (const width of [390, 1280]) {
+    await openRate(page, rate, width);
+    const rows = page.locator('#rate-list .rate-row');
+    assert.equal(await rows.count(), 5);
+    // Back + 5 rows + the footer's 2 + Room notes.
+    assert.equal(await screenControls(page), 9, `@${width}: the Rate screen's own controls`);
+    const firstRowBox = await rows.first().locator('.rate-open').boundingBox();
+    assert.ok(firstRowBox.height >= 56, `@${width}: a row is at least 56 px tall`);
+    assert.equal(await page.locator('#ballot-foot').getByRole('button', { name: 'Go to first unrated' }).count(), 1);
+    assert.equal(await page.locator('#bf-progress').textContent(), '2 of 5 rated');
+
+    // The footer link opens the first unrated speaker (the 3rd in the seed).
+    await page.locator('#ballot-foot .bf-go').click();
+    const sheet = page.getByRole('dialog');
+    await sheet.waitFor();
+    assert.equal(await sheet.locator('.sheet-pos').textContent(), '3 of 5');
+    assert.match(await sheet.locator('.sheet-title').textContent(), /^[A-Z]\d+ · \d+:\d\d$/);
+    assert.equal(await sheet.locator('.rs-label').textContent(), 'Your rating');
+    assert.equal(await sheetControls(page), 13, `@${width}: 10 cells + Previous + Next + Close`);
+    assert.equal(await sheet.locator('[role="radio"], [role="radiogroup"]').count(), 0);
+    for (const b of await sheet.locator('.rate-cell').all()) {
+      const box = await b.boundingBox();
+      assert.ok(box.width >= 44 && box.height >= 44, `@${width}: a cell is 44 px`);
+    }
+    const rowsOfCells = new Set(await sheet.locator('.rate-cell').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top))));
+    assert.equal(rowsOfCells.size, width >= 560 ? 1 : 2, `@${width}: ${width >= 560 ? 'one row of 10' : '2 rows of 5'}`);
+
+    // A digit rates and stays; Enter moves on; 0 is 10.
+    const hash = await page.evaluate(() => location.hash);
+    await page.keyboard.press('6');
+    assert.equal(await sheet.locator('.rs-figure').textContent(), '6');
+    assert.equal(await sheet.locator('.sheet-pos').textContent(), '3 of 5', 'a digit does not move on');
+    assert.equal(await sheet.locator('.rs-saved').textContent(), 'Saved');
+    assert.equal(await sheet.locator('.rate-cell.on').getAttribute('aria-pressed'), 'true');
+    await page.keyboard.press('Enter');
+    assert.equal(await sheet.locator('.sheet-pos').textContent(), '4 of 5');
+    await page.keyboard.press('0');
+    assert.equal(await sheet.locator('.rs-figure').textContent(), '10');
+    // Enter on a focused cell moves on and does not also press the cell.
+    await sheet.locator('.rate-cell[data-rcell="5"]').click();
+    assert.equal(await sheet.locator('.rs-figure').textContent(), '5');
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.rcell), '5', 'focus stays on the tapped cell');
+    await page.keyboard.press('Enter');
+    assert.equal(await sheet.locator('.sheet-pos').textContent(), '5 of 5');
+    assert.equal(await page.locator('#rate-list .rate-row').nth(3).locator('.rv.on').textContent(), '5', 'Enter did not toggle the cell off');
+    // [ and ] are Previous and Next.
+    await page.keyboard.press('[');
+    assert.equal(await sheet.locator('.sheet-pos').textContent(), '4 of 5');
+    // The app keymap waits: ⌘K / Ctrl+K does not open the palette over the sheet.
+    await page.keyboard.press('Control+k');
+    assert.equal(await page.locator('#pal-input').filter({ visible: true }).count(), 0, 'the palette stays shut');
+    assert.equal(await page.evaluate(() => location.hash), hash, 'no screen change while the sheet is open');
+
+    // Esc closes; focus is back on the row the sheet showed last (the 4th).
+    await page.keyboard.press('Escape');
+    await sheet.waitFor({ state: 'detached' });
+    assert.equal(await page.evaluate(() => document.activeElement.closest('.rate-row') && [...document.querySelectorAll('.rate-row')].indexOf(document.activeElement.closest('.rate-row'))), 3);
+    await page.keyboard.press('Control+k');
+    assert.equal(await page.locator('#pal-input').filter({ visible: true }).count(), 1, 'with the sheet shut, the palette key works again');
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('#rate-list .rv.on').count(), 4);
+    assert.equal(await page.locator('#rate-list .rv.open').count(), 1);
+
+    // Clear the two ratings again for the next width.
+    for (const i of [2, 3]) {
+      await page.locator('#rate-list .rate-open').nth(i).click();
+      const on = sheet.locator('.rate-cell.on');
+      await on.click();
+      await page.keyboard.press('Escape');
+      await sheet.waitFor({ state: 'detached' });
+    }
+    assert.equal(await page.locator('#rate-list .rv.open').count(), 3);
+  }
+  assert.deepEqual(errors, []);
+});
+
+test('Rank: a row detail opens in the same sheet, with Edit comment, Move up, Move down, Previous, Next, Close', { timeout: 120000 }, async (t) => {
+  const { page, errors } = await fixture(t);
+  // The seed's Review round is ranked and has a comment on every row; open its Rank stage.
+  const hash = await page.evaluate(() => { const rooms = JSON.parse(Object.entries(localStorage).find(([k]) => /rooms/i.test(k))[1]); return '#/round/' + rooms[1].id + '/rank'; });
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto('about:blank');
+    await page.goto(HOST + '/' + hash);
+    await page.locator('html[data-ready="true"]').waitFor();
+    await page.locator('.board-row').first().waitFor();
+    await page.locator('.board-row').nth(1).locator('.board-comment').click();
+    const sheet = page.getByRole('dialog');
+    await sheet.waitFor();
+    assert.equal(await sheet.locator('.sheet-pos').textContent(), '2 of 6');
+    assert.match(await sheet.locator('.sheet-title').textContent(), / · Rank 2$/);
+    assert.match(await sheet.locator('.sheet-body').textContent(), /Thoughtful cutting; work on pacing\./);
+    const names = await sheet.locator('a[href], button').evaluateAll((els) => els.filter((e) => e.checkVisibility()).map((e) => (e.getAttribute('aria-label') || e.textContent).replace(/[‹›]/g, '').trim()));
+    for (const name of ['Edit comment', 'Move up', 'Move down', 'Previous', 'Next', 'Close']) assert.ok(names.includes(name), `@${width}: ${name} is there (${names.join(', ')})`);
+    if (width < 820) for (const b of await sheet.locator('.row-sheet-acts .b').all()) assert.ok((await b.boundingBox()).height >= 44, '44 px on a phone');
+    const code = (await sheet.locator('.sheet-title').textContent()).split(' · ')[0];
+    await sheet.getByRole('button', { name: 'Move down' }).click();
+    assert.match(await sheet.locator('.sheet-title').textContent(), / · Rank 3$/, 'the same speaker, one rank lower');
+    assert.equal(await sheet.locator('.sheet-pos').textContent(), '3 of 6', 'Previous and Next follow the board order');
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.dmove), 'down', 'focus stays on Move down');
+    await sheet.getByRole('button', { name: 'Move up' }).click();
+    assert.match(await sheet.locator('.sheet-title').textContent(), / · Rank 2$/);
+    await page.keyboard.press('ArrowRight');
+    assert.equal(await sheet.locator('.sheet-pos').textContent(), '3 of 6');
+    await page.keyboard.press('Escape');
+    await sheet.waitFor({ state: 'detached' });
+    assert.ok(await page.evaluate(() => Boolean(document.activeElement.closest('.board-row'))), 'focus is back on the board');
+    assert.equal(await page.locator('.board-row').nth(1).locator('.code').textContent(), code, 'the board is as it was');
+  }
+  assert.deepEqual(errors, []);
+});
