@@ -4,7 +4,7 @@
 // Two stages, because Tabroom and SpeechWire lock ranks when the judge submits but keep comments open to edit:
 //   1. "Ranks to submit": one line per entry (code, rank, rating, over time yes or no) and one Copy ranks button.
 //   2. One card per entry with its comment and its own Copy comment button; then the reason for rank.
-// Room state (ARCHITECTURE.md §6.3): 'review' once the ranks are copied ("Ranks sent, comments open"), 'done' only
+// Room state (ARCHITECTURE.md §6.3): 'review' once the ranks are copied or there are none ("Comments open", state-words.js), 'done' only
 // when every speaker in the room has a comment and it is copied, and the reason for rank (when written) is copied
 // too. A speaker with no comment keeps the room open: a ballot with an empty comment is not finished.
 import { ballotComment } from './comments.js';

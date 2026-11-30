@@ -65,6 +65,9 @@ test('My day shows the card word from state-words.js', () => {
   const m = mydayModel({ day: DAY, cards, rounds: [judging, copied], now: NOW });
   const html = mydayHtml(m, DAY, DATA.events, NOW, []);
   for (const id of ['notStarted', 'judging', 'ranksIn', 'cancelled']) assert.ok(html.includes('>' + CARD_WORDS[id] + '<'), id + ' shows ' + CARD_WORDS[id]);
+  assert.match(html, new RegExp('id="md-start"[^>]*>[\\s\\S]*?</svg>' + START_ROUND + '</a>'), 'My day starts a round with the one verb');
+  assert.match(read('./sample-guide/journey.js'), /aria-label="Leave sample · Start a real round"/);
+  assert.doesNotMatch(read('./sample-guide/journey.js'), /New real round/);
 });
 
 test('History shows the room word from state-words.js, and the CSV/TSV export uses the same word', () => {

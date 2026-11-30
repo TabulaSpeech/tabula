@@ -14,6 +14,7 @@ import { mydayModel, cardEvent, cardEventId, duePill, roomText, upNextItem, canc
 import { roomEvent, present, CUSTOM_EVENT } from './room.js';
 import { dayOf } from './rooms.js';
 import { routeHash } from './routes.js';
+import { START_ROUND } from './state-words.js';
 import { ranksDueMinOf, lastChangeAt, backupReminderDue, congressDay } from './settings.js';
 import { BACKUP_AT_KEY, storageKept } from './store.js';
 import { downloadBackup } from './settings-screen.js';
@@ -159,7 +160,7 @@ export function mydayHtml(m, day, events, now, congress, menuFor, reminder, keep
       <ul class="md-list">${chambers.map((c) => `<li class="md-row">${statusPillHtml('', 'Congress', '', { cls: 'md-ev' })}<a class="md-row-main" href="${esc(routeHash('chamber', c.id))}" aria-label="${esc('Open ' + c.label)}"><span class="md-title">${esc(c.label)}</span></a></li>`).join('')}</ul></section>` : '';
   const empty = !m.items.length && !m.standby && !chambers.length ? '<p class="muted md-empty">No ballots yet today.</p>' : '';
   const standbyOn = !m.standby && !busy ? '<button class="b" type="button" id="md-standby-on">I am on standby</button>' : '';
-  return `<div class="screen-head"><h1 id="screen-title" tabindex="-1">My day</h1><a class="b${next ? '' : ' primary'}" id="md-start" href="${esc(routeHash('pick'))}">${icon('plus')}Start a round</a>${standbyOn}</div>
+  return `<div class="screen-head"><h1 id="screen-title" tabindex="-1">My day</h1><a class="b${next ? '' : ' primary'}" id="md-start" href="${esc(routeHash('pick'))}">${icon('plus')}${esc(START_ROUND)}</a>${standbyOn}</div>
     ${sub ? `<p class="muted md-sub">${esc(sub)}</p>` : ''}
     ${keep || ''}${standby}${note}${reminder ? backupReminderHtml() : ''}${empty}${nextHtml}${secs}${cong}
     <p class="muted md-foot">Older rounds are in <a href="${esc(routeHash('history'))}">History</a>.</p>`;

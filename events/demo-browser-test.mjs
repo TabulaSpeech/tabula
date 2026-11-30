@@ -106,7 +106,7 @@ test('mounted captions pause, replay, cancel and exit without touching real stor
  await context.setOffline(false);
  await act(page,'try');await act(page,'chapter-1');await act(page,'play');
  assert.equal(await page.locator('[data-demo="play"]').innerText(),'Pause');
- await page.getByRole('link',{name:'Leave sample · New real round'}).click();
+ await page.getByRole('link',{name:'Leave sample · Start a real round'}).click(); // CHANGED 2026-11-30: one verb for one action ("Start", not "New"); old name 'Leave sample · New real round'
  await page.locator('#setup-start').waitFor();assert.equal(await page.evaluate(()=>localStorage.getItem('sample-only')),null);
  assert.equal(await page.evaluate(()=>localStorage.getItem('real-sentinel')),'saved work');
  await page.waitForTimeout(4700);

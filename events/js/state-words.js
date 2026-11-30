@@ -35,7 +35,7 @@ export const roomWord = (state) => (Object.prototype.hasOwnProperty.call(ROOM_WO
 // Does this word already say the comments are open? History then does not add a second "Comments open" pill.
 export const saysCommentsOpen = (word) => word === COMMENTS_OPEN_WORD || word === RANKS_IN_WORD;
 
-// The action that starts a new round (the type page and the palette read it; My day writes the same words).
+// The action that starts a new round, everywhere (My day, the type page, the palette).
 export const START_ROUND = 'Start a round';
 
 (globalThis.TabulaEvents = globalThis.TabulaEvents || {}).stateWords = Object.freeze({ CARD_WORDS, ROOM_WORDS, RANKS_IN_WORD, NOT_STARTED_WORD, ALL_COPIED_WORD, COMMENTS_OPEN_WORD, roomWord, saysCommentsOpen, START_ROUND });
