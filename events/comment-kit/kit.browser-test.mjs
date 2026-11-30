@@ -125,6 +125,10 @@ for (const viewport of [{ width: 390, height: 667 }, { width: 1366, height: 768 
   // Why: a keyboard judge cannot choose a useful starter if focus moves to a clipped label or insertion loses the writing cursor.
   test(`focused starters stay readable and activate at ${viewport.width} pixels${wideFont ? ' with a wide fallback font' : ''}`, async () => {
     await inRoom(async (page) => {
+      // Updated on purpose: the starters now start closed and show 3 before "More". This test walks every starter
+      // with the keyboard, so it opens the fold (focus in the comment box) and taps "More" first.
+      await page.locator('#notes').focus();
+      await page.locator('.kit-more').click();
       if (wideFont) {
         await page.addStyleTag({ content: '.kit-chip { font-family: monospace; }' });
         const shortLines = await page.locator('[data-kit-kind="strength"]').nth(1).evaluate((button) => {

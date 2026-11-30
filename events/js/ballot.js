@@ -4,7 +4,7 @@
 // Two stages, because Tabroom and SpeechWire lock ranks when the judge submits but keep comments open to edit:
 //   1. "Ranks to submit": one line per entry (code, rank, rating, over time yes or no) and one Copy ranks button.
 //   2. One card per entry with its comment and its own Copy comment button; then the reason for rank.
-// Room state (ARCHITECTURE.md §6.3): 'review' once the ranks are copied ("Ranks sent, comments open"), 'done' only
+// Room state (ARCHITECTURE.md §6.3): 'review' once the ranks are copied or there are none ("Comments open", state-words.js), 'done' only
 // when every speaker in the room has a comment and it is copied, and the reason for rank (when written) is copied
 // too. A speaker with no comment keeps the room open: a ballot with an empty comment is not finished.
 import { ballotComment } from './comments.js';
@@ -16,6 +16,7 @@ import { pieceLine } from './piece.js';
 import { questionOf } from './question.js';
 import { layerOf, layerProblems, ranksShown, shownRank, notRankedText, rubricScores, rubricTotal, rubricMax, reasonLabel } from './profile-layer.js';
 import { storedRunsLine, topicOf } from './runs.js';
+import { ROOM_WORDS } from './state-words.js';
 
 // "Over time" on the ranks line: the sticky over-grace flag (inside grace is still on time, ARCHITECTURE.md §6.2).
 export const overTime = isOverGrace;
@@ -119,11 +120,12 @@ export const hasRanksStage = (room) => !layerOf(room.profile).critiqueOnly;
 
 // The room's status line on the Review screen.
 export function statusText(room) {
-  if (room.state === 'done') return 'Copied';
-  if (!hasRanksStage(room)) return 'Comments open';
+  if (room.state === 'done') return ROOM_WORDS.done;
+  if (!hasRanksStage(room)) return ROOM_WORDS.review;
   // A Rate round (ranks 'off') copies ratings, so its status says ratings (seen on the phone Review, 2026-11-24).
   const word = ranksShown(room.profile) ? 'Ranks' : 'Ratings';
-  if (room.ranksCopiedAt) return word + ' sent, comments open';
+  // The shared state word (state-words.js), the same for ranked and Rate rounds; the checklist shows what was copied.
+  if (room.ranksCopiedAt) return ROOM_WORDS.review;
   return word + ' not sent';
 }
 

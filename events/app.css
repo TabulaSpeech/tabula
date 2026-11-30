@@ -878,3 +878,15 @@ a.md-ev::after { content: ""; position: absolute; left: 50%; top: 50%; width: ma
 @media (max-width: 820px), (pointer: coarse) {
   .set-part .radios .radio, .set-part .tick, .set-part .fold-row { min-height: 44px; min-width: 44px; }
 }
+
+/* ---------- Safe area (index.html has viewport-fit=cover) ----------
+   The page may run under a notch, the rounded corners and the home bar. The header and the page keep their own padding,
+   or the safe area when it is larger (a phone with a notch held sideways). Without a notch env() is 0: nothing moves. */
+header.bar { padding-top: max(0px, env(safe-area-inset-top)); padding-left: max(var(--s4), env(safe-area-inset-left)); padding-right: max(var(--s4), env(safe-area-inset-right)); }
+main { padding-left: max(var(--s4), env(safe-area-inset-left)); padding-right: max(var(--s4), env(safe-area-inset-right)); padding-bottom: max(var(--s5), env(safe-area-inset-bottom)); }
+@media (max-width: 820px) {
+  main { padding-left: max(var(--s3), env(safe-area-inset-left)); padding-right: max(var(--s3), env(safe-area-inset-right)); padding-bottom: max(var(--s4), env(safe-area-inset-bottom)); }
+}
+@media (max-width: 560px) {
+  header.bar { padding: max(var(--s1), env(safe-area-inset-top)) max(var(--s2), env(safe-area-inset-right)) var(--s1) max(var(--s2), env(safe-area-inset-left)); }
+}

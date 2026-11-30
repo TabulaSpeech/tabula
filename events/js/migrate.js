@@ -15,8 +15,11 @@ export const ROUND_DEFAULTS = Object.freeze({ mode: 'tournament', level: 'prelim
 // Step S3 adds ranksDueMin (§5.3) and recentEvents (the picker's last 5 events, §5.2). A list default is copied on
 // every read (fill), so two settings records never share one array.
 // drawGapMin (step S4, §3): the F2 draw gap in minutes, 7 or 10 (not confirmed, so the judge picks; settings.js DRAW_GAPS).
+// commentStarters: the sentence starters under the comment box (the comment kit, kit-view.js). 'focus' keeps them closed
+// until the judge is in the comment box; 'open' shows them open. A device saved before this setting reads as 'focus'.
 export const RANKS_DUE_DEFAULT = 10;
-export const SETTINGS_DEFAULTS = Object.freeze({ mode: 'judge', showModeMenu: false, theme: 'system', ranksDueMin: RANKS_DUE_DEFAULT, recentEvents: Object.freeze([]), drawGapMin: 7 });
+export const STARTERS_DEFAULT = 'focus';
+export const SETTINGS_DEFAULTS = Object.freeze({ mode: 'judge', showModeMenu: false, theme: 'system', ranksDueMin: RANKS_DUE_DEFAULT, recentEvents: Object.freeze([]), drawGapMin: 7, commentStarters: STARTERS_DEFAULT });
 // Step S3 (§8.3): the defaults for a Day and a BallotCard.
 export const DAY_DEFAULTS = Object.freeze({ tournament: '', checkInAt: null, standby: false });
 export const CARD_DEFAULTS = Object.freeze({ role: 'judge', status: 'notStarted', tournament: '', flight: '', level: 'prelim', roomLabel: '',
@@ -66,5 +69,5 @@ export function migrateSettings(settings) {
 export const migrateDays = (days) => (Array.isArray(days) ? days.map((d) => (isRecord(d) ? fill(d, DAY_DEFAULTS) : d)) : []);
 export const migrateCards = (cards) => (Array.isArray(cards) ? cards.map((c) => (isRecord(c) ? fill(c, CARD_DEFAULTS) : c)) : []);
 
-(globalThis.TabulaEvents = globalThis.TabulaEvents || {}).migrate = Object.freeze({ ROUND_DEFAULTS, SETTINGS_DEFAULTS, DAY_DEFAULTS, CARD_DEFAULTS,
+(globalThis.TabulaEvents = globalThis.TabulaEvents || {}).migrate = Object.freeze({ ROUND_DEFAULTS, SETTINGS_DEFAULTS, STARTERS_DEFAULT, DAY_DEFAULTS, CARD_DEFAULTS,
   migrateRoom, migrateRooms, migrateSettings, migrateDays, migrateCards });

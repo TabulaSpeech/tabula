@@ -351,7 +351,9 @@ test('the palette has a Guide row for each enabled event and Custom, each openin
   }
   assert.equal(guides.find((x) => x.id === 'guide-hi').label, 'Guide: HI');
   assert.equal(searchCommands('guide hi', rows)[0].id, 'guide-hi');
-  assert.equal(searchCommands('new hi', rows)[0].label, 'New HI round', 'Guide rows do not push the New rows down');
+  // CHANGED 2026-11-30 because the architect approved one word per state (state-words.js): "Start a round" replaces "New ... round". Old line:
+  //   assert.equal(searchCommands('new hi', rows)[0].label, 'New HI round', 'Guide rows do not push the New rows down');
+  assert.equal(searchCommands('new hi', rows)[0].label, 'Start a round: HI', 'Guide rows do not push the New rows down');
 });
 
 // Why: a toast's Undo button is gone after it runs; with focus left on the page body, a keyboard judge starts over

@@ -86,3 +86,14 @@ test('help: the walk ends by pointing to Room options; "What to listen for" open
   assert.match(view, /export function openListenSheet\(env, room\)[\s\S]*openSheet\(\{[\s\S]*title: 'What to listen for'[\s\S]*escLayer/);
   assert.doesNotMatch(view, /listenHtml\(/, 'the room no longer draws the fold');
 });
+
+test('safe area: with viewport-fit=cover the header and the page keep clear of a notch at every width', () => {
+  const css = src('./app.css');
+  const block = css.slice(css.indexOf('Safe area (index.html has viewport-fit=cover)'));
+  assert.ok(block.length > 100, 'the safe-area block is in app.css');
+  for (const side of ['top', 'left', 'right']) assert.match(block, new RegExp(`header\\.bar \\{[^}]*env\\(safe-area-inset-${side}\\)`), 'header ' + side);
+  for (const side of ['left', 'right', 'bottom']) assert.match(block, new RegExp(`main \\{[^}]*env\\(safe-area-inset-${side}\\)`), 'main ' + side);
+  // Each width keeps its own padding as the floor (max(), never a plain env() that would drop it to 0).
+  assert.match(block, /@media \(max-width: 820px\) \{\s*main \{ padding-left: max\(var\(--s3\)/);
+  assert.match(block, /@media \(max-width: 560px\) \{\s*header\.bar \{ padding: max\(var\(--s1\)/);
+});

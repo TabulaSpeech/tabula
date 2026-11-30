@@ -7,6 +7,7 @@
 // It reads and writes only tabulaEvents.help.v1 through the page's store (env.store); it sends nothing anywhere.
 import { roomEvent } from '../room.js';
 import { openSheet } from '../../../core/sheet.js';
+import { syncWalkStarters } from '../../comment-kit/kit-view.js';
 import { walkDue, markWalkSeen, resetWalk, walkHtml, WALK_STEPS, listenModel, listenBodyHtml, tipsPartHtml } from './help.js';
 
 // The room's help, put above the roster and stage. env: the room screen's env ({ el, ui, data, store, rooms() });
@@ -49,6 +50,7 @@ export function mountRoomHelp(env, room, el) {
     if (act === 'next' || act === 'back') {
       const to = Math.min(Math.max(at + (act === 'next' ? 1 : -1), 0), WALK_STEPS.length - 1);
       walk.outerHTML = walkHtml(to, room.profile);
+      syncWalkStarters(el); // step 2 opens the sentence starters once to show them
       const h = box.querySelector('#help-walk-h');
       if (h) h.focus();
       return;
