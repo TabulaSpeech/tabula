@@ -33,7 +33,7 @@ test('a marked chip: solid class, a "+" or "−" glyph for the eye, the state in
   assert.match(s, /class="chip tag-chip on"/);
   assert.match(s, new RegExp(`aria-label="${t.label}, strength"`), 'the name starts with the visible word');
   assert.match(s, /<span class="tag-glyph" aria-hidden="true">\+<\/span>/);
-  assert.match(tagChipHtml(t, ['toWork']), /aria-hidden="true">−<\/span>.*aria-label|aria-label="[^"]*, to work on"/s);
+  assert.match(tagChipHtml(t, ['toWork']), new RegExp(`aria-label="${t.label}, to work on"><span class="tag-glyph" aria-hidden="true">\u2212</span>${t.label}</button>`));
   assert.equal(TAG_GLYPH.toWork, '−');
 });
 
@@ -70,13 +70,6 @@ test('the menu: Strength and To work on with the sentence as the hint; the glyph
   assert.equal(marked[2].danger, undefined, 'Remove is quiet, in body colour');
   assert.equal(marked[2].group, 'remove', 'set apart, last');
   assert.match(marked[1].hint, /^Marked\. /);
-});
-
-test('a choice saves exactly what the old chip tap saved', () => {
-  const t = HI.tags[2];
-  const old = tapChip(entry([]), t, 'toWork', 0).entry;
-  assert.deepEqual(old.tags, ['toWork:' + t.id]);
-  assert.equal(old.notes, t.toWork);
 });
 
 test('two lines at most: chipsInLines counts the chips on the first lines', () => {

@@ -403,7 +403,12 @@ export function mountTagRow(root, opts) {
   }
   function apply(id, kind, on) {
     const t = byId(id);
-    if (!t || !o.choose(id, kind, on)) return;
+    if (!t) return;
+    if (!o.choose(id, kind, on)) {
+      // The kind the tag already has: nothing changes, but the judge hears why.
+      if (on && o.announce) o.announce(t.label + ': already ' + TAG_WORD[kind].toLowerCase() + '.');
+      return;
+    }
     paintAll(id);
     const m = marksOf(id);
     if (o.announce) o.announce(t.label + ': ' + (m.length ? m.map((k) => TAG_WORD[k].toLowerCase()).join(' and ') + '. The sentence is in your comments.' : 'no mark.'));
@@ -444,6 +449,8 @@ export function mountTagRow(root, opts) {
   }
   function fit() {
     if (!row.isConnected) return;
+    // Read the focus first: the layout reads below can blur a chip that is about to be hidden.
+    const had = doc.activeElement;
     const chips = rowChips();
     for (const c of chips) c.hidden = false;
     more.hidden = true;
@@ -455,8 +462,7 @@ export function mountTagRow(root, opts) {
       // "More" takes a place too: hide one more chip while it falls onto a third line.
       while (n > 0 && chipsInLines(chips.slice(0, n).map((c) => c.offsetTop).concat(more.offsetTop)) <= n) { chips[--n].hidden = true; }
       // The focus never lands on a hidden chip: it moves to "More", where the hidden tags are.
-      const focused = chips.find((c) => c.hidden && c === doc.activeElement);
-      if (focused) more.focus();
+      if (chips.some((c) => c.hidden && c === had)) more.focus();
     }
     paintMore();
   }
@@ -500,16 +506,18 @@ export function mountTagRow(root, opts) {
   more.addEventListener('click', openMore);
   fit();
   // Fit again when the row's width changes (a turned phone, a late web font, the stage growing).
-  const onResize = () => fit();
+  // Only a new width counts: fit() changes the row's height itself.
+  let width = -1;
+  const onResize = () => { if (row.clientWidth !== width) { width = row.clientWidth; fit(); } };
   const watch = typeof win.ResizeObserver === 'function' ? new win.ResizeObserver(onResize) : null;
   if (watch) watch.observe(row); else win.addEventListener('resize', onResize);
   return {
     destroy() {
       if (watch) watch.disconnect(); else win.removeEventListener('resize', onResize);
-      // A redraw while the sheet is open: the focus goes back to the new row's "More", or the comment box.
+      // A redraw while the sheet is open: the focus goes to the comment box, not the page.
       if (sheet) {
         sheet.close(false);
-        const to = doc.querySelector('.tag-row .tag-more:not([hidden])') || doc.getElementById('notes');
+        const to = doc.getElementById('notes');
         if (to && (!doc.activeElement || doc.activeElement === doc.body)) to.focus();
       }
       for (const m of menus.values()) m.destroy();

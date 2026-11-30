@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
 import { serve } from '../tools/a11y/serve.mjs';
+import { tapChip } from '../js/comments.js';
 import { newRoom, ready, settle } from '../tools/a11y/drivers.mjs';
 
 const HI = JSON.parse(readFileSync(new URL('../defs/hi.v1.json', import.meta.url)));
@@ -131,10 +132,12 @@ test('at 390 px the chips wrap to two lines at most; with more tags the last chi
     await page.locator('.tag-row .tag-chip').first().click();
     await page.locator('.menu .menu-item', { hasText: 'Strength' }).click();
     // Marking makes the chip wider (the glyph, bold): the row is counted again and still stops at two lines.
-    for (const i of [shown - 1, 0]) {
-      await page.locator('.tag-row .tag-chip:visible').nth(Math.max(0, i)).focus();
-      await page.keyboard.press('+');
-    }
+    // The last chip on the second line: marked by key, without the test moving the focus again. If it no longer
+    // fits it hides, and the focus moves to "More" (never to the page).
+    // ("-": a switch on chip 0 when it is the only chip shown keeps a mark either way.)
+    await page.locator('.tag-row .tag-chip:visible').nth(shown - 1).focus();
+    await page.keyboard.press('-');
+    assert.equal(await page.evaluate(() => document.activeElement.matches('.tag-chip:not([hidden]), .tag-more')), true, 'the focus stays on a control');
     const lines3 = await page.$$eval('.tag-row .tag-chips > :not([hidden])', (els) => new Set(els.map((e) => e.offsetTop)).size);
     assert.ok(lines3 <= 2, lines3 + ' lines after marking');
     await more.click();
@@ -151,4 +154,62 @@ test('at 390 px the chips wrap to two lines at most; with more tags the last chi
     await sheet.waitFor({ state: 'detached' });
     assert.equal(await page.evaluate(() => document.activeElement.classList.contains('tag-more')), true, 'the focus goes back to More');
   });
+});
+
+test('the real choice path saves what the old taps saved: the cursor mid-text, a switch, Remove on both marks, a choice in the sheet', async () => {
+  await inRoom(async (page, id) => {
+    const [a, b] = HI.tags;
+    const text = 'First part. Second part.';
+    await page.locator('#notes').fill(text);
+    await page.locator('#notes').evaluate((el) => { el.focus(); el.setSelectionRange(11, 11); el.blur(); });
+    await chip(page, a).click();
+    await page.locator('.menu .menu-item', { hasText: 'Strength' }).click();
+    let want = tapChip({ notes: text, tags: [] }, a, 'strength', 11);
+    assert.deepEqual(await saved(page, id), { tags: want.entry.tags, notes: want.entry.notes });
+    // Switch: two old taps in a row (the strength off, then the tip on), the cursor passed along.
+    await chip(page, a).click();
+    await page.locator('.menu .menu-item', { hasText: 'To work on' }).click();
+    const off = tapChip(want.entry, a, 'strength', want.cursor);
+    want = tapChip(off.entry, a, 'toWork', off.cursor);
+    assert.deepEqual(await saved(page, id), { tags: want.entry.tags, notes: want.entry.notes });
+    // An old entry with both marks on one tag: Remove takes out both sentences and both marks.
+    await chip(page, b).focus();
+    await page.keyboard.press('+');
+    const both = await saved(page, id);
+    const old = tapChip(Object.assign({}, both), b, 'toWork', both.notes.length).entry;
+    await page.evaluate(({ id, e }) => {
+      const key = 'tabulaEvents.rooms.v1';
+      const raw = JSON.parse(localStorage.getItem(key));
+      const list = Array.isArray(raw) ? raw : Object.values(raw);
+      const r = list.find((x) => x && x.id === id);
+      Object.assign(r.entries.find((x) => x.id === r.current), e);
+      localStorage.setItem(key, JSON.stringify(raw));
+    }, { id, e: { tags: old.tags, notes: old.notes } });
+    await page.reload();
+    await ready(page);
+    await page.locator('.tag-row').waitFor();
+    assert.equal(await chip(page, b).getAttribute('aria-label'), b.label + ', strength and to work on');
+    await chip(page, b).click();
+    assert.deepEqual(await page.locator('.menu .menu-hint').allTextContents(), ['Marked. + ' + b.strength, 'Marked. \u2212 ' + b.toWork, 'Both marks']);
+    await page.locator('.menu .menu-item', { hasText: 'Remove' }).click();
+    let gone = tapChip(old, b, 'strength', 0).entry;
+    gone = tapChip(gone, b, 'toWork', 0).entry;
+    assert.deepEqual(await saved(page, id), { tags: gone.tags, notes: gone.notes });
+    // A choice from the "More" sheet runs the same path and paints the row's chip too.
+    await page.evaluate(() => {
+      const row = document.querySelector('.tag-row .tag-chips');
+      for (const c of row.querySelectorAll('.tag-chip')) c.lastChild.textContent += ' with a much longer label';
+      row.closest('.tag-row').style.width = (row.clientWidth - 1) + 'px';
+    });
+    await page.waitForFunction(() => !document.querySelector('.tag-more').hidden);
+    const last = HI.tags[HI.tags.length - 1];
+    await page.locator('.tag-more').click();
+    const sheet = page.locator('.tag-sheet[role="dialog"]');
+    await sheet.locator(`.tag-chip[data-tag="${last.id}"]`).click();
+    await sheet.locator('.menu .menu-item', { hasText: 'Strength' }).click();
+    const before = gone;
+    const fromSheet = tapChip(before, last, 'strength', before.notes.length).entry;
+    assert.deepEqual(await saved(page, id), { tags: fromSheet.tags, notes: fromSheet.notes });
+    assert.equal(await sheet.locator(`.tag-chip[data-tag="${last.id}"]`).getAttribute('aria-label'), last.label + ', strength');
+  }, { viewport: { width: 390, height: 844 } });
 });
