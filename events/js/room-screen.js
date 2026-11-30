@@ -1,5 +1,5 @@
 // Speech Events step E4: the Room screen (ARCHITECTURE.md §5 screen 3) with the roster (DESIGN.md §4.1, primitive N7).
-// Laptop and iPad: the roster is a left pane; the selected entry fills the main pane. Phone: a row of code pills across
+// Laptop and iPad: the roster is a left pane; the selected entry fills the main pane. Phone: a row of speaker chips across
 // the top (it scrolls sideways) and a "Roster" button that opens the full rows.
 // Each roster row has a menu: Move up, Move down, Move to end (late arrivals), Mark no show and Remove, each with Undo.
 // Number keys 1–8 pick an entry; a room over 8 types the number, then Enter (step S4, number-pick.js).
@@ -42,36 +42,59 @@ export function roomTitle(room, event) {
   return [event ? event.name : 'Custom event', roundLine(room, false)].filter(Boolean).join(' · ');
 }
 
+// The items of a roster row's "⋯" menu (pure; Node tests call it). 2026-11-30: a core/menu.js menu, built the same
+// way as "Room options". Each item keeps its disabled state and its Undo (act() shows the toast); none adds "…",
+// since each acts at once and can be undone. "Remove" is danger: it goes last, in its own group, in body colour.
+// place: the row's place in the roster (1 is the top).
+export function rowMenuItems(room, entry, place) {
+  const n = room.entries.length;
+  const e = entry;
+  const out = [
+    { id: 'up', label: 'Move up', group: 'move', disabled: place === 1 },
+    { id: 'down', label: 'Move down', group: 'move', disabled: place === n },
+    { id: 'end', label: 'Move to end', group: 'move', disabled: place === n },
+    e.status === 'noShow' ? { id: 'show', label: 'Undo no show', group: 'status' } : { id: 'noshow', label: 'Mark no show', group: 'status' },
+  ];
+  if (e.status === 'waiting') out.push({ id: 'cross', label: 'Cross-entered', group: 'status' });
+  else if (e.status === 'crossEntered') out.push({ id: 'uncross', label: 'Back in the room', group: 'status' });
+  out.push({ id: 'remove', label: 'Remove', danger: true });
+  return out;
+}
+
 // One roster row as HTML text. The current row says "Now" (§5.1 rule 3) on its own line under the row (CSS wraps it
 // like the F4 run line), so the name keeps its width. extra(e): optional HTML after the name (the time, from step E5). sub(e): optional
 // HTML under the name (design build: the question or topic, quote-view.js, and the mini time track, timer-view.js).
-// menuOpen: this row's menu is open.
-export function rosterRowHtml(room, e, place, menuOpen, extra, sub) {
+// The "⋯" button opens the row's menu (rowMenuItems, core/menu.js); _menuOpen is kept for old callers and not used.
+export function rosterRowHtml(room, e, place, _menuOpen, extra, sub) {
   const cur = room.current === e.id;
-  const n = room.entries.length;
   const noShow = e.status === 'noShow';
-  const menu = menuOpen ? `<div class="row-menu" role="group" aria-label="Change ${esc(e.code)}">
-      <button class="b small" type="button" data-act="up" data-id="${e.id}" data-key="up-${e.id}"${place === 1 ? ' disabled' : ''}>Move up</button>
-      <button class="b small" type="button" data-act="down" data-id="${e.id}" data-key="down-${e.id}"${place === n ? ' disabled' : ''}>Move down</button>
-      <button class="b small" type="button" data-act="end" data-id="${e.id}" data-key="end-${e.id}"${place === n ? ' disabled' : ''}>Move to end</button>
-      <button class="b small" type="button" data-act="${noShow ? 'show' : 'noshow'}" data-id="${e.id}" data-key="ns-${e.id}">${noShow ? 'Undo no show' : 'Mark no show'}</button>
-      ${e.status === 'waiting' ? `<button class="b small" type="button" data-act="cross" data-id="${e.id}" data-key="cross-${e.id}">Cross-entered</button>` : e.status === 'crossEntered' ? `<button class="b small" type="button" data-act="uncross" data-id="${e.id}" data-key="cross-${e.id}">Back in the room</button>` : ''}
-      <button class="b small" type="button" data-act="remove" data-id="${e.id}" data-key="remove-${e.id}">Remove</button></div>` : '';
   return `<li class="roster-row${cur ? ' is-current' : ''}${noShow ? ' is-noshow' : ''}">
     <button class="row-pick" type="button" data-act="pick" data-id="${e.id}" data-key="pick-${e.id}"${cur ? ' aria-current="true"' : ''}>
       <span class="row-num" aria-hidden="true">${place}</span>
       <span class="row-main"><span class="code">${esc(e.code)}</span>${e.name ? `<span class="row-name">${esc(e.name)}</span>` : ''}${sub ? sub(e) : ''}</span>
       ${extra ? extra(e) : ''}${statusPill(e)}${cur ? `<span class="row-now">${statusPillHtml('', 'Now', '', 'data-now')}</span>` : ''}</button>
-    ${iconButton('ellipsis', 'Change ' + e.code, 'iconbtn row-more', `data-act="menu" data-id="${e.id}" data-key="menu-${e.id}" aria-expanded="${menuOpen}"`)}
-    ${menu}</li>`;
+    ${iconButton('ellipsis', 'Change ' + e.code, 'iconbtn row-more', `data-row-menu="${e.id}" data-key="menu-${e.id}"`)}</li>`;
 }
 
-// The full roster as HTML text, plus the phone strip of code pills.
+// The speaker chips (the phone strip, 2026-11-30): the current chip shows its code and its word ("A12 Speaking"); each
+// other chip shows its code and a glyph (play, a green check when done, an empty circle while waiting), so more chips
+// fit. The full state is in each chip's aria-label.
+const CHIP_GLYPH = Object.freeze({ speaking: 'circle-play', done: 'circle-check', waiting: 'circle' });
+export function chipHtml(room, e) {
+  const cur = room.current === e.id;
+  const word = STATUS_LABEL[e.status] || '';
+  const glyph = CHIP_GLYPH[e.status];
+  // No show and Cross-entered are rare and have no glyph of their own: they keep the word.
+  const look = cur || !CHIP_GLYPH[e.status] ? `<span class="strip-status">${esc(word)}</span>` : `<span class="strip-glyph${e.status === 'done' ? ' is-done' : ''}">${icon(glyph)}</span>`;
+  return `<button class="strip-pill${cur ? ' is-current' : ''}" type="button" data-act="pick" data-id="${e.id}" aria-label="${esc(e.code + ', ' + word)}"${cur ? ' aria-current="true"' : ''}><span class="code">${esc(e.code)}</span> ${look}</button>`;
+}
+
+// The full roster as HTML text, plus the phone strip of speaker chips. menuFor: kept for old callers, not used.
 export function rosterHtml(room, menuFor, extra, sub) {
   const done = room.entries.filter((e) => e.status === 'done').length;
   const here = present(room).length;
   const rows = room.entries.map((e, i) => rosterRowHtml(room, e, i + 1, menuFor === e.id, extra, sub)).join('');
-  const strip = room.entries.map((e) => `<button class="strip-pill${room.current === e.id ? ' is-current' : ''}" type="button" data-act="pick" data-id="${e.id}"${room.current === e.id ? ' aria-current="true"' : ''}><span class="code">${esc(e.code)}</span> <span class="strip-status">${esc(STATUS_LABEL[e.status] || '')}</span></button>`).join('');
+  const strip = room.entries.map((e) => chipHtml(room, e)).join('');
   return `<div class="strip" role="group" aria-label="Speakers">${strip}</div>
     <div class="roster-full" id="roster-full">
       <h2 class="roster-title">Roster <span class="muted">${done} of ${here} done</span></h2>
@@ -137,7 +160,8 @@ export function roomMenuItems(s, extra) {
 export function createRoomScreen(env, parts) {
   const views = typedTimeParts(parts || []); // a recorded round types each time in place of the clock (typed-time-view.js)
   let roomId = null;
-  let menuFor = null;
+  let menuFor = null; // no row menu is drawn open any more (core/menu.js keeps its own state); kept for rosterHtml
+  let rowMenus = [];  // the roster rows' "⋯" menus (core/menu.js), made again at each roster draw
   let rosterOpen = false;
   let detailsOpen = null; // the entry id whose "Speaker details" fold is open
   let menu = null;        // the "Room options" menu (core/menu.js)
@@ -155,8 +179,11 @@ export function createRoomScreen(env, parts) {
     if (!r) return;
     const box = $('#roster');
     const key = box.contains(document.activeElement) && document.activeElement.dataset ? document.activeElement.dataset.key : null;
+    dropRowMenus();
     box.innerHTML = rosterHtml(r, menuFor, (e) => views.map((v) => (v.rowExtra ? v.rowExtra(r, e) : '')).join(''), (e) => views.map((v) => (v.rowSub ? v.rowSub(r, e) : '')).join(''));
     box.classList.toggle('open', rosterOpen);
+    makeRowMenus(box);
+    centerChip(box);
     if (key) {
       // The same control again; if it is gone or off now (Move down on the last row), that row's menu button.
       const el = box.querySelector(`[data-key="${CSS.escape(key)}"]`);
@@ -164,6 +191,25 @@ export function createRoomScreen(env, parts) {
       const back = box.querySelector(`[data-key="menu-${CSS.escape(id)}"]`) || box.querySelector(`[data-key="pick-${CSS.escape(r.current || '')}"]`);
       if (el && !el.disabled) el.focus(); else if (back) back.focus();
     }
+  }
+  // Each row's "⋯" opens its menu (rowMenuItems; core/menu.js, as "Room options"). An item runs the same act() as
+  // before, with its Undo toast; the menu puts focus back on the "⋯" first, so the redraw keeps it there (data-key).
+  function dropRowMenus() { rowMenus.forEach((m) => m.destroy()); rowMenus = []; }
+  function makeRowMenus(box) {
+    for (const b of box.querySelectorAll('[data-row-menu]')) {
+      const id = b.dataset.rowMenu;
+      rowMenus.push(createMenu(b, {
+        label: b.getAttribute('aria-label'), escLayer: env.ui.escLayer, align: 'end',
+        items: () => { const r = room(); const e = r && entryOf(r, id); if (!e) return []; const place = r.entries.indexOf(e) + 1; return rowMenuItems(r, e, place).map((it) => Object.assign({}, it, { run: () => act(it.id, id) })); },
+      }));
+    }
+  }
+  // The current chip scrolls to the middle of the strip (sideways only; the page does not move).
+  function centerChip(box) {
+    const strip = box.querySelector('.strip');
+    const cur = strip && strip.querySelector('.strip-pill.is-current');
+    if (!cur || strip.scrollWidth <= strip.clientWidth) return;
+    strip.scrollLeft = Math.max(0, cur.offsetLeft - strip.offsetLeft - (strip.clientWidth - cur.offsetWidth) / 2);
   }
   function drawStage() {
     const r = room();
@@ -239,7 +285,6 @@ export function createRoomScreen(env, parts) {
     const r = room();
     if (!r) return;
     if (action === 'pick') return pick(id);
-    if (action === 'menu') { menuFor = menuFor === id ? null : id; return drawRoster(); }
     if (['up', 'down', 'end', 'noshow', 'show', 'remove'].includes(action)) {
       if (action === 'remove') stopFor(id);
       const res = rosterAction(room(), action, id, env.now());
@@ -326,11 +371,6 @@ export function createRoomScreen(env, parts) {
 
   // ctx.primary(room): the room's one primary, the same answer for the header and the timer card (top 10 #1).
   const ctx = { env, room, save, draw, drawStage, drawRoster, primary: (r) => headPrimary(r) };
-  const menuOpen = () => roomId !== null && menuFor !== null;
-  env.ui.escLayer('row-menu', 40, menuOpen, () => {
-    const id = menuFor; menuFor = null; drawRoster();
-    const b = $(`[data-key="menu-${CSS.escape(id || '')}"]`); if (b) b.focus();
-  });
 
   return {
     scope: 'room',
@@ -363,6 +403,7 @@ export function createRoomScreen(env, parts) {
     hide() {
       env.el.removeEventListener('click', onClick);
       if (menu) { menu.destroy(); menu = null; }
+      dropRowMenus();
       if (svWatch) { svWatch.disconnect(); svWatch = null; }
       for (const v of views) if (v.hide) v.hide(ctx);
       roomId = null;

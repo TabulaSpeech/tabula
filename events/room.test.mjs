@@ -10,7 +10,7 @@ import {
   ENABLED_EVENTS, MAX_ENTRIES, createRoom, codeError, setupError, entryOf, present, selectEntry, entryAtNumber, nextWaiting,
   moveEntry, markNoShow, clearNoShow, addEntry, removeEntry, restoreEntry, rosterAction, upsertRoom, findRoom,
 } from './js/room.js';
-import { rosterHtml, roomTitle } from './js/room-screen.js';
+import { rosterHtml, roomTitle, rowMenuItems } from './js/room-screen.js';
 import { previewHtml, setupHtml, eventChoices, profileChoices } from './js/setup-screen.js';
 import { parseRoute, routeHash } from './js/routes.js';
 import { keymap, SHORTCUTS, pickNumber } from './js/keys.js';
@@ -184,11 +184,19 @@ test('the roster shows each status in words, the current row, and the row menu',
   r = markNoShow(r, r.entries[1].id, 2000).room;
   const html = rosterHtml(r, r.entries[2].id);
   assert.match(html, /0 of 5 done/);
-  assert.equal((html.match(/>Waiting</g) || []).length, 5 + 5, 'five rows and five phone pills say Waiting');
+  // CHANGED 2026-11-30 because the speaker chips show a glyph; the word "Waiting" moved to each chip's aria-label. Old line:
+  //   assert.equal((html.match(/>Waiting</g) || []).length, 5 + 5, 'five rows and five phone pills say Waiting');
+  assert.equal((html.match(/>Waiting</g) || []).length, 5 + 1, 'five rows and the current chip say Waiting');
+  assert.equal((html.match(/class="strip-pill[^"]*"[^>]*aria-label="[^"]*, Waiting"/g) || []).length, 5, 'five chips say Waiting in their aria-label');
   assert.match(html, /<span class="pill outline">No show<\/span>/);
   assert.match(html, /aria-current="true"/);
-  for (const w of ['Move up', 'Move down', 'Move to end', 'Mark no show', 'Remove']) assert.ok(html.includes('>' + w + '<'), w);
-  assert.match(rosterHtml(r, r.entries[1].id), />Undo no show</);
+  // CHANGED 2026-11-30 because the row's "⋯" menu is a core/menu.js menu; its items come from rowMenuItems. Old lines:
+  //   for (const w of ['Move up', 'Move down', 'Move to end', 'Mark no show', 'Remove']) assert.ok(html.includes('>' + w + '<'), w);
+  //   assert.match(rosterHtml(r, r.entries[1].id), />Undo no show</);
+  const labels = (i) => rowMenuItems(r, r.entries[i], i + 1).map((it) => it.label);
+  for (const w of ['Move up', 'Move down', 'Move to end', 'Mark no show', 'Remove']) assert.ok(labels(2).includes(w), w);
+  assert.ok(labels(1).includes('Undo no show'));
+  assert.match(html, /class="iconbtn row-more" type="button" data-row-menu="[^"]+" data-key="menu-[^"]+" aria-label="Change [^"]+"/, 'the ⋯ on each row opens its menu');
   assert.equal(roomTitle(r, DATA.events.get('exp')), 'Expository · Round 2');
   assert.ok(!rosterHtml(Object.assign({}, r, { entries: [Object.assign({}, r.entries[0], { name: '<b>x</b>' })] })).includes('<b>x</b>'), 'names are escaped');
 });
