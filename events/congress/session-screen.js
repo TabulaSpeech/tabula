@@ -5,12 +5,12 @@
 // On the Log, one speech at a time opens in the speech sheet (speech-sheet.js): a pick, a grid cell or "Open" opens it,
 // never the mount. Its panel lives outside el, so the same handlers are bound on it too.
 import { congressIO, findSession, findChamber, withSession, withChamber, chamberSessions } from './store.js';
-import { startSpeech, updateSpeech, removeSpeech, startQuestions, endSpeech, timerView, clockText, isOver, refusesAction } from './speech.js';
+import { startSpeech, updateSpeech, removeSpeech, startQuestions, endSpeech, timerView, clockText, refusesAction } from './speech.js';
 import { startTerm, endTerm, reopenTerm, setHourScore } from './po.js';
 import { toggleRank } from './rank.js';
 import { reviewBlocks, rankProblems } from './review.js';
 import { markDebated, firstOpenItem, reopenItem, setSubmitted, closeSession } from './chamber.js';
-import { barHtml, logHtml, rankHtml, reviewHtml, sessionClock, enterPick, pickerMatches, poFocusKey, poCardHtml, timerSub } from './views.js';
+import { barHtml, logHtml, rankHtml, reviewHtml, sessionClock, enterPick, pickerMatches, poFocusKey, poCardHtml, timerSub, stageOf } from './views.js';
 import { createSpeechSheet } from './speech-sheet.js';
 import { congressKeymap, buttonFor, CONGRESS_SCOPE } from './keys.js';
 import { createWakeLock } from '../js/wake-lock.js';
@@ -122,11 +122,7 @@ export function mountSession(el, env, sessionId, stage) {
     // The live speech's time: in the sheet's timer, the sticky bar and the "Open" button.
     const t = timerView(s, now, c.profile.questionBlockMs);
     if (t) {
-      const stageCls = (node) => {
-        node.classList.toggle('stage-over', isOver(t.leftMs));
-        node.classList.toggle('stage-last', !isOver(t.leftMs) && t.leftMs <= 30000);
-        node.classList.toggle('stage-speaking', t.leftMs > 30000);
-      };
+      const stageCls = (node) => { const on = stageOf(t); for (const k of ['stage-over', 'stage-last', 'stage-speaking']) node.classList.toggle(k, k === on); };
       const digits = find('#cg-digits');
       const card = find('#cg-timer');
       if (digits && card) {
@@ -195,7 +191,8 @@ export function mountSession(el, env, sessionId, stage) {
       case 'open': return s.live ? openSpeech(s.live.speechId, 'go') : undefined;
       // Q, the main button or the sticky bar: the focus stays on the same spot ("go" in the sheet, "bar-go" on the bar).
       case 'questions': save(startQuestions(s, now)); return after(b.dataset.key || here() || 'go');
-      // After the end, the sheet shows the ended speech with the focus in its comment box.
+      // After the end, the sheet shows the ended speech with the focus in its comment box: the comment is the next task.
+      // (A tap on a cell does not focus the box, so a phone keyboard does not cover the points while browsing.)
       case 'end': {
         const id = s.live ? s.live.speechId : null;
         save(endSpeech(s, now));

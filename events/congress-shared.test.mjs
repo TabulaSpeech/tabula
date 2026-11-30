@@ -8,7 +8,8 @@ import { readFileSync, existsSync } from 'node:fs';
 import { parseRoom } from './js/parse.js';
 import { congressProfile } from './congress/profiles.js';
 import { createChamber, newSession } from './congress/chamber.js';
-import { startSpeech, endSpeech } from './congress/speech.js';
+import { startSpeech, endSpeech, startQuestions } from './congress/speech.js';
+import { timerHtml, logHtml } from './congress/views.js';
 import { congressIO, withChamber, withSession, congressToday, sessionTimes } from './congress/store.js';
 import { mountSession } from './congress/session-screen.js';
 import { CONGRESS_SHORTCUTS, CONGRESS_SCOPE, congressKeymap } from './congress/keys.js';
@@ -189,10 +190,16 @@ test('the Congress keys pass the registry rules next to the app keys', () => {
 // scorer would never learn the Log keys, and if a label differed from its button the judge would not know what it does.
 test('the Settings keyboard sheet lists the Congress keys with the Log button labels', () => {
   const sheet = keySheetHtml(sheetKeymap.shortcutRows(true, true));
-  const views = read('./congress/views.js');
+  // CHANGED 2026-11-30: the buttons are now built from parts, so the test checks the drawn markup, not the source text.
+  // Old lines:
+  //   const views = read('./congress/views.js');
+  //   assert.match(views, new RegExp('aria-keyshortcuts="' + key + '">' + label + '</button>'), label + ' is the Log button text');
+  const { c, s: s0, makeId } = chamberWithSession();
+  const s = startSpeech(s0, c.legislators[0].id, { now: 0, makeId });
+  const drawn = { N: logHtml(c, s0, { selectedId: null, picking: false, query: '', choosingPO: false }, 0), Q: timerHtml(s, 1000), E: timerHtml(startQuestions(s, 1000), 2000) };
   for (const [label, key] of [['Next speech', 'N'], ['Start questions', 'Q'], ['End speech', 'E']]) {
     assert.match(sheet, new RegExp(label + '</dt><dd><kbd>' + key + '</kbd>'), label + ' is on the sheet as ' + key);
-    assert.match(views, new RegExp('aria-keyshortcuts="' + key + '">' + label + '</button>'), label + ' is the Log button text');
+    assert.match(drawn[key], new RegExp('aria-keyshortcuts="' + key + '">' + label + '</button>'), label + ' is the Log button text');
   }
   assert.match(sheet, /<h3>Congress<\/h3>/);
   assert.match(read('./js/settings-screen.js'), /keySheetHtml\(sheetKeymap\.shortcutRows\(/, 'Settings draws the sheet that holds the Congress keys');

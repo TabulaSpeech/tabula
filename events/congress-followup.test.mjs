@@ -112,6 +112,7 @@ test('in screen order: typing a comment as a PO hour passes shows the prompt now
     r.fire('click', { closest: () => ({ dataset: { cact: 'select', id: speechId }, disabled: false, inside: true }) });
     assert.equal(r.sheets.made.length, 1, 'the speech sheet opened');
     assert.equal(r.sheets.made[0].item(), speechId, 'on that speech');
+    assert.notEqual(r.doc.activeElement, r.comment, 'a tap on a cell leaves the focus out of the comment box');
     r.comment.focus();
     assert.equal(r.doc.activeElement, r.comment, 'the focus is in the comment box');
 

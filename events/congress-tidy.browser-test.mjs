@@ -79,7 +79,7 @@ test('Congress: the setup fold, the speech sheet with one menu, the sticky bar, 
     assert.match(await sheet.locator('.sheet-title').textContent(), /^\d{4} · speech \d$/);
     assert.equal(await sheet.locator('.timer-go').textContent(), 'Start questions');
     // The body: the main button, 8 cells, Comment, ⋯ and Done (12 against the budget) plus the 3 chips (openers).
-    // The Adjust button joins once the adjust-time module is on main (13 + 3 = 16).
+    // An Adjust button under the timer comes in a later change (13 + 3 = 16).
     assert.equal(await controls(page, '.sheet-body'), 15, `@${width}: the sheet body's controls`);
     assert.equal(await controls(page, '.sheet'), 18, `@${width}: plus Close, Previous and Next`);
     assert.equal(await sheet.locator('.cg-chip').count(), 3);

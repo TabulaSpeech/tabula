@@ -74,7 +74,7 @@ export function pickerHtml(chamber, session, query) {
 }
 
 // The stage of a live timer face: over time, the last 30 seconds, or speaking (the room timer's names, app.css).
-const stageOf = (t) => (isOver(t.leftMs) ? 'stage-over' : t.leftMs <= 30000 ? 'stage-last' : 'stage-speaking');
+export const stageOf = (t) => (isOver(t.leftMs) ? 'stage-over' : t.leftMs <= 30000 ? 'stage-last' : 'stage-speaking');
 export const timerSub = (t) => (t.phase === 'questions' ? `Question block ${Math.min(t.block, t.blocks)} of ${t.blocks} · ${clockText(t.blockLeftMs)} left in this block` : 'Speech · 3:00');
 
 // The one main timer action, always in the same spot: "Start questions" in the speech, then "End speech".
@@ -87,8 +87,6 @@ const goButton = (t, cls, key, keys) => (t.phase === 'speech'
 export function timerHtml(session, now, blockMs) {
   const t = timerView(session, now, blockMs);
   if (!t) return '';
-  // The plain markup of the two buttons, so the keyboard sheet test finds the labels with their keys:
-  //   aria-keyshortcuts="Q">Start questions</button>   aria-keyshortcuts="E">End speech</button>
   return `<div class="timer-card cg-timer ${stageOf(t)}" id="cg-timer">
     <p class="timer-word">${t.phase === 'questions' ? 'Questions' : 'Speaking'}</p>
     <p class="timer-digits" id="cg-digits">${clockText(t.leftMs)}</p>

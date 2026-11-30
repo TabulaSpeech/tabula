@@ -81,7 +81,7 @@ export function endSpeech(session, now) {
 
 // Change the time used by the live speech, in its live phase (speech or questions). deltaMs > 0: more time used (the
 // phase started earlier); deltaMs < 0: less time used, never below 0 (the phase start never moves past now). The same
-// sign as the room timer's adjust (events/js/adjust-time.js). No live speech: no change.
+// sign as the room timer's adjust: +10 s means 10 s more used. No live speech: no change.
 export function adjustLive(session, deltaMs, now) {
   const live = session.live;
   if (!live || !Number.isFinite(deltaMs) || !deltaMs) return session;
