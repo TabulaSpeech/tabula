@@ -94,7 +94,8 @@ export function createPracticeFeedbackScreen(env) {
     const pointer = held.baseKey ? env.store.get(held.baseKey + '.current', null) : null;
     const attempt = held.key || (ID.test(pointer || '') ? held.baseKey + '.' + pointer : null);
     if (attempt && held.baseKey && attempt.startsWith(held.baseKey + '.')) env.store.del(attempt);
-    if (held.baseKey) env.store.del(held.baseKey + '.current');
+    // The pointer goes only if it names the discarded attempt; any other attempt of that account keeps its place.
+    if (held.baseKey && attempt === held.baseKey + '.' + pointer) env.store.del(held.baseKey + '.current');
     // Memory is cleared only if it still holds this call's screen or draft, never a newer one opened since.
     if (held.n !== generation && !(held.key && key === held.key)) return;
     generation++; previewRevision++;

@@ -159,3 +159,17 @@ test('saved drafts are keyed by account id: another account never sees them, and
   await back.screen.show();
   assert.match(back.el.innerHTML, /First account text/, 'the same account sees its own attempt again');
 });
+
+// Why: a refused call for one attempt must not hide or delete a different saved attempt of the same account, or a coach could lose feedback they never chose to discard.
+test('409 account_changed on an attempt opened by link leaves the account’s other attempt and its pointer in place', async () => {
+  const kept = { eventId: 'practice_9999', roomId: 'practice_8888', worked: 'Other attempt', improve: 'x', nextTask: 'y' };
+  const seed = { [BASE_KEY + '.current']: 'practice_9999', [BASE_KEY + '.practice_9999']: kept,
+    [BASE_KEY + '.practice_1234']: { eventId: 'practice_1234', roomId: 'practice_5678', worked: 'Linked attempt', improve: 'x', nextTask: 'y' } };
+  const h = harness({ seed, route: (path) => (path.endsWith('/students') ? reply(409, { error: 'account_changed' }) : null) });
+  globalThis.location.hash += '&attempt=practice_1234';
+  await h.screen.show();
+  assert.equal(h.store.memory.has(BASE_KEY + '.practice_1234'), false, 'the attempt the refused call used is discarded');
+  assert.deepEqual(h.store.get(BASE_KEY + '.practice_9999', null), kept);
+  assert.equal(h.store.get(BASE_KEY + '.current', null), 'practice_9999');
+  assert.match(h.el.innerHTML, /different account/);
+});
