@@ -291,8 +291,10 @@ test('with the switch off there is no account menu and Help is reachable from Ap
   assert.deepEqual(errors, []);
 });
 
-// Why: with school accounts off, a judge on a phone must still reach Settings, the mode menu and the offline notice, which now live inside the Apps menu.
-test('with the switch off a phone keeps Settings, the mode menu and the offline chip in Apps, reachable by keyboard', { timeout: 60000 }, async t => {
+// Why: with school accounts off, a judge on a phone must still reach Settings and the offline notice, which now live inside the Apps menu.
+// CHANGED (Mode control removed): this test also checked #mode-menu and #mode-select inside Apps. The menu is gone, so
+// a device with an old saved 'coach' mode now checks that no mode menu shows anywhere.
+test('with the switch off a phone keeps Settings and the offline chip in Apps, reachable by keyboard, and shows no mode menu', { timeout: 60000 }, async t => {
   const { context, page, errors } = await fixture(t);
   await ready(page);
   await page.evaluate(() => localStorage.setItem('tabulaEvents.settings.v1', JSON.stringify({ mode: 'coach' })));
@@ -301,18 +303,19 @@ test('with the switch off a phone keeps Settings, the mode menu and the offline 
   for (const width of [320, 390]) {
     await page.setViewportSize({ width, height: 740 });
     await page.waitForFunction(() => Boolean(document.querySelector('#apps-menu > nav #offline-chip')));
-    for (const selector of ['#offline-chip', '#nav-settings', '#mode-menu']) assert.equal(await page.locator('#apps-menu > nav ' + selector).count(), 1, selector + ' is inside Apps');
+    for (const selector of ['#offline-chip', '#nav-settings']) assert.equal(await page.locator('#apps-menu > nav ' + selector).count(), 1, selector + ' is inside Apps');
+    assert.equal(await page.locator('#mode-menu, #mode-select').count(), 0, 'no mode menu, even for an old saved Coach mode');
     const summary = page.locator('#apps-menu > summary');
     await summary.focus(); await page.keyboard.press('Enter');
     await page.waitForFunction(() => document.getElementById('apps-menu').open);
-    for (const selector of ['#offline-chip', '#nav-settings', '#mode-select']) assert.equal(await page.locator(selector).isVisible(), true, selector + ' shows at ' + width);
+    for (const selector of ['#offline-chip', '#nav-settings']) assert.equal(await page.locator(selector).isVisible(), true, selector + ' shows at ' + width);
     const reached = new Set();
     for (let i = 0; i < 15; i++) {
       await page.keyboard.press('Tab');
       const id = await page.evaluate(() => document.activeElement?.id);
       if (id) reached.add(id);
     }
-    for (const id of ['nav-settings', 'mode-select']) assert.ok(reached.has(id), id + ' is reachable by Tab at ' + width + ': ' + [...reached]);
+    for (const id of ['nav-settings']) assert.ok(reached.has(id), id + ' is reachable by Tab at ' + width + ': ' + [...reached]);
     // Tabbing past the end leaves Apps, which closes it; reopen, then Escape from inside closes it and returns focus.
     await summary.focus(); if (!(await page.locator('#apps-menu').evaluate(el => el.open))) await page.keyboard.press('Enter');
     await page.locator('#nav-settings').focus();
