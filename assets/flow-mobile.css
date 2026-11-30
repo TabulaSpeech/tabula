@@ -17,7 +17,8 @@
   body.mobile-flow-enabled .mobile-view-line { display: flex; align-items: center; gap: var(--s2); min-height: var(--h-sm); color: var(--text-2); font-size: var(--fs-1); flex-wrap: wrap; }
   body.mobile-flow-enabled #mobile-return { min-height: 44px; margin-left: auto; }
   body.mobile-flow-enabled .mobile-flow-actions { display: flex; gap: var(--s2); }
-  body.mobile-flow-enabled .mobile-flow-actions button { min-height: 44px; flex: 1; padding: 0 var(--s1); }
+  /* Labels may wrap inside the button, so wider system fonts never push the row past a 320px screen. */
+  body.mobile-flow-enabled .mobile-flow-actions button { min-height: 44px; flex: 1; min-width: 0; padding: 0 var(--s1); white-space: normal; overflow-wrap: anywhere; line-height: var(--lh-ui); }
   body.mobile-flow-enabled .flowbar { display: block; margin-top: var(--s1); }
   body.mobile-flow-enabled .flow-arguments-label, body.mobile-flow-enabled .flowbar > .tip-wrap { display: none; }
   body.mobile-flow-enabled .flow-arguments { display: block; }
@@ -61,11 +62,12 @@
   body.mobile-flow-enabled #mobile-analytic { flex: 1; min-width: 0; min-height: 44px; max-height: 24vh; resize: vertical; font-size: var(--fs-3); }
   body.mobile-flow-enabled .mobile-compose-row button { min-height: 44px; }
   body.mobile-flow-enabled.show-phone-flow[data-place="flow"] .roundbar { display: flex; bottom: var(--mobile-keyboard, 0px); padding: var(--s2) var(--s3) max(var(--s2), env(safe-area-inset-bottom)); gap: var(--s1); }
-  body.mobile-flow-enabled .roundbar .rb-main { flex-wrap: nowrap; gap: var(--s2); }
+  /* The clock controls drop to a second row before the round bar would widen the page. */
+  body.mobile-flow-enabled .roundbar .rb-main { flex-wrap: wrap; gap: var(--s1) var(--s2); min-width: 0; }
   body.mobile-flow-enabled .roundbar .rb-speech { min-width: 0; flex: 1; justify-content: space-between; gap: var(--s1); }
   body.mobile-flow-enabled .roundbar #cur-label .muted, body.mobile-flow-enabled .roundbar #view-chip, body.mobile-flow-enabled .roundbar :is(#t-reset,#t-next,#tr-toggle,.rb-rec,.rb-ai) { display: none; }
   body.mobile-flow-enabled .roundbar .clock { font-size: var(--fs-5); }
-  body.mobile-flow-enabled .roundbar .rb-ctl { flex: none; }
+  body.mobile-flow-enabled .roundbar .rb-ctl { flex: none; margin-left: auto; }
   body.mobile-flow-enabled .roundbar .rb-ctl button { min-height: 44px; }
   body.mobile-flow-enabled .roundbar #mobile-clock { display: inline-flex; align-items: center; }
   body.mobile-flow-enabled.show-phone-flow[data-place="flow"] .roundbar .rb-preps { display: none; }

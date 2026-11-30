@@ -545,3 +545,22 @@ test('a pressed Save remains stable and stores the linked response',()=>pageFor(
   assert.equal(await page.locator('.item-editor').count(),0);
   assert.equal(await page.locator('body').evaluate(el=>el.classList.contains('mobile-typing')),false);
 }));
+
+// Why: Linux CI fonts are wider than macOS fonts, so a phone row that only just fits on a Mac pushed a 320px page sideways
+// (347px) and hid content off screen. Wider letter spacing stands in for those fonts on every OS.
+test('the speech action row and round bar keep a 320px page from scrolling sideways with wider fonts',async()=>{
+  await pageFor(async page=>{
+    await page.addStyleTag({content:'*{letter-spacing:0.12em !important}'});
+    const fixture=await sample(page);
+    await page.locator('#mobile-compare').click();
+    await page.getByRole('button',{name:'Back to speech',exact:true}).click();
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),320);
+    for(const id of ['mobile-compose-toggle','mobile-compare','mobile-check','mobile-tools','t-start','mobile-clock']){
+      const box=await page.locator('#'+id).boundingBox();
+      assert.ok(box && box.x>=0 && box.x+box.width<=320+1,id+' '+JSON.stringify(box));
+      assert.ok(box.height>=44,id+' keeps a 44px touch target');
+    }
+    await openReuse(page,fixture.source);
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),320);
+  },{width:320,height:1000});
+});
