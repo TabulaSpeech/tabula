@@ -248,8 +248,9 @@ test('Events mobile keeps one row and nests its app and local settings controls'
   }
 });
 
-// Why: with school accounts off, a judge must still reach Help by keyboard and screen reader, and the phone header must keep its utilities, with no sign-in or account page offered.
-test('with the switch off there is no account menu and Help is reachable from Apps', { timeout: 90000 }, async t => {
+// Why: with school accounts off, a judge must still reach the Apps links by keyboard and screen reader, and the phone header must keep its utilities, with no sign-in or account page offered.
+// MOVED (Help menu): the Help proof is in help-menu.browser-test.mjs; Apps now holds no Help link, so Tab reaches Learn.
+test('with the switch off there is no account menu and the Apps links are reachable', { timeout: 90000 }, async t => {
   const { page, errors, requests } = await fixture(t);
   await ready(page);
   const accessibility = await page.context().newCDPSession(page);
@@ -265,17 +266,18 @@ test('with the switch off there is no account menu and Help is reachable from Ap
     let reached = false;
     for (let i = 0; i < 12 && !reached; i++) {
       await page.keyboard.press('Tab');
-      reached = await page.evaluate(() => document.activeElement?.textContent.startsWith('Help') && Boolean(document.activeElement.closest('nav[aria-label="Tabula apps"]')));
+      reached = await page.evaluate(() => document.activeElement?.textContent.startsWith('Learn') && Boolean(document.activeElement.closest('nav[aria-label="Tabula apps"]')));
     }
-    assert.ok(reached, 'Tab reaches Help inside the labelled Apps navigation at ' + width);
-    const help = page.locator('#apps-menu nav[aria-label="Tabula apps"] a', { hasText: 'Help' });
+    assert.ok(reached, 'Tab reaches Learn inside the labelled Apps navigation at ' + width);
+    assert.equal(await page.locator('#apps-menu nav[aria-label="Tabula apps"] a', { hasText: 'Help' }).count(), 0, 'no Help link in Apps');
+    const help = page.locator('#apps-menu nav[aria-label="Tabula apps"] a', { hasText: 'Learn' });
     assert.equal(await help.getAttribute('href'), 'https://tabulaspeech.dev/learn/');
     const box = await page.locator('#apps-menu > nav').boundingBox();
     assert.ok(box.x >= 0 && box.y >= 0 && box.x + box.width <= width && box.y + box.height <= height, JSON.stringify({ width, height, box }));
     const target = await help.boundingBox();
     assert.ok(target.height >= 44 && target.x >= 0 && target.x + target.width <= width);
     const tree = (await accessibility.send('Accessibility.getFullAXTree')).nodes;
-    assert.ok(tree.some(n => n.role?.value === 'link' && /^Help/.test(n.name?.value || '')), 'Help is a named link for a screen reader');
+    assert.ok(tree.some(n => n.role?.value === 'link' && /^Learn/.test(n.name?.value || '')), 'Learn is a named link for a screen reader');
     if (width <= 560) assert.equal(await page.locator('#apps-menu #nav-settings').isVisible(), true, 'Settings stays reachable on a phone');
     await shot(page, `apps-only-${width}`);
     await page.keyboard.press('Escape');
@@ -327,7 +329,8 @@ test('with the switch off a phone keeps Settings and the offline chip in Apps, r
   assert.deepEqual(errors, []);
 });
 
-// Why: with school accounts off by default, every phone judge would otherwise see Settings and the sample link as boxed buttons with smaller targets inside Apps.
+// Why: with school accounts off by default, every phone judge would otherwise see Settings as a boxed button with a smaller target inside Apps.
+// CHANGED (Help menu): the sample link left the header (it is in the "?" menu), so only Settings is checked.
 test('phone utilities in Apps look the same as in the account menu', { timeout: 90000 }, async t => {
   const styles = async (accountOn) => {
     const { page } = await fixture(t, { accountOn, viewport: { width: 390, height: 740 } });
@@ -335,7 +338,7 @@ test('phone utilities in Apps look the same as in the account menu', { timeout: 
     const menu = accountOn ? '#account-menu' : '#apps-menu';
     await page.waitForFunction((menu) => Boolean(document.querySelector(menu + ' > nav #nav-settings')), menu);
     await page.locator(menu + ' > summary').click();
-    return page.evaluate((menu) => ['#nav-settings', 'a[href="?demo=events"]'].map((selector) => {
+    return page.evaluate((menu) => ['#nav-settings'].map((selector) => {
       const a = document.querySelector(menu + ' > nav > ' + selector), css = getComputedStyle(a);
       return { selector, display: css.display, minHeight: css.minHeight, justify: css.justifyContent, border: css.borderTopWidth, background: css.backgroundColor, height: a.getBoundingClientRect().height };
     }), menu);

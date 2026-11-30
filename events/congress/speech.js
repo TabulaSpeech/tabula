@@ -79,6 +79,17 @@ export function endSpeech(session, now) {
   return Object.assign({}, session, { speeches, live: null });
 }
 
+// Change the time used by the live speech, in its live phase (speech or questions). deltaMs > 0: more time used (the
+// phase started earlier); deltaMs < 0: less time used, never below 0 (the phase start never moves past now). The same
+// sign as the room timer's adjust: +10 s means 10 s more used. No live speech: no change.
+export function adjustLive(session, deltaMs, now) {
+  const live = session.live;
+  if (!live || !Number.isFinite(deltaMs) || !deltaMs) return session;
+  const at = Math.min(now, live.at - deltaMs);
+  if (at === live.at) return session;
+  return Object.assign({}, session, { live: Object.assign({}, live, { at }) });
+}
+
 // What the timer shows now. Returns null when no speech is live, or
 // { phase, elapsedMs, leftMs (negative when over), limitMs, block (questions: the 30 s block number, from 1), blockLeftMs }.
 export function timerView(session, now, blockMs = 30000) {
@@ -173,5 +184,5 @@ export function precedenceOrder(chamber, session) {
 }
 
 (globalThis.TabulaEvents = globalThis.TabulaEvents || {}).congressSpeech = Object.freeze({ SPEECH_MS, TYPES, TYPE_WORDS, SIDES, SIDE_WORDS, PENALTY_WORDS,
-  questionMsFor, nextDefaults, POINTS_ACTIONS, refusesAction, startSpeech, updateSpeech, removeSpeech, startQuestions, endSpeech, timerView, minSec, clockText, isOver, countedPoints, needsReason,
+  questionMsFor, nextDefaults, POINTS_ACTIONS, refusesAction, startSpeech, updateSpeech, removeSpeech, startQuestions, endSpeech, adjustLive, timerView, minSec, clockText, isOver, countedPoints, needsReason,
   legislatorLines, openCount, precedenceOrder });

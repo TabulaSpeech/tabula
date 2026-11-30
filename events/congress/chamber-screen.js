@@ -7,6 +7,7 @@
 // createChamberScreen does the DOM.
 import { escapeHtml as esc } from '../../core/sheets.js';
 import { icon } from '../js/icons.js';
+import { foldSummaryHtml, foldValueHtml } from '../js/fold.js';
 import { statusPillHtml } from '../js/status-pill.js';
 import { parseRoom } from '../js/parse.js';
 import { newId } from '../js/room.js';
@@ -29,9 +30,11 @@ export function listHtml(state) {
     ${rows ? `<ul class="room-list">${rows}</ul>` : '<p class="muted">No chambers yet.</p>'}`;
 }
 
-// The setup form. prefs: the last profile and scale the judge picked.
+// The setup form. prefs: the last profile and scale the judge picked. The rules, the points scale and their notes are
+// rare to change, so they sit in one closed "Rules details" fold whose summary says what is set.
 export function setupHtml(prefs) {
   const pid = (prefs && prefs.profileId && congressProfile(prefs.profileId)) ? prefs.profileId : DEFAULT_CONGRESS_PROFILE;
+  const pick = prefs && SCALE_CHOICES.find((x) => x.id === prefs.scale);
   const prOpts = CONGRESS_PROFILES.map((p) => `<option value="${esc(p.id)}"${p.id === pid ? ' selected' : ''}>${esc(p.name)}</option>`).join('');
   const scOpts = `<option value="">The rules' scale</option>` + SCALE_CHOICES.map((s) => `<option value="${s.id}"${prefs && prefs.scale === s.id ? ' selected' : ''}>${esc(scaleText(s))}</option>`).join('');
   return `<div class="screen-head"><a class="b quiet back" href="#/chamber">${icon('chevron-left')}Chambers</a><h1 id="screen-title" tabindex="-1">New Congress chamber ${BETA_TAG}</h1></div>
@@ -44,10 +47,13 @@ export function setupHtml(prefs) {
            never under the radio. Role is a fixed line, not a label with no control. -->
       <fieldset class="field cg-house"><legend>Chamber</legend><div class="seg"><label class="seg-opt"><input type="radio" name="cg-house" value="house" checked><span>House</span></label><label class="seg-opt"><input type="radio" name="cg-house" value="senate"><span>Senate</span></label></div></fieldset>
       <p class="cg-role"><span class="cg-role-k">Role:</span> Scorer <span class="muted">(parliamentarian tools come later)</span></p>
-      <label class="field"><span>Rules</span><select id="cg-profile">${prOpts}</select></label>
-      <label class="field" id="cg-scale-field"><span>Points scale</span><select id="cg-scale">${scOpts}</select></label>
-      <div class="wide cg-open" id="cg-open"></div>
-      <p class="field-help wide" id="cg-profile-note"></p>
+      <details class="cg-rules fold wide" id="cg-rules">${foldSummaryHtml('Rules details', foldValueHtml(rulesSummary(congressProfile(pid), pick), 'cg-rules-value'))}
+        <div class="setup-fields">
+          <label class="field"><span>Rules</span><select id="cg-profile">${prOpts}</select></label>
+          <label class="field" id="cg-scale-field"><span>Points scale</span><select id="cg-scale">${scOpts}</select></label>
+          <div class="wide cg-open" id="cg-open"></div>
+          <p class="field-help wide" id="cg-profile-note"></p>
+        </div></details>
       <label class="field wide"><span>Chamber list <span class="muted">paste the chamber list, or one code per line</span></span><textarea id="cg-paste" rows="8" spellcheck="false"></textarea></label>
       <label class="field wide"><span>Docket <span class="muted">(one bill or resolution for each line, in agenda order)</span></span><textarea id="cg-docket" rows="5"></textarea></label>
     </div>
@@ -81,6 +87,21 @@ export function profileNote(profile, scale) {
   return speeches + '. ' + po + ' Top ' + profile.topN + '.' + (profile.reasonBelow != null ? ' A score below ' + profile.reasonBelow + ' needs a reason.' : '')
     + (profile.rankPool === 'spokeOrPresided' ? ' Only those who spoke or presided can be ranked.' : '')
     + (open.length ? ' Not verified: ' + open.join(', ') + '. ' + CHECK_RULE : '');
+}
+
+// The one line on the closed "Rules details" fold: "NSDA district · 1 to 8 · PO 4 to 8 · check 3 rules"; a ranks-only
+// league says "Ranks only" in place of the scales. scale: the judge's pick (null: the rules' scale). The count is of
+// the values a source did not confirm (profileNote names them once the fold is open).
+export function rulesSummary(profile, scale) {
+  const parts = [profile.name];
+  if (ranksOnly(profile)) parts.push('Ranks only');
+  else {
+    parts.push(scaleText(scale || profile.scale));
+    if (profile.poRule === 'fullHourOnly' && profile.poScale) parts.push('PO ' + scaleText(profile.poScale));
+  }
+  const n = (profile.unverified || []).length;
+  if (n) parts.push('check ' + n + (n === 1 ? ' rule' : ' rules'));
+  return parts.join(' · ');
 }
 
 // The preview: the legislators found and the "Check these" lines.
@@ -169,6 +190,7 @@ export function createChamberScreen(env) {
       $('#cg-scale-field').hidden = ranksOnly(r.profile);
       const shown = Object.assign({}, r.profile, r.open.poScale ? { poScale: r.open.poScale } : {}, r.open.rankPool ? { rankPool: r.open.rankPool } : {});
       $('#cg-profile-note').textContent = profileNote(shown, r.sc);
+      $('#cg-rules-value').textContent = rulesSummary(shown, r.sc);
       $('#cg-preview').innerHTML = previewHtml(r.parsed, r.checks);
       $('#cg-create').disabled = r.checks.some((c) => c.block);
     };

@@ -8,12 +8,14 @@ import { readFileSync, existsSync } from 'node:fs';
 import { parseRoom } from './js/parse.js';
 import { congressProfile } from './congress/profiles.js';
 import { createChamber, newSession } from './congress/chamber.js';
-import { startSpeech, endSpeech } from './congress/speech.js';
+import { startSpeech, endSpeech, startQuestions } from './congress/speech.js';
+import { timerHtml, logHtml } from './congress/views.js';
 import { congressIO, withChamber, withSession, congressToday, sessionTimes } from './congress/store.js';
 import { mountSession } from './congress/session-screen.js';
 import { CONGRESS_SHORTCUTS, CONGRESS_SCOPE, congressKeymap } from './congress/keys.js';
 import { SHORTCUTS, sheetKeymap } from './js/keys.js';
 import { keySheetHtml } from './js/settings-screen.js';
+import { shortcutListHtml } from './js/help-menu.js';
 import { shortcutProblems } from '../core/keys.js';
 import { congressDay, backupReminderDue, lastChangeAt } from './js/settings.js';
 
@@ -41,7 +43,25 @@ function chamberWithSession() {
   return { c: made.chamber, s: made.session, makeId };
 }
 
-// A fake page around mountSession: the document (visibility, keydown, focus), the screen element and the navigator.
+// A fake shared sheet (core/sheet.js openSheet) for the speech sheet: it renders its body and closes on request.
+function fakeSheet() {
+  const made = [];
+  const open = (o) => {
+    let items = o.items.slice(), at = o.index || 0, isOpen = true;
+    const body = { html: '', set innerHTML(v) { this.html = v; }, get innerHTML() { return this.html; } };
+    const panel = { listeners: {}, addEventListener(t, f) { this.listeners[t] = f; }, removeEventListener(t) { delete this.listeners[t]; }, contains: (x) => x === panel, querySelector: () => null };
+    const paint = () => o.render(body, items[at], at);
+    paint();
+    const sheet = { el: panel, body, item: () => items[at], setItems(l, i) { items = l.slice(); at = i == null ? at : i; paint(); }, refresh: paint,
+      close() { if (!isOpen) return; isOpen = false; o.onClose({ index: at, reason: 'api' }); }, isOpen: () => isOpen };
+    made.push(sheet);
+    return sheet;
+  };
+  return { open, made };
+}
+
+// A fake page around mountSession: the document (visibility, keydown, focus), the screen element, the speech sheet and
+// the navigator.
 function rig(chamber, session, stage = 'log', now = 2 * MIN) {
   const data = {};
   const store = { get: (k, d) => (k in data ? data[k] : d), set: (k, v) => { data[k] = v; } };
@@ -77,7 +97,8 @@ function rig(chamber, session, stage = 'log', now = 2 * MIN) {
   globalThis.CSS = { escape: (x) => x };
   globalThis.setInterval = () => 1;
   globalThis.clearInterval = () => {};
-  const env = { store, now: () => now, ui: { toast() {}, announce() {}, askIsOpen: () => false } };
+  const sheets = fakeSheet();
+  const env = { store, now: () => now, ui: { toast() {}, announce() {}, askIsOpen: () => false }, openSheet: sheets.open };
   const unmount = mountSession(el, env, session.id, stage);
   let down = false;
   const restore = () => {
@@ -93,7 +114,7 @@ function rig(chamber, session, stage = 'log', now = 2 * MIN) {
     return ev;
   };
   const tap = (cact) => el.listeners.click({ target: { closest: () => ({ dataset: { cact }, disabled: false }) } });
-  return { el, doc, io, w, docListeners, setVisible, press, tap, unmount: () => { down = true; unmount(); }, restore };
+  return { el, doc, io, w, sheets, docListeners, setVisible, press, tap, unmount: () => { down = true; unmount(); }, restore };
 }
 
 // ---------- wake lock ----------
@@ -170,13 +191,22 @@ test('the Congress keys pass the registry rules next to the app keys', () => {
 // scorer would never learn the Log keys, and if a label differed from its button the judge would not know what it does.
 test('the Settings keyboard sheet lists the Congress keys with the Log button labels', () => {
   const sheet = keySheetHtml(sheetKeymap.shortcutRows(true, true));
-  const views = read('./congress/views.js');
+  // CHANGED 2026-11-30: the buttons are now built from parts, so the test checks the drawn markup, not the source text.
+  // Old lines:
+  //   const views = read('./congress/views.js');
+  //   assert.match(views, new RegExp('aria-keyshortcuts="' + key + '">' + label + '</button>'), label + ' is the Log button text');
+  const { c, s: s0, makeId } = chamberWithSession();
+  const s = startSpeech(s0, c.legislators[0].id, { now: 0, makeId });
+  const drawn = { N: logHtml(c, s0, { selectedId: null, picking: false, query: '', choosingPO: false }, 0), Q: timerHtml(s, 1000), E: timerHtml(startQuestions(s, 1000), 2000) };
   for (const [label, key] of [['Next speech', 'N'], ['Start questions', 'Q'], ['End speech', 'E']]) {
     assert.match(sheet, new RegExp(label + '</dt><dd><kbd>' + key + '</kbd>'), label + ' is on the sheet as ' + key);
-    assert.match(views, new RegExp('aria-keyshortcuts="' + key + '">' + label + '</button>'), label + ' is the Log button text');
+    assert.match(drawn[key], new RegExp('aria-keyshortcuts="' + key + '">' + label + '</button>'), label + ' is the Log button text');
   }
   assert.match(sheet, /<h3>Congress<\/h3>/);
-  assert.match(read('./js/settings-screen.js'), /keySheetHtml\(sheetKeymap\.shortcutRows\(/, 'Settings draws the sheet that holds the Congress keys');
+  // MOVED (Help menu): Settings opens the shared keyboard sheet (help-menu.js), which draws the same rows.
+  assert.match(read('./js/settings-screen.js'), /openShortcutSheet\(env\)/, 'Settings opens the shared keyboard sheet');
+  assert.match(read('./js/help-menu.js'), /const groups = sheetKeymap\.shortcutRows\([\s\S]*?shortcutListHtml\(groups\)/, 'the shared sheet draws the rows that hold the Congress keys');
+  assert.equal(shortcutListHtml(sheetKeymap.shortcutRows(true, true)), keySheetHtml(sheetKeymap.shortcutRows(true, true)), 'the shared sheet draws the same list');
 });
 
 // Why: a scorer with a keyboard logs speeches fast; N must open the speaker picker, Q start questions and E end the
@@ -192,7 +222,12 @@ test('on the Log, N opens the speaker picker, Q starts questions and E ends the 
     const e = r.press('e');
     assert.equal(e.defaultPrevented, true);
     assert.equal(r.io.read().sessions[0].live, null, 'the speech ended');
-    // The ended speech's card stays open for its comment, so "Next speech" is not on the screen and N does nothing.
+    // CHANGED 2026-11-30: the ended speech shows in the speech sheet (not a card on the Log). Old comment:
+    //   The ended speech's card stays open for its comment, so "Next speech" is not on the screen and N does nothing.
+    // The ended speech's sheet opens for its comment, and N acts only with the sheet closed, so N does nothing.
+    assert.equal(r.sheets.made.length, 1, 'E opened the speech sheet');
+    assert.equal(r.sheets.made[0].item(), s.live.speechId, 'on the ended speech');
+    assert.match(r.sheets.made[0].body.html, /id="cg-comment"/);
     assert.equal(r.press('n').defaultPrevented, false);
   } finally { r.restore(); }
   const fresh = chamberWithSession();

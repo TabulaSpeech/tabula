@@ -34,6 +34,7 @@ import { syncRuns } from './js/runs.js';
 // CHANGED (Speech Events cleanup 2026-11-25: the pure card builders moved to timer-card-html.js; same functions). Old line:
 // import { mainButton } from './js/timer-view.js';
 import { mainButton } from './js/timer-card-html.js';
+import { primaryLabel, adjustModel, adjustSheetHtml } from './js/adjust-time.js';
 import { sheetHtml, reasonFootHtml, promptsHtml, PROMPTS_SHOWN } from './js/comment-view.js';
 import { checklist } from './js/ballot.js';
 import { setupHtml, previewHtml, levelSummary } from './js/setup-screen.js';
@@ -113,10 +114,10 @@ test('icons: every svg.i is aria-hidden, from icon() and in the page shell', () 
   assert.match(spriteHtml(), /^<svg id="icon-sprite"[^>]* aria-hidden="true"/);
 });
 
-// Why (test 2): an icon with no word is a guess for most judges; the review allows only six well-known ones (back,
-// more, close, drag, rank up, rank down), and each must have a spoken name or a screen reader says "button".
-test('icons: an icon-only button has an aria-label and uses one of the six allowed icons', () => {
-  assert.deepEqual([...ICON_ONLY].sort(), ['chevron-down', 'chevron-left', 'chevron-up', 'ellipsis', 'grip-vertical', 'x']);
+// Why (test 2): an icon with no word is a guess for most judges; the review allows only seven well-known ones (back,
+// more, close, drag, rank up, rank down, help), and each must have a spoken name or a screen reader says "button".
+test('icons: an icon-only button has an aria-label and uses one of the seven allowed icons', () => {
+  assert.deepEqual([...ICON_ONLY].sort(), ['chevron-down', 'chevron-left', 'chevron-up', 'circle-help', 'ellipsis', 'grip-vertical', 'x']);
   for (const name of ICON_ONLY) {
     const html = iconButton(name, 'More for HI Round 1', 'iconbtn', 'data-act="menu"');
     assert.match(html, /^<button class="iconbtn" type="button" data-act="menu" aria-label="More for HI Round 1"><svg class="i i-20"/);
@@ -376,11 +377,17 @@ test('room primary: the card and the header together hold exactly one solid shap
   r = withEntry(r, 'A1', (e) => doneE(e, 500));
   const stopped = cardFor(r, a(), ev, 600);
   assert.equal(total(), 1, 'stopped, speakers left');
-  assert.match(stopped, /class="b timer-go"[^>]*><svg[^>]*>.*?<\/svg>Resume</, 'Resume steps down');
-  assert.match(stopped, /<button class="b primary next-top" type="button" data-act="next" data-key="next">Next speaker: B2<svg/);
-  assert.ok(stopped.indexOf('next-top') < stopped.indexOf('timer-go'), 'Next speaker comes first, right under the timer, before Resume and the tools');
+  // CHANGED 2026-11-30 because the card has one changing primary in the timer-go slot (adjust-time.js primaryLabel) and
+  // the time fixes moved behind Adjust. Old lines:
+  //   assert.match(stopped, /class="b timer-go"[^>]*><svg[^>]*>.*?<\/svg>Resume</, 'Resume steps down');
+  //   assert.match(stopped, /<button class="b primary next-top" type="button" data-act="next" data-key="next">Next speaker: B2<svg/);
+  //   assert.ok(stopped.indexOf('next-top') < stopped.indexOf('timer-go'), 'Next speaker comes first, right under the timer, before Resume and the tools');
+  assert.match(stopped, /<button class="b quiet" type="button" data-tact="startstop" data-key="startstop">Resume<\/button>/, 'Resume steps down');
+  assert.match(stopped, /<button class="b primary timer-go" type="button" data-act="next" data-key="next"><svg[^>]*><use href="#i-arrow-right"\/><\/svg>Next speaker</);
+  assert.ok(stopped.indexOf('timer-go') < stopped.indexOf('>Resume<') && stopped.indexOf('>Resume<') < stopped.indexOf('data-tact="adjust"'), 'Next speaker comes first, in the timer-go slot, then Resume, then Adjust');
   r = withEntry(withEntry(r, 'B2', (e) => doneE(e, 400)), 'C3', (e) => doneE(e, 450));
   assert.equal(cardPrimaries(cardFor(r, a(), ev, 600)), 0, 'all done: nothing solid on the card');
+  assert.match(cardFor(r, a(), ev, 600), /<button class="b quiet timer-go" type="button" data-tact="startstop" data-key="startstop">Resume<\/button>/, 'all done: a quiet Resume in the timer-go spot');
   assert.match(goRankHtml(r, roomPrimary(r, a())), /^<a class="b primary" id="go-rank"[^>]*><svg class="i i-20"[^>]*><use href="#i-list-ordered"\/><\/svg>Rank the room<\/a>$/);
   // The sticky bar follows the same step: its Next speaker is solid after the stop, never both buttons.
   const bar = stickyBarHtml(timerFace(doneE(a(), 500), 600, 30, T), null, 'next');
@@ -400,17 +407,24 @@ test('room primary: IMP prep, PCC runs and USX each keep one solid step', () => 
   const impHtml = timerHtml(ie, sf, 420, 30, cardTrack(ie, imp, sf, 420, 30, T), { primary: roomPrimary(ri, ie), nextHtml: nextTopHtml(ri) });
   assert.equal(cardPrimaries(impHtml), 1);
   assert.match(impHtml, /class="b primary timer-go" type="button" data-tact="speech"/);
-  // PCC: while the next run waits, the run button holds it and the clock steps down.
+  // PCC: while the next run waits, "Pro done · start Con" holds it in the timer-go slot and a quiet Stop stays.
   const pcc = DATA.events.get('pcc');
   const rp = room('pcc', 'nsda-invitational', ['A1']);
   const pe = runningE(rp.entries[0], 200, 630);
   assert.equal(nextRunWaits(pe, pcc, T, 630), true);
   const pf = timerFace(pe, 630, 30, T);
-  const pccCard = timerHtml(pe, pf, 630, 30, cardTrack(pe, pcc, pf, 630, 30, T), { primary: 'other' });
+  // CHANGED 2026-11-30 because "Pro done · start Con" moved from the run cards into the card's one primary slot. Old lines:
+  //   const pccCard = timerHtml(pe, pf, 630, 30, cardTrack(pe, pcc, pf, 630, 30, T), { primary: 'other' });
+  //   const pccHtml = pccCard + runCardsHtml(pe, pcc, T, 630);
+  //   assert.equal(cardPrimaries(pccCard), 0, 'the clock steps down');
+  //   assert.equal(primaries(runCardsHtml(pe, pcc, T, 630)), 1, 'the run button holds it');
+  //   assert.match(pccHtml, /class="b primary" type="button" data-ract="next"[^>]*>Pro done · start Con/);
+  const pccCard = timerHtml(pe, pf, 630, 30, cardTrack(pe, pcc, pf, 630, 30, T), { primary: 'other', go: primaryLabel({ running: true, used: 200, runs: ['Pro', 'Con'], runIndex: 0 }) });
   const pccHtml = pccCard + runCardsHtml(pe, pcc, T, 630);
-  assert.equal(cardPrimaries(pccCard), 0, 'the clock steps down');
-  assert.equal(primaries(runCardsHtml(pe, pcc, T, 630)), 1, 'the run button holds it');
-  assert.match(pccHtml, /class="b primary" type="button" data-ract="next"[^>]*>Pro done · start Con/);
+  assert.equal(cardPrimaries(pccCard), 1, 'the card holds it');
+  assert.equal(primaries(runCardsHtml(pe, pcc, T, 630)), 0, 'the run cards hold no button');
+  assert.match(pccHtml, /class="b primary timer-go" type="button" data-ract="next" data-key="run-next"><svg[^>]*><use href="#i-arrow-right"\/><\/svg>Pro done · start Con</);
+  assert.match(pccCard, /<button class="b quiet" type="button" data-tact="startstop" data-key="startstop">Stop<\/button>/, 'a quiet Stop stays while Pro runs');
   assert.equal(nextRunWaits(rp.entries[0], pcc, T, 630), false, 'before Pro starts the clock holds it');
   // USX: one speaker done, the next waits: "Next speaker: U2".
   const usx = DATA.events.get('usx');
@@ -419,7 +433,9 @@ test('room primary: IMP prep, PCC runs and USX each keep one solid step', () => 
   const u1 = ru.entries.find((x) => x.code === 'U1');
   const usxHtml = cardFor(ru, u1, usx, 420);
   assert.equal(cardPrimaries(usxHtml), 1);
-  assert.match(usxHtml, />Next speaker: U2</);
+  // CHANGED 2026-11-30 because the one primary says "Next speaker" in the timer-go slot (no second "Next:" line). Old line:
+  //   assert.match(usxHtml, />Next speaker: U2</);
+  assert.match(usxHtml, /class="b primary timer-go" type="button" data-act="next" data-key="next">[\s\S]*?Next speaker</);
 });
 
 // Why: after Stop the over state went away and the card hid in dark mode (--sunk on --panel is 1.06:1); the judge lost
@@ -445,12 +461,20 @@ test('stopped card: final time used, a result pill in words, the tint stays, and
 
 // Why: 4 or 5 controls of the same weight sat next to the primary, so rare fixes looked like the next step. The ±10 s
 // fixes share one quiet track, Reset is quiet with an icon, and Set time stays in view (DESIGN.md's fix for a late start).
-test('timer tools: ±10 s in one quiet track, Reset time quiet with an icon, Set time in view', () => {
+// 2026-11-30: the fixes moved into the Adjust sheet (adjust-time.js); the card keeps one quiet Adjust button.
+test('timer tools: ±10 s, Set time and a quiet Reset time with an icon sit in the Adjust sheet; the card keeps one quiet Adjust', () => {
   const e = doneE(room('hi').entries[0], 300);
   const html = timerHtml(e, timerFace(e, 600, 30, T), 600, 30);
-  assert.match(html, /<span class="tool-group" role="group" aria-label="Correct the time used">\s*<button class="b" type="button" data-tact="minus"[^>]*>−10 s<\/button>\s*<button class="b" type="button" data-tact="plus"[^>]*>\+10 s<\/button><\/span>/);
-  assert.match(html, /<button class="b quiet" type="button" data-tact="reset"><svg[^>]*><use href="#i-rotate-ccw"\/><\/svg>Reset time<\/button>/);
-  assert.match(html, /data-tact="set">Set time</);
+  // CHANGED 2026-11-30 because the tools are now in the Adjust sheet (adjust-time.js adjustBodyHtml). Old lines:
+  //   assert.match(html, /<span class="tool-group" role="group" aria-label="Correct the time used">\s*<button class="b" type="button" data-tact="minus"[^>]*>−10 s<\/button>\s*<button class="b" type="button" data-tact="plus"[^>]*>\+10 s<\/button><\/span>/);
+  //   assert.match(html, /<button class="b quiet" type="button" data-tact="reset"><svg[^>]*><use href="#i-rotate-ccw"\/><\/svg>Reset time<\/button>/);
+  //   assert.match(html, /data-tact="set">Set time</);
+  const sheet = adjustSheetHtml(adjustModel({ used: () => 300, limit: 600, title: 'Adjust time for A1' }));
+  assert.match(sheet, /<button class="b adjust-nudge-btn" type="button" data-adjust="minus"[^>]*>−10 s<\/button>[\s\S]*<button class="b adjust-nudge-btn" type="button" data-adjust="plus"[^>]*>\+10 s<\/button>/);
+  assert.match(sheet, /<button class="b quiet adjust-reset" type="button" data-adjust="reset"><svg[^>]*><use href="#i-rotate-ccw"\/><\/svg>Reset time<\/button>/);
+  assert.match(sheet, /<label class="adjust-set-label" for="adjust-set-input">Type the speech time<\/label>[\s\S]*data-adjust="set">Set</);
+  assert.doesNotMatch(html, /data-tact="(?:minus|plus|set|reset)"/, 'the card holds no fix');
+  assert.match(html, /<button class="b quiet timer-adjust" type="button" data-tact="adjust" id="timer-adjust"><svg[^>]*><use href="#i-sliders-horizontal"\/><\/svg>Adjust<\/button>/);
 });
 
 // ---------- ballot and private zones (top 10 #3), prompts open and the room-level reason (D3-A) ----------
@@ -607,7 +631,9 @@ test('folds: every content disclosure has a plus/minus cue; a right chevron neve
 test('folds: "Elim or panel?" shows its value, "Lines left out" a caution count, Settings Keyboard is closed and off on touch', () => {
   assert.equal(levelSummary('prelim', '1'), 'Prelim · Only me');
   assert.equal(levelSummary('elim', '3'), 'Elim · Panel of 3');
-  assert.match(setupHtml(DATA), /<details class="setup-more fold" id="setup-more"><summary class="fold-row"><span class="fold-label">Elim or panel\?<\/span><span class="fold-value muted" id="setup-more-value">Prelim · Only me<\/span>/);
+  // CHANGED 2026-11-30 because the setup fold now holds Rules and Flight too: it is "Round details", and its value names the rules first. Old line:
+  //   assert.match(setupHtml(DATA), /<details class="setup-more fold" id="setup-more"><summary class="fold-row"><span class="fold-label">Elim or panel\?<\/span><span class="fold-value muted" id="setup-more-value">Prelim · Only me<\/span>/);
+  assert.match(setupHtml(DATA), /<details class="setup-more fold" id="setup-more"><summary class="fold-row"><span class="fold-label">Round details<\/span><span class="fold-value muted" id="setup-more-value">NSDA district rules · Prelim · Only me<\/span>/);
   const parsed = parseRoom('Round 1 Room 214\nA12 Ava\nB07 Ben', { max: 8 });
   assert.match(previewHtml(parsed), /<details class="skipped fold"><summary class="fold-row"><span class="fold-label">Lines left out<\/span><span class="pill caution">1 left out<\/span>/);
   // Settings pages: Keyboard is one row on Timer and signals whose button opens the shortcuts sheet (closed until asked).
@@ -634,7 +660,7 @@ test('folds: rule checks are closed on a phone until a flag is set, and open on 
 // Why: 8 outlined "I submitted in Tabroom" buttons competed with Continue on rows where the ballot was not finished; a
 // judge could mark a round submitted by mistake. Owner D5 A (reverses change 2 in §2.1 of the last review): the button
 // stays on the Up next card and on rows whose ranks are in, and waits in ⋯ on rows still judging.
-test('D5-A: on rows still judging the submit button moves into ⋯; Up next and ranks-in rows keep it', () => {
+test('D5-A: on rows still judging the submit button moves into ⋯; Up next and ranks-in rows keep it', async () => {
   const DAY = makeDay({ date: dayOf(NOW), now: NOW - 3600000, makeId: () => 'd1' });
   const make = (ev, over) => {
     const r = Object.assign(room(ev, 'nsda-district'), over || {});
@@ -660,12 +686,16 @@ test('D5-A: on rows still judging the submit button moves into ⋯; Up next and 
   //   for (const x of ranksIn) assert.match(x[2], /data-act="submit">I submitted in Tabroom/, x[1] + ': on the row');
   for (const x of ranksIn) assert.match(x[2], /data-act="submit">Mark submitted/, x[1] + ': on the row');
   // Opened, a judging row's menu lists it first, with Cancel last.
-  const key = judging[0][0].match(/data-item="([^"]+)"/)[1];
-  const open = mydayHtml(m, DAY, DATA.events, NOW, [], key);
-  const row = open.slice(open.indexOf('data-item="' + key + '"'));
-  // CHANGED 2026-11-24 because the owner approved COPY-TRIM-AUDIT.md §1 (E45, DESIGN.md rule 9). Old line:
-  //   assert.match(row.slice(0, row.indexOf('</li>')), /<div class="md-menu"[^>]*>\s*<button class="b small" type="button" data-act="submit">I submitted in Tabroom<\/button>\s*<button[^>]*data-act="room">Change room<\/button>\s*<button class="b small quiet danger-text md-cancel" type="button" data-act="cancel">Cancel round<\/button><\/div>/);
-  assert.match(row.slice(0, row.indexOf('</li>')), /<div class="md-menu"[^>]*>\s*<button class="b small" type="button" data-act="submit">Mark submitted<\/button>\s*<button[^>]*data-act="room">Change room<\/button>\s*<button class="b small quiet danger-text md-cancel" type="button" data-act="cancel">Cancel round<\/button><\/div>/);
+  // CHANGED 2026-11-30: the "⋯" menu is core/menu.js (made on open, not in the HTML); its items are rowMenuItems. Old lines:
+  //   const key = judging[0][0].match(/data-item="([^"]+)"/)[1];
+  //   const open = mydayHtml(m, DAY, DATA.events, NOW, [], key);
+  //   const row = open.slice(open.indexOf('data-item="' + key + '"'));
+  //   assert.match(row.slice(0, row.indexOf('</li>')), /<div class="md-menu"[^>]*>\s*<button class="b small" type="button" data-act="submit">Mark submitted<\/button>\s*<button[^>]*data-act="room">Change room<\/button>\s*<button class="b small quiet danger-text md-cancel" type="button" data-act="cancel">Cancel round<\/button><\/div>/);
+  const { rowMenuItems, itemView } = await import('./js/myday-screen.js');
+  const view = (c) => itemView(m.items.find((it) => it.card.id === c.id), DATA.events);
+  const judgingRow = [ca, cb].find((c) => html.includes('data-item="c:' + c.id + '"') && !next.includes('data-item="c:' + c.id + '"'));
+  assert.deepEqual(rowMenuItems(view(judgingRow), true).map((i) => [i.label, Boolean(i.danger)]), [['Mark submitted', false], ['Change room', false], ['Cancel round', true]]);
+  assert.ok(!rowMenuItems(view(ca.id === judgingRow.id ? cb : ca), false).some((i) => i.value === 'submit'), 'Up next passes false: its own button shows it');
 });
 
 // Why: §5.1 sets 44 px targets on a phone; a 28 px "Edit" or "Show all" next to other controls is a mis-tap that opens

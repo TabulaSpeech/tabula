@@ -50,7 +50,7 @@ test('basic exits delegate sessions without account marketing copy', () => {
   assert.doesNotMatch(html, /Free tools need no account|Account pages check your session|data-account-note/);
   assert.match(html, /Links open in a new tab/);
   assert.doesNotMatch(html, /Plan and billing|Send to your team|Return to assignment|mailto:|<form/);
-  assert.equal((html.match(/target="_blank" rel="noopener noreferrer"/g) || []).length, 9);
+  assert.equal((html.match(/target="_blank" rel="noopener noreferrer"/g) || []).length, 8); // CHANGED (Help menu): 9 to 8, Help left the account menu
   assert.doesNotMatch(html, /You are offline|chevron-down/);
   assert.match(html, /sr-only">Apps/);
   assert.match(html, /sr-only">Account/);
@@ -70,14 +70,15 @@ test('the school account switch is off', () => {
   assert.equal(SCHOOL_ACCOUNT_ON, false);
 });
 
-// Why: with school accounts off, a judge must see no sign-in or account page that would suggest their data leaves the device.
-test('with the switch off there is no account menu, and Help is in the apps menu', () => {
+// Why: with school accounts off, a judge must see no sign-in or account page that would suggest their data leaves the device, and Help must live in one place (the header's "?" menu), not twice.
+test('with the switch off there is no account menu, Help is not in the apps menu, and Learn stays', () => {
   for (const href of ['https://events.tabulaspeech.com/', 'https://events.tabulaspeech.dev/?demo=events#/round/demo-hi/judge']) {
     for (const html of [anyNavigationHtml(href), anyNavigationHtml(href, { accountOn: false })]) {
       assert.doesNotMatch(html, /id="account-menu"|sr-only">Account|#i-user-circle|data-events-signin/);
       for (const label of ['Sign in', 'School access', 'Your data', 'Profile', 'Sign-in settings']) assert.equal(html.includes('>' + label + '<'), false, label);
       assert.doesNotMatch(html, /Sign in from Tabula home|\/signin\/|\/profile\/|\/teams\/|\/data\/|\/settings\//);
-      assert.match(html, /<nav class="account-nav-panel" aria-label="Tabula apps">[\s\S]*>Help<span class="sr-only"> \(opens a new tab\)<\/span><\/a>[\s\S]*<\/nav>/);
+      assert.doesNotMatch(html, />Help<span class="sr-only"> \(opens a new tab\)<\/span><\/a>/);
+      assert.match(html, /<nav class="account-nav-panel" aria-label="Tabula apps">[\s\S]*>Learn<span class="sr-only"> \(opens a new tab\)<\/span><\/a>[\s\S]*<\/nav>/);
       assert.equal((html.match(/<details/g) || []).length, 1);
     }
   }

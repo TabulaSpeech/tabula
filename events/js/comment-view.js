@@ -9,6 +9,7 @@ import { foldSummaryHtml, foldValueHtml } from './fold.js';
 import { ranksShown } from './profile-layer.js';
 import { mountCommentKit, mountRoomReasonKit, tagRowHtml } from '../comment-kit/kit-view.js';
 import { tagKeyKind } from './keys.js';
+import { singleKeysOn } from './settings.js';
 
 // One rule check as HTML text (the sheet draws them, and a tap redraws just that button). A rule check is a row with a
 // flag button: flagged, it gets the caution tint, a full edge and the word "Flagged" (top 10 #3; a flag is not an error).
@@ -173,7 +174,7 @@ export function createCommentView() {
         marks: () => { const r = room(); const e = r && entryOf(r, r.current); return (e && e.tags) || []; },
         used: () => new Set(((room() || {}).entries || []).flatMap((e) => (e.tags || []).map((k) => k.slice(k.indexOf(':') + 1)))),
         choose: chooseTag,
-        keyKind: tagKeyKind,
+        keyKind: (ev) => (singleKeysOn(env().settings()) ? tagKeyKind(ev) : null),
         escLayer: env().ui && env().ui.escLayer,
         announce: (t) => env().ui && env().ui.announce && env().ui.announce(t),
       });
