@@ -13,13 +13,15 @@
 // After the copy it checks that every local file index.html links to, and every file in sw-files.js (what the
 // service worker caches), is in the output. A missing cached file would make the worker's install fail for everyone.
 // It also writes version.json, { sha, builtAt }, the same shape the debate build writes: the commit this build came
-// from, so anyone (and Settings, About) can see which version is live. The service worker does not cache it.
+// from, so anyone can see which version is live on the host. The service worker does not cache it. The same values go
+// into the built js/release.js (stampRelease), which the page reads, so Settings, About names the release that runs.
 // Run: node build-events.mjs [outDir]
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
+import { stampRelease } from './events/build-sw.mjs';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 
@@ -82,6 +84,7 @@ export function build(out = join(ROOT, 'dist', 'events'), allow = ALLOW) {
   }
   // One build serves production and staging, so there is no mode field. _headers says no-cache for it.
   writeFileSync(join(out, 'version.json'), JSON.stringify({ sha: gitSha(), builtAt: new Date().toISOString() }) + '\n');
+  stampRelease(out); // the page's own copy of the release id (events/build-sw.mjs), so Settings names the release that runs
   const missing = missingRefs(out);
   if (missing.length) throw new Error(`build-events: the page or the service worker needs files that are not in the output: ${missing.join(', ')}`);
   return out;
