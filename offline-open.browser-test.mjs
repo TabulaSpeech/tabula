@@ -139,15 +139,18 @@ test('a phone can switch to the item flow and reopen a saved occurrence offline'
     assert.ok(await page.evaluate(() => Boolean(navigator.serviceWorker.controller)));
     assert.equal(await page.locator('#clock-view').isVisible(), false, 'Speech focus is the default phone view');
     await page.getByRole('button', { name: 'Just start flowing' }).tap();
+    await page.locator('#mobile-compose-toggle').tap();
     const title = page.getByRole('textbox', { name: 'New analytic', exact: true });
     await title.fill('Aff solvency');
     await title.press('Enter');
     await title.press('Escape');
+    await page.getByRole('button', { name: 'Options for Aff solvency', exact: true }).click();
     await page.getByRole('button', { name: 'Edit Aff solvency' }).waitFor();
     await page.getByRole('button', { name: 'Clocks', exact: true }).tap();
     await page.locator('#cv-start').waitFor();
     await page.reload();
     assert.equal(await page.locator('#clock-view').isVisible(), false, 'Speech focus is the default phone view');
+    await page.getByRole('button', { name: 'Options for Aff solvency', exact: true }).click();
     await page.getByRole('button', { name: 'Edit Aff solvency' }).waitFor();
     assert.equal(await page.evaluate(() => navigator.onLine), false);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
@@ -360,6 +363,7 @@ test('object menus and the Documents panel preserve target, Undo, and speech ass
     const chooserPromise = page.waitForEvent('filechooser');
     await documents.getByRole('button', { name: 'Add document', exact: true }).click();
     await (await chooserPromise).setFiles({ name: 'Neg evidence.txt', mimeType: 'text/plain', buffer: Buffer.from('## No new emissions\nThe plan does not increase emissions.') });
+    await page.locator('.item-cell[data-column="1"]').getByRole('button', { name: /Options for No new emissions/ }).click();
     await page.locator('.item-cell[data-column="1"]').getByRole('button', { name: /Edit No new emissions/ }).waitFor();
     assert.equal(await page.locator('.item-cell[data-column="0"] .flow-item').count(), 0, 'the new document must not be assigned to the default affirmative speech');
     await documents.getByLabel('SpeechDrop room code', { exact: true }).fill('abc123');

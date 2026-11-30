@@ -24,6 +24,8 @@ function tourStart(name) {
 function tourShow() {
   const tour = tourState.tour;
   const step = tour.steps[tourState.i];
+  for (const menu of tourState.revealed || []) menu.open = false;
+  tourState.revealed = [];
   if (step.place) showTab(step.place);
   // A step inside a hidden pane opens that pane.
   if (step.target === '#speech-list' || step.target === '#tab-timer') {
@@ -38,6 +40,9 @@ function tourShow() {
   $('#tour-back').disabled = tourState.i === 0;
   $('#tour-next').textContent = tourState.i === tour.steps.length - 1 ? 'Done' : 'Next';
   const el = document.querySelector(step.target);
+  for (let menu = el?.closest('details'); menu; menu = menu.parentElement?.closest('details')) {
+    if (!menu.open) { menu.open = true; tourState.revealed.push(menu); }
+  }
   if (el && el.scrollIntoView && !el.closest('.roundbar') && !el.closest('header')) el.scrollIntoView({ block: 'center', behavior: 'instant' });
   setTimeout(() => { tourPlace(); $('#tour-next').focus(); }, 0); // a plain timer: animation frames pause in background tabs
 }
@@ -58,13 +63,16 @@ function tourPlace() {
 function tourEnd(finished) {
   if (!tourState) return;
   const st = tourState; tourState = null;
+  let closedFocus = null;
+  for (const menu of st.revealed || []) { if (menu.contains(st.returnFocus)) closedFocus = menu.querySelector('summary'); menu.open = false; }
   $('#tour').hidden = true;
   for (const el of document.querySelectorAll('header, main, .roundbar, #keys-sheet, #study-card')) el.inert = false;
   S.hideLeft = st.hideLeft; S.hideRight = st.hideRight; leftOpen = false; applyPanes();
   if (st.name === 'main') S.tourDone = true;
   saveSettings();
   if (st.place) showTab(st.place); // back to where the judge was
-  if (st.returnFocus && st.returnFocus.focus) st.returnFocus.focus();
+  const returnFocus = closedFocus || st.returnFocus;
+  if (returnFocus && returnFocus.focus) returnFocus.focus();
 }
 function tourGo(d) {
   const steps = tourState.tour.steps, n = steps.length;
@@ -75,9 +83,9 @@ function tourGo(d) {
   if (i < 0) return;
   tourState.i = i; tourShow();
 }
-$('#tour-next').addEventListener('click', () => tourGo(1));
-$('#tour-back').addEventListener('click', () => tourGo(-1));
-$('#tour-skip').addEventListener('click', () => tourEnd(false));
+$('#tour-next').addEventListener('click', (e) => { e.stopPropagation(); tourGo(1); });
+$('#tour-back').addEventListener('click', (e) => { e.stopPropagation(); tourGo(-1); });
+$('#tour-skip').addEventListener('click', (e) => { e.stopPropagation(); tourEnd(false); });
 addEventListener('resize', () => { if (tourState) tourPlace(); });
 // Keep the light on its target when anything scrolls.
 let tourScrollT = null;

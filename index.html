@@ -17,9 +17,12 @@
 <script src="assets/sw-register.js"></script>
 <link rel="stylesheet" href="assets/tokens.css">
 <link rel="stylesheet" href="assets/flow-items.css">
+<link rel="stylesheet" href="assets/flow-source.css">
 <link rel="stylesheet" href="assets/flow-mobile.css">
+<link rel="stylesheet" href="assets/account-nav.css">
 <link rel="stylesheet" href="core/ai-mark.css">
 <link rel="stylesheet" href="core/ai-preferences.css">
+<link rel="stylesheet" href="core/disclosure.css">
 <style>
   /* Tokens (colours, type, space, layers) live in assets/tokens.css and the core/tokens.css it imports (spec Part 2). This block only uses them.
      Spend colour on data, not chrome: Aff blue and Neg red are for the round's content only. */
@@ -62,6 +65,7 @@
   label { display: block; font-size: var(--fs-2); font-weight: var(--fw-2); color: var(--text-2); margin-bottom: var(--s1); }
   /* Controls (V5): one look for every state. */
   input, select, textarea { width: 100%; min-height: var(--h-md); font: inherit; font-size: var(--fs-3); color: var(--text); background: var(--panel); border: 1px solid var(--border-ctl); border-radius: var(--r-md); padding: var(--s1) 10px; }
+  select:not([multiple]):not([size]) { appearance: none; padding-right: 2rem; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='m1 1 5 5 5-5' fill='none' stroke='%23808a96' stroke-width='1.5'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 12px center; background-size: 12px 8px; }
   input:hover, select:hover, textarea:hover { border-color: var(--text-2); }
   input[readonly], textarea[readonly] { background: var(--sunk); }
   input:disabled, select:disabled, textarea:disabled { background: var(--sunk); color: var(--text-3); border-color: var(--border); cursor: not-allowed; }
@@ -877,6 +881,7 @@
   /* Windows high contrast (V12): the side tints are gone, so the side shows as the word "Aff" or "Neg" in a small
      pill (no stripes), and the current column gets the system highlight. */
   @media (forced-colors: active) {
+    select:not([multiple]):not([size]) { appearance: auto; background-image: none; }
     .flow .col.aff h3::after, .mapsheet .mh.aff::after, .sp.aff::after, .mcard.aff::after { content: var(--aff-word, "Aff"); }
     .flow .col.neg h3::after, .mapsheet .mh.neg::after, .sp.neg::after, .mcard.neg::after { content: var(--neg-word, "Neg"); }
     .flow .col h3::after, .mapsheet .mh::after, .sp::after, .mcard::after { display: inline-block; margin-inline-start: var(--s1); padding: 0 var(--s1); border: 1px solid CanvasText; border-radius: var(--r-pill); font-size: var(--fs-1); font-weight: var(--fw-3); line-height: var(--lh-ui); }
@@ -929,6 +934,27 @@
   <span class="net-note" id="net-note" role="status"></span>
   <button class="clock-chip rounds-pill" id="rounds-pill" type="button" hidden></button>
   <a class="clock-chip signin-pill" id="signin-link" hidden>Sign in</a>
+  <div class="family-navigation">
+  <details class="account-nav" id="family-apps">
+    <summary aria-label="Apps"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="4" y="4" width="3" height="3" rx="0.5"/><rect x="10.5" y="4" width="3" height="3" rx="0.5"/><rect x="17" y="4" width="3" height="3" rx="0.5"/><rect x="4" y="10.5" width="3" height="3" rx="0.5"/><rect x="10.5" y="10.5" width="3" height="3" rx="0.5"/><rect x="17" y="10.5" width="3" height="3" rx="0.5"/><rect x="4" y="17" width="3" height="3" rx="0.5"/><rect x="10.5" y="17" width="3" height="3" rx="0.5"/><rect x="17" y="17" width="3" height="3" rx="0.5"/></svg></summary>
+    <div class="account-nav-panel">
+      <a data-tabula-link="home">Tabula home</a>
+      <a data-tabula-link="events">Tabula Speech Events</a>
+    </div>
+  </details>
+  <details class="account-nav" id="family-account">
+    <summary aria-label="Account"><span id="account-avatar" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="9" r="3"/><path d="M5.5 19a6.5 6.5 0 0 1 13 0"/></svg></span></summary>
+    <div class="account-nav-panel">
+      <a data-tabula-link="signin">Sign in</a>
+      <div class="family-mobile-tools" id="family-mobile-tools"></div>
+      <a data-tabula-link="profile">Profile</a>
+      <a data-tabula-link="teams">School access</a>
+      <a data-tabula-link="plan">Plan and rounds</a>
+      <a data-tabula-link="data">Your data</a>
+      <a data-tabula-link="settings">Sign-in settings</a>
+    </div>
+  </details>
+  </div>
   <div class="help-wrap">
     <button class="iconbtn" id="help-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="help-menu" aria-label="Help and tours" data-tip="Help and tours">?</button>
     <div class="help-menu" id="help-menu" role="menu" aria-label="Help" hidden>
@@ -989,6 +1015,7 @@
     </div>
   </div>
 </header>
+<p id="launch-context-note" class="account-launch" role="status" hidden><span></span></p>
 <main>
 <nav id="subnav" class="subnav" aria-label="Decide" hidden>
   <button type="button" class="b quiet" data-tab="eval" data-ai="liveEval">Live Eval</button><button type="button" class="b quiet" data-tab="analysis">Analysis</button><button type="button" class="b quiet" data-tab="ballot">Ballot</button>
@@ -1149,7 +1176,7 @@
   <section id="flow-mobile-head" aria-label="Speech navigation" hidden>
     <div class="mobile-speech-nav"><button class="b" id="mobile-previous" type="button" aria-label="Previous viewed speech">‹</button><div class="mobile-speech-pick"><label class="sr-only" for="mobile-speech">Viewed speech</label><select id="mobile-speech"></select></div><button class="b" id="mobile-next" type="button" aria-label="Next viewed speech">›</button></div>
     <div class="mobile-view-line"><span id="mobile-view-label"></span><button class="b quiet" id="mobile-return" type="button" hidden></button></div>
-    <div class="mobile-flow-actions"><button class="b quiet" id="mobile-compare" type="button" aria-pressed="false">Compare</button><button class="b quiet" id="mobile-check" type="button">Flow Check</button><button class="b quiet" id="mobile-tools" type="button" aria-expanded="false" aria-controls="flow-tools">Flow tools</button></div>
+    <div class="mobile-flow-actions"><button class="b" id="mobile-compose-toggle" type="button" aria-expanded="false" aria-controls="flow-mobile-compose">Add</button><button class="b quiet" id="mobile-compare" type="button" aria-pressed="false">Compare</button><button class="b quiet" id="mobile-check" type="button">Flow Check</button><button class="b quiet" id="mobile-tools" type="button" aria-expanded="false" aria-controls="flow-tools">Flow tools</button></div>
   </section>
   <div class="flowbar"><button class="b primary" id="speeches-btn" type="button" aria-expanded="false" aria-controls="tab-timer" hidden>Speeches</button><div class="flow-arguments"><span class="flow-arguments-label" id="flow-arguments-label">Arguments</span><div class="flowtabs" id="flow-tabs" role="group" aria-labelledby="flow-arguments-label"></div></div>
     <span class="tip-wrap"><button class="tip" type="button" aria-label="About the flow columns" aria-expanded="false" aria-controls="flow-legend">?</button>
@@ -1169,7 +1196,7 @@
     <div id="flow-doc-ai" hidden><button class="b small" type="button" data-act="map-docs">Refresh document matches with AI</button><span id="ai-flow-ago" class="muted"></span></div>
   </section>
   <div class="flow" id="flow"></div>
-  <form id="flow-mobile-compose" hidden aria-label="Quick analytic"><div class="mobile-compose-target"><label for="mobile-analytic" id="mobile-add-label">Add an analytic</label><label for="mobile-group" class="sr-only">Argument group</label><select id="mobile-group"></select></div><div class="mobile-compose-row"><textarea id="mobile-analytic" rows="1" aria-label="New analytic" placeholder="Add an analytic…" enterkeyhint="enter"></textarea><button class="b primary" type="submit">Add</button></div></form>
+  <form id="flow-mobile-compose" hidden aria-label="Quick analytic"><div class="mobile-compose-target"><label for="mobile-analytic" id="mobile-add-label">Add an analytic</label><label for="mobile-group" class="sr-only">Argument group</label><select id="mobile-group"></select></div><div class="mobile-compose-row"><textarea id="mobile-analytic" rows="1" aria-label="New analytic" placeholder="Add an analytic…" enterkeyhint="enter"></textarea><button class="b primary" type="submit">Add</button><button class="b" id="mobile-compose-close" type="button">Done</button></div></form>
 </section>
 <aside class="pane pane-right" id="insights" aria-label="Insights" data-mode="open" data-ai="liveEval">
   <div class="pane-head"><h2>Insights</h2><button class="b small" data-pane="right" aria-label="Hide the insights pane">Hide</button></div>
@@ -1652,6 +1679,8 @@
 <script defer src="js/recording.js"></script>
 <script defer src="js/flow.js"></script>
 <script defer src="js/flow-mobile.js"></script>
+<script defer src="js/flow-source.js"></script>
+<script defer src="js/flow-notation.js"></script>
 <script defer src="js/flow-items.js"></script>
 <script defer src="js/docs.js"></script>
 <script defer src="js/ai.js"></script>

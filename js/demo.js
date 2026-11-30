@@ -329,6 +329,7 @@ function demoInstruction(step, target, stage) {
       if (demoCue.introSeen) return 'Enter the tournament, round and both sides. Choose Ready when you’re done.';
       return 'Choose a format. Enter the tournament, round and both sides, or keep the sample details.';
     case 'manual':
+      if (target?.id === 'mobile-compose-toggle') return 'Tap Add to open the note field.';
       if (target?.id === 'mobile-analytic') return 'Type a reason in the note field, then tap Add.';
       if (target?.closest('.item-editor')) return 'Write one reason. Press Enter or choose Save.';
       break;
@@ -362,6 +363,21 @@ function demoCueSchedule() {
 function demoCueUpdate() {
   const st = demoUi.steps[demoUi.i];
   const stage = demoIntroStage();
+  // Keep the existing Format cue reachable without covering the guide's own controls.
+  if (st?.id === 'intro' && stage === 'setup' && !demoCue.introSeen) {
+    const menu = $('#format-chip').closest('details');
+    if (menu) {
+      if (!demoCue.revealedMenu) demoCue.revealedMenu = { node: menu, opened: !menu.open };
+      menu.open = true; menu.classList.add('family-guide-open');
+      const top = Math.max(document.querySelector('header').getBoundingClientRect().bottom, Math.min($('#demo-bar').getBoundingClientRect().bottom + 8, innerHeight - 240));
+      menu.style.setProperty('--family-guide-top', top + 'px');
+    }
+  } else if (demoCue.revealedMenu) {
+    const { node, opened } = demoCue.revealedMenu;
+    node.classList.remove('family-guide-open'); node.style.removeProperty('--family-guide-top');
+    if (opened) { const focused = node.contains(document.activeElement); node.open = false; if (focused) node.querySelector('summary').focus(); }
+    demoCue.revealedMenu = null;
+  }
   if ($('#demo-bar').dataset.intro !== stage) {
     demoCue.dismissed = null;
     renderDemoIntro(st, stage);
@@ -373,7 +389,7 @@ function demoCueUpdate() {
   };
   const selectors = {
     intro: introTargets[stage],
-    manual: ['.item-editor [name="title"]', '#mobile-analytic', '[data-item-action="new"]'],
+    manual: ['.item-editor [name="title"]', '#mobile-analytic', '#mobile-compose-toggle', '[data-item-action="new"]'],
     options: ['#flow-note-length', '.flow-options > summary', '#mobile-tools'],
     documents: DOCS.some(doc => doc.id === demoDocumentId()) ? ['#nav [data-tab="flow"]'] : ['#demo-document'],
     organize: ['[data-item-action="menu"]', '[data-item-action="new-group"]', '#mobile-tools'],

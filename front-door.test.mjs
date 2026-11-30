@@ -26,7 +26,7 @@ test('signinUrl gives other hosts the plain sign-in page with no return', () => 
   assert.equal(L.signinUrl('evil-tabulaspeech.com'), 'https://tabulaspeech.com/signin/');
   assert.equal(L.signinUrl(''), 'https://tabulaspeech.com/signin/');
   assert.equal(L.signinUrl('evil.tabulaspeech.com'), 'https://tabulaspeech.com/signin/', 'a subdomain the server does not trust');
-  assert.equal(L.signinUrl('events.tabulaspeech.com'), 'https://tabulaspeech.com/signin/', 'not on the server list yet');
+  assert.equal(L.signinUrl('events.tabulaspeech.com'), 'https://tabulaspeech.com/signin/?return=' + encodeURIComponent('https://events.tabulaspeech.com/'), 'Events is an exact allowed return origin');
 });
 
 // Why: when the session ends mid-round, a paying judge must get a one-click way back in; without the link the old
@@ -56,7 +56,7 @@ function render({ profile, acctOut }) {
   const $ = (sel) => (els[sel] = els[sel] || { hidden: true, href: '', textContent: '', value: '', classList: { toggle() {} } });
   const run = new Function('acctProfile', 'acctOut', '$', 'L', 'location', 'acctDirty', 'document', 'renderAcctCount',
     fnSource(account, 'renderAccount') + '\nrenderAccount();');
-  run(profile, acctOut, $, L, { host: 'debate.tabulaspeech.com' }, false, { activeElement: null, querySelector: () => null }, () => {});
+  run(profile, acctOut, $, L, { host: 'debate.tabulaspeech.com', href: 'https://debate.tabulaspeech.com/' }, false, { activeElement: null, querySelector: () => null }, () => {});
   return els;
 }
 

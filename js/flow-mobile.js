@@ -31,8 +31,12 @@ const FlowMobile = (() => {
     const on = active();
     document.body.classList.toggle('mobile-flow-enabled', on);
     $('#flow-mobile-head').hidden = !on;
-    $('#flow-mobile-compose').hidden = !on || Boolean(editing) || Boolean(compare) || Boolean(related) || speech() === 'unspecified';
+    $('#flow-mobile-compose').hidden = !on || Boolean(editing) || Boolean(compare) || Boolean(related) || speech() === 'unspecified' || state().composing !== true;
     if (!on) return;
+    const toggle = $('#mobile-compose-toggle');
+    toggle.hidden = Boolean(editing) || Boolean(compare) || Boolean(related) || speech() === 'unspecified';
+    toggle.setAttribute('aria-expanded', String(state().composing === true));
+    toggle.textContent = state().composing ? 'Done' : 'Add';
     const viewed = speech(), ids = [...FMT().flowSpeeches];
     if (A.live(f).some(e => e.speech == null) || viewed === 'unspecified') ids.push('unspecified');
     const picker = $('#mobile-speech');
@@ -41,6 +45,7 @@ const FlowMobile = (() => {
     $('#mobile-previous').disabled = ids.indexOf(viewed) <= 0;
     $('#mobile-next').disabled = ids.indexOf(viewed) === ids.length - 1;
     const groups = current.groups;
+    $('#flow-mobile-compose .mobile-compose-target').hidden = groups.length === 1;
     if (!groups.some(g => g.id === state().group)) state().group = groups[0].id;
     $('#mobile-group').innerHTML = groups.map(g => `<option value="${esc(g.id)}">${esc(g.name === 'General' ? current.name : g.name)}</option>`).join('');
     $('#mobile-group').value = state().group;
@@ -58,22 +63,25 @@ const FlowMobile = (() => {
   function clockLabel() {
     if (!active() || !$('#mobile-view-label')) return;
     const viewed = speech(), timed = runSp().id;
+    $('#mobile-view-label').closest('.mobile-view-line').hidden = viewed === timed && !R.run;
     $('#mobile-view-label').textContent = name(viewed) + ' viewed · ' + L.shortSpeech(timed) + (R.run ? ' running' : ' clock paused');
     const back = $('#mobile-return');
     back.hidden = viewed === timed || !FMT().flowSpeeches.includes(timed);
     back.textContent = 'View ' + L.shortSpeech(timed);
   }
-  function groupHtml(f, current, group, speechId, entries, entryHtml, editor, editorHtml) {
+  function groupHtml(f, current, group, speechId, entries, entryHtml, editor, editorHtml, referenceHtml) {
     const list = A.rows(f, group).flatMap(row => row.items.filter(e => matches(e, speechId)));
+    const refs = A.references(f).filter(ref => ref.group === group.id && matches(A.referenceEntry(f, ref), speechId));
     const editing = editor && editor.group === group.id && (editor.speech === speechId || (speechId === 'unspecified' && editor.speech == null));
     return `<section class="mobile-group" data-group="${esc(group.id)}"><div class="item-group" data-group="${esc(group.id)}" tabindex="0" aria-haspopup="menu" aria-label="${esc(group.name)} argument group"><strong>${esc(group.name === 'General' ? current.name : group.name)}</strong><div class="item-tools"><button type="button" data-item-action="group-options" aria-label="Options for ${esc(group.name)} argument group" aria-haspopup="menu">⋯</button></div></div>
       ${list.map(e => `<div class="mobile-entry" data-group="${esc(e.group)}" data-column="${A.columnOf(FMT(), e)}">${e.id === editor?.id ? editorHtml() : entryHtml(e, speechId === 'unspecified', entries)}</div>`).join('')}
+      ${refs.map(referenceHtml).join('')}
       ${editing && !editor.id ? editorHtml() : ''}
-      ${!list.length && !editing ? `<p class="mobile-empty">${speechId === 'unspecified' ? 'No unassigned entries in this group.' : 'No entries in ' + esc(name(speechId)) + '. Add a note below or open Documents.'}</p>` : ''}
+      ${!list.length && !refs.length && !editing ? `<p class="mobile-empty">${speechId === 'unspecified' ? 'No unassigned entries in this group.' : 'No entries in ' + esc(name(speechId)) + '. Choose Add for a note, or open Documents.'}</p>` : ''}
       ${(group.legacyDetails || []).map(old => `<details><summary>Original details · ${esc(old.speech)}</summary><p class="mobile-original">${esc(old.detailed || old.brief)}</p></details>`).join('')}
     </section>`;
   }
-  function html(f, current, entries, entryHtml, editor, editorHtml) {
+  function html(f, current, entries, entryHtml, editor, editorHtml, referenceHtml) {
     if (related) {
       const entry = A.byId(entries, related);
       if (!entry) related = null;
@@ -82,12 +90,13 @@ const FlowMobile = (() => {
         ${entry.speech && A.targets(f, { speech: FMT().flowSpeeches.at(-1) }, FMT()).includes(entry) ? `<button type="button" data-mobile="respond" data-id="${esc(entry.id)}">Respond in a later speech</button>` : ''}</section>`;
     }
     if (compare) {
+      const refsFor = (group, row, id) => A.references(f).filter(ref => ref.group === group.id && ref.row === row.id && matches(A.referenceEntry(f, ref), id));
       const options = FMT().flowSpeeches.filter(id => id !== speech());
       if (!options.includes(compare)) compare = options[0];
       return `<section class="mobile-comparison" aria-label="Compare speeches"><div class="mobile-panel-head"><label>Compare with<select id="mobile-compare-speech">${options.map(id => `<option${id === compare ? ' selected' : ''}>${esc(id)}</option>`).join('')}</select></label><strong>${esc(name(speech()))}</strong><button type="button" data-mobile="close-compare">Back to speech</button></div>
-      ${current.groups.map(g => `<h3>${esc(g.name)}</h3>` + A.rows(f, g).filter(r => r.items.some(e => matches(e, speech()) || e.speech === compare)).map(row => `<div class="mobile-compare-row" data-row="${esc(row.id)}">${[compare, speech()].map(id => `<div data-group="${esc(g.id)}" data-column="${L.speechColumn(id, FMT())}">${row.items.filter(e => matches(e,id)).map(e => e.id === editor?.id ? editorHtml() : entryHtml(e,false,entries)).join('') || '<p class="mobile-empty">No entry in this row</p>'}</div>`).join('')}</div>`).join('')).join('')}</section>`;
+      ${current.groups.map(g => `<h3>${esc(g.name)}</h3>` + A.rows(f, g).filter(r => r.items.some(e => matches(e, speech()) || e.speech === compare) || [compare, speech()].some(id => refsFor(g, r, id).length)).map(row => `<div class="mobile-compare-row" data-row="${esc(row.id)}">${[compare, speech()].map(id => `<div data-group="${esc(g.id)}" data-column="${L.speechColumn(id, FMT())}">${row.items.filter(e => matches(e,id)).map(e => e.id === editor?.id ? editorHtml() : entryHtml(e,false,entries)).join('') + refsFor(g, row, id).map(referenceHtml).join('') || '<p class="mobile-empty">No entry in this row</p>'}</div>`).join('')}</div>`).join('')).join('')}</section>`;
     }
-    return current.groups.map(g => groupHtml(f,current,g,speech(),entries,entryHtml,editor,editorHtml)).join('');
+    return current.groups.map(g => groupHtml(f,current,g,speech(),entries,entryHtml,editor,editorHtml,referenceHtml)).join('');
   }
   function reveal(entry) {
     if (!active()) return;
@@ -96,6 +105,20 @@ const FlowMobile = (() => {
     renderTranscript();
   }
   function showRelated(id) { related = id; compare = null; FlowItems.render('[data-mobile="close-related"]'); }
+  function closeComposer() {
+    state().composing = false;
+    document.body.classList.remove('mobile-typing');
+    save(); FlowItems.redraw(); $('#mobile-compose-toggle').focus();
+  }
+  $('#mobile-compose-close').addEventListener('click', closeComposer);
+  $('#mobile-compose-toggle').addEventListener('click', () => {
+    state().composing = !state().composing; save(); FlowItems.redraw();
+    if (state().composing) $('#mobile-analytic').focus();
+    else $('#mobile-compose-toggle').focus();
+  });
+  $('#mobile-analytic').addEventListener('keydown', e => {
+    if (e.key === 'Escape' && !e.isComposing) { e.preventDefault(); e.stopPropagation(); closeComposer(); }
+  });
   $('#mobile-speech').addEventListener('change', e => choose(e.target.value));
   for (const [id, step] of [['mobile-previous',-1],['mobile-next',1]]) $('#' + id).addEventListener('click', () => {
     const ids = [...$('#mobile-speech').options].map(o => o.value); const next = ids[ids.indexOf(speech()) + step]; if (next) choose(next);

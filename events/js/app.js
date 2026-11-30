@@ -14,6 +14,7 @@
 import { rules as demoRules } from '../sample-guide/rules.js';
 import { savedDraft, createSampleWriter } from '../sample-guide/scenario.js';
 import { mountDemo } from '../sample-guide/journey.js';
+import { mountAccountNavigation } from './account-nav.js';
 import { createUI } from '../../core/ui.js';
 import { focusKind } from '../../core/keys.js';
 import { escapeHtml as esc } from '../../core/sheets.js';
@@ -68,6 +69,7 @@ const writer = isDemo ? createSampleWriter() : realWriter;
 let stopDemo = null;
 const $ = (s) => document.querySelector(s);
 const ui = createUI({ behind: 'header, main' });
+mountAccountNavigation({ el: $('#account-navigation') });
 mountSprite(document); // the Lucide sprite (icons.js): every icon on every screen points into it
 const store = isDemo ? createEventsStore(ui, undefined, { writer }) : createEventsStore(ui);
 let loadedData = null;

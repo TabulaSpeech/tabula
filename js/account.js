@@ -18,6 +18,28 @@ let acctCheckedAt = 0;
 // True only after the account server said "signed out" (401). Offline, or on a page with no account server (the local
 // helper), it stays false, so no Sign in shows that could not work.
 let acctOut = false;
+// Only a fresh server response may personalise the family avatar. Cached paradigms are separate.
+let accountNavProfile = null;
+let accountNavCheck = 0;
+const accountAvatarFallback = document.querySelector('#account-avatar svg').cloneNode(true);
+function verifiedNavigationProfile(profile, photo) {
+  if (!profile) return null;
+  const safePhoto = typeof photo === 'string' && /^\/api\/v1\/users\/[A-Za-z0-9_-]+\/photo$/.test(photo) ? photo : '';
+  return { name: profile.displayName.trim(), photo: safePhoto };
+}
+function renderAccountAvatar() {
+  const avatar = document.querySelector('#account-avatar');
+  const profile = accountNavProfile;
+  document.querySelector('#family-account [data-tabula-link="signin"]').hidden = Boolean(profile);
+  avatar.replaceChildren();
+  const initial = accountNavProfile && Array.from(accountNavProfile.name)[0];
+  const fallback = () => { if (accountNavProfile !== profile) return; avatar.replaceChildren(); if (initial) avatar.textContent = initial.toLocaleUpperCase(); else avatar.append(accountAvatarFallback.cloneNode(true)); };
+  fallback();
+  if (accountNavProfile?.photo) {
+    const img = document.createElement('img'); img.alt = ''; img.src = accountNavProfile.photo;
+    img.addEventListener('error', fallback, { once: true }); avatar.replaceChildren(img);
+  }
+}
 
 // The paradigm the app judges by (the "My own paradigm" text): the account's when signed in, else this device's.
 function myParadigm() { return L.activeParadigm(acctProfile, S.customParadigm); }
@@ -26,6 +48,7 @@ function myParadigm() { return L.activeParadigm(acctProfile, S.customParadigm); 
 // Analysis box writes it only while signed out (js/insights.js).
 function applyProfile(next) {
   if (typeof resetProgramsPractice === 'function') resetProgramsPractice();
+  if (!next) { accountNavCheck++; accountNavProfile = null; }
   const was = acctProfile;
   acctProfile = next;
   if (next) store.set(PROFILE_CACHE, next); else store.del(PROFILE_CACHE);
@@ -33,19 +56,23 @@ function applyProfile(next) {
   // Signed out with no account before, the round keeps its own paradigm text, as it always did.
   if (next || was) R.ai.customParadigm = myParadigm();
   save();
-  renderJudging(); renderAccount();
+  renderJudging(); renderAccount(); renderAccountAvatar();
   if (R.tab === 'analysis') renderAnalysis();
 }
 
 async function refreshProfile() {
   acctCheckedAt = Date.now();
+  const navigationCheck = ++accountNavCheck;
   const req = L.profileGet();
-  let out;
+  let out, body;
+  accountNavProfile = null; renderAccountAvatar();
   try {
     const res = await fetch(req.url, { ...req.init, signal: AbortSignal.timeout(8000) });
-    out = L.profileOutcome(res.status, res.status === 200 ? await res.json().catch(() => null) : null);
+    body = res.status === 200 ? await res.json().catch(() => null) : null;
+    out = L.profileOutcome(res.status, body);
   } catch { out = { state: 'unknown' }; } // offline: keep the cached profile
   if (out.state === 'unknown') return;
+  if (navigationCheck === accountNavCheck) accountNavProfile = out.state === 'in' && navigator.onLine !== false ? verifiedNavigationProfile(out.profile, body?.photo) : null;
   acctOut = out.state === 'out';
   applyProfile(out.state === 'in' ? out.profile : null);
   // Signed in: the AI gate for this round. The promise ends only after the capabilities answer (the welcome waits on it).
@@ -95,7 +122,7 @@ function renderAccount() {
   $('#account-card').hidden = !on;
   // Signed out (the server said so): the way in, in the top bar and in Settings. The app stays open with no sign-in
   // wall (owner decision 2026-11-23); this is only the door for judges who bought rounds.
-  const signin = L.signinUrl(location.host);
+  const signin = L.accountLinks(location.href).signin;
   $('#signin-link').hidden = on || !acctOut;
   $('#signin-card').hidden = on || !acctOut;
   $('#signin-link').href = signin;
@@ -137,3 +164,51 @@ const acctBoot = refreshProfile();
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && Date.now() - acctCheckedAt > 60000) refreshProfile();
 });
+
+// Cross-app/account links keep this tab and its clocks intact.
+function renderAccountNavigation() {
+  const links = L.accountLinks(location.href);
+  document.querySelectorAll('[data-tabula-link]').forEach((a) => {
+    a.href = links[a.dataset.tabulaLink];
+    a.target = '_blank'; a.rel = 'noopener';
+  });
+}
+renderAccountNavigation();
+const accountNavigations = [...document.querySelectorAll('.account-nav')];
+function closeAccountNavigations(except) { accountNavigations.forEach(menu => { if (menu !== except && !(except && menu.contains(except))) menu.open = false; }); }
+accountNavigations.forEach(menu => menu.querySelector('summary').addEventListener('click', () => closeAccountNavigations(menu)));
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || e.defaultPrevented) return;
+  const menu = accountNavigations.find(menu => menu.open);
+  if (menu) { e.preventDefault(); menu.open = false; menu.querySelector('summary').focus(); }
+});
+document.addEventListener('click', (e) => {
+  const menu = e.target.closest('.account-nav');
+  if (!menu) closeAccountNavigations();
+  if (menu && e.target.closest('[data-tabula-link]')) { renderAccountNavigation(); closeAccountNavigations(); (familyMobile.matches ? document.querySelector('#family-account summary') : menu.querySelector('summary')).focus(); }
+  if (familyMobile.matches && e.target.closest('#settings-btn, #format-chip, #help-menu [role=menuitem]')) closeAccountNavigations();
+});
+document.addEventListener('focusin', (e) => {
+  if (typeof modalOpen === 'function' && modalOpen()) return;
+  if (!e.target.closest('.family-navigation')) closeAccountNavigations();
+});
+window.addEventListener('offline', () => { accountNavCheck++; accountNavProfile = null; renderAccountAvatar(); });
+window.addEventListener('online', () => refreshProfile());
+
+// Move existing controls, with their existing listeners, into Account on phones.
+const familyMobile = matchMedia('(max-width: 819.98px)');
+const familyMobileTools = document.querySelector('#family-mobile-tools');
+const familyControls = ['#family-apps', '#format-chip', '#clock-chip', '#rounds-pill', '#net-note', '.help-wrap', '#settings-btn'].map(selector => {
+  const node = document.querySelector(selector), slot = document.createComment('family control home');
+  node.before(slot); return { node, slot };
+});
+function placeFamilyControls() {
+  closeAccountNavigations();
+  if (typeof closeHelpMenu === 'function') closeHelpMenu();
+  for (const { node, slot } of familyControls) {
+    if (familyMobile.matches) familyMobileTools.append(node); else slot.after(node);
+  }
+  document.querySelector('#help-btn').textContent = familyMobile.matches ? 'Help' : '?';
+}
+familyMobile.addEventListener('change', placeFamilyControls);
+placeFamilyControls();

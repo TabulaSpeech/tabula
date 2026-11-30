@@ -37,7 +37,7 @@
     lt.el = el; label.textContent = el.dataset.tip; label.hidden = false; place(label, el);
   }
   function hideLabel() { clearTimeout(lt.timer); clearTimeout(lt.hideTimer); lt.el = null; label.hidden = true; }
-  function armLabel(el) { clearTimeout(lt.timer); lt.el = el; lt.timer = setTimeout(() => showLabel(el), L.tipDelay(kindOf(el))); }
+  function armLabel(el) { clearTimeout(lt.timer); lt.el = el; const delay = Number(el.dataset.tipDelay); lt.timer = setTimeout(() => showLabel(el), Number.isFinite(delay) && delay > 0 && delay <= 5000 ? delay : L.tipDelay(kindOf(el))); }
   document.addEventListener('mouseover', (e) => {
     if (label.contains(e.target)) { clearTimeout(lt.hideTimer); return; }
     const el = tipOf(e.target);
@@ -85,6 +85,7 @@
   }
   function syncDescs() {
     descQueued = false;
+    if (lt.el && !lt.el.isConnected) hideLabel();
     // A tip that is open follows its data-tip too (the recording status tip counts seconds while it is open).
     if (lt.el && !label.hidden && lt.el.dataset.tip && label.textContent !== lt.el.dataset.tip) label.textContent = lt.el.dataset.tip;
     for (const [el, span] of descOf) if (!el.isConnected || !el.dataset.tip || !L.tipAddsWords(nameOf(el), el.dataset.tip)) {

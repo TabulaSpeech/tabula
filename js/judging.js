@@ -8,13 +8,40 @@
 // The judge's last choice on this device (a program id, or null for "Just me").
 const JUDGING_KEY = 'tabula.judgingFor.v1';
 
-// After the profile changes. Until the first speech, the round follows the device's last choice. After it, the round
-// keeps its school, unless the judge no longer belongs to it (left the school, or signed out).
+// Home can select the next round. An already saved round keeps its own school.
+let requestedJudging = typeof location === 'undefined' ? null : new URL(location.href).searchParams.get('program');
+const restoredLaunchRound = typeof storedRound !== 'undefined' && Boolean(storedRound);
+function applyLaunchJudging(round, profile) {
+  if (requestedJudging === null || !profile) return false;
+  const wanted = requestedJudging === 'none' ? null : L.judgingFor(requestedJudging, profile);
+  if (requestedJudging !== 'none' && wanted === null) return false;
+  round.programId = wanted;
+  store.set(JUDGING_KEY, wanted);
+  requestedJudging = null;
+  const clean = new URL(location.href); clean.searchParams.delete('program');
+  history.replaceState(null, '', clean.href);
+  return true;
+}
 function syncJudging(profile) {
+  if (requestedJudging !== null) {
+    if (!restoredLaunchRound && applyLaunchJudging(R, profile)) return;
+    R.programId = L.judgingFor(R.programId, profile);
+    return;
+  }
   R.programId = L.judgingFor(L.judgingLocked(R) ? R.programId : store.get(JUDGING_KEY, null), profile);
+}
+function renderLaunchJudging() {
+  const note = document.getElementById('launch-context-note');
+  if (!note) return;
+  note.hidden = requestedJudging === null;
+  if (note.hidden) return;
+  const school = acctProfile && acctProfile.programs.find((p) => p.id === requestedJudging);
+  const text = requestedJudging === 'none' ? 'Your personal account is selected for the next new round.' : school ? school.name + ' is selected for the next new round.' : 'Sign in with an account that belongs to the selected school to use it for a new round.';
+  note.querySelector('span').textContent = text + ' This saved round keeps its current choice.';
 }
 
 function renderJudging() {
+  renderLaunchJudging();
   const opts = L.judgingOptions(acctProfile);
   const locked = L.judgingLocked(R);
   document.querySelectorAll('[data-judging-row]').forEach((row) => { row.hidden = !opts.length; });

@@ -1,7 +1,7 @@
 // Tests for the design build of 2026-11-24, color, icons and hierarchy (docs/design/EVENTS-COLOR-ICON-REVIEW.md; owner
 // picks D1 B, D2 A, D3 A, D4 B, D5 A): the control ladder (§5.1), one solid fill per view, status tints with words,
 // the room primary that moves with the state, the stopped timer card, the ballot and private zones, the open prompts,
-// the sticky ballot footer, the Lucide sprite (§5.3), the one chevron fold style (§5.4) and D5-A on My day.
+// the sticky ballot footer, the Lucide sprite (§5.3), the one plus/minus fold style (§5.4) and D5-A on My day.
 // Run with: node --test
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -472,6 +472,7 @@ test('prompts: open above the comments box, three then "Show all (N)", linked wi
   const short = promptsHtml(many, false);
   assert.equal((short.match(/<li>/g) || []).length, PROMPTS_SHOWN);
   assert.match(short, /data-cact="prompts-all" aria-controls="prompts-list">Show all \(6\)/);
+  assert.match(short, /<use href="#i-plus"/, 'expanding more prompts uses the shared plus cue');
   const all = promptsHtml(many, true);
   assert.equal((all.match(/<li>/g) || []).length, 6);
   assert.doesNotMatch(all, /Show all/);
@@ -552,13 +553,12 @@ test('ballot footer: only Rank and Rate draw it, the Room never does, and it pin
   assert.match(CSS, /\.ballot-foot \{ position: sticky; bottom: 0; z-index: var\(--z-sticky\);[^}]*border: 1px solid var\(--border-ctl\);/);
 });
 
-// ---------- one chevron fold style (§5.4, top 10 #9) ----------
+// ---------- one plus/minus fold style (§5.4, top 10 #9) ----------
 
-// Why: the owner asked whether the sideways triangles told judges a row opens; "Elim or panel?" showed no marker at
-// all (a flex summary hides it). Every fold now has one cue: a chevron that points down at the end of a full row.
-test('folds: every details in the app is a fold row with a down chevron; a right chevron never marks a fold', () => {
+// Why: content disclosures need a visible open/close cue without triangles; the full native row must remain accessible.
+test('folds: every content disclosure has a plus/minus cue; a right chevron never marks a fold', () => {
   // fold.js builds the summary (its comments name the tags), so it is checked by its output.
-  assert.match(foldSummaryHtml('X'), /^<summary class="fold-row"><span class="fold-label">X<\/span><svg class="i i-20"[^>]*><use href="#i-chevron-down"\/><\/svg><\/summary>$/);
+  assert.match(foldSummaryHtml('X'), /^<summary class="fold-row"><span class="fold-label">X<\/span><svg class="i i-20"[^>]*><use href="#i-plus"\/><\/svg><svg class="i i-20"[^>]*><use href="#i-minus"\/><\/svg><\/summary>$/);
   for (const [f, src] of SOURCES) {
     if (f === 'js/fold.js') continue;
     for (const m of src.matchAll(/<details\b[^>]*>/g)) assert.match(m[0], /class="[^"]*\bfold\b/, f + ': ' + m[0]);
@@ -567,10 +567,12 @@ test('folds: every details in the app is a fold row with a down chevron; a right
   }
   assert.match(CSS, /details\.fold > summary \{ list-style: none; \}/);
   assert.match(CSS, /details\.fold > summary::-webkit-details-marker \{ display: none; \}/);
-  assert.match(CSS, /details\.fold\[open\] > \.fold-row > svg\.i \{ transform: rotate\(180deg\); \}/);
+  assert.ok(CSS.includes('.fold-row > svg:has(use[href="#i-minus"]) { display: none; }'));
+  assert.ok(CSS.includes('details.fold[open] > .fold-row > svg:has(use[href="#i-plus"]) { display: none; }'));
+  assert.ok(CSS.includes('details.fold[open] > .fold-row > svg:has(use[href="#i-minus"]) { display: block; }'));
   assert.match(CSS, /\.fold-row \{ display: flex; align-items: center; gap: var\(--s2\); min-height: 44px;[^}]*border: 1px solid var\(--border-ctl\);/);
   assert.doesNotMatch(CSS, /\.setup-more > summary \{[^}]*display: flex/, 'the old flex summary that hid the marker is gone');
-  // The turn is cut under reduced motion by the one global rule.
+  // The existing reduced-motion rule remains intact; the new indicator needs no rotation.
   assert.match(read('../core/tokens.css'), /@media \(prefers-reduced-motion: reduce\) \{\n  \*, \*::before, \*::after \{[^}]*transition-duration: 0s !important;/);
 });
 

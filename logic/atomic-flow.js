@@ -13,6 +13,9 @@
   const norm = (value) => str(value).normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
   const id = () => root.crypto?.randomUUID?.() || Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
   const live = (flow) => flow.items.filter((entry) => !entry.removed);
+  const references = flow => (flow?.references || []).filter(ref => !ref.removed);
+  const referenceEntry = (flow, ref) => byId(flow.items, ref.target) || { title: 'Source unavailable', speech: ref.speech, column: ref.column, removed: true };
+  const hasPersonalNotes = entry => entry.notesEdited === true || (entry.source === 'manual' && !['document', 'transcript', 'legacyAI'].includes(entry.origin));
   const byId = (list, key) => list.find((entry) => entry.id === key);
   const groupOf = (flow, key) => flow.sheets.flatMap((sheet) => sheet.groups).find((group) => group.id === key);
   const sheetOf = (flow, key) => flow.sheets.find((sheet) => byId(sheet.groups, key));
@@ -46,7 +49,11 @@
       Number.isSafeInteger(e.rev) && (e.removed || groups.get(e.group)?.has(e.row)));
     const validSuggestions = flow.suggestions.every((s) => isKey(s?.key) && isKey(s.speech) && isKey(s.item) && Number.isSafeInteger(s.rev) &&
       (s.kind === 'links' ? keyList(s.targets) : ['match', 'order'].includes(s.kind) && validEvidence(s.evidence)));
-    return validItems && validSuggestions;
+    const validReferences = flow.references === undefined || (Array.isArray(flow.references) && flow.references.every(ref =>
+      unique(ref?.id) && isKey(ref.target) && (isKey(ref.speech) || ref.speech === null) &&
+      (ref.column === null || Number.isSafeInteger(ref.column) && ref.column >= 0) &&
+      (ref.unavailable === true || flow.items.some(entry => entry.id === ref.target)) && (ref.removed || groups.get(ref.group)?.has(ref.row))));
+    return validItems && validSuggestions && validReferences;
   }
   function addGroup(sheet, name = GENERAL) {
     const group = { id: id(), name, rows: [] };
@@ -78,6 +85,14 @@
     };
     flow.items.push(entry);
     return entry;
+  }
+  function crossApply(flow, entry, group) {
+    if (!entry || entry.removed || !live(flow).includes(entry) || !group || groupOf(flow, group.id) !== group || group.id === entry.group) return null;
+    const existing = references(flow).find(ref => ref.target === entry.id && ref.group === group.id);
+    if (existing) return existing;
+    const reference = { id: id(), target: entry.id, group: group.id, row: rowId(group), speech: entry.speech ?? null, column: entry.column ?? null };
+    (flow.references ??= []).push(reference);
+    return reference;
   }
   function rows(flow, group) {
     const indexed = new Map(group.rows.map((row) => [row, { id: row, items: [] }]));
@@ -166,6 +181,14 @@
               return speech + textOf(e, level) + status + (targets.length ? '\nAnswers: ' + targets.join(' / ') : '');
             }).join('\n'));
           }
+          for (const ref of references(flow).filter(ref => ref.group === group.id)) {
+            const entry = referenceEntry(flow, ref);
+            if (!entry || columnOf(fmt, entry) !== column || (excludeSpeech && entry.speech === excludeSpeech) ||
+              (source && (entry.source === 'manual' || (entry.source !== 'document' && Boolean(entry.edited))) !== (source === 'manual'))) continue;
+            const origin = sheetOf(flow, entry.group)?.name || 'Removed sheet';
+            blocks.push(entry.removed ? '[Cross-applied reference: source removed]' :
+              '[Cross-applied reference: ' + entry.title + ' — see ' + origin + ', ' + (entry.speech || 'speech unspecified') + '; same occurrence, not additional evidence or confirmation of reading]');
+          }
           if (blocks.some(Boolean)) lines.push(...(group.name === GENERAL ? [] : [group.name]), ...blocks);
         }
         return lines.join('\n');
@@ -174,6 +197,7 @@
     });
   }
   function updateItem(entry, fields) {
+    if (str(fields.notes) !== str(entry.notes)) entry.notesEdited = true;
     entry.aliases = [...new Set([...entry.aliases, norm(entry.title)])];
     for (const key of ['title', 'author', 'date', 'notes']) entry[key] = str(fields[key]);
     delete entry.detail;
@@ -217,6 +241,8 @@
       if (speechIndex(fmt, speech) < 0 || speechIndex(fmt, speech) <= speechIndex(fmt, entry.speech)) return null;
       const extension = addItem(flow, group, speech, entry, { from: entry.id, card: entry.card, row: group.rows.includes(row) ? row : undefined, source: 'manual' });
       extension.origin = entry.origin || entry.source;
+      extension.notesEdited = hasPersonalNotes(entry);
+      if (typeof entry.notation === 'string') extension.notation = entry.notation;
       if (entry.document) extension.document = entry.document;
       return extension;
     }
@@ -228,6 +254,21 @@
     entry.status = 'unconfirmed';
     entry.rev++;
     return entry;
+  }
+  function reorderItem(flow, entry, target, after = false) {
+    if (!entry || !target || entry === target || entry.removed || target.removed || entry.speech !== target.speech) return null;
+    const group = groupOf(flow, target.group);
+    const at = group?.rows.indexOf(target.row);
+    if (at == null || at < 0) return null;
+    const row = id();
+    group.rows.splice(at + (after ? 1 : 0), 0, row);
+    return moveItem(flow, entry, group, entry.speech, row);
+  }
+  function dropAction(entry, speech, fmt) {
+    const from = fmt.speeches.find(s => s.id === entry.speech);
+    const to = fmt.speeches.find(s => s.id === speech);
+    if (from?.side && to?.side && from.side !== to.side && speechIndex(fmt, speech) > speechIndex(fmt, entry.speech)) return 'respond';
+    return entry.speech === speech ? 'reorder' : entry.status === 'read' ? 'extend' : entry.status === 'unread' ? 'move' : 'choose';
   }
   function targets(flow, entry, fmt) {
     const index = speechIndex(fmt, entry.speech);
@@ -287,13 +328,17 @@
       delete clone.docKey;
       flow.items.push(clone);
     }
+    for (const ref of references(flow).filter(ref => groups.has(ref.group))) {
+      const target = groups.get(ref.group);
+      flow.references.push({ ...ref, id: id(), target: copied.get(ref.target) || ref.target, group: target.group.id, row: target.rows.get(ref.row) });
+    }
     flow.sheets.pop();
     flow.sheets.splice(at + 1, 0, copy);
     return copy;
   }
   const api = { VERSION, GENERAL, STATUSES, MODES, LABELS, norm, id, live, byId, groupOf, sheetOf, byTime: spokenItems,
     supported, addGroup, addSheet, ensureGroup, addItem, rows, speechIndex, columnOf, speechAt, present, migrate,
-    textOf, projectedSheets, updateItem, setStatus, cloneSheet, moveGroup, stepItem, moveItem, targets, setLinks, removeItem, restoreItem };
+    textOf, projectedSheets, references, referenceEntry, crossApply, hasPersonalNotes, updateItem, setStatus, cloneSheet, moveGroup, stepItem, moveItem, reorderItem, dropAction, targets, setLinks, removeItem, restoreItem };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else (root.PolicyLogicParts = root.PolicyLogicParts || {})['atomic-flow'] = api;
 })(typeof window !== 'undefined' ? window : globalThis);

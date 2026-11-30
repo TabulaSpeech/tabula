@@ -74,6 +74,11 @@
       delete entry.documentExcerpt;
       delete entry.sourceDetached;
     }
+    for (const ref of flow.references || []) {
+      if (!removed.has(ref.target)) continue;
+      const entry = flow.items.find(entry => entry.id === ref.target);
+      ref.unavailable = true; ref.speech = entry.speech; ref.column = entry.column;
+    }
     flow.items = flow.items.filter((entry) => !removed.has(entry.id));
     flow.suggestions = flow.suggestions.filter((suggestion) =>
       !removed.has(suggestion.item) && !suggestion.targets?.some((target) => removed.has(target)));
@@ -138,6 +143,7 @@
     return [
       'Current entries, including unconfirmed document material:\n' + here.join('\n'),
       'Earlier entries for possible response links:\n' + earlier.join('\n'),
+      'Cross-applied references (same occurrences, not additional evidence or proof of reading):\n' + A.references(flow).filter(ref => !A.referenceEntry(flow, ref).removed).map(ref => JSON.stringify({ target: ref.target, sheet: A.sheetOf(flow, ref.group)?.name, group: A.groupOf(flow, ref.group)?.name })).join('\n'),
     ].join('\n\n');
   }
 
@@ -155,7 +161,7 @@
   const hostedGuide = [
     'For each argument, keep the required sheets and the three detail strings, with one line per argument.',
     'At the end of each detailed line, append a tab, then FLOW_ITEM followed by a space and a one-line JSON object.',
-    'Use string keys group, author, date, excerpt, match, document, docExcerpt, an integer occurrence, and targets, an array of earlier entry IDs.',
+    'Use string keys title, group, author, date, excerpt, match, document, docExcerpt, an integer occurrence, and targets, an array of earlier entry IDs. Title is a short readable argument tag, separate from citation and notes.',
     'Use the exact current entry ID in match only for the same underlying argument or card. Use the exact file name in document.',
     'Excerpt must be an exact contiguous quote of the substance spoken, never a title or citation alone. Use an empty excerpt for material only in a document.',
     'If the quote is repeated, occurrence is which repetition of the exact quote this item uses, counting from 1. Use 0 where unknown.',
@@ -163,6 +169,7 @@
   const instructions = [
     'Flow the current debate speech from the transcript and its assigned documents.',
     'Return each evidence card and each analytic as its own item. Preserve the order spoken. Keep tag, optional author and date, notes and brief tag separate.',
+    'Keep titles short and readable, usually 3 to 8 words. Put warrants and supporting explanation in notes. Do not combine several cards into one item. Brief is readable shorthand, not cryptic abbreviations.',
     'Use the existing sheet and group where relevant. Include an exact current item ID in match only if the same argument or evidence is identifiable by its substance. A title or repeated citation by itself is not a match.',
     'If the same exact excerpt is said several times, occurrence is its repetition number, counting from 1. Use 0 when there is no excerpt or the repetition is unknown.',
     'Give an exact contiguous transcript excerpt containing the claim or warrant. A name, citation, heading or reference by itself is not enough. Use an empty excerpt for a document-only item.',
@@ -180,16 +187,21 @@
       const brief = text(sheet?.brief).split('\n');
       const detailed = text(sheet?.detailed).split('\n');
       return standard.flatMap((line, index) => {
-        const title = clean(line);
-        if (!title || title === '??') return [];
-        const [detail, packed] = detailed.length === standard.length ? detailed[index].split(/\s+FLOW_ITEM\s+/, 2) : [''];
+        const original = clean(line);
+        if (!original || original === '??') return [];
+        const tag = original.match(/^([^:\n]{2,80}):\s+(.+)$/);
+        const matchingDetail = tag ? detailed.filter(value => clean(value).startsWith(tag[1] + ':')).join('\n') : '';
+        const [detail, packed] = (detailed.length === standard.length ? detailed[index] : matchingDetail).split(/\s+FLOW_ITEM\s+/, 2);
         let metadata;
         try { metadata = JSON.parse(packed || 'null'); } catch {}
+        const title = text(metadata?.title).trim() || tag?.[1] || original;
+        const cite = tag?.[2].match(/^([\p{Lu}][\p{L}'’.-]*(?:\s+[\p{Lu}][\p{L}'’.-]*){0,2})\s+((?:19|20)\d{2}|\d{2})(?=,|\s|$)/u);
         const extension = Object.fromEntries(['group', 'author', 'date', 'excerpt', 'docExcerpt', 'occurrence', 'match', 'document', 'targets'].flatMap((key) =>
           metadata && Object.hasOwn(metadata, key) ? [[key, metadata[key]]] : []));
         return [{
-          ...extension, title, sheet: sheet.sheet, brief: brief.length === standard.length ? clean(brief[index]) : title,
-          notes: clean(detail) !== title ? clean(detail) : '',
+          author: cite?.[1] || '', date: cite?.[2] || '', ...extension, title, sheet: sheet.sheet, brief: brief.length === standard.length ? clean(brief[index]) : title,
+          notes: clean(detail) !== title ? clean(detail) || tag?.[2] || '' : tag?.[2] || '',
+          standard: original, detailed: clean(detail),
           legacy: true, documentOnly: docTag.test(line),
         }];
       });
@@ -308,7 +320,7 @@
           if (fileText && (wordList(docQuote).length < 6 || !norm(fileText).includes(docQuote))) continue;
         }
         const group = previousGroup || A.ensureGroup(flow, observation.sheet, observation.group, fmt);
-        entry = A.addItem(flow, group, speech, observation, { source: documentOnly ? 'document' : 'transcript', detail: { brief: text(observation.brief) } });
+        entry = A.addItem(flow, group, speech, observation, { source: documentOnly ? 'document' : 'transcript', detail: { brief: text(observation.brief), standard: text(observation.standard), detailed: text(observation.detailed) } });
         if (document) {
           entry.document = document.id;
           if (document.kind !== 'pdf' && text(observation.docExcerpt).trim()) entry.documentExcerpt = text(observation.docExcerpt);

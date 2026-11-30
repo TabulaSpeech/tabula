@@ -13,9 +13,116 @@ const FlowItems = (() => {
   const level = () => L.FLOW_LEVELS.includes(R.flowLevel) ? R.flowLevel : 'standard';
   const labels = { auto: 'Automatic', approve: 'Ask me first', off: 'Off' };
   const fieldNames = { title: 'Title', author: 'Author', date: 'Date', notes: 'Notes' };
+  const grip = '<svg class="item-grip" width="16" height="20" viewBox="0 0 16 20" aria-hidden="true"><g fill="currentColor"><circle cx="5" cy="5" r="1.5"/><circle cx="11" cy="5" r="1.5"/><circle cx="5" cy="10" r="1.5"/><circle cx="11" cy="10" r="1.5"/><circle cx="5" cy="15" r="1.5"/><circle cx="11" cy="15" r="1.5"/></g></svg>';
   let editor, move, reviewSpeech, itemMenu, drag, pending, composing;
   let contextMenu = null;
   let lastRound, phoneRound;
+  let detailDialog, detailEntry, detailRound, detailOpener;
+  let touchDrag, suppressDragClick = false;
+  function closeDetail() {
+    const id = detailEntry;
+    detailDialog?.remove(); detailDialog = null; detailEntry = null;
+    if (detailOpener?.isConnected) detailOpener.focus();
+    else grid.querySelector(`[data-entry="${CSS.escape(id || '')}"] .item-text`)?.focus();
+  }
+  function showDetail(entry) {
+    if (!entry) return;
+    if (!detailDialog) detailOpener = document.activeElement;
+    detailDialog?.remove();
+    detailEntry = entry.id; detailRound = R;
+    const requested = R.flowDetailLevels?.[entry.id];
+    const selected = L.FLOW_LEVELS.includes(requested) ? requested : level();
+    const personal = A.hasPersonalNotes(entry);
+    const summary = selected === 'brief' ? entry.detail?.brief || entry.title : selected === 'detailed' ? entry.detail?.detailed || entry.title : entry.detail?.standard || entry.title;
+    const node = document.createElement('dialog');
+    node.className = 'flow-entry-detail';
+    node.setAttribute('aria-labelledby', 'flow-detail-title');
+    node.innerHTML = `<div class="flow-detail-head"><span>${esc(entry.speech || 'Speech unspecified')}</span><button type="button" data-detail-close aria-label="Close entry details">×</button></div>
+      <h2 id="flow-detail-title">${esc(entry.title)}</h2><div class="detail-citation">${FlowSource.html(entry)}${esc([entry.author, entry.date].filter(Boolean).join(' · '))}</div>
+      <label for="entry-detail-level">☷ Detail</label><select id="entry-detail-level">${L.FLOW_LEVELS.map(x => `<option value="${x}"${x === selected ? ' selected' : ''}>${x[0].toUpperCase() + x.slice(1)}</option>`).join('')}</select>
+      ${summary !== entry.title ? `<p class="detail-summary">${esc(summary)}</p>` : ''}
+      ${entry.notes && (personal || (selected === 'detailed' && entry.notes !== summary)) ? `<section class="${personal ? 'personal-note' : 'source-note'}"><h3>${personal ? 'My notes' : 'Source notes'}</h3><p>${esc(entry.notes)}</p></section>` : ''}
+      ${selected === 'detailed' ? (entry.observations || []).map(e => `<blockquote>${esc(e.quote)}</blockquote>`).join('') : ''}
+      ${entry.links.length ? `<h3>Answers</h3><ul>${entry.links.map(id => A.byId(flow().items, id)).filter(Boolean).map(e => `<li>${esc((e.speech || '') + ' · ' + e.title)}</li>`).join('')}</ul>` : ''}
+
+      <div class="flow-detail-actions"><button type="button" data-detail-edit>Edit entry</button><button type="button" data-detail-previous>Previous</button><button type="button" data-detail-next>Next</button></div>`;
+    document.body.append(node); detailDialog = node;
+    const adjacent = (step) => {
+      const ids = [...grid.querySelectorAll('.flow-item')].map(el => getItem(el)).filter(e => e?.speech === entry.speech);
+      return ids[ids.findIndex(e => e.id === entry.id) + step];
+    };
+    node.querySelector('[data-detail-previous]').disabled = !adjacent(-1);
+    node.querySelector('[data-detail-next]').disabled = !adjacent(1);
+    node.addEventListener('cancel', e => { e.preventDefault(); closeDetail(); });
+    node.addEventListener('click', e => {
+      if (e.target.closest('[data-detail-close]')) closeDetail();
+      else if (e.target.closest('[data-detail-edit]')) { closeDetail(); openEditor(entry.group, entry.speech, entry); }
+      else if (e.target.closest('[data-detail-previous]')) showDetail(adjacent(-1));
+      else if (e.target.closest('[data-detail-next]')) showDetail(adjacent(1));
+    });
+    node.querySelector('select').addEventListener('change', e => {
+      if (detailRound !== R) return closeDetail();
+      if (!R.flowDetailLevels || typeof R.flowDetailLevels !== 'object' || Array.isArray(R.flowDetailLevels)) R.flowDetailLevels = {};
+      R.flowDetailLevels[entry.id] = e.target.value; save(); showDetail(entry);
+      detailDialog.querySelector('select').focus();
+    });
+    node.showModal(); node.querySelector('[data-detail-close]').focus();
+  }
+  function showUse(entry) {
+    detailOpener = document.activeElement;
+    detailDialog?.remove(); detailEntry = entry.id; detailRound = R;
+    const round = R, f = flow(), fmt = FMT();
+    const side = fmt.speeches.find(s => s.id === entry.speech)?.side;
+    const later = fmt.flowSpeeches.filter(id => A.speechIndex(fmt, id) > A.speechIndex(fmt, entry.speech) &&
+      entry.speech && (!side || fmt.speeches.find(s => s.id === id)?.side === side));
+    const groups = f.sheets.flatMap(s => s.groups.map(g => ({ id: g.id, sheet: s.name, label: s.name + ' · ' + groupName(g) })));
+    const node = document.createElement('dialog');
+    node.className = 'flow-entry-detail'; node.setAttribute('aria-labelledby', 'flow-use-title');
+    node.innerHTML = `<form><div class="flow-detail-head"><h2 id="flow-use-title">Extend or cross-apply</h2><button type="button" data-use-close aria-label="Close destination panel">×</button></div>
+      <p>${esc(entry.title)}</p><label for="flow-use-action">Use this argument</label><select id="flow-use-action"><option value="extend"${later.length ? '' : ' disabled'}>Extend into a later speech</option><option value="reference"${groups.some(g => g.id !== entry.group) ? '' : ' disabled'}>Cross-apply to another group or sheet</option></select>
+      <div data-use-speech><label for="flow-use-speech">Speech</label><select id="flow-use-speech">${later.map(id => `<option>${esc(id)}</option>`).join('')}</select></div>
+      <label for="flow-use-group">Destination</label><select id="flow-use-group"></select>
+      <p data-use-explanation></p><div class="flow-detail-actions"><button type="submit" data-use-apply></button><button type="button" data-use-close>Cancel</button></div></form>`;
+    document.body.append(node); detailDialog = node;
+    const action = node.querySelector('#flow-use-action'), group = node.querySelector('#flow-use-group'), speech = node.querySelector('#flow-use-speech');
+    action.value = later.length ? 'extend' : 'reference';
+    function refresh(reset = false) {
+      const reference = action.value === 'reference';
+      if (reset) { group.innerHTML = groups.filter(g => !reference || g.id !== entry.group).map(g => `<option value="${esc(g.id)}">${esc(g.label)}</option>`).join(''); if (!reference) group.value = entry.group; }
+      node.querySelector('[data-use-speech]').hidden = reference;
+      const dest = groups.find(g => g.id === group.value);
+      const apply = node.querySelector('[data-use-apply]');
+      apply.disabled = !dest || (!reference && !later.length);
+      apply.textContent = reference ? 'Cross-apply to ' + (dest?.sheet || 'destination') : 'Extend to ' + speech.value;
+      node.querySelector('[data-use-explanation]').textContent = reference ? 'Keep the original. Show a linked reference at the destination. This does not mark another card as read.' : 'Keep the original. Create a linked entry with its own notes for this later speech.';
+    }
+    action.addEventListener('change', () => refresh(true));
+    group.addEventListener('change', () => refresh()); speech.addEventListener('change', () => refresh());
+    node.addEventListener('cancel', e => { e.preventDefault(); closeDetail(); });
+    node.addEventListener('click', e => { if (e.target.closest('[data-use-close]')) closeDetail(); });
+    node.querySelector('form').addEventListener('submit', e => {
+      e.preventDefault();
+      if (!sameRound(round) || !A.live(f).includes(entry)) { closeDetail(); return; }
+      const destination = A.groupOf(f, group.value);
+      if (!destination) return;
+      if (action.value === 'reference') {
+        const existed = A.references(f).some(ref => ref.target === entry.id && ref.group === destination.id);
+        const ref = A.crossApply(f, entry, destination);
+        if (!ref) return;
+        closeDetail(); R.flowIdx = f.sheets.indexOf(A.sheetOf(f, destination.id)); FlowMobile.reveal(entry);
+        commit(`[data-reference="${CSS.escape(ref.id)}"] [data-item-action="open-reference"]`);
+        if (!existed) undoToast('Linked reference added.', 'cross-apply argument', () => { if (!sameRound(round)) return false; ref.removed = true; save(); render(); }, 'Cross-application undone.');
+      } else if (later.includes(speech.value)) {
+        const selected = speech.value; closeDetail(); finishMove(entry, destination, selected, null, 'extend');
+      }
+    });
+    refresh(true); node.showModal(); action.focus();
+  }
+  function referenceHtml(ref) {
+    const entry = A.referenceEntry(flow(), ref);
+    const origin = entry && A.sheetOf(flow(), entry.group)?.name;
+    return `<article class="flow-reference" data-reference="${esc(ref.id)}"><button type="button" data-item-action="open-reference"${entry?.removed ? ' disabled' : ''}><span>↪ ${esc(entry?.removed ? 'Source removed' : entry?.title || 'Source unavailable')}</span><small>Cross-applied · ${esc(origin || 'Removed sheet')} · ${esc(entry?.speech || 'Speech unspecified')}</small></button>${control('×', 'remove-reference', 'Remove linked reference')}</article>`;
+  }
   const draftKey = (draft) => draft.id ? "item:" + draft.id : "new:" + draft.group + ":" + draft.speech + ":" + (draft.targets || []).join(",");
   function stashEditor() {
     if (!editor) return;
@@ -24,8 +131,8 @@ const FlowItems = (() => {
   }
   function clearDraft(draft) { if (draft && R.flowDrafts) delete R.flowDrafts[draftKey(draft)]; }
   const sameRound = (round) => R === round;
-  const control = (label, action, name, extra = '') =>
-    `<button type="button" data-item-action="${action}"${name ? ` aria-label="${esc(name)}" data-tip="${esc(name)}"` : ''} ${extra}>${label}</button>`;
+  const control = (label, action, name, extra = '', tip = name) =>
+    `<button type="button" data-item-action="${action}"${name ? ` aria-label="${esc(name)}" data-tip="${esc(tip)}"` : ''} ${extra}>${label}</button>`;
   const commit = (selector) => { save(); render(selector); };
   const groupName = (group) => group.name === 'General' ? 'Other notes' : group.name;
 
@@ -100,31 +207,41 @@ const FlowItems = (() => {
     if (contextMenu && !contextMenu.node.contains(event.target)) closeContextMenu();
   }, true);
 
+  function notation(entry) {
+    const f = flow(), group = A.groupOf(f, entry.group), current = A.sheetOf(f, entry.group);
+    return FlowNotation.describe(entry, [current?.name, group?.name].filter(Boolean).join(' '));
+  }
+  function notationHtml(entry) {
+    const mark = notation(entry);
+    return mark ? `<span class="item-notation" data-tip="${esc(mark.label)}" aria-label="${esc(mark.label)}">${esc(mark.code)}</span>` : '';
+  }
   function entryHtml(entry, shared, entries) {
-    const text = A.textOf(entry, level());
-    const lines = text.split('\n');
+    const title = S.flowShorthand && entry.source !== 'manual' && !entry.edited && entry.detail?.brief ? entry.detail.brief : entry.title;
+    const personal = A.hasPersonalNotes(entry);
     const links = entry.links.map((key) => A.byId(entries, key)?.title).filter(Boolean);
     const origin = entry.from ? 'Extension' : '';
-    const source = entry.source === 'document' || entry.origin === 'document' ? 'Document' : ['transcript', 'legacyAI'].includes(entry.source) ? 'AI' : '';
     const symbols = [
-      [entry.status === 'read' ? '✓' : entry.status === 'unread' ? '⊘' : '○', A.LABELS[entry.status]],
-      ['↳', origin], [source === 'AI' ? 'AI' : '▤', source],
+      ['↳', origin],
       ['↔', links.length ? 'Answers ' + links.join(', ') : ''],
     ].filter(([, title]) => title).map(([glyph, title]) =>
       `<span class="item-marker" data-tip="${esc(title)}"><span aria-hidden="true">${glyph}</span><span class="sr-only">${esc(title)}</span></span>`).join('');
-    return `<article class="flow-item" data-entry="${esc(entry.id)}">
-      <div class="item-meta">${shared ? `<span class="item-speech">${esc(entry.speech || 'Speech unspecified')}</span>` : ''}${symbols}
-      <div class="item-buttons">${control('⋯', 'menu', 'Options for ' + entry.title, 'draggable="true" aria-expanded="' + (itemMenu === entry.id) + '"')}
-      ${control('×', 'remove', 'Remove ' + entry.title)}</div></div>
-      <button class="item-text" type="button" data-item-action="edit" aria-label="Edit ${esc(text)}">${lines.map(L.flowMarkHtml).join('<br>')}</button>
-      ${FlowMobile.active() && FlowMobile.relatedItems(flow(), entry).length ? control('↔ Related (' + FlowMobile.relatedItems(flow(), entry).length + ')', 'related', 'Related arguments for ' + entry.title, 'class="mobile-related-button"') : ''}
+    return `<article class="flow-item" draggable="true" data-entry="${esc(entry.id)}">
+      <div class="item-meta">${shared ? `<span class="item-speech">${esc(entry.speech || 'Speech unspecified')}</span>` : ''}${FlowSource.html(entry)}${symbols}
+      <div class="item-buttons">${control('↪', 'reuse', 'Extend or cross-apply ' + entry.title)}${control(FlowMobile.active() ? grip : '⋯', 'menu', 'Options for ' + entry.title, 'draggable="true" aria-expanded="' + (itemMenu === entry.id) + '"', 'Drag to place. Click for options. Alt + Up / Down reorders.')}
+      </div></div>
+      <button class="item-text" type="button" data-item-action="inspect" aria-label="Details for ${esc(entry.title)}" aria-haspopup="dialog"><span class="item-title">${notationHtml(entry)}${L.flowMarkHtml(title)}</span><span class="item-citation">${esc([entry.author, entry.date].filter(Boolean).join(' · '))}</span>${personal && entry.notes ? `<span class="item-note-preview"><span aria-hidden="true">✎ </span><span class="sr-only">My note: </span>${esc(entry.notes)}</span>` : ''}</button>
       ${itemMenu === entry.id ? itemMenuHtml(entry) : ''}
     </article>`;
   }
   function itemMenuHtml(entry) {
+    const selected = typeof entry.notation === 'string' ? entry.notation : 'auto';
+    const codes = [...Object.keys(FlowNotation.labels), ...Array.from({length: 9}, (_, i) => 'A' + (i + 1))];
+    if (FlowNotation.name(selected) && !codes.includes(selected)) codes.push(selected);
+    const options = [['auto', 'Automatic'], ['', 'No label'], ...codes.map(code => [code, code + ' · ' + FlowNotation.name(code)])];
     return `<div class="item-tools" aria-label="Options for ${esc(entry.title)}">
-      ${control('↑', 'up', 'Move item up')}${control('↓', 'down', 'Move item down')}
-      ${control('Move…', 'move')}${control('Links…', 'links')}${FlowMobile.active() ? control('Related / respond', 'related') : ''}
+      ${control('Edit', 'edit', 'Edit ' + entry.title)}${control('Remove', 'remove', 'Remove ' + entry.title)}${control('↗', 'move', 'Place in another speech or sheet')}${control('Links…', 'links')}${FlowMobile.active() ? control('Related / respond', 'related') : ''}
+      <p class="item-key-help">Drag to move. Alt + ↑ / ↓ moves one row. Arrow keys browse.</p>
+      <label>Argument label <select data-item-notation aria-label="Argument label">${options.map(([value, label]) => `<option value="${esc(value)}"${selected === value ? ' selected' : ''}>${esc(label)}</option>`).join('')}</select></label>
       <label>Read status <select data-item-status>${A.STATUSES.map((status) => `<option value="${status}"${entry.status === status ? ' selected' : ''}>${A.LABELS[status]}</option>`).join('')}</select></label>
     </div>`;
   }
@@ -186,17 +303,19 @@ const FlowItems = (() => {
     const editingGroup = editor?.group === group.id;
     const composer = (row, col) => editingGroup && editor.row === row && editor.column === col ? editorHtml() : '';
     const items = entries.filter((e) => e.group === group.id);
+    const refs = A.references(f).filter(ref => ref.group === group.id);
     const indexed = new Map();
     for (const entry of items) {
       const key = entry.row + ':' + A.columnOf(fmt, entry);
       if (!indexed.has(key)) indexed.set(key, []);
       indexed.get(key).push(entry);
     }
-    const occupied = new Set(items.map((entry) => entry.row));
+    const occupied = new Set([...items, ...refs].map((entry) => entry.row));
     const cells = group.rows.flatMap((row) => {
       if (!occupied.has(row) && !group.spacers?.[row]) return [];
       return fmt.flowColumns.map((_, col) => `<div class="item-cell" data-group="${groupKey}" data-column="${col}" data-row="${esc(row)}">
         ${(indexed.get(row + ':' + col) || []).map((entry) => entry.id === editor?.id ? composer(row, col) : entryHtml(entry, A.speechAt(fmt, col).length > 1, entries)).join('')}
+        ${refs.filter(ref => ref.row === row && A.columnOf(fmt, A.referenceEntry(f, ref)) === col).map(referenceHtml).join('')}
       </div>`);
     }).join('');
     const orphanDetails = (group.legacyDetails || []).map((old) => `<details class="item-group"><summary>Original details · ${esc(old.speech)}</summary><p>${esc(old[level()] || old.detailed)}</p></details>`).join('');
@@ -214,11 +333,15 @@ const FlowItems = (() => {
     const optionsOpen = lastRound === R && Boolean(tools.querySelector('.flow-options')?.open);
     if (lastRound !== R) {
       editor = move = reviewSpeech = itemMenu = drag = pending = null;
+      touchDrag = null;
       lastRound = R;
     }
     const fmt = FMT();
     R.flowIdx = Math.max(0, Math.min(R.flowIdx || 0, f.sheets.length - 1));
     const current = sheet();
+    grid.dataset.flowTypeface = S.flowTypeface === 'mono' ? 'mono' : 'sans';
+    grid.dataset.flowDensity = S.flowDensity === 'standard' ? 'standard' : 'compact';
+    if (detailDialog && (detailRound !== R || !A.byId(A.live(f), detailEntry))) closeDetail();
     pending = false;
     const entries = A.live(f);
     const count = f.suggestions.filter((s) => A.byId(entries, s.item)?.rev === s.rev).length;
@@ -240,14 +363,24 @@ const FlowItems = (() => {
       <div class="flow-review-tools" role="group" aria-label="Speech review and flow display">
         <button type="button" data-item-action="review" aria-expanded="${Boolean(reviewSpeech)}" data-tip="Compare your flow with this speech. Check spoken order, unconfirmed arguments, and suggested matches.">Flow Check${count ? ' (' + count + ')' : ''}</button>
         <details class="flow-options"${optionsOpen ? ' open' : ''}>
-          <summary>Flow options</summary>
+          <summary><span aria-hidden="true">☷ </span><span>Flow options</span></summary>
           <div class="flow-options-body">
             <div class="flow-option-field">
               <label for="flow-note-length">AI note length</label>
               <select id="flow-note-length" data-item-level aria-describedby="flow-length-help">${L.FLOW_LEVELS.map((x) => `<option value="${x}"${x === level() ? ' selected' : ''}>${x[0].toUpperCase() + x.slice(1)}</option>`).join('')}</select>
-              <p id="flow-length-help">Choose how much of each AI summary to show. Notes you typed stay unchanged.</p>
+              <p id="flow-length-help">Default detail when you open an entry. Collapsed entries stay small.</p>
+            </div>
+            <div class="flow-option-field">
+              <label for="flow-typeface">Flow font</label>
+              <select id="flow-typeface" data-item-typeface>
+                <option value="sans"${S.flowTypeface !== 'mono' ? ' selected' : ''}>System sans</option>
+                <option value="mono"${S.flowTypeface === 'mono' ? ' selected' : ''}>Monospace</option>
+              </select>
+              <p>Compare fonts without changing your notes.</p>
             </div>
             ${aiOptions}
+            <div class="flow-option-field"><label for="flow-density">Card size</label><select id="flow-density" data-item-density><option value="compact"${S.flowDensity !== 'standard' ? ' selected' : ''}>Compact</option><option value="standard"${S.flowDensity === 'standard' ? ' selected' : ''}>Standard</option></select></div>
+            <div class="flow-option-field"><label for="flow-shorthand">Titles</label><select id="flow-shorthand" data-item-shorthand><option value="full"${!S.flowShorthand ? ' selected' : ''}>Original</option><option value="short"${S.flowShorthand ? ' selected' : ''}>Short summary when available</option></select><p>The original title stays in entry details. Your own titles stay unchanged.</p></div>
           </div>
         </details>
       </div>
@@ -265,7 +398,7 @@ const FlowItems = (() => {
     const existingForm = keepEditor ? active?.closest('.item-editor') : null;
     const guides = `<div class="item-column-guides" aria-hidden="true">${fmt.flowColumns.map(() => '<div></div>').join('')}</div>`;
     grid.innerHTML = reviewHtml(f, fmt) + (FlowMobile.active()
-      ? FlowMobile.html(f, current, entries, entryHtml, editor, editorHtml)
+      ? FlowMobile.html(f, current, entries, entryHtml, editor, editorHtml, referenceHtml)
       : '<div class="item-flow-grid">' + guides + headers + (current?.groups || []).map((group) => groupHtml(f, current, group, fmt, entries)).join('') + '</div>');
     const newForm = existingForm && grid.querySelector('.item-editor');
     if (newForm) {
@@ -280,7 +413,7 @@ const FlowItems = (() => {
     renderStart();
     if (R.tab !== 'flow' || !flow()) return;
     const active = document.activeElement;
-    if (composing || contextMenu || active?.closest('.item-link-picker, .item-move-choice, .item-suggestion')) { pending = true; return; }
+    if (composing || drag || touchDrag || contextMenu || active?.closest('.item-link-picker, .item-move-choice, .item-suggestion')) { pending = true; return; }
     let selector;
     if (active?.matches('[data-item-status], [data-item-action]')) {
       const article = active.closest('[data-entry]');
@@ -305,6 +438,9 @@ const FlowItems = (() => {
   }
   function openEditor(group, speech, entry, targets = []) {
     stashEditor();
+    const destination = A.sheetOf(flow(), group);
+    if (destination) R.flowIdx = flow().sheets.indexOf(destination);
+    if (entry) FlowMobile.reveal(entry);
     move = itemMenu = null;
     editor = { id: entry?.id, group, speech, row: entry?.row ?? null,
       column: entry ? A.columnOf(FMT(), entry) : L.speechColumn(speech, FMT()), fields: entry ? { ...entry } : {}, targets: [...targets] };
@@ -506,6 +642,14 @@ const FlowItems = (() => {
     const button = event.target.closest('[data-item-action]');
     if (!button || !flow()) return;
     const action = button.dataset.itemAction;
+    if (action === 'open-reference' || action === 'remove-reference') {
+      const f = flow(), ref = A.references(f).find(ref => ref.id === button.closest('[data-reference]')?.dataset.reference);
+      if (!ref) return;
+      if (action === 'open-reference') return showDetail(A.byId(A.live(f), ref.target));
+      const round = R; ref.removed = true; commit();
+      undoToast('Reference removed.', 'remove linked reference', () => { if (!sameRound(round) || !A.groupOf(f, ref.group)) return false; delete ref.removed; save(); render(); }, 'Reference restored.');
+      return;
+    }
     if (action === 'close-review') return toggleReview();
     if (action === 'apply-review' || action === 'dismiss-review') return handleReview(button, action);
     if (action === 'cancel-editor') return cancelEditor();
@@ -526,14 +670,14 @@ const FlowItems = (() => {
     if (!entry) return;
     const options = `[data-entry="${CSS.escape(entry.id)}"] [data-item-action="menu"]`;
     if (action === 'related') return FlowMobile.showRelated(entry.id);
+    if (action === 'reuse') return showUse(entry);
     if (action === 'menu') {
       itemMenu = itemMenu === entry.id ? null : entry.id;
       render(options);
-    } else if (action === 'edit') openEditor(entry.group, entry.speech, entry);
+    } else if (action === 'inspect') showDetail(entry);
+    else if (action === 'edit') openEditor(entry.group, entry.speech, entry);
     else if (action === 'remove') remove(entry);
-    else if (action === 'up' || action === 'down') {
-      if (A.stepItem(flow(), entry, action === 'up' ? -1 : 1)) commit(options);
-    } else if (action === 'move') movePicker(entry, button);
+    else if (action === 'move') movePicker(entry, button);
     else if (action === 'links') openLinkPicker(entry, button);
     else if (action === 'close-links') {
       if (button.closest('.review-entry')) render('[data-item-review]');
@@ -575,6 +719,13 @@ const FlowItems = (() => {
     if (action === 'review') toggleReview();
   });
   tools.addEventListener('change', (e) => {
+    if (e.target.matches('[data-item-density]')) { S.flowDensity = e.target.value; saveSettings(); render('[data-item-density]'); }
+    if (e.target.matches('[data-item-shorthand]')) { S.flowShorthand = e.target.value === 'short'; saveSettings(); render('[data-item-shorthand]'); }
+    if (e.target.matches('[data-item-typeface]')) {
+      S.flowTypeface = e.target.value === 'mono' ? 'mono' : 'sans';
+      saveSettings();
+      grid.dataset.flowTypeface = S.flowTypeface;
+    }
     if (e.target.matches('[data-item-assist]')) { S.itemFlowAssist = AI.modeFor(e.target.value); saveSettings(); }
     if (e.target.matches('[data-item-level]')) { R.flowLevel = e.target.value; commit('[data-item-level]'); }
   });
@@ -596,6 +747,13 @@ const FlowItems = (() => {
   });
   let pickOrder = 0;
   grid.addEventListener('change', (e) => {
+    if (e.target.matches('[data-item-notation]')) {
+      const entry = getItem(e.target), value = e.target.value;
+      if (entry && (value === 'auto' || value === '' || FlowNotation.name(value))) {
+        if (value === 'auto') delete entry.notation; else entry.notation = value;
+        entry.rev++; commit(`[data-entry="${CSS.escape(entry.id)}"] [data-item-notation]`);
+      }
+    }
     if (e.target.matches('input[name="target"]')) {
       if (e.target.checked) e.target.dataset.pickOrder = String(++pickOrder + A.live(flow()).length);
       else delete e.target.dataset.pickOrder;
@@ -613,6 +771,25 @@ const FlowItems = (() => {
   });
   grid.addEventListener('keydown', (e) => {
     if (e.isComposing || e.keyCode === 229) return;
+    if (e.target.matches('.item-text') && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && ['ArrowUp', 'ArrowDown'].includes(e.key)) {
+      const entry = getItem(e.target);
+      e.preventDefault(); e.stopPropagation();
+      if (entry && A.stepItem(flow(), entry, e.key === 'ArrowUp' ? -1 : 1)) commit(`[data-entry="${CSS.escape(entry.id)}"] .item-text`);
+      return;
+    }
+    if (e.target.matches('.item-text') && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && ['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) {
+      const entry = getItem(e.target);
+      if (!entry) return;
+      const items = [...grid.querySelectorAll('.item-text')].filter((button) => {
+        const candidate = getItem(button);
+        return candidate && candidate.speech === entry.speech && button.getClientRects().length;
+      });
+      const at = items.indexOf(e.target);
+      const next = e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : Math.max(0, Math.min(items.length - 1, at + (e.key === 'ArrowUp' ? -1 : 1)));
+      e.preventDefault(); e.stopPropagation();
+      items[next]?.focus();
+      return;
+    }
     if (e.key === 'Escape' && e.target.closest('.item-move-choice')) {
       e.stopPropagation(); e.preventDefault();
       e.target.closest('.item-move-choice').querySelector('[data-item-action="cancel-move"]').click();
@@ -627,35 +804,92 @@ const FlowItems = (() => {
     saveEditor(true);
   });
   grid.addEventListener('dragstart', (e) => {
-    const button = e.target.closest('[data-item-action="menu"]');
+    const button = e.target.closest('.flow-item');
     const entry = button && getItem(button);
     if (!entry) return;
     drag = entry;
     e.dataTransfer.effectAllowed = 'move';
     e.dataTransfer.setData('application/x-tabula-flow-entry', entry.id);
   });
-  grid.addEventListener('dragend', () => { drag = null; });
+  function clearDrop() { grid.querySelectorAll('[data-drop-edge]').forEach(el => delete el.dataset.dropEdge); }
+  grid.addEventListener('dragend', () => { drag = null; clearDrop(); if (pending) redraw(); });
+  function indicateDrop(entry, node, y) {
+    clearDrop();
+    const destination = node?.closest('[data-group][data-column]');
+    if (!destination || !grid.contains(destination)) return;
+    const target = node.closest('.flow-item');
+    if (target && getItem(target)?.speech === entry.speech && getItem(target)?.id !== entry.id) {
+      const rect = target.getBoundingClientRect();
+      target.dataset.dropEdge = y < rect.top + rect.height / 2 ? 'before' : 'after';
+    } else destination.dataset.dropEdge = 'into';
+  }
   grid.addEventListener('dragover', (e) => {
-    if (drag && e.target.closest('[data-group][data-column]')) e.preventDefault();
+    if (!drag || !e.target.closest('[data-group][data-column]')) return;
+    e.preventDefault(); indicateDrop(drag, e.target, e.clientY);
   });
-  grid.addEventListener('drop', async (e) => {
-    const destination = e.target.closest('[data-group][data-column]');
-    if (!drag || !destination || !e.dataTransfer.types.includes('application/x-tabula-flow-entry')) return;
-    e.preventDefault(); e.stopPropagation();
-    const entry = drag;
-    const explicit = e.target.closest('[data-speech]')?.dataset.speech;
+  async function dropEntry(entry, node) {
+    const destination = node?.closest('[data-group][data-column]');
+    if (!destination || !grid.contains(destination) || !A.live(flow()).includes(entry)) { clearDrop(); return; }
+    const target = node.closest('.flow-item');
+    const targetEntry = target && getItem(target);
+    const after = target?.dataset.dropEdge === 'after';
+    clearDrop(); drag = null;
+    if (targetEntry && targetEntry.speech === entry.speech) {
+      if (A.reorderItem(flow(), entry, targetEntry, after)) commit(`[data-entry="${CSS.escape(entry.id)}"] .item-text`);
+      return;
+    }
+    const explicit = node.closest('[data-speech]')?.dataset.speech;
     const col = Number(destination.dataset.column);
     const speeches = A.speechAt(FMT(), col);
     const group = A.groupOf(flow(), destination.dataset.group);
     const row = destination.dataset.row;
+    const dropInto = speech => {
+      if (A.dropAction(entry, speech, FMT()) === 'respond') { FlowMobile.reveal({ ...entry, speech }); respond(entry, speech); }
+      else chooseMove(entry, group, speech, row, destination);
+    };
     if (explicit || speeches.length === 1 || speeches.includes(entry.speech)) {
-      chooseMove(entry, group, explicit || (speeches.length === 1 ? speeches[0] : entry.speech), row, destination);
+      dropInto(explicit || (speeches.length === 1 ? speeches[0] : entry.speech));
     } else {
       const round = R;
       const selected = await ask({ title: 'Destination speech', buttons: [{ label: 'Cancel', value: null }, ...speeches.map((key) => ({ label: key, value: key, kind: 'primary' }))] });
-      if (selected && sameRound(round)) chooseMove(entry, group, selected, row, destination);
+      if (selected && sameRound(round)) dropInto(selected);
     }
+  }
+  grid.addEventListener('drop', (e) => {
+    if (!drag || !e.dataTransfer.types.includes('application/x-tabula-flow-entry')) return;
+    e.preventDefault(); e.stopPropagation();
+    const entry = drag; drag = null;
+    dropEntry(entry, e.target);
   });
+  // Touch scrolling remains native on card text. The options handle also provides direct placement.
+  grid.addEventListener('pointerdown', e => {
+    const handle = e.target.closest('[data-item-action="menu"]');
+    if (e.pointerType !== 'touch' || !handle) return;
+    const entry = getItem(handle);
+    if (!entry) return;
+    touchDrag = { entry, handle, pointer: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
+    handle.setPointerCapture(e.pointerId);
+  });
+  grid.addEventListener('pointermove', e => {
+    if (!touchDrag || e.pointerId !== touchDrag.pointer) return;
+    if (Math.hypot(e.clientX - touchDrag.x, e.clientY - touchDrag.y) > 8) touchDrag.moved = true;
+    if (touchDrag.moved) { e.preventDefault(); indicateDrop(touchDrag.entry, document.elementFromPoint(e.clientX, e.clientY), e.clientY); }
+  });
+  grid.addEventListener('pointerup', e => {
+    if (!touchDrag || e.pointerId !== touchDrag.pointer) return;
+    const state = touchDrag; touchDrag = null;
+    state.handle.releasePointerCapture(e.pointerId);
+    if (state.moved) {
+      e.preventDefault(); suppressDragClick = true;
+      dropEntry(state.entry, document.elementFromPoint(e.clientX, e.clientY));
+      setTimeout(() => { suppressDragClick = false; }, 0);
+    }
+    if (pending) redraw();
+  });
+  grid.addEventListener('pointercancel', () => { touchDrag = null; clearDrop(); if (pending) redraw(); });
+  grid.addEventListener('click', e => {
+    if (suppressDragClick) { e.preventDefault(); e.stopImmediatePropagation(); suppressDragClick = false; }
+  }, true);
   function respond(entry, speech) {
     openEditor(entry.group, speech, null, [entry.id]);
   }

@@ -31,7 +31,7 @@ export function speakerPhase(face, points, grace) {
     : { key: 'stopped', word: 'Stopped', tone: '', icon: 'pause' };
   const left = Number(f.left) || 0;
   const g = Math.max(0, Number(grace) || 0);
-  if (left < -g) return { key: 'over', word: 'Over time', tone: 'err', icon: 'triangle-alert' };
+  if (left < -g) return { key: 'over', word: 'Over time', tone: 'err', icon: 'circle-alert' };
   if (left < 0) return { key: 'grace', word: 'Grace', tone: 'caution', icon: 'info' };
   // The last signal passed: the smallest signal point at or above the time left (only the points inside the limit).
   let at = null;
