@@ -10,6 +10,78 @@ import { icon } from '../js/icons.js';
 import { foldSummaryHtml } from '../js/fold.js';
 import { STARTER_TITLE, startersFor, insertStarter, settledHits, hitWords, hitKeys, NOTE_TEXT, lengthNote } from './kit.js';
 import { startersModeOf } from '../js/settings.js';
+import { createMenu } from '../../core/menu.js';
+import { openSheet } from '../../core/sheet.js';
+
+// ---------- the Tags row (one chip per tag; the polarity is one tap deeper, in a menu) ----------
+// The comment sheet used to show every tag twice, in a Strengths row and a To work on row. Now each tag shows once.
+// A tap opens a short menu on the chip: Strength, To work on, and Remove on a marked chip. A choice does exactly what
+// a tap on the old row's chip did (comments.js tapChip: the same sentence at the cursor, the same 'strength:id' or
+// 'toWork:id' in entry.tags), so old rounds with tags in either row show as before. A marked chip is solid with a
+// small "+" or "−" before its word; the glyph and the words carry the meaning, never a colour.
+export const TAG_TITLE = 'Tags';
+export const TAG_HINT = 'Tap a tag to add a strength or a tip';
+export const TAG_GLYPH = Object.freeze({ strength: '+', toWork: '−' });
+export const TAG_WORD = Object.freeze({ strength: 'Strength', toWork: 'To work on' });
+const TAG_KINDS = Object.freeze(['strength', 'toWork']);
+// The "More (N)" sheet shows a search box only above this many tags.
+export const TAG_SEARCH_FROM = 13;
+// How many lines of chips the row may take before "More (N)".
+export const TAG_LINES = 2;
+
+// The kinds a tag is marked with, from entry.tags (an old round may hold both).
+export const tagMarks = (entryTags, tagId) => TAG_KINDS.filter((k) => (entryTags || []).includes(k + ':' + tagId));
+
+// One chip. marks: tagMarks(...). The glyph is drawn for the eye only; the accessible name says the state in words and
+// starts with the visible word (WCAG 2.5.3).
+export function tagChipHtml(t, marks) {
+  const m = marks || [];
+  const glyph = m.map((k) => TAG_GLYPH[k]).join('');
+  const state = m.length ? ', ' + m.map((k) => TAG_WORD[k].toLowerCase()).join(' and ') : '';
+  return `<button class="chip tag-chip${m.length ? ' on' : ''}" type="button" data-cact="tag" data-tag="${esc(t.id)}" aria-label="${esc(t.label + state)}">${glyph ? `<span class="tag-glyph" aria-hidden="true">${esc(glyph)}</span>` : ''}${esc(t.label)}</button>`;
+}
+
+// The Tags row as HTML text. tags: the event file's tags; entryTags: entry.tags. '' with no tags (a Custom event).
+// Every chip is drawn; fitTagRow hides the ones past the second line on the page and fills in "More (N)".
+export function tagRowHtml(tags, entryTags) {
+  if (!tags || !tags.length) return '';
+  return `<div class="chip-group tag-row" role="group" aria-labelledby="tags-title">
+      <p class="chip-title" id="tags-title">${esc(TAG_TITLE)}</p>
+      <p class="field-help tag-hint" id="tags-hint">${esc(TAG_HINT)}</p>
+      <div class="chips tag-chips">${tags.map((t) => tagChipHtml(t, tagMarks(entryTags, t.id))).join('')}<button class="chip tag-more" type="button" data-cact="tag-more" hidden>More</button></div></div>`;
+}
+
+// How many chips fit in the first `lines` lines. tops: each chip's top edge in page order (px). A line starts at a top
+// more than 2 px below the line before.
+export function chipsInLines(tops, lines = TAG_LINES) {
+  let line = 0, last = null;
+  for (let i = 0; i < tops.length; i++) {
+    if (last !== null && tops[i] > last + 2) line++;
+    if (line >= lines) return i;
+    if (last === null || tops[i] > last + 2) last = tops[i];
+  }
+  return tops.length;
+}
+
+// The menu items for one tag. marks: tagMarks(...). The glyph goes in the hint, never first in the label: the menu
+// jumps to an item by its first letter, so "S" finds Strength and "T" finds To work on. The hint shows the sentence the
+// choice puts in the comment box. A marked tag also gets a quiet Remove, last and set apart.
+export function tagMenuItems(t, marks) {
+  const m = marks || [];
+  const items = TAG_KINDS.map((k) => ({ label: TAG_WORD[k], hint: (m.includes(k) ? 'Marked. ' : '') + TAG_GLYPH[k] + ' ' + (t[k] || ''), value: k }));
+  if (m.length) items.push({ label: 'Remove', hint: m.length > 1 ? 'Both marks' : '', value: 'remove', group: 'remove' });
+  return items;
+}
+
+// The order of the "More (N)" sheet: the tags used in this room first, then the rest, each in the event file's order.
+// used: a Set of tag ids marked on any speaker in the room. query: the search text (only above TAG_SEARCH_FROM tags).
+export function tagSheetGroups(tags, used, query) {
+  const q = String(query || '').trim().toLowerCase();
+  const list = (tags || []).filter((t) => !q || String(t.label).toLowerCase().includes(q));
+  const u = used || new Set();
+  const usedHere = list.filter((t) => u.has(t.id));
+  return [{ title: 'Used in this room', tags: usedHere }, { title: usedHere.length ? 'Other tags' : 'All tags', tags: list.filter((t) => !u.has(t.id)) }].filter((g) => g.tags.length);
+}
 
 // One row of starters. Each chip shows the starter with "…" (the judge writes the rest). shown: how many chips show
 // at first (the rest are hidden until the judge taps "More"; a row with none shown is hidden as a whole). Default: all.
@@ -279,7 +351,7 @@ export function syncWalkStarters(root) {
 
 // The comment sheet (comment-view.js). sheet: the #sheet element; def: the room's event file; entryId: the speaker;
 // settings: the device settings (the "Sentence starters" choice, settings.js startersModeOf).
-export function mountCommentKit(sheet, def, entryId, settings) {
+export function mountCommentKit(sheet, def, entryId, settings, tagOpts) {
   if (!sheet) return;
   const box = sheet.querySelector('#notes');
   if (!box) return;
@@ -287,9 +359,148 @@ export function mountCommentKit(sheet, def, entryId, settings) {
   const update = attach(box, def, 'notes:' + (entryId || ''), 'after', sheetStartersHtml(def, mode === 'open' ? !handClosed : handOpen));
   const fold = box.dataset.kit && box.closest('.zone-ballot, #sheet')?.querySelector('details.kit-starters');
   if (update && fold) attachStarters(fold, box, mode);
-  // A Strengths or To work on chip writes a sentence into the box without an input event (comments.js tapChip). This
-  // listener runs after the sheet's own click handler, so the note and the count follow the new text.
-  if (update) sheet.addEventListener('click', (ev) => { if (ev.target.closest('[data-cact="chip"]')) update(true); });
+  // A tag choice writes a sentence into the box without an input event (comments.js tapChip), so the note and the
+  // count follow the new text here.
+  return tagOpts ? mountTagRow(sheet, Object.assign({}, tagOpts, { after: () => { if (update) update(true); } })) : null;
+}
+
+// The Tags row on the page. root: the comment sheet; opts: {
+//   tags      the event file's tags
+//   marks()   the current speaker's entry.tags
+//   used()    a Set of tag ids marked on any speaker in this room (the "More (N)" sheet lists them first)
+//   choose(tagId, kind, on)  mark the tag as kind (on: true; the other mark goes) or take the mark off (on: false;
+//             kind null: every mark). The screen saves and writes the box. Returns true when something changed.
+//   keyKind(ev)  'strength' | 'toWork' | null for a key press (events/js/keys.js tagKeyKind)
+//   escLayer, announce  from the page's createUI()
+//   after()   runs after a change (the kit's note and count follow the new text) }
+// Returns { destroy() }. Each chip gets its own core/menu.js menu; "More (N)" opens core/sheet.js.
+export function mountTagRow(root, opts) {
+  const row = root && root.querySelector('.tag-row');
+  if (!row) return null;
+  const o = opts;
+  const doc = root.ownerDocument;
+  const win = doc.defaultView;
+  const byId = (id) => o.tags.find((t) => t.id === id);
+  const menus = new Map(); // chip element -> its menu
+  let sheet = null;
+
+  const marksOf = (id) => tagMarks(o.marks(), id);
+  // Draw one chip again in place (the same element, so its menu and the focus stay).
+  function paintChip(chip) {
+    const t = byId(chip.dataset.tag);
+    if (!t) return;
+    const tpl = doc.createElement('template');
+    tpl.innerHTML = tagChipHtml(t, marksOf(t.id));
+    const n = tpl.content.firstElementChild;
+    chip.className = n.className;
+    chip.setAttribute('aria-label', n.getAttribute('aria-label'));
+    chip.innerHTML = n.innerHTML;
+  }
+  function paintAll(id) {
+    for (const c of doc.querySelectorAll('.tag-chip[data-tag]')) if (!id || c.dataset.tag === id) paintChip(c);
+    paintMore();
+  }
+  function apply(id, kind, on) {
+    const t = byId(id);
+    if (!t || !o.choose(id, kind, on)) return;
+    paintAll(id);
+    const m = marksOf(id);
+    if (o.announce) o.announce(t.label + ': ' + (m.length ? m.map((k) => TAG_WORD[k].toLowerCase()).join(' and ') + '. The sentence is in your comments.' : 'no mark.'));
+    if (o.after) o.after();
+  }
+  function bind(chip) {
+    if (menus.has(chip)) return;
+    menus.set(chip, createMenu(chip, {
+      items: () => tagMenuItems(byId(chip.dataset.tag) || {}, marksOf(chip.dataset.tag)),
+      label: (byId(chip.dataset.tag) || {}).label || TAG_TITLE,
+      escLayer: o.escLayer,
+      onSelect: (v) => {
+        if (v === 'remove') apply(chip.dataset.tag, null, false);
+        else if (v) apply(chip.dataset.tag, v, true);
+      },
+    }));
+  }
+  // With a fine pointer (a mouse or a trackpad), + and - mark the focused chip without the menu. A second press of
+  // the same key takes the mark off, like a second tap on the old row's chip.
+  function onKey(ev) {
+    const chip = ev.target.closest && ev.target.closest('.tag-chip[data-tag]');
+    if (!chip || ev.defaultPrevented) return;
+    const fine = typeof win.matchMedia === 'function' && win.matchMedia('(pointer: fine)').matches;
+    const kind = fine && o.keyKind ? o.keyKind(ev) : null;
+    if (!kind) return;
+    apply(chip.dataset.tag, kind, !marksOf(chip.dataset.tag).includes(kind));
+  }
+
+  // ---------- two lines at most, then "More (N)" ----------
+  const more = row.querySelector('.tag-more');
+  const rowChips = () => [...row.querySelectorAll('.tag-chip[data-tag]')];
+  function paintMore() {
+    const hidden = rowChips().filter((c) => c.hidden);
+    const marked = hidden.filter((c) => c.classList.contains('on')).length;
+    more.hidden = !hidden.length;
+    more.textContent = 'More (' + hidden.length + ')';
+    more.setAttribute('aria-label', 'More tags, ' + hidden.length + (marked ? ', ' + marked + ' marked' : ''));
+  }
+  function fit() {
+    if (!row.isConnected) return;
+    const chips = rowChips();
+    for (const c of chips) c.hidden = false;
+    more.hidden = true;
+    let n = chipsInLines(chips.map((c) => c.offsetTop));
+    if (n < chips.length) {
+      more.hidden = false;
+      more.textContent = 'More (' + (chips.length - n) + ')';
+      for (let i = n; i < chips.length; i++) chips[i].hidden = true;
+      // "More" takes a place too: hide one more chip while it falls onto a third line.
+      while (n > 0 && chipsInLines(chips.slice(0, n).map((c) => c.offsetTop).concat(more.offsetTop)) <= n) { chips[--n].hidden = true; }
+    }
+    paintMore();
+  }
+
+  // ---------- the "More (N)" sheet ----------
+  function openMore() {
+    let query = '';
+    const unbind = [];
+    const draw = (body) => {
+      for (const c of unbind.splice(0)) { const m = menus.get(c); if (m) m.destroy(); menus.delete(c); }
+      const groups = tagSheetGroups(o.tags, o.used(), query);
+      const list = body.querySelector('.tag-sheet-list');
+      list.innerHTML = groups.length ? groups.map((g, i) => `<div class="chip-group" role="group" aria-labelledby="tag-sheet-g${i}"><p class="chip-title" id="tag-sheet-g${i}">${esc(g.title)}</p>
+          <div class="chips tag-chips">${g.tags.map((t) => tagChipHtml(t, marksOf(t.id))).join('')}</div></div>`).join('') : '<p class="muted">No tag has those words.</p>';
+      for (const c of list.querySelectorAll('.tag-chip')) { bind(c); unbind.push(c); }
+    };
+    sheet = openSheet({
+      title: TAG_TITLE,
+      className: 'tag-sheet',
+      escLayer: o.escLayer,
+      behind: 'header, main',
+      opener: more,
+      render(body) {
+        const search = o.tags.length >= TAG_SEARCH_FROM ? `<label class="field" for="tag-search"><span>Find a tag</span><input id="tag-search" type="search" autocomplete="off"></label>` : '';
+        body.innerHTML = `<p class="field-help">${esc(TAG_HINT)}</p>${search}<div class="tag-sheet-list"></div>`;
+        body.addEventListener('keydown', onKey);
+        const box = body.querySelector('#tag-search');
+        if (box) box.addEventListener('input', () => { query = box.value; draw(body); });
+        draw(body);
+      },
+      onClose() { for (const c of unbind.splice(0)) { const m = menus.get(c); if (m) m.destroy(); menus.delete(c); } sheet = null; },
+    });
+  }
+
+  for (const c of rowChips()) bind(c);
+  row.addEventListener('keydown', onKey);
+  more.addEventListener('click', openMore);
+  fit();
+  const onResize = () => fit();
+  win.addEventListener('resize', onResize);
+  return {
+    destroy() {
+      win.removeEventListener('resize', onResize);
+      if (sheet) sheet.close(false);
+      for (const m of menus.values()) m.destroy();
+      menus.clear();
+    },
+  };
 }
 
 // The reason for rank (rank-screen.js, and the Room screen's own reason box). box: the reason text box; key: the

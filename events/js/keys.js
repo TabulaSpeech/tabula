@@ -6,6 +6,27 @@
 // job on a button).
 import { createKeymap } from '../../core/keys.js';
 
+// ---------- the tag keys (the comment sheet's Tags row: the comment kit's kit-view.js, mountTagRow) ----------
+// With a fine pointer (a mouse or a trackpad), + marks the focused tag chip as a strength and - as one to work on,
+// without the menu; the same key again takes the mark off. local: the Tags row matches them itself, only while a tag
+// chip has focus, so the app's key handler skips them and the keyboard sheet still lists them. The key names are
+// words because core/keys.js reads '+' as a joiner; tagKeyKind below reads the real characters. Both "-" (hyphen) and
+// "−" (U+2212, the minus sign some layouts and the number pad make) count.
+export const TAG_KEY_CHARS = Object.freeze({ strength: Object.freeze(['+']), toWork: Object.freeze(['-', '\u2212']) });
+const TAG_SHORTCUTS = [
+  { id: 'tagStrength', keys: { mac: 'Plus', other: 'Plus' }, single: true, local: true, scope: 'room', action: 'tagStrength', label: 'Mark the focused tag as a strength', group: 'Room' },
+  { id: 'tagToWork', keys: { mac: 'Minus', other: 'Minus' }, single: true, local: true, scope: 'room', action: 'tagToWork', label: 'Mark the focused tag as to work on', group: 'Room' },
+];
+// The kind a key press marks on a tag chip: 'strength', 'toWork' or null. ev: a browser key event or the same plain
+// shape. Never with Cmd, Ctrl or Alt (AltGr is fine), never on key repeat or while composing text.
+export function tagKeyKind(ev) {
+  if (!ev || ev.metaKey || ev.ctrlKey || ev.repeat || ev.isComposing) return null;
+  if (ev.altKey && !(typeof ev.getModifierState === 'function' && ev.getModifierState('AltGraph'))) return null;
+  for (const k of Object.keys(TAG_KEY_CHARS)) if (TAG_KEY_CHARS[k].includes(ev.key)) return k;
+  return null;
+}
+// ---------- end of the tag keys ----------
+
 const digit = (n) => ({ id: 'pick' + n, keys: { mac: String(n), other: String(n) }, single: true, scope: 'room', action: 'pick' + n, label: 'Pick speaker ' + n, group: 'Room' });
 
 export const SHORTCUTS = Object.freeze([
@@ -20,6 +41,7 @@ export const SHORTCUTS = Object.freeze([
   // Step S2 (EXPERIENCE.md §7): the palette, on every screen. typing: it also opens from a text box (it is a modifier
   // combo, so it never types a character). ⌘K on Mac, Ctrl+K elsewhere; core/keys.js accepts either.
   { id: 'palette', keys: { mac: 'Meta+k', other: 'Meta+k' }, typing: true, scope: 'global', action: 'palette', label: 'Search and commands', group: 'Page' },
+  ...TAG_SHORTCUTS,
 ]);
 
 export const keymap = createKeymap(SHORTCUTS);
@@ -47,4 +69,4 @@ export const keyOf = (ev) => ({ code: ev.code, key: ev.key, meta: ev.metaKey, ct
 // The speaker number of a 'pickN' action, or null.
 export const pickNumber = (action) => (/^pick([1-8])$/.test(action || '') ? Number(action.slice(4)) : null);
 
-(globalThis.TabulaEvents = globalThis.TabulaEvents || {}).keys = Object.freeze({ SHORTCUTS, CONGRESS_SHORTCUTS, keymap, sheetKeymap, keyOf, pickNumber });
+(globalThis.TabulaEvents = globalThis.TabulaEvents || {}).keys = Object.freeze({ SHORTCUTS, CONGRESS_SHORTCUTS, keymap, sheetKeymap, keyOf, pickNumber, tagKeyKind });

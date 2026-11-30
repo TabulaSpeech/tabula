@@ -2,23 +2,21 @@
 // createRoomScreen as a view, under the timer card. Every keystroke saves (no Save button), so a reload loses
 // nothing. The rules are in comments.js. The builder at the top is pure (Node tests call it).
 import { escapeHtml as esc } from '../../core/sheets.js';
-import { KINDS, KIND_TITLE, tagKey, checkLabel, tapChip, toggleCheck, applyInput } from './comments.js';
+import { KINDS, tagKey, checkLabel, tapChip, toggleCheck, applyInput } from './comments.js';
 import { entryOf, updateEntry, roomEvent } from './room.js';
 import { icon } from './icons.js';
 import { foldSummaryHtml, foldValueHtml } from './fold.js';
 import { ranksShown } from './profile-layer.js';
-import { mountCommentKit, mountRoomReasonKit } from '../comment-kit/kit-view.js';
+import { mountCommentKit, mountRoomReasonKit, tagRowHtml } from '../comment-kit/kit-view.js';
+import { tagKeyKind } from './keys.js';
 
-// One chip and one rule check as HTML text (the sheet draws them, and a tap redraws just that button). A chip that is
-// on gets a check and a 2 px edge, never the solid fill (§5.1 toggle chip). A rule check is a row with a flag button:
-// flagged, it gets the caution tint, a full edge and the word "Flagged" (top 10 #3; a flag is not an error).
-export const chipHtml = (t, kind, on) => `<button class="chip${on ? ' on' : ''}" type="button" data-cact="chip" data-kind="${kind}" data-tag="${esc(t.id)}" aria-pressed="${on}" title="${esc(t[kind])}">${on ? icon('check') : ''}${esc(t.label)}</button>`;
+// One rule check as HTML text (the sheet draws them, and a tap redraws just that button). A rule check is a row with a
+// flag button: flagged, it gets the caution tint, a full edge and the word "Flagged" (top 10 #3; a flag is not an error).
+// The tag chips are one row (comment-kit/kit-view.js tagRowHtml): each tag once, the polarity in a menu on the chip.
 export const checkHtml = (c, flag) => `<button class="chk${flag ? ' flag' : ''}" type="button" data-cact="check" data-check="${esc(c)}" aria-pressed="${flag}"><span>${esc(checkLabel(c))}</span><span class="chk-state">${flag ? icon('flag', 14) + 'Flagged' : icon('flag', 14) + 'Flag'}</span></button>`;
 // Put a new button in place of the old one and keep the focus on it.
 function swap(old, html) { const t = document.createElement('template'); t.innerHTML = html; const n = t.content.firstElementChild; old.replaceWith(n); n.focus(); }
 
-// The title icon of each chip row (§5.3 "Row title icons"): Strengths and To work on.
-const KIND_ICON = Object.freeze({ strength: 'thumbs-up', toWork: 'arrow-up-right' });
 // How many prompts show before "Show all" (D3-A).
 export const PROMPTS_SHOWN = 3;
 
@@ -42,10 +40,8 @@ export function sheetHtml(room, entry, event, view) {
   if (entry.status === 'noShow') return '';
   const v = view || {};
   const tags = (event && event.tags) || [];
-  // A Custom event (step E12) has no chips: no empty "Strengths" and "To work on" rows.
-  const chips = !tags.length ? '' : KINDS.map((kind) => `<div class="chip-group" role="group" aria-labelledby="chips-${kind}">
-      <p class="chip-title" id="chips-${kind}">${icon(KIND_ICON[kind])}${KIND_TITLE[kind]}</p>
-      <div class="chips">${tags.map((t) => chipHtml(t, kind, (entry.tags || []).includes(tagKey(kind, t.id)))).join('')}</div></div>`).join('');
+  // One Tags row, each tag once (a Custom event, step E12, has no tags and so no row).
+  const chips = tagRowHtml(tags, entry.tags);
   const checks = ((event && event.checks) || []).map((c) => checkHtml(c, (entry.checks || {})[c] === 'flag')).join('');
   const flags = ((event && event.checks) || []).filter((c) => (entry.checks || {})[c] === 'flag').length;
   const prompts = promptsHtml((event && event.prompts) || [], v.promptsAll);
@@ -108,19 +104,6 @@ export function createCommentView() {
     }
     const e = entryOf(r, r.current);
     if (!e) return;
-    if (b.dataset.cact === 'chip') {
-      const ev0 = event(r);
-      const tag = ((ev0 && ev0.tags) || []).find((t) => t.id === b.dataset.tag);
-      if (!tag) return;
-      const box = $('#notes');
-      // The cursor of the notes box, or its end when the box was not used yet.
-      const at = box && box.dataset.cursor !== undefined ? Number(box.dataset.cursor) : (e.notes || '').length;
-      const res = tapChip(e, tag, b.dataset.kind, at);
-      change(e.id, () => res.entry);
-      if (box) { box.value = res.entry.notes; box.dataset.cursor = String(res.cursor); }
-      swap(b, chipHtml(tag, b.dataset.kind, res.on));
-      return;
-    }
     if (b.dataset.cact === 'check') {
       const next = toggleCheck(e, b.dataset.check);
       change(e.id, () => next);
@@ -129,6 +112,27 @@ export function createCommentView() {
       const priv = $('#private-note'); if (priv) priv.value = next.privateNote;
       env().ui.announce(checkLabel(b.dataset.check) + (flag ? ': flagged, in your private note.' : ': OK.'));
     }
+  }
+  // A tag choice from the Tags row (kit-view.js mountTagRow). kind: 'strength' | 'toWork'; on: true marks the tag as
+  // that kind (the other mark goes first), false takes that mark off (kind null: every mark). Each step is one tap of
+  // the old row's chip (comments.js tapChip), so the sentence and entry.tags change exactly as they did.
+  function chooseTag(tagId, kind, on) {
+    const r = room();
+    const e = r && entryOf(r, r.current);
+    const tag = e && (((event(r) || {}).tags) || []).find((t) => t.id === tagId);
+    if (!tag) return false;
+    const box = $('#notes');
+    // The cursor of the notes box, or its end when the box was not used yet.
+    let at = box && box.dataset.cursor !== undefined ? Number(box.dataset.cursor) : (e.notes || '').length;
+    let next = e;
+    const has = (k) => (next.tags || []).includes(tagKey(k, tag.id));
+    const tap = (k) => { const res = tapChip(next, tag, k, at); next = res.entry; at = res.cursor; };
+    for (const k of KINDS) if (has(k) && (on ? k !== kind : kind === null || k === kind)) tap(k);
+    if (on && !has(kind)) tap(kind);
+    if (next === e) return false;
+    change(e.id, () => next);
+    if (box) { box.value = next.notes; box.dataset.cursor = String(at); }
+    return true;
   }
   // The room-level reason for rank (D3-A): the button opens the box and moves the focus into it.
   function onFootClick(ev) {
@@ -143,6 +147,7 @@ export function createCommentView() {
   // Remember where the cursor was in the notes box, for the chips (a chip tap moves the focus to the chip).
   const keepCursor = (ev) => { if (ev.target.id === 'notes') ev.target.dataset.cursor = String(ev.target.selectionStart); };
 
+  let tagRow = null; // the Tags row's menus and sheet (kit-view.js mountTagRow)
   return {
     stageHtml: (r, e) => sheetHtml(r, e, event(r), { promptsAll, narrow: typeof matchMedia === 'function' && matchMedia('(max-width: 820px)').matches }),
     // The room-level part under the roster and the stage (room-screen.js footHtml hook).
@@ -160,8 +165,20 @@ export function createCommentView() {
       box.addEventListener('input', onInput);
       box.addEventListener('click', onClick);
       for (const t of ['keyup', 'mouseup', 'touchend', 'select', 'input', 'blur']) box.addEventListener(t, keepCursor, true);
-      mountCommentKit(box, event(room()), (room() || {}).current, env().settings()); // sentence starters, performance check, length note
+      if (tagRow) tagRow.destroy();
+      const ev0 = event(room());
+      // sentence starters, performance check, length note, and the Tags row
+      tagRow = mountCommentKit(box, ev0, (room() || {}).current, env().settings(), {
+        tags: (ev0 && ev0.tags) || [],
+        marks: () => { const r = room(); const e = r && entryOf(r, r.current); return (e && e.tags) || []; },
+        used: () => new Set(((room() || {}).entries || []).flatMap((e) => (e.tags || []).map((k) => k.slice(k.indexOf(':') + 1)))),
+        choose: chooseTag,
+        keyKind: tagKeyKind,
+        escLayer: env().ui && env().ui.escLayer,
+        announce: (t) => env().ui && env().ui.announce && env().ui.announce(t),
+      });
     },
     show(c) { ctx = c; promptsAll = false; reasonOpen = false; },
+    hide() { if (tagRow) { tagRow.destroy(); tagRow = null; } },
   };
 }

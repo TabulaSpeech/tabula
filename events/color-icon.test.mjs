@@ -175,8 +175,12 @@ test('icons: the sprite module is a static import the service worker caches', ()
 // Why: the review's root finding — one dark fill did seven jobs, so the eye could not find the next step. Only the
 // primary action and the D4-B number cells may be solid; any other rule that paints the solid fill brings it back.
 test('fill budget: only the primary, the number cells, the signal card and data bars paint the solid fill', () => {
-  const ALLOWED = [/^(a|button)\.b\.primary(:hover|:active)?$/, /^\.pick\.on$/, /^\.rate-word\.on$/, /^\.cg-cell\.on$/, /^\.signal-chip$/, /^\.track-fill$/];
-  for (const file of ['./app.css', './congress/congress.css']) {
+  // CHANGED 2026-11-30 because a marked tag chip in the one Tags row is solid, like a selected cell (saved pick), so
+  // kit.css is scanned too and .tag-chip.on is allowed. Old lines:
+  //   const ALLOWED = [/^(a|button)\.b\.primary(:hover|:active)?$/, /^\.pick\.on$/, /^\.rate-word\.on$/, /^\.cg-cell\.on$/, /^\.signal-chip$/, /^\.track-fill$/];
+  //   for (const file of ['./app.css', './congress/congress.css']) {
+  const ALLOWED = [/^(a|button)\.b\.primary(:hover|:active)?$/, /^\.pick\.on$/, /^\.rate-word\.on$/, /^\.cg-cell\.on$/, /^\.signal-chip$/, /^\.track-fill$/, /^\.tag-chip\.on$/];
+  for (const file of ['./app.css', './congress/congress.css', './comment-kit/kit.css']) {
     const css = read(file).replace(/\/\*[\s\S]*?\*\//g, '');
     for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
       if (!/background:\s*var\(--(text|accent|accent-hover|accent-press)\)/.test(m[2])) continue;
@@ -448,7 +452,9 @@ test('sheet zones: On the ballot holds chips, prompts and comments; Just for you
   const ballot = html.slice(html.indexOf('zone-ballot'), html.indexOf('zone-private'));
   const priv = html.slice(html.indexOf('zone-private'));
   assert.match(ballot, /<h3 class="zone-h" id="zone-ballot"><svg[^>]*><use href="#i-message-square"\/><\/svg>On the ballot<\/h3>/);
-  assert.match(ballot, /data-cact="chip"/);
+  // CHANGED 2026-11-30 because the two tag rows became one Tags row (each tag once; the polarity is in a menu on the chip). Old line:
+  //   assert.match(ballot, /data-cact="chip"/);
+  assert.match(ballot, /data-cact="tag"/);
   assert.match(ballot, /<textarea id="notes"/);
   assert.doesNotMatch(ballot, /private-note|data-cact="check"/);
   assert.match(priv, /<h3 class="zone-h" id="zone-private"><svg[^>]*><use href="#i-lock"\/><\/svg>Just for you <span class="muted">never on the ballot<\/span><\/h3>/);
