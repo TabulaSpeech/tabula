@@ -160,7 +160,7 @@ export function createCommentView() {
       box.addEventListener('input', onInput);
       box.addEventListener('click', onClick);
       for (const t of ['keyup', 'mouseup', 'touchend', 'select', 'input', 'blur']) box.addEventListener(t, keepCursor, true);
-      mountCommentKit(box, event(room()), (room() || {}).current); // sentence starters, performance check, length note
+      mountCommentKit(box, event(room()), (room() || {}).current, env().settings()); // sentence starters, performance check, length note
     },
     show(c) { ctx = c; promptsAll = false; reasonOpen = false; },
   };

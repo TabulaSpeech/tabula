@@ -12,7 +12,7 @@ import { statusPillHtml } from './status-pill.js';
 import { foldSummaryHtml } from './fold.js';
 import { downloadFile } from '../../core/store.js';
 import { isMacPlatform } from '../../core/keys.js';
-import { THEMES, RANKS_DUE_MAX, DRAW_GAPS, withSetting, validRanksDue, ranksDueMinOf, makeBackup, backupName, readBackup, restoreItems, keptText, CLEAR_WHAT, releaseId, feedbackMailto, KNOWN_ISSUES_URL } from './settings.js';
+import { THEMES, RANKS_DUE_MAX, DRAW_GAPS, STARTERS_KEY, STARTERS_CHOICES, startersModeOf, withSetting, validRanksDue, ranksDueMinOf, makeBackup, backupName, readBackup, restoreItems, keptText, CLEAR_WHAT, releaseId, feedbackMailto, KNOWN_ISSUES_URL } from './settings.js';
 import { PREFIX, BACKUP_AT_KEY, storageKept } from './store.js';
 import { isStandalone } from '../../core/install-hint.js';
 import { KEYS_KEY } from './ai-key.js';
@@ -163,6 +163,7 @@ export function settingsHtml(v) {
     <p class="field-help">How long the room shows "Waiting for next speaker" between Extemp speakers.</p>
   </section>
   ${timerCueSettingsHtml(s, Boolean(v.vibrate))}
+  <section class="set-part" aria-labelledby="set-starters-h"><h2 id="set-starters-h">Comment box</h2><label class="field set-starters"><span>Sentence starters</span><select id="set-starters">${STARTERS_CHOICES.map((c) => `<option value="${c.id}"${c.id === startersModeOf(s) ? ' selected' : ''}>${esc(c.label)}</option>`).join('')}</select></label></section>
   ${aiPartHtml(v.ai, s)}
   <section class="set-part set-keys" aria-labelledby="set-keys-h"><details class="fold">${foldSummaryHtml('<h2 id="set-keys-h">Keyboard</h2>')}${v.keys}</details></section>
   <section class="set-part" aria-labelledby="set-off-h"><h2 id="set-off-h">Ready for offline</h2>
@@ -512,6 +513,7 @@ export function createSettingsScreen(env) {
       if (validRanksDue(n)) { env.saveSettings(withSetting(env.settings(), 'ranksDueMin', n)); env.ui.toast('Ranks are due ' + n + ' min after the last speaker.', { key: 'due' }); }
       else { t.value = String(ranksDueMinOf(env.settings())); env.ui.toast('Type a whole number of minutes from 1 to ' + RANKS_DUE_MAX + '.', { kind: 'error', key: 'due' }); }
     }
+    if (t.id === 'set-starters') env.saveSettings(withSetting(env.settings(), STARTERS_KEY, t.value));
     if (t.name === 'set-gap') env.saveSettings(withSetting(env.settings(), 'drawGapMin', Number(t.value)));
     if (t.name === 'set-theme') {
       env.saveSettings(withSetting(env.settings(), 'theme', t.value));

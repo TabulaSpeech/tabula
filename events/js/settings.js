@@ -56,6 +56,15 @@ export const withRecentEvent = (settings, eventId) => {
 export const TIMER_VIBRATE_KEY = 'timerVibrate';
 export const TIMER_BIG_KEY = 'timerBig';
 
+// The sentence starters under the comment box (the comment kit, kit-view.js): 'open' (always open) or 'focus' (open
+// when the judge taps the comment box, the default). An unknown value reads as the default.
+export const STARTERS_KEY = 'commentStarters';
+export const STARTERS_CHOICES = Object.freeze([
+  { id: 'open', label: 'Always open' },
+  { id: 'focus', label: 'Open when I tap the comment box' },
+]);
+export const startersModeOf = (settings) => (migrateSettings(settings)[STARTERS_KEY] === 'open' ? 'open' : 'focus');
+
 // The settings with one change. A value that is not on the list is refused (the settings come back unchanged), so a
 // bad value from the page can never be saved.
 export function withSetting(settings, key, value) {
@@ -71,7 +80,8 @@ export function withSetting(settings, key, value) {
   if (key === 'recentEvents' && !(Array.isArray(value) && value.length <= RECENT_MAX && value.every((x) => typeof x === 'string' && /^[a-z0-9-]{1,20}$/.test(x)))) return s;
   if (key === 'drawGapMin' && !DRAW_GAPS.includes(value)) return s;
   if ((key === TIMER_VIBRATE_KEY || key === TIMER_BIG_KEY) && typeof value !== 'boolean') return s;
-  if (!['mode', 'theme', 'showModeMenu', 'ranksDueMin', 'recentEvents', 'drawGapMin', TIMER_VIBRATE_KEY, TIMER_BIG_KEY].includes(key)) return s;
+  if (key === STARTERS_KEY && !STARTERS_CHOICES.some((c) => c.id === value)) return s;
+  if (!['mode', 'theme', 'showModeMenu', 'ranksDueMin', 'recentEvents', 'drawGapMin', TIMER_VIBRATE_KEY, TIMER_BIG_KEY, STARTERS_KEY].includes(key)) return s;
   return Object.assign({}, s, { [key]: Array.isArray(value) ? value.slice() : value });
 }
 
@@ -261,5 +271,5 @@ export function feedbackMailto(v) {
   return 'mailto:' + FEEDBACK_TO + '?subject=' + encodeURIComponent(FEEDBACK_SUBJECT) + '&body=' + encodeURIComponent(body);
 }
 
-(globalThis.TabulaEvents = globalThis.TabulaEvents || {}).settings = Object.freeze({ keptText, lastChangeAt, congressDay, eventsDayOver, backupReminderDue, CLEAR_WHAT, BACKUP_APP, MODES, THEMES, RANKS_DUE_MAX, RECENT_MAX, DRAW_GAPS, drawGapOf, validRanksDue, ranksDueMinOf, withRecentEvent, withSetting,
+(globalThis.TabulaEvents = globalThis.TabulaEvents || {}).settings = Object.freeze({ keptText, lastChangeAt, congressDay, eventsDayOver, backupReminderDue, CLEAR_WHAT, BACKUP_APP, MODES, THEMES, RANKS_DUE_MAX, RECENT_MAX, DRAW_GAPS, drawGapOf, STARTERS_KEY, STARTERS_CHOICES, startersModeOf, validRanksDue, ranksDueMinOf, withRecentEvent, withSetting,
   makeBackup, backupName, readBackup, restoreItems, releaseId, browserFamily, feedbackMailto, FEEDBACK_TO, FEEDBACK_SUBJECT, KNOWN_ISSUES_URL });
