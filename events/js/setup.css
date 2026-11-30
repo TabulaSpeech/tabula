@@ -1,0 +1,30 @@
+/* Room setup: the "Round details" fold, the event chip and the Start bar (DESIGN.md §4.8). Grey chrome only: the
+   green brand mark stays in the header. */
+/* One column that never grows past the page: a long summary value ends in an ellipsis instead of widening the form. */
+#setup-form { grid-template-columns: minmax(0, 1fr); }
+.setup-fields > .setup-custom { grid-column: 1 / -1; margin: 0; }
+.setup-event-field { display: grid; gap: var(--s1); align-content: start; }
+.setup-event-chip { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); min-height: 44px; }
+.setup-event-chip[hidden] { display: none; }
+.setup-chip { display: inline-flex; align-items: center; min-height: var(--h-md); max-width: 100%; padding: 0 var(--s3); border: 1px solid var(--border-ctl); border-radius: var(--r-pill); background: var(--panel); color: var(--text); font-size: var(--fs-2); font-weight: var(--fw-2); overflow-wrap: anywhere; }
+.setup-event-field select[hidden] { display: none; }
+/* The closed summary says what is set; bold (never a tint) when it holds a value that is not the default. A long
+   value ends in an ellipsis so the row stays compact. */
+.setup-more > .fold-row .fold-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.setup-more > .fold-row .fold-value.is-set { font-weight: var(--fw-3); color: var(--text); }
+/* Start: inline on a laptop, with the start key on one grey line beside it (a fine pointer only). */
+#setup-form .setup-btns { flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s3); }
+#setup-form .setup-btns .form-err { flex: 1 1 12rem; margin: 0; }
+.setup-key { font-size: var(--fs-1); }
+.setup-key[hidden] { display: none; }
+/* Phone: a sticky bar at the bottom of the view keeps Start in reach (the same bar as .ballot-foot). */
+@media (max-width: 820px) {
+  #setup-form .setup-btns { position: sticky; bottom: 0; z-index: var(--z-sticky); margin: 0 calc(-1 * var(--s1)); padding: var(--s2) var(--s3); padding-bottom: max(var(--s2), env(safe-area-inset-bottom)); background: var(--panel); border: 1px solid var(--border-ctl); border-radius: var(--r-lg); box-shadow: var(--shadow-2); }
+  #setup-form .setup-btns .b.primary { flex: 1 0 auto; min-height: 48px; font-size: var(--fs-3); }
+  /* An empty status line takes no room but stays rendered, so a screen reader still hears a message written into it. */
+  #setup-form .setup-btns .form-err:empty { flex: 0 0 0; width: 0; min-height: 0; height: 0; overflow: hidden; }
+  /* A field tabbed to, or the caret in the paste box, never hides under the bar. */
+  html:has(#setup-form) { scroll-padding-bottom: 96px; }
+  /* A phone has room to wrap the summary, so it is never cut off there. */
+  .setup-more > .fold-row .fold-value { white-space: normal; text-align: start; }
+}
