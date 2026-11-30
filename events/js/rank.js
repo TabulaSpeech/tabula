@@ -52,11 +52,16 @@ export function overtimeEffect(profile) {
 // The message when the judge tries to put an over-grace entry at rank 1 under noFirst (DESIGN.md §4.5).
 export const noFirstMessage = (label) => label + " went over grace, so it can't be ranked 1st. Clear the over-grace flag on the timer if the time was wrong.";
 
-// The rule as a place on the Rank board (design review 2026-11-24 §2.8, top 10 #6): the line under rank 1 while a
-// speaker is over grace under noFirst; '' when it does not apply. ctx: board.js boardCtx.
-export function graceLineText(ctx) {
-  const over = ctx && ctx.overGrace ? idsOf(ctx).some((id) => isOver(ctx, id)) : false;
-  return over && overtimeEffect(ctx.profile) === 'noFirst' ? 'Rank 1 needs a speaker inside grace.' : '';
+// The rule as a place on the Rank board (design review 2026-11-24 §2.8, top 10 #6): the line under rank 1 under
+// noFirst; '' when it does not apply. ctx: board.js boardCtx. ranks: the board now ({ id: '1' | ... }).
+// CHANGED 2026-11-30 by owner decision: the line shows only while the speaker ranked 1st is over grace. Before, it
+// showed when any speaker was over grace, and lay judges read it as a fault of the speaker ranked 1st. The board
+// draws it again after each move, so it comes and goes as a speaker moves into or out of rank 1. The rule itself
+// (moveTo, tapRank, checkBoard) does not change.
+export function graceLineText(ctx, ranks) {
+  if (overtimeEffect(ctx && ctx.profile) !== 'noFirst') return '';
+  const first = orderOf(ranks, ctx)[0]; // the row the screen draws first, where the line sits
+  return first && toNum((ranks || {})[first]) === 1 && isOver(ctx, first) ? 'Rank 1 needs a speaker inside grace.' : '';
 }
 
 // What the row shows for one entry: { pill: 'Over grace' or '', note: text or '' }.

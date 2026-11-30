@@ -55,7 +55,7 @@ export function boardHtml(room, view) {
   const panel = overtimeNote(room);
   const cut = layer.ranks === 'topN' ? layer.topN : null;
   const cutLine = cutLineText(room.profile, n);
-  const graceLine = graceLineText(ctx);
+  const graceLine = graceLineText(ctx, ranks);
   const rows = order.map((id, i) => {
     const e = entryOf(room, id);
     const ot = overtimeRow(id, ctx);
