@@ -42,6 +42,7 @@ import { createReviewScreen } from './review-screen.js';
 import { createPracticeFeedbackScreen, createPracticeFeedbackLink } from './practice-feedback.js';
 import { createHistoryScreen } from './history-screen.js';
 import { createSettingsScreen } from './settings-screen.js';
+import { createSeasonScreen } from '../season/season-screen.js';
 import { createPalette } from './palette-screen.js';
 import { mountSprite } from './icons.js';
 import { loadWorkspace, roundFamily } from './workspaces.js';
@@ -217,6 +218,7 @@ function boot(data) {
     pick: createPickerScreen(env), type: createTypeScreen(env), chamber: createChamberScreen(env) };
   resumeSettingsRecovery = (result) => screens.settings.finishRecovery(result);
   screens['practice-feedback'] = createPracticeFeedbackScreen(env);
+  screens.season = createSeasonScreen(env); // My season (#/season), reached from History
   screens.start = { scope: 'setup', show: (cardId) => screens.setup.show(null, { cardId }) }; // #/start/<cardId>: setup filled from the card
   // The room workspace's stages are the shipped screens, made once here (only app.js makes screens).
   // Step S4: the F2 cross-ex part under the timer, and the Rate screen for a profile with ranks off (room-workspace.js).
