@@ -153,6 +153,8 @@ test('sample account exit keeps the exact practice screen and edits open', { tim
   await page.goto(HOST + '/?demo=events');
   await page.locator('[data-chapters]').selectOption('2');
   await page.locator('[data-demo="try"]').click();
+  // The guide routes to the practice room after the click; type only once that screen has rendered.
+  await page.waitForFunction(() => document.querySelector('#screen').dataset.routing === 'false');
   await page.locator('#notes').fill('My sample practice comment.');
   const screen = page.url();
   await page.locator('#account-menu > summary').click();

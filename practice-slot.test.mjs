@@ -117,6 +117,14 @@ test('name hidden unless toggled; the ballot body holds only the contract fields
   assert.equal(t.T.slotBallot().body.showName, true);
 });
 
+// Why: without this line a judge could send a reason for decision not knowing both teams will read it.
+test('the send sheet says both sides see the reason for decision, before sending', async () => {
+  const { T, calls, card } = load({ on: true, replies: [{ status: 200, body: ROUND }] });
+  T.openSlotSheet(); T.slot.code = 'KQXWMRTZ'; await T.slotOpenRound();
+  assert.match(card(), /<p class="muted">Both sides see your reason for decision\.<\/p>[\s\S]*>Send to both teams</);
+  assert.equal(calls.length, 1, 'only the open call; nothing sent yet');
+});
+
 // Why: the server refuses more than 4 themes; the sheet must stop at 4 so the judge never loses a ballot to bad_themes.
 test('0 to 4 theme chips per student', async () => {
   const { T, card } = load({ on: true, replies: [{ status: 200, body: ROUND }] });
