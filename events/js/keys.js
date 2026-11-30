@@ -36,9 +36,28 @@ export const CONGRESS_SHORTCUTS = Object.freeze([
   congressKey('cgEnd', 'e', 'End speech', 'end'),
 ]);
 
-// The keyboard sheet: every key a judge can press, the app's list and then the Congress Log keys. For the sheet
-// only (shortcutRows); key presses go through keymap above, or the Log's own registry.
-export const sheetKeymap = createKeymap(SHORTCUTS.concat(CONGRESS_SHORTCUTS));
+// ---------- the rating sheet keys (Rate screen) ----------
+// The rating sheet (rate-screen.js) matches these in its own key handler while it is open; the app keymap waits then
+// (app.js). They are not in SHORTCUTS, so they never run on a screen. A digit sets the rating and never moves on, so
+// a mistyped rating can be fixed at once; Enter goes to the next speaker. 0 is 10 on a 1 to 10 scale (score-view.js
+// digitValue). [ and ] are the sheet's own Previous and Next (core/sheet.js); they are listed here for the keyboard
+// sheet. Not numEnter: that is the Room key "Pick the speaker number you typed".
+export const RATE_SCOPE = 'rate';
+const rateKey = (id, k, label) => ({ id, keys: { mac: k, other: k }, single: true, scope: RATE_SCOPE, action: id, label, group: 'Rate' });
+export const RATE_SHORTCUTS = Object.freeze([
+  ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => rateKey('rate' + n, String(n), 'Rate ' + n)),
+  rateKey('rate0', '0', 'Rate 10 (scales 1 to 10)'),
+  rateKey('rateEnter', 'Enter', 'Next speaker'),
+  rateKey('ratePrev', '[', 'Previous speaker'),
+  rateKey('rateNext', ']', 'Next speaker'),
+]);
+export const rateKeymap = createKeymap(RATE_SHORTCUTS);
+// The digit of a rate1..rate9 or rate0 action, or null.
+export const rateDigit = (action) => (/^rate[0-9]$/.test(action || '') ? Number(action.slice(4)) : null);
+
+// The keyboard sheet: every key a judge can press, the app's list and then the Congress Log and rating sheet keys. For
+// the sheet only (shortcutRows); key presses go through keymap above, the Log's own registry, or rateKeymap.
+export const sheetKeymap = createKeymap(SHORTCUTS.concat(CONGRESS_SHORTCUTS, RATE_SHORTCUTS));
 
 // A browser key event in the plain shape core/keys.js matches ({ code, key, meta, ctrl, alt, shift, ... }).
 export const keyOf = (ev) => ({ code: ev.code, key: ev.key, meta: ev.metaKey, ctrl: ev.ctrlKey, alt: ev.altKey, shift: ev.shiftKey,
@@ -47,4 +66,4 @@ export const keyOf = (ev) => ({ code: ev.code, key: ev.key, meta: ev.metaKey, ct
 // The speaker number of a 'pickN' action, or null.
 export const pickNumber = (action) => (/^pick([1-8])$/.test(action || '') ? Number(action.slice(4)) : null);
 
-(globalThis.TabulaEvents = globalThis.TabulaEvents || {}).keys = Object.freeze({ SHORTCUTS, CONGRESS_SHORTCUTS, keymap, sheetKeymap, keyOf, pickNumber });
+(globalThis.TabulaEvents = globalThis.TabulaEvents || {}).keys = Object.freeze({ SHORTCUTS, CONGRESS_SHORTCUTS, RATE_SHORTCUTS, keymap, rateKeymap, sheetKeymap, keyOf, pickNumber, rateDigit });

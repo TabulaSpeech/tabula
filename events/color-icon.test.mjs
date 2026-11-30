@@ -175,7 +175,9 @@ test('icons: the sprite module is a static import the service worker caches', ()
 // Why: the review's root finding — one dark fill did seven jobs, so the eye could not find the next step. Only the
 // primary action and the D4-B number cells may be solid; any other rule that paints the solid fill brings it back.
 test('fill budget: only the primary, the number cells, the signal card and data bars paint the solid fill', () => {
-  const ALLOWED = [/^(a|button)\.b\.primary(:hover|:active)?$/, /^\.pick\.on$/, /^\.rate-word\.on$/, /^\.cg-cell\.on$/, /^\.signal-chip$/, /^\.track-fill$/];
+  // Design study 2026-11-30 (rate one speaker at a time): the rating sheet's chosen cell (.rate-cell.on) and a Rate
+  // row's value cell when rated (.rv.on, "solid ink with the value") are number cells too.
+  const ALLOWED = [/^(a|button)\.b\.primary(:hover|:active)?$/, /^\.pick\.on$/, /^\.rate-word\.on$/, /^\.rate-cell\.on$/, /^\.rv\.on$/, /^\.cg-cell\.on$/, /^\.signal-chip$/, /^\.track-fill$/];
   for (const file of ['./app.css', './congress/congress.css']) {
     const css = read(file).replace(/\/\*[\s\S]*?\*\//g, '');
     for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {

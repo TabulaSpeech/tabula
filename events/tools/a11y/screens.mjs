@@ -22,6 +22,8 @@ export const SCREENS = Object.freeze([
   { id: 'rate-points', label: 'Rate: points (rate only)', group: 'ballot' },
   { id: 'rate-words', label: 'Rate: word scale', group: 'ballot' },
   { id: 'rate-rubric', label: 'Rate: rubric scores', group: 'ballot' },
+  { id: 'rate-sheet', label: 'Rate: rating sheet open (1 to 10)', group: 'ballot' },
+  { id: 'rank-detail', label: 'Rank: row detail sheet', group: 'ballot' },
   { id: 'review-ranks', label: 'Review and copy: stage 1, ranks', group: 'ballot' },
   { id: 'review-comments', label: 'Review and copy: stage 2, comments', group: 'ballot' },
   { id: 'print', label: 'Print sheet', group: 'ballot' },

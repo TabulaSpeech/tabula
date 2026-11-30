@@ -4,6 +4,7 @@
 // (Alt+Up and Alt+Down on a focused row). A refused move changes nothing and says why.
 // The builders at the top are pure (Node tests call them); createRankScreen does the DOM.
 import { escapeHtml as esc } from '../../core/sheets.js';
+import { openSheet } from '../../core/sheet.js';
 import { statusPillHtml } from './status-pill.js';
 import { icon, iconButton } from './icons.js';
 import { problemsListHtml, readyHtml, rateRowPill, ballotFootHtml } from './ballot-status.js';
@@ -102,6 +103,7 @@ export function createRankScreen(env) {
   let tapMode = false;
   const folds = createRubricFolds(env.el); // the open rubric block (§5.4)
   let detachDrag = null;
+  let detail = null; // the open row detail sheet (core/sheet.js), or null
   const $ = (s) => env.el.querySelector(s);
   const room = () => findRoom(env.rooms(), roomId);
   const event = (r) => roomEvent(env.data.events, r);
@@ -173,12 +175,50 @@ export function createRankScreen(env) {
     }
   }
 
-  // The whole comment of one row in a sheet (the row shows its first sentence). The room is where the judge edits it.
+  // The row detail (rate one speaker at a time, 2026-11-30): the whole comment of one row in the shared detail sheet (core/sheet.js;
+  // the row shows its first sentence), with Edit comment (the room is where the judge edits it), Move up, Move down,
+  // and the sheet's own Previous, Next and Close, in board order.
+  const rowFocus = (id) => $(`[data-ract="note"][data-id="${CSS.escape(id)}"]`) || $(`[data-row="${CSS.escape(id)}"]`);
   function showComment(id) {
-    const e = entryOf(room(), id);
+    const r = room();
+    const order = orderOf(ranksOf(r), boardCtx(r));
+    if (!entryOf(r, id) || !order.includes(id)) return;
+    detail = openSheet({
+      items: order, index: order.indexOf(id), className: 'row-sheet',
+      title: (eid) => { const e = entryOf(room(), eid); return e ? e.code + (e.name ? ' · ' + e.name : '') + ' · ' + (e.rank ? 'Rank ' + e.rank : 'No rank') : ''; },
+      render: (el, eid) => renderDetail(el, eid),
+      opener: () => (detail ? rowFocus(detail.item()) : null) || rowFocus(id),
+      anchor: () => (detail ? rowFocus(detail.item()) : null),
+      escLayer: env.ui.escLayer, behind: 'header, main',
+      onClose: () => { const back = detail && rowFocus(detail.item()); if (back) back.scrollIntoView({ block: 'nearest' }); detail = null; },
+    });
+  }
+  function renderDetail(el, eid) {
+    const r = room();
+    const e = entryOf(r, eid);
     if (!e) return;
+    const order = orderOf(ranksOf(r), boardCtx(r));
+    const at = order.indexOf(eid);
+    const piece = pieceLine(e);
+    if (piece) { const p = document.createElement('p'); p.className = 'board-piece'; p.textContent = piece; el.append(p); }
     const text = ballotComment(e).trim();
-    env.ui.ask({ title: 'Comment for ' + e.code + (e.name ? ' · ' + e.name : ''), body: text ? text.split(/\n+/) : ['No comment yet.'], buttons: [{ label: 'Close', value: true, kind: 'primary' }], cancelValue: true });
+    for (const line of text ? text.split(/\n+/) : ['No comment yet.']) { const p = document.createElement('p'); p.textContent = line; if (!text) p.className = 'muted'; el.append(p); }
+    const acts = document.createElement('div');
+    acts.className = 'row-sheet-acts';
+    acts.innerHTML = `<a class="b" href="#/room/${encodeURIComponent(roomId)}">${icon('pencil')}Edit comment</a>`
+      + (tapMode ? '' : `<button class="b" type="button" data-dmove="up"${at <= 0 ? ' disabled' : ''}>${icon('chevron-up')}Move up</button>`
+      + `<button class="b" type="button" data-dmove="down"${at >= order.length - 1 ? ' disabled' : ''}>${icon('chevron-down')}Move down</button>`);
+    acts.addEventListener('click', (ev) => {
+      const b = ev.target.closest('[data-dmove]');
+      if (!b || !detail) return;
+      const kind = b.dataset.dmove;
+      move(eid, kind);
+      const nr = room();
+      detail.setItems(orderOf(ranksOf(nr), boardCtx(nr)));
+      const again = detail.el.querySelector(`[data-dmove="${kind}"]:not(:disabled)`) || detail.el.querySelector('[data-dmove]:not(:disabled)');
+      if (again) again.focus({ preventScroll: true });
+    });
+    el.append(acts);
   }
 
   // Typing a rating: saved on every change; the error shows when the box is left (not while the judge types).
@@ -269,6 +309,7 @@ export function createRankScreen(env) {
     hide() {
       for (const [t, f] of [['click', onClick], ['input', onInput], ['change', onChange], ['keydown', onKey]]) env.el.removeEventListener(t, f);
       folds.stop();
+      if (detail) detail.close(false);
       if (detachDrag) detachDrag();
       roomId = null;
     },
