@@ -81,9 +81,6 @@ main:has(.room-grid) { max-width: 1120px; }
 .speaker-details { margin: var(--s3) 0 0; }
 .speaker-details-body { display: grid; gap: var(--s3); padding-top: var(--s2); }
 .speaker-details-body > .piece, .speaker-details-body > .zone { margin: 0; }
-/* The comment card is class "sheet" (comment-view.js), and the shared detail sheet (core/sheet.css, linked for the
-   room's "What to listen for" and timing items) styles .sheet as a floating panel. Keep the comment card in the page. */
-#sheet.sheet { position: static; box-sizing: content-box; width: auto; max-height: none; background: none; color: inherit; border: 0; border-radius: 0; box-shadow: none; font-size: inherit; line-height: inherit; animation: none; }
 .strip { display: none; }
 .roster-title { font-size: var(--fs-3); display: flex; justify-content: space-between; gap: var(--s2); align-items: baseline; }
 .roster-title .muted { font-size: var(--fs-2); font-family: var(--font-sans); font-weight: var(--fw-2); }
@@ -154,14 +151,15 @@ main:has(.room-grid) { max-width: 1120px; }
 .timer-none { margin: var(--s3) 0; }
 @media (max-width: 820px) { .timer-btns .timer-go { flex: 1 0 100%; } }
 
-/* ---------- Comment sheet (step E6; DESIGN.md §4.3) ---------- */
-.sheet { display: grid; gap: var(--s3); margin-top: var(--s4); }
+/* ---------- Comment sheet (step E6; DESIGN.md §4.3) ----------
+   Class "cmt-sheet", not "sheet": core/sheet.css owns that class (the shared detail sheet, a floating panel). */
+.cmt-sheet { display: grid; gap: var(--s3); margin-top: var(--s4); }
 .chip-title { margin: 0 0 var(--s1); font-size: var(--fs-2); font-weight: var(--fw-3); color: var(--text-2); }
 .chips, .chks { display: flex; flex-wrap: wrap; gap: var(--s2); }
 .chip { min-height: var(--h-md); padding: 0 var(--s3); border-radius: var(--r-pill); border: 1px solid var(--border-ctl); background: var(--panel); color: var(--text); font: inherit; font-size: var(--fs-2); cursor: pointer; }
 .chk { display: inline-flex; align-items: center; gap: var(--s2); min-height: var(--h-md); padding: 0 var(--s1) 0 var(--s3); border-radius: var(--r-md); border: 1px solid var(--border-ctl); background: var(--panel); color: var(--text); font: inherit; font-size: var(--fs-2); cursor: pointer; text-align: left; }
-.sheet-notes { margin-top: var(--s1); }
-.sheet textarea { font-size: var(--fs-3); }
+.cmt-sheet-notes { margin-top: var(--s1); }
+.cmt-sheet textarea { font-size: var(--fs-3); }
 .prompts, .reason { font-size: var(--fs-2); color: var(--text-2); }
 .prompts ul { margin: var(--s1) 0 0; }
 .reason textarea { margin-top: var(--s2); }
@@ -538,7 +536,7 @@ a.b.pk-guide { align-self: center; margin-right: var(--s2); }
    The phone room fits the screen (bug 1), the signal track under the digits (D2-A), the mini track on roster and rank
    rows (D3-A), the sticky compact timer bar on a narrow screen (OD1 A), the question or topic quote line, the folded
    piece line, the elim pills. Data bars only: a full bordered track, 1 px neutral ticks, an outlined dot (NO-STRIPES). */
-.stage > *, .sheet > *, .chip-group, .chk-group { min-width: 0; }
+.stage > *, .cmt-sheet > *, .chip-group, .chk-group { min-width: 0; }
 .stage textarea, .stage input, .stage select { max-width: 100%; }
 .chk { max-width: 100%; }
 .chk > span:first-child { white-space: normal; }

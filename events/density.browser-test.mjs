@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join, extname } from 'node:path';
 import { build } from '../build-events.mjs';
 import { loadEventData } from './js/data.js';
-import { densitySeed } from './density-seed.mjs';
+import { densitySeed, BUDGETS, budgetFor } from './density-seed.mjs';
 
 // The table prints in the test output. The JSON goes to the test's temp folder, which is removed at the end; set
 // EVENTS_DENSITY_OUT=<file> to keep a copy, and EVENTS_DENSITY_EVIDENCE=<folder> for full-page screenshots with each
@@ -22,15 +22,8 @@ const WIDTHS = [390, 1280];
 const HEIGHT = 844;
 const NARROW = 320;
 
-// Control budgets per screen on first paint. A budget compares to the `screen` column: every control on the page
-// (swipe-away controls included) minus the shared app header, which is the same on every screen and judged on its own.
-// REPORT-ONLY until the cleanup lands: the test prints them beside the measured counts and never fails on them.
-// The owner turns them into a gate later.
-//   Room (prepared event, mid-round) 15 or fewer; Rate 12; Review 12; Settings 8, and 8 on each Settings page; Setup 8;
-//   My day 10, plus 2 for each round after the first on the day (the seed has 4 rounds, one not started: 10 + 2 x 3
-//   = 16). History and the picker have no budget yet.
-export const BUDGETS = Object.freeze({ room: 15, rate: 12, review: 12, settings: 8, 'settings-timer': 8, 'settings-rounds': 8, 'settings-ai': 8, 'settings-about': 8, setup: 8, myday: Object.freeze({ base: 10, perExtraRound: 2 }) });
-const budgetFor = (name, rounds) => (name === 'myday' ? BUDGETS.myday.base + BUDGETS.myday.perExtraRound * Math.max(0, rounds - 1) : BUDGETS[name] ?? null);
+// Control budgets per screen: density-seed.mjs (BUDGETS, budgetFor). REPORT-ONLY: printed beside the counts, never a
+// failure.
 
 // What counts as a control a person can use. A <label> is not counted (its input is).
 const CONTROLS = ['button', 'a[href]', 'input:not([type="hidden"])', 'select', 'textarea', 'summary', '[contenteditable=""]', '[contenteditable="true"]',
@@ -202,7 +195,7 @@ test('Speech Events screen density: controls on first paint, page height, no sid
       assert.equal(list.length, controls, `${screen.name} @${width}: the name check saw every counted control`);
       for (const c of list) if (c.html !== undefined) unnamed.push(`${screen.name} @${width}: "${c.name}" ${c.html}`);
       const height = await page.evaluate(() => document.documentElement.scrollHeight);
-      const budget = budgetFor(screen.name, seed.rounds);
+      const budget = budgetFor(screen, seed.rounds);
       const own = controls - header;
       rows.push({ screen: screen.name, width, controls, header, own, swipe, inView: fold, height, budget, overBudget: budget != null && own > budget, list });
       if (evidence) {
