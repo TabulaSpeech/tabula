@@ -43,15 +43,17 @@ test('old rounds with tags in either row (or both) show on the one row', () => {
   assert.deepEqual(tagMarks(['toWork:' + t.id], t.id), ['toWork']);
   assert.deepEqual(tagMarks(['toWork:' + t.id, 'strength:' + t.id], t.id), ['strength', 'toWork']);
   assert.match(tagChipHtml(t, ['strength', 'toWork']), /aria-label="[^"]*, strength and to work on">.*\+−/s);
-  // The saved old HI room draws each of its marks on the single row.
-  const e = OLD.entries.find((x) => (x.tags || []).length) || null;
-  if (e) {
-    const html = sheetHtml(OLD, e, HI);
-    for (const k of e.tags) {
-      const id = k.slice(k.indexOf(':') + 1);
-      assert.match(html, new RegExp(`class="chip tag-chip on"[^>]*data-tag="${id}"`), k + ' shows as marked');
-    }
-  }
+  // An old saved HI room (the fixture) whose first speaker was marked with the old two rows' taps: one tag in the
+  // Strengths row, one in the To work on row, one in both. Each mark draws on the single row.
+  const [a, b, c] = HI.tags;
+  let e = Object.assign({}, OLD.entries[0], { tags: [], notes: '' });
+  for (const [t, k] of [[a, 'strength'], [b, 'toWork'], [c, 'strength'], [c, 'toWork']]) e = tapChip(e, t, k).entry;
+  assert.deepEqual(e.tags, ['strength:' + a.id, 'toWork:' + b.id, 'strength:' + c.id, 'toWork:' + c.id]);
+  const html = sheetHtml(Object.assign({}, OLD, { entries: [e].concat(OLD.entries.slice(1)), current: e.id }), e, HI);
+  assert.equal((html.match(/class="chip tag-chip on"/g) || []).length, 3);
+  assert.match(html, new RegExp(`data-tag="${a.id}" aria-label="${a.label}, strength"`));
+  assert.match(html, new RegExp(`data-tag="${b.id}" aria-label="${b.label}, to work on"`));
+  assert.match(html, new RegExp(`data-tag="${c.id}" aria-label="${c.label}, strength and to work on"`));
 });
 
 test('the menu: Strength and To work on with the sentence as the hint; the glyph never starts a label; Remove when marked', () => {
