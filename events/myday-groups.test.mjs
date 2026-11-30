@@ -191,3 +191,22 @@ test('myday.css: short rows (line 1 never wraps, the title gives way with an ell
   assert.match(page, /<link rel="stylesheet" href="install\.css">\n<link rel="stylesheet" href="js\/myday\.css">/);
   assert.match(read('./sw-files.js'), /"js\/myday\.css"/);
 });
+
+test('"Other rounds" is not a second tournament: no fold, and with no named group the date line keeps the day\'s tournament', () => {
+  const m = busyDay([card('hi', { tournament: '', round: 'Round 9' })]);
+  const html = mydayHtml(m, DAY, DATA.events, NOW, []);
+  assert.equal((html.match(/class="md-grp-h"/g) || []).length, 2, 'Fall Classic and Other rounds');
+  assert.doesNotMatch(html, /<details/, 'one tournament plus "Other rounds": no fold');
+  const bare = mydayModel({ day: DAY, cards: [card('hi', { tournament: '' }), card('di', { tournament: '', round: 'Round 2' })], rounds: [], now: NOW });
+  const page = mydayHtml(bare, DAY, DATA.events, NOW, []);
+  assert.match(page, /class="md-grp-h">Other rounds</);
+  assert.match(page, /<span class="md-date">[^<]*· Fall Classic<\/span>/, 'the day\'s tournament stays on the date line');
+});
+
+test('Congress rows keep the app.css row: the grouped-row rules never reach them', () => {
+  const html = mydayHtml(busyDay(), DAY, DATA.events, NOW, [{ id: 'ch1', label: 'House 1' }]);
+  const cong = html.slice(html.indexOf('id="md-h-congress"'));
+  assert.doesNotMatch(cong, /md-grp|md-row-1/);
+  for (const rule of read('./js/myday.css').match(/^[^/@\s][^{]*\{/gm)) assert.ok(!/(^|,\s*)\.md-row[\s{]/.test(rule), 'a bare .md-row rule: ' + rule);
+});
+

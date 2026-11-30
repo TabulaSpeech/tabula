@@ -181,8 +181,10 @@ export const backupReminderHtml = () => `<section class="md-backup" aria-labelle
 export function mydayHtml(m, day, events, now, congress, unused, reminder, chip) {
   const next = upNextItem(m);
   const groups = mydayGroups(m, next);
-  // With groups, each tournament is named in its heading, so the date line shows only the date.
-  const date = groups.length ? dayOf(now) : [dayOf(now), day && day.tournament].filter(Boolean).join(' · ');
+  // When a group heading names a tournament, the date line shows only the date. With no named group (no rows, or only
+  // "Other rounds") it still names the day's tournament, so the name never drops off the screen.
+  const named = groups.filter((g) => g.name !== OTHER_ROUNDS).length;
+  const date = named ? dayOf(now) : [dayOf(now), day && day.tournament].filter(Boolean).join(' · ');
   const chipHtml = reminder ? '' : chip || '';
   const chambers = Array.isArray(congress) ? congress : [];
   const busy = m.sections[0].items.length + m.sections[1].items.length + chambers.length > 0;
@@ -195,8 +197,9 @@ export function mydayHtml(m, day, events, now, congress, unused, reminder, chip)
     </section>` : '';
   const note = m.commentsNote ? `<p class="md-note" role="note"><strong>Comments still open.</strong> Finish them before you leave.</p>` : '';
   const nextHtml = next ? upNextHtml(itemView(next, events), now) : '';
-  // One heading per tournament. With 2 or more groups each one folds (open at first); with one there is no fold.
-  const fold = groups.length > 1;
+  // One heading per tournament. With 2 or more tournaments each group folds (open at first); with one there is no
+  // fold ("Other rounds" alone does not count as a second tournament).
+  const fold = named > 1;
   const secs = groups.map((g, i) => {
     const h = `<h2 id="md-g-${i}" class="md-grp-h">${esc(g.name)}</h2>`;
     const list = `<ul class="md-list">${g.items.map((it) => cardHtml(itemView(it, events), now)).join('')}</ul>`;
@@ -223,11 +226,15 @@ export function createMydayScreen(env) {
   let kept = 'unknown'; // storageKept's answer, read each time My day shows
   let redrawAfterSheet = false; // the storage answer came while the sheet was open
   let lateRedraw = false; // the storage answer came while a row menu or the backup sheet was open
+  let fromChip = false; // the install sheet was opened from the backup sheet ("How to keep it")
   // When the sheet closes after a deferred redraw, the element it would give focus back to is gone: focus the title.
   const sheet = createInstallSheet(env, () => downloadBackup(env, false), () => {
+    const chip = fromChip; fromChip = false;
     if ((!redrawAfterSheet && !lateRedraw) || !showing) return;
     redrawAfterSheet = false;
     draw(null);
+    // Opened from the backup sheet's "How to keep it": focus goes back to the chip when it is still there.
+    if (chip) { const c = $('#md-backup-chip'); if (c) c.focus(); }
   });
   const congressState = () => (env.store ? congressIO(env.store).read() : null);
   const hasWork = () => lastChangeAt(env.rooms(), env.day.cards(), congressState()) > 0;
@@ -276,9 +283,10 @@ export function createMydayScreen(env) {
     setTimeout(() => {
       if (!lateRedraw || !showing || layerOpen() || sheet.isOpen() || document.querySelector('[aria-modal="true"]')) return;
       const a = document.activeElement, inside = env.el.contains(a);
-      const item = inside && a.closest('[data-item]'), onMore = Boolean(item && a.dataset.act === 'menu');
-      draw(item ? undefined : inside ? null : undefined);
+      const item = inside && a.closest('[data-item]'), onMore = Boolean(item && a.dataset.act === 'menu'), onChip = a && a.id === 'md-backup-chip';
+      draw(item || onChip ? undefined : inside ? null : undefined);
       if (item) { const el = itemEl(item.dataset.item); const b = el && onMore ? el.querySelector('[data-act="menu"]') : el; (b || $('#screen-title')).focus(); }
+      if (onChip) ($('#md-backup-chip') || $('#screen-title')).focus();
     }, 0);
   }
 
@@ -298,7 +306,7 @@ export function createMydayScreen(env) {
           const b = e.target.closest('button[data-bk]');
           if (!b || !backup) return;
           const s = backup;
-          if (b.dataset.bk === 'how') { s.close(); sheet.open(pageHint(), { hasWork: hasWork(), auto: false }); return; } // focus comes back to the chip
+          if (b.dataset.bk === 'how') { s.close(); fromChip = true; sheet.open(pageHint(), { hasWork: hasWork(), auto: false }); return; } // focus comes back to the chip
           s.close(false);
           if (b.dataset.bk === 'download') downloadBackup(env, false);
           env.store.set(KEEP_BANNER_KEY, dayOf(env.now()));
@@ -407,7 +415,7 @@ export function createMydayScreen(env) {
       }).catch(() => {});
       // Safari on iPhone and iPad: the "Add to Home Screen" sheet, at most once a day.
       const hint = pageHint();
-      if (env.store && sheetDue({ hint, standalone: isStandalone(), pref: sheet.pref(), now: env.now() })) sheet.open(hint, { hasWork: hasWork(), auto: true });
+      if (env.store && sheetDue({ hint, standalone: isStandalone(), pref: sheet.pref(), now: env.now() })) { fromChip = false; sheet.open(hint, { hasWork: hasWork(), auto: true }); }
     },
     hide() {
       showing = false;

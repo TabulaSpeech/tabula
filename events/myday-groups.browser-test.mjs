@@ -128,7 +128,7 @@ test('My day: the "Back up rounds" chip opens a sheet; "Not today" closes it for
 
 test('My day rows at 390 px: one line at most 56 px, two lines at most 76 px; at 320 px line 1 never wraps and nothing scrolls sideways', { timeout: 120000 }, async (t) => {
   const { page, errors } = await fixture(t, { copied: true });
-  const sizes = (p) => p.evaluate(() => [...document.querySelectorAll('.md-row')].map((li) => {
+  const sizes = (p) => p.evaluate(() => [...document.querySelectorAll('.md-grp .md-row')].map((li) => {
     const one = li.querySelector('.md-row-1'), kids = [...one.children].map((k) => k.getBoundingClientRect());
     const top = Math.min(...kids.map((r) => r.top)), bottom = Math.max(...kids.map((r) => r.bottom));
     return { lines: li.querySelector('.md-row-2') ? 2 : 1, h: li.getBoundingClientRect().height, oneLine: bottom - top <= one.getBoundingClientRect().height + 0.5, label: li.getAttribute('aria-label') };
@@ -155,3 +155,51 @@ test('My day rows at 390 px: one line at most 56 px, two lines at most 76 px; at
   }
   assert.deepEqual(errors, []);
 });
+
+const frames = (page) => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+
+test('My day: "Download a backup" saves a file, hides the chip for today and focuses the title; "How to keep it" comes back to the chip', { timeout: 120000 }, async (t) => {
+  const { page, errors, now } = await fixture(t);
+  await openMyDay(page, 1280);
+  await page.locator('#md-backup-chip').click();
+  const sheet = page.getByRole('dialog', { name: 'Back up your rounds' });
+  await sheet.waitFor();
+  // "How to keep it" shows only when this browser has an install hint.
+  const how = sheet.getByRole('button', { name: 'How to keep it' });
+  if (await how.count()) {
+    await how.click();
+    await sheet.waitFor({ state: 'detached' });
+    const ins = page.locator('.ins-card');
+    await ins.waitFor();
+    await ins.getByRole('button', { name: 'Got it' }).click();
+    await ins.waitFor({ state: 'hidden' });
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'md-backup-chip', 'focus is back on the chip');
+    await page.locator('#md-backup-chip').click();
+    await sheet.waitFor();
+  }
+  const [download] = await Promise.all([page.waitForEvent('download'), sheet.getByRole('button', { name: 'Download a backup' }).click()]);
+  assert.ok(download.suggestedFilename(), 'a backup file');
+  await sheet.waitFor({ state: 'detached' });
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'screen-title');
+  assert.equal(await page.locator('#md-backup-chip').count(), 0);
+  assert.equal(await page.evaluate((k) => JSON.parse(localStorage.getItem(k)), KEEP_BANNER_KEY), dayOf(now));
+  assert.deepEqual(errors, []);
+});
+
+test('My day: "Cancel round" from a row\'s "⋯" cancels that round only, and focus stays on that round', { timeout: 120000 }, async (t) => {
+  const { page, errors } = await fixture(t);
+  await openMyDay(page, 390);
+  const row = page.locator('.md-grp .md-row[data-item^="c:"]').last();
+  const key = await row.getAttribute('data-item');
+  const more = row.locator('[data-act="menu"]');
+  await more.scrollIntoViewIfNeeded();
+  await frames(page);
+  await more.click();
+  await page.getByRole('menuitem', { name: 'Cancel round' }).click();
+  const id = key.slice(2);
+  const states = await page.evaluate((k) => JSON.parse(localStorage.getItem(k)).map((c) => [c.id, c.status]), CARDS_KEY);
+  assert.deepEqual(states.filter(([, st]) => st === 'cancelled').map(([cid]) => cid), [id], 'only that round is cancelled');
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.item), key, 'focus stays on the round');
+  assert.deepEqual(errors, []);
+});
+
