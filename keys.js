@@ -29,7 +29,38 @@
     { id: 'pane.focus', action: 'focus', label: 'Focus mode (hide both panes)', group: 'Panes', scope: 'flow', keys: { mac: '\\', other: '\\' }, single: true, typing: false, noFocus: false, palette: true },
     // Esc is run by the one Esc stack in app.js (it closes only the top layer). It is listed here so the
     // shortcut sheet and the clash tests see it.
+    // The deep keyboard workflow (docs/design/KEYBOARD.md). One rule for all of them: ⌘ / Ctrl + Shift is the round
+    // layer. ← → walk the sheet tabs, ↑ ↓ walk the speeches, , . are Aff and Neg prep (left and right, as on the flow),
+    // Enter jumps between Flow and Decide. None of them is a single key, so the single-key switch and its label stay as
+    // they are. The arrow chords do not run while typing (there they select text); the others do.
+    { id: 'sheet.next.key', action: 'sheet-next', label: 'Go to the next sheet', group: 'Sheets and speeches', scope: 'flow', keys: { mac: 'Meta+Shift+ArrowRight', other: 'Control+Shift+ArrowRight' }, single: false, typing: false, noFocus: false, palette: true },
+    { id: 'sheet.prev.key', action: 'sheet-prev', label: 'Go to the previous sheet', group: 'Sheets and speeches', scope: 'flow', keys: { mac: 'Meta+Shift+ArrowLeft', other: 'Control+Shift+ArrowLeft' }, single: false, typing: false, noFocus: false, palette: true },
+    { id: 'speech.view.next', action: 'speech-next', label: 'Show the next speech (the clock does not stop)', group: 'Sheets and speeches', scope: 'flow', keys: { mac: 'Meta+Shift+ArrowDown', other: 'Control+Shift+ArrowDown' }, single: false, typing: false, noFocus: false, palette: false },
+    { id: 'speech.view.prev', action: 'speech-prev', label: 'Show the previous speech', group: 'Sheets and speeches', scope: 'flow', keys: { mac: 'Meta+Shift+ArrowUp', other: 'Control+Shift+ArrowUp' }, single: false, typing: false, noFocus: false, palette: false },
+    { id: 'prep.aff.key', action: 'prep-aff', label: 'Start or stop Aff prep (Pro in PF)', group: 'Clock', scope: 'flow', keys: { mac: 'Meta+Shift+Comma', other: 'Control+Shift+Comma' }, single: false, typing: true, noFocus: false, palette: true },
+    { id: 'prep.neg.key', action: 'prep-neg', label: 'Start or stop Neg prep (Con in PF)', group: 'Clock', scope: 'flow', keys: { mac: 'Meta+Shift+Period', other: 'Control+Shift+Period' }, single: false, typing: true, noFocus: false, palette: true },
+    { id: 'place.jump', action: 'jump', label: 'Go between Flow and the Decide pages', group: 'General', scope: 'global', keys: { mac: 'Meta+Shift+Enter', other: 'Control+Shift+Enter' }, single: false, typing: true, noFocus: false, palette: false },
+    // Enter with nothing focused puts the cursor in the flow. Enter types no character, so WCAG 2.1.4 does not apply.
+    { id: 'grid.enter', action: 'cursor', label: 'Go into the flow (with nothing focused)', group: 'Flow grid', scope: 'flow', keys: { mac: 'Enter', other: 'Enter' }, single: false, typing: false, noFocus: true, palette: false },
     { id: 'layer.close', action: 'close', label: 'Close the top layer', group: 'General', scope: 'global', keys: { mac: 'Escape', other: 'Escape' }, single: false, typing: true, noFocus: false, palette: false, esc: true },
+  ];
+
+  // The flow grid's own keys (docs/design/KEYBOARD.md). js/flow-items.js runs them while the cursor is in the grid
+  // (local: the dispatcher skips them); the shortcut sheet lists them under "Flow grid". They are kept out of REGISTRY,
+  // so the dispatcher's list stays the one the tests pin. The edit row lists F2 as its key, so it does not clash with
+  // grid.enter; Enter also works and the label says so.
+  const GRID_KEYS = [
+    { id: 'grid.move', action: 'move', label: 'Move the cursor: ← → along a row, ↑ ↓ in a column', group: 'Flow grid', scope: 'flow', keys: { mac: 'ArrowRight', other: 'ArrowRight' }, single: false, typing: false, noFocus: false, local: true },
+    { id: 'grid.ends', action: 'move', label: 'First stop in the column (End: the last)', group: 'Flow grid', scope: 'flow', keys: { mac: 'Home', other: 'Home' }, single: false, typing: false, noFocus: false, local: true },
+    { id: 'grid.edit', action: 'edit', label: 'Edit the entry, or write in an empty cell (also Enter)', group: 'Flow grid', scope: 'flow', keys: { mac: 'F2', other: 'F2' }, single: false, typing: false, noFocus: false, local: true },
+    { id: 'grid.extend', action: 'extend', label: 'Extend the entry into the next speech of its side', group: 'Flow grid', scope: 'flow', keys: { mac: 'Shift+ArrowRight', other: 'Shift+ArrowRight' }, single: false, typing: false, noFocus: false, local: true },
+    { id: 'grid.remove', action: 'remove', label: 'Remove the entry (you can undo it)', group: 'Flow grid', scope: 'flow', keys: { mac: 'Backspace', other: 'Delete' }, single: false, typing: false, noFocus: false, local: true },
+    { id: 'grid.menu', action: 'menu', label: 'Open the entry options', group: 'Flow grid', scope: 'flow', keys: { mac: 'Shift+F10', other: 'Shift+F10' }, single: false, typing: false, noFocus: false, local: true },
+    { id: 'grid.reorder', action: 'reorder', label: 'Move the entry up (Alt + ↓ moves it down)', group: 'Flow grid', scope: 'flow', keys: { mac: 'Alt+ArrowUp', other: 'Alt+ArrowUp' }, single: false, typing: false, noFocus: false, local: true },
+    // In the entry box (scope 'editor': only while the box has focus, so these never meet the flow keys). Esc in the
+    // box closes it and keeps the draft; it is run by the box itself and listed under the Esc row ("Close the top layer").
+    { id: 'editor.save', action: 'save', label: 'In the entry box: save, then write the next one', group: 'Flow grid', scope: 'editor', keys: { mac: 'Enter', other: 'Enter' }, single: false, typing: true, noFocus: false, local: true },
+    { id: 'editor.newline', action: 'newline', label: 'In the entry box: new line', group: 'Flow grid', scope: 'editor', keys: { mac: 'Shift+Enter', other: 'Shift+Enter' }, single: false, typing: true, noFocus: false, local: true },
   ];
 
   // Debate's page state as the shared scopes: the Flow place and the Ballot tab.
@@ -59,6 +90,8 @@
 
   // The shortcut sheet (spec 5.5), built from the registry by core/keys.js.
   const shortcutRows = KEYMAP.shortcutRows;
+  // The rows the sheet shows: the dispatcher's keys and the flow grid's own keys.
+  const sheetRows = CK.createKeymap(REGISTRY.concat(GRID_KEYS)).shortcutRows;
 
   // ---------- the palette, "Search and commands" (spec 5.4, Q13) ----------
   // The commands, in the spec's groups and order. label: the exact row text; a function when the text depends on
@@ -83,12 +116,12 @@
     { id: 'speech.prev', group: 'Clock and speeches', label: 'Previous speech', flow: true, alias: ['back'] },
     { id: 'speech.go', group: 'Clock and speeches', label: 'Go to speech', flow: true, each: 'speech', alias: ['speech'] },
     { id: 'clock.reset', group: 'Clock and speeches', label: 'Reset speech clock', flow: true, alias: ['timer', 'restart'] },
-    { id: 'prep.aff', group: 'Clock and speeches', label: (c) => (c.prep === 'aff' ? 'Stop Aff prep' : 'Start Aff prep'), flow: true, alias: ['prep', 'timer'] },
-    { id: 'prep.neg', group: 'Clock and speeches', label: (c) => (c.prep === 'neg' ? 'Stop Neg prep' : 'Start Neg prep'), flow: true, alias: ['prep', 'timer'] },
+    { id: 'prep.aff', group: 'Clock and speeches', label: (c) => (c.prep === 'aff' ? 'Stop Aff prep' : 'Start Aff prep'), key: 'prep.aff.key', flow: true, alias: ['prep', 'timer'] },
+    { id: 'prep.neg', group: 'Clock and speeches', label: (c) => (c.prep === 'neg' ? 'Stop Neg prep' : 'Start Neg prep'), key: 'prep.neg.key', flow: true, alias: ['prep', 'timer'] },
     { id: 'transcript', group: 'Clock and speeches', feature: 'transcription', label: (c) => (c.drawerOpen ? 'Hide transcript' : 'Show transcript'), flow: true, alias: ['drawer', 'words', 'text'] },
     { id: 'sheet.go', group: 'Sheets', label: 'Go to sheet', flow: true, each: 'sheet', alias: ['sheet', 'tab'] },
-    { id: 'sheet.next', group: 'Sheets', label: 'Next sheet', flow: true, alias: ['tab'] },
-    { id: 'sheet.prev', group: 'Sheets', label: 'Previous sheet', flow: true, alias: ['tab'] },
+    { id: 'sheet.next', group: 'Sheets', label: 'Next sheet', key: 'sheet.next.key', flow: true, alias: ['tab'] },
+    { id: 'sheet.prev', group: 'Sheets', label: 'Previous sheet', key: 'sheet.prev.key', flow: true, alias: ['tab'] },
     { id: 'sheet.new', group: 'Sheets', label: 'New sheet', flow: true, alias: ['add', 'tab', 'create'] },
     { id: 'sheet.rename', group: 'Sheets', label: (c) => 'Rename sheet: ' + c.sheetName, flow: true, alias: ['name'] },
     { id: 'sheet.dup', group: 'Sheets', label: (c) => 'Duplicate sheet: ' + c.sheetName, flow: true, alias: ['copy'] },
@@ -163,7 +196,7 @@
   // Search (5.4) is searchCommands in core/keys.js.
 
   const api = { REGISTRY, parseCombo, isReservedCombo, focusKind, keyMatches, matchKey, keyAction, clockKeyAction, speechesKeyAction, isMacPlatform, startTip, speechesTip,
-    formatKeys, entryKeys, shortcutRows, GROUPS, COMMANDS, buildCommands, searchCommands };
+    formatKeys, entryKeys, shortcutRows, sheetRows, GRID_KEYS, GROUPS, COMMANDS, buildCommands, searchCommands };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.TabulaKeys = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -29,7 +29,7 @@ test('kit-data.js is up to date with starters.json and words.json (if not: run n
 // Why: Long or unclear starters slow a judge who must write comments while listening.
 test('starters.json: each family has 6 to 10 short, plain starters for Strength, To work on and Reason for rank', () => {
   assert.equal(STARTERS.version, 1);
-  const want = ['interp', 'platform', 'limitedPrep', 'twoRuns', 'congress', 'general'];
+  const want = ['interp', 'platform', 'limitedPrep', 'impromptu', 'twoRuns', 'congress', 'general'];
   assert.deepEqual(Object.keys(STARTERS.families).sort(), want.slice().sort());
   for (const [key, fam] of Object.entries(STARTERS.families)) {
     assert.equal(typeof fam.label, 'string', key + ' label');
@@ -61,7 +61,7 @@ test('each event picks its family of starters', () => {
   const want = {
     di: 'interp', hi: 'interp', duo: 'interp', poi: 'interp', pro: 'interp', poe: 'interp', sto: 'interp',
     oo: 'platform', inf: 'platform', exp: 'platform', osw: 'platform', dec: 'platform',
-    ix: 'limitedPrep', usx: 'limitedPrep', com: 'limitedPrep', mx: 'limitedPrep', imp: 'limitedPrep',
+    ix: 'limitedPrep', usx: 'limitedPrep', com: 'limitedPrep', mx: 'limitedPrep', imp: 'impromptu',
     pcc: 'twoRuns',
   };
   for (const [id, set] of Object.entries(want)) {
@@ -74,6 +74,25 @@ test('each event picks its family of starters', () => {
   assert.equal(starterSetKey({ family: 'congress' }), 'congress');
   assert.deepEqual(startersFor(DATA.events.get('di'), 'strength'), STARTERS.families.interp.strength);
   assert.deepEqual(startersFor(DATA.events.get('oo'), 'nope'), []);
+});
+
+// Why: An Impromptu judge needs starters about the prompt and in-room prep, not the extemp ones about sources.
+test('an Impromptu round gets the impromptu starters; an extemp round still gets the limited prep ones', () => {
+  const imp = DATA.events.get('imp');
+  const ix = DATA.events.get('ix');
+  assert.equal(starterSetKey(imp), 'impromptu');
+  assert.equal(starterSetKey({ family: 'f3' }), 'impromptu', 'an F3 file');
+  assert.equal(starterSetKey({ family: 'f2' }), 'limitedPrep', 'an F2 file');
+  for (const kind of STARTER_KINDS) {
+    assert.deepEqual(startersFor(imp, kind), STARTERS.families.impromptu[kind], 'imp ' + kind);
+    assert.deepEqual(startersFor(ix, kind), STARTERS.families.limitedPrep[kind], 'ix ' + kind);
+  }
+  // The impromptu set talks about the prompt and never asks for a source.
+  const all = STARTER_KINDS.flatMap((k) => STARTERS.families.impromptu[k]).join(' ').toLowerCase();
+  assert.match(all, /prompt/);
+  assert.match(all, /prep time/);
+  assert.doesNotMatch(all, /source|citing|cite/);
+  for (const kind of STARTER_KINDS) for (const s of STARTERS.families.impromptu[kind]) assert.deepEqual(checkComment(s + ' the second point.'), [], s);
 });
 
 // Why: A misplaced starter can overwrite or join existing feedback and change what the judge meant.
