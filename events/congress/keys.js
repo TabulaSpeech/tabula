@@ -1,5 +1,6 @@
-// The Congress Log screen's own keys, added to the app's shortcut list through core/keys.js createShortcutRegistry, so
-// a Congress key can never take a key the rest of the app already uses (the registry refuses a clash).
+// The Congress Log screen's own keys, on a core/keys.js createShortcutRegistry built over the app's shortcut list, so
+// a Congress key can never take a key the rest of the app already uses (the registry refuses a clash). They are not in
+// the Settings keyboard sheet, which reads the app's fixed list (events/js/keys.js); the buttons name them instead.
 // Single keys only, and never while a text box has focus: N, Q and E still type in the speaker search and the comment
 // box. Each key presses the button on the screen with the same job, so a key does nothing a tap could not do.
 import { createShortcutRegistry } from '../../core/keys.js';

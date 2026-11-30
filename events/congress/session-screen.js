@@ -246,6 +246,7 @@ export function mountSession(el, env, sessionId, stage) {
   };
   // Page keys on the Log (keys.js): N Next speech, Q Start questions, E End speech. Each one presses the button with
   // that job when the button is on the screen. Off while a text box, a dialog or the palette has focus.
+  // The page unmounts this screen when another tab takes over or the data is blocked, so those cases need no check here.
   const keys = stage === 'log' ? congressKeymap() : null;
   const onPageKey = (ev) => {
     if (!keys || ev.defaultPrevented) return;

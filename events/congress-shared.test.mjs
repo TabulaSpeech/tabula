@@ -117,6 +117,19 @@ test('an open Congress session keeps the screen awake, lets go when hidden or le
   } finally { r.restore(); }
 });
 
+// Why: a judge who leaves the session before the browser answers must not leave a lock behind that keeps the screen on
+// and drains the battery for the rest of the tournament day.
+test('leaving the session before the browser answers lets the late lock go', async () => {
+  const { c, s } = chamberWithSession();
+  const r = rig(c, s);
+  try {
+    r.unmount();
+    await tickOnce(); await tickOnce();
+    assert.equal(r.w.locks.length, 1, 'the browser did answer');
+    assert.equal(r.w.held(), 0, 'and the late lock was let go');
+  } finally { r.restore(); }
+});
+
 // Why: the Rank and Review stages are part of the same long session; a judge ranking at the end of a chamber must not
 // have the screen lock on them either.
 test('the Rank and Review stages keep the screen awake too', async () => {
