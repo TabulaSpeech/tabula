@@ -1,10 +1,10 @@
 // Timer cues on the page (DESIGN.md §4.2, ARCHITECTURE.md §10): the buzz and the spoken line at each signal point,
-// Big digits on the timer card, and the Timer part of Settings with the two switches (Vibrate, Big digits). The rules
+// Big digits on the timer card, and the two switches on the Timer and signals page of Settings (Vibrate, Big digits). The rules
 // for which cue fires when are in timer-cue.js (pure). timer-view.js calls cueTick on each tick of a running speech
 // clock and cueMount after the card is drawn; it adds no driver, no timer and no key binding. Both switches are off by
 // default and are stored on this device with the other settings (settings.js withSetting).
 // The spoken line goes to the page's one polite live region (#sr-status, through ui.announce), once per point.
-import { escapeHtml as esc } from '../../core/sheets.js';
+import { switchHtml } from './settings-pages.js';
 import { signalPoints } from './timer.js';
 import { cueStep, forgetCues } from './timer-cue.js';
 import { withSetting, TIMER_VIBRATE_KEY, TIMER_BIG_KEY } from './settings.js';
@@ -21,18 +21,11 @@ function vibrate(pattern) {
   try { globalThis.navigator.vibrate(pattern); } catch { /* vibrate() refused or not allowed */ }
 }
 
-// A switch as HTML text: a checkbox with role="switch", so a screen reader says "on" or "off".
-const switchHtml = (id, on, label) => `<label class="tick cue-switch"><input type="checkbox" role="switch" id="${id}"${on ? ' checked' : ''}> ${esc(label)}</label>`;
-
-// The Timer part of Settings, as HTML text. s: the settings. vib: canVibrate() (the Vibrate switch is left out when
-// the browser cannot vibrate).
+// The Timer and signals page of Settings: the two switch rows, as HTML text (the shared switch, settings-pages.js).
+// s: the settings. vib: canVibrate() (the Vibrate switch is left out when the browser cannot vibrate).
 export function timerCueSettingsHtml(s, vib) {
-  const vibPart = vib ? `<div class="set-row">${switchHtml('set-vibrate', vibrateOn(s), 'Vibrate at signals')}</div>
-    <p class="field-help">A short buzz at each signal, so you can watch the speaker: one tap for a time signal, two when grace starts, three when grace is over.</p>` : '';
-  return `<section class="set-part" aria-labelledby="set-timer-h"><h2 id="set-timer-h">Timer</h2>
-    ${vibPart}<div class="set-row">${switchHtml('set-big', bigOn(s), 'Big digits')}</div>
-    <p class="field-help">Big digits make the time easier to read from far away.</p>
-  </section>`;
+  const vibPart = vib ? switchHtml('set-vibrate', vibrateOn(s), 'Vibrate at signals', 'A short buzz at each signal: one for a time signal, two when grace starts, three when grace is over.') : '';
+  return vibPart + switchHtml('set-big', bigOn(s), 'Big digits', 'Big digits make the time easier to read from far away.');
 }
 
 /** Settings: a change on the page. env: { settings(), saveSettings(s) }. Returns true when it was one of the two

@@ -56,10 +56,11 @@ test('auto-delete is off by default and only 7, 30 or 90 days turn it on', () =>
   assert.deepEqual(lifetimeValue('0'), { days: 0 });
   assert.deepEqual(lifetimeValue('45'), { days: 0 }, 'a value not offered saves off');
   assert.deepEqual(AUTO_DELETE_CHOICES.map((c) => c.id), ['0', '7', '30', '90']);
-  const html = settingsHtml({ settings: { theme: 'system', drawGapMin: 7 }, ai: null, keys: '', offline: null, kept: null });
-  assert.match(html, /name="set-auto" value="0" checked> Off/, 'Off is picked when nothing is saved');
-  assert.doesNotMatch(html, /name="set-auto" value="(7|30|90)" checked/);
-  assert.doesNotMatch(html, /set-mode|>Mode</, 'no Mode setting comes back');
+  // Settings pages: Auto-delete is one select on Your rounds (one control on the label line, not four radios).
+  const html = settingsHtml({ page: 'rounds', settings: { theme: 'system', drawGapMin: 7 }, ai: null, offline: null, kept: null });
+  assert.match(html, /<option value="0" selected>Off<\/option>/, 'Off is picked when nothing is saved');
+  assert.doesNotMatch(html, /<option value="(7|30|90)" selected>/);
+  for (const page of ['root', 'timer', 'rounds', 'ai', 'about']) assert.doesNotMatch(settingsHtml({ page, settings: {}, ai: null, offline: null }), /set-mode|>Mode</, 'no Mode setting comes back');
 });
 
 // Why: with the setting off, start-up must not touch the saved rounds at all.
@@ -333,7 +334,7 @@ function screenRig(local, session = memStorage({})) {
   const prevSession = globalThis.sessionStorage;
   globalThis.sessionStorage = session;
   const screen = createSettingsScreen(env);
-  screen.show();
+  screen.show('rounds'); // the data controls are on Your rounds (#/settings/rounds)
   globalThis.sessionStorage = prevSession;
   const pickFile = async (text) => { await handlers.change({ target: { id: 'set-restore', value: 'x', files: [{ text: async () => text }] } }); };
   return { ui, env, session, pickFile, click: (id) => handlers.click({ target: { id } }), change: (t) => handlers.change({ target: t }), get html() { return html; }, get reloads() { return reloads; } };
@@ -348,7 +349,7 @@ test('Check a backup shows the contents and changes nothing until Restore; Undo 
   await rig.pickFile(backupText(FULL));
   assert.deepEqual(local.dump(), before, 'picking a file writes nothing');
   assert.equal(rig.ui.asks.length, 0, 'no dialog: the result shows on the screen');
-  assert.match(rig.html, /<h3 id="set-check-h" tabindex="-1">This backup holds<\/h3>/);
+  assert.match(rig.html, /<h2 id="set-check-h" class="set-check-h" tabindex="-1">This backup holds<\/h2>/); // h2: it sits under the page H1
   for (const want of ['<dt>Days</dt><dd>3</dd>', '<dt>Rounds</dt><dd>2</dd>', '<dt>Congress chambers</dt><dd>1 (2 sessions)</dd>', '<dt>Release</dt><dd>abc1234 2026-05-30</dd>', '<dt>Saved on</dt><dd>2026-06-01</dd>']) assert.ok(rig.html.includes(want), want);
   assert.match(rig.html, /Nothing changes until you tap Restore/);
   assert.match(rig.html, /\(now: 1 round\)/, 'it says what the device holds now');
@@ -390,7 +391,7 @@ test('Check a backup gives a plain error for a bad or foreign file and changes n
     const rig = screenRig(local);
     await rig.pickFile(text);
     assert.match(rig.html, want);
-    assert.match(rig.html, /<h3 id="set-check-h" tabindex="-1">/, 'focus moves to the heading (no second alert)');
+    assert.match(rig.html, /<h2 id="set-check-h" class="set-check-h" tabindex="-1">/, 'focus moves to the heading (no second alert)');
     assert.match(rig.html, /Nothing on this device changed\./);
     assert.doesNotMatch(rig.html, /set-check-restore/, 'no Restore button for a bad file');
     rig.ui.answers.push(true);
@@ -1016,4 +1017,29 @@ test('Restore cleanup activates the committed key and normal Undo restores both 
   assert.deepEqual(local.dump(), before);
   assert.deepEqual(session.dump(), tabBefore);
   assert.equal(calls, 0);
+});
+
+// Why: with Settings split into pages, "Include my AI key" is no longer on the page, so Wrap up must ask about the key
+// itself; otherwise a judge who wraps up could never carry the key, and Clear this device would then remove it.
+test('Wrap up the season asks about a saved AI key (off by default) and the backup follows the choice', async () => {
+  await withDownloadContents(async (downloaded) => {
+    for (const [choice, inFile] of [['out', false], ['in', true]]) {
+      const local = memStorage({ [ROOMS_KEY]: '[]', [KEYS_KEY]: '{"anthropic":"synthetic-wrap-key"}' });
+      const rig = screenRig(local);
+      rig.env.ai.own.hasKey = () => true;
+      rig.ui.answers.push({ value: 'backup', choice }, null);
+      await rig.click('set-wrap');
+      const first = rig.ui.asks[0];
+      assert.equal(first.radios.value, 'out', 'the key is left out unless the judge picks it');
+      assert.deepEqual(first.radios.options.map((o) => o.label), ['Leave my AI key out', 'Include my AI key']);
+      const file = await downloaded();
+      assert.equal(JSON.stringify(file).includes('synthetic-wrap-key'), inFile, choice);
+      assert.match(rig.ui.asks[1].body.join(' '), inFile ? /Your AI key is in the file/ : /Your AI key is not in the file/);
+    }
+    // With no saved key there is nothing to ask.
+    const rig = screenRig(memStorage({ [ROOMS_KEY]: '[]' }));
+    rig.ui.answers.push(null);
+    await rig.click('set-wrap');
+    assert.equal(rig.ui.asks[0].radios, undefined);
+  });
 });

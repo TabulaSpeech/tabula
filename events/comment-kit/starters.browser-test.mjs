@@ -129,7 +129,7 @@ test('the setting "Always open" keeps them open on first paint and after the foc
 
 test('Settings saves the choice, and an old device with no choice reads "Open when I tap the comment box"', async () => {
   await inRoom(async (page) => {
-    await page.evaluate(() => { location.hash = '#/settings'; });
+    await page.evaluate(() => { location.hash = '#/settings/timer'; });
     const select = page.locator('#set-starters');
     assert.equal(await select.inputValue(), 'focus');
     await select.selectOption('open');

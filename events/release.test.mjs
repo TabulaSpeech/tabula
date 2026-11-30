@@ -104,10 +104,12 @@ test('Settings, About shows the release id, Send feedback, Known issues and the 
   assert.match(html, /<a id="set-feedback" href="mailto:support@tabulaspeech\.com\?subject=Speech%20Events%20feedback&amp;body=[^"]+">Send feedback<\/a>/);
   assert.ok(html.includes(`<a href="${KNOWN_ISSUES_URL}" rel="noopener">Known issues</a>`));
   assert.match(html, /Source code \(AGPL\)/);
-  const screen = settingsHtml({ settings: JSON.parse(SAVED[SETTINGS_KEY]), ai: null, keys: '', offline: null, kept: null, release: 'offline 387a7ee', rooms: JSON.parse(SAVED[ROOMS_KEY]) });
+  // The release line and the links are on the About and help page (#/settings/about); the root row shows the id too.
+  const screen = settingsHtml({ page: 'about', settings: JSON.parse(SAVED[SETTINGS_KEY]), ai: null, offline: null, kept: null, release: 'offline 387a7ee', rooms: JSON.parse(SAVED[ROOMS_KEY]) });
   assert.match(screen, /id="set-release">offline 387a7ee</);
   const mail = decodeURIComponent(screen.match(/id="set-feedback" href="([^"]+)"/)[1].replace(/&amp;/g, '&'));
   for (const p of PRIVATE) assert.ok(!mail.includes(p), p);
   // Before the lookup ends, the screen still draws.
-  assert.match(settingsHtml({ settings: {}, ai: null, keys: '', offline: null, kept: null }), /id="set-release">unknown</);
+  assert.match(settingsHtml({ page: 'about', settings: {}, ai: null, offline: null, kept: null }), /id="set-release">unknown</);
+  assert.match(settingsHtml({ settings: {}, ai: null, offline: null, kept: null, release: 'offline 387a7ee' }), /id="set-v-about">offline 387a7ee</);
 });

@@ -208,7 +208,7 @@ test('Speech Events screen density: controls on first paint, page height, no sid
     for (const line of await page.evaluate(sideways)) wide.push(`${screen.name}: ${line}`);
   }
 
-  const cols = (...v) => v[0].padEnd(10) + v.slice(1).map((x) => String(x).padStart(9)).join('');
+  const cols = (...v) => v[0].padEnd(16) + v.slice(1).map((x) => String(x).padStart(9)).join('');
   t.diagnostic(cols('screen', 'width', 'controls', 'header', 'screen', 'swipe', 'in view', 'budget', 'height') + '   (budgets are report-only)');
   for (const r of rows) t.diagnostic(cols(r.screen, r.width, r.controls, r.header, r.own, r.swipe, r.inView, r.budget ?? '-', r.height) + (r.overBudget ? '   over' : ''));
   const report = JSON.stringify({ measuredAt: new Date().toISOString(), budgetsReportOnly: true, budgets: BUDGETS, rounds: seed.rounds, rows }, null, 2);

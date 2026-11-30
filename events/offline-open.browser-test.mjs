@@ -100,8 +100,11 @@ test('Events lifetime controls preview, cancel, restore, recover and Undo synthe
     const page = await context.newPage();
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
-    await page.goto(`http://127.0.0.1:${server.address().port}/#/settings`);
+    await page.goto(`http://127.0.0.1:${server.address().port}/#/settings/rounds`); // the data controls are on Your rounds
     await page.locator('#set-auto-h').waitFor();
+    // Settings pages: Big digits is on Timer and signals, the preferences on AI, the data controls on Your rounds.
+    const go = async (hash, ready) => { await page.evaluate((h) => { location.hash = h; }, hash); await page.locator(ready).first().waitFor(); };
+    const timerPage = () => go('#/settings/timer', '#set-big'), aiPage = () => go('#/settings/ai', '#event-ai-preferences'), roundsPage = () => go('#/settings/rounds', '#set-auto-h');
     await page.evaluate(async () => {
       const { createRoom } = await import('/js/room.js');
       const old = Date.now() - 40 * 86400000;
@@ -126,24 +129,27 @@ test('Events lifetime controls preview, cancel, restore, recover and Undo synthe
     while (await page.getByRole('button', { name: 'Dismiss message', exact: true }).count()) await page.getByRole('button', { name: 'Dismiss message', exact: true }).first().click();
     await page.locator('#set-putback').click();
     assert.deepEqual(await roomIds(), ['old-done', 'still-open']);
+    await timerPage();
     assert.equal(await page.locator('#set-big').isChecked(), true);
+    await aiPage();
     await page.locator('#event-ai-preferences summary').click();
     await page.locator('#event-ai-preferences [data-pref="mode"]').selectOption('custom');
     await page.locator('#event-ai-preferences [data-pref="style"]').fill('Browser preference');
-    await page.locator('input[name="set-auto"][value="0"]').check();
+    await roundsPage();
+    await page.locator('#set-auto').selectOption('0');
     while (await page.getByRole('button', { name: 'Dismiss message', exact: true }).count()) await page.getByRole('button', { name: 'Dismiss message', exact: true }).first().click();
     const evidence = process.env.TABULA_LIFETIME_EVIDENCE;
     if (evidence) mkdirSync(evidence, { recursive: true });
     for (const width of [320, 390, 1280]) for (const theme of ['light', 'dark']) {
       await page.setViewportSize({ width, height: width === 1280 ? 900 : 844 });
       await page.emulateMedia({ colorScheme: theme });
-      const bounds = await page.locator('[aria-labelledby="set-data-h"]').evaluate((el) => ({
+      const bounds = await page.locator('#screen').evaluate((el) => ({
         overflow: document.documentElement.scrollWidth > innerWidth,
-        labels: [...el.querySelectorAll('.set-auto-options .radio')].map((label) => label.getBoundingClientRect().height),
+        labels: [...el.querySelectorAll('#set-auto')].map((select) => select.getBoundingClientRect().height),
       }));
       assert.equal(bounds.overflow, false, width + '/' + theme + ': no horizontal page overflow');
       if (width <= 820) assert.ok(bounds.labels.every((height) => height >= 44), 'delete-choice targets are at least44px on phones');
-      if (evidence) await page.locator('[aria-labelledby="set-data-h"]').screenshot({ path: join(evidence, `${width}-${theme}-data.jpg`) });
+      if (evidence) await page.locator('#screen').screenshot({ path: join(evidence, `${width}-${theme}-data.jpg`) });
     }
     await page.setViewportSize({ width: 390, height: 844 });
     await page.emulateMedia({ colorScheme: 'light' });
@@ -173,11 +179,14 @@ test('Events lifetime controls preview, cancel, restore, recover and Undo synthe
     assert.deepEqual(await saved(), before, 'cancel does not write storage');
     await confirm();
     assert.deepEqual(await roomIds(), ['from-backup']);
-    assert.equal(await page.locator('input[name="set-auto"][value="0"]').isChecked(), true);
+    assert.equal(await page.locator('#set-auto').inputValue(), '0');
+    await timerPage();
     assert.equal(await page.locator('#set-big').isChecked(), false);
     await page.getByRole('button', { name: 'Undo: restore backup', exact: true }).click();
     assert.deepEqual(await saved(), before);
+    await aiPage();
     assert.equal(await page.locator('#event-ai-preferences [data-pref="style"]').inputValue(), 'Browser preference');
+    await roundsPage();
     // An older toast can fail while a new confirmation is waiting above the same page.
     await pick(incoming); await confirm();
     assert.equal(await page.getByRole('button', { name: 'Undo: restore backup', exact: true }).count(), 1, 'a repeated successful Restore still offers Undo');
@@ -219,9 +228,12 @@ test('Events lifetime controls preview, cancel, restore, recover and Undo synthe
     await page.evaluate(() => { window.syntheticBlock = false; window.syntheticBlockRemove = false; });
     await page.locator('#set-recover').click();
     assert.deepEqual(await saved(), before);
-    assert.equal(await page.locator('#set-big').isChecked(), true);
-    assert.equal(await page.locator('#event-ai-preferences [data-pref="style"]').inputValue(), 'Browser preference');
     assert.equal(await page.locator('#set-recovery').count(), 0);
+    await timerPage();
+    assert.equal(await page.locator('#set-big').isChecked(), true);
+    await aiPage();
+    assert.equal(await page.locator('#event-ai-preferences [data-pref="style"]').inputValue(), 'Browser preference');
+    await roundsPage();
     for (let clear = 0; clear < 2; clear++) {
       await page.locator('#set-clear').click();
       await page.locator('#ask').getByRole('button', { name: 'Clear this device', exact: true }).click();
@@ -237,7 +249,7 @@ test('Events lifetime controls preview, cancel, restore, recover and Undo synthe
     await page.reload();
     await page.locator('#set-auto-h').waitFor();
     assert.equal(await page.evaluate(() => navigator.onLine), false);
-    await page.locator('input[name="set-auto"][value="30"]').check();
+    await page.locator('#set-auto').selectOption('30');
     await page.reload();
     await page.locator('#set-putback').waitFor();
     assert.deepEqual(await roomIds(), ['still-open']);
@@ -247,7 +259,7 @@ test('Events lifetime controls preview, cancel, restore, recover and Undo synthe
     const offlineBefore = await saved();
     await pick(incoming); await confirm();
     assert.deepEqual(await roomIds(), ['from-backup']);
-    assert.equal(await page.locator('input[name="set-auto"][value="30"]').isChecked(), true);
+    assert.equal(await page.locator('#set-auto').inputValue(), '30');
     await page.getByRole('button', { name: 'Undo: restore backup', exact: true }).click();
     assert.deepEqual(await saved(), offlineBefore);
     assert.equal(await page.evaluate(() => localStorage.getItem('policyJudge.synthetic-foreign')), 'untouched');

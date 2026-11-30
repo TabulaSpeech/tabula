@@ -89,7 +89,12 @@ export function densitySeed(DATA, now) {
       { name: 'room', hash: '#/round/' + room.id + '/judge', ready: '#timer-card', speakers: room.entries.length },
       { name: 'rate', hash: '#/round/' + rate.id + '/rank', ready: '.rate-row' },
       { name: 'review', hash: '#/round/' + review.id + '/review', ready: '#review-status', speakers: review.entries.length },
-      { name: 'settings', hash: '#/settings', ready: '#set-release' },
+      // Settings is a root page and four pages one tap in; the root row for About is drawn only on the root.
+      { name: 'settings', hash: '#/settings', ready: '#set-go-about' },
+      { name: 'settings-timer', hash: '#/settings/timer', ready: '#set-due' },
+      { name: 'settings-rounds', hash: '#/settings/rounds', ready: '#set-backup-now' },
+      { name: 'settings-ai', hash: '#/settings/ai', ready: '#set-edit-default' },
+      { name: 'settings-about', hash: '#/settings/about', ready: '#set-release' },
       { name: 'setup', hash: '#/new', ready: '#setup-paste' },
       { name: 'history', hash: '#/history', ready: '#hist-table' },
       { name: 'picker', hash: '#/pick', ready: '.pk-pick' },
@@ -105,11 +110,13 @@ export function densitySeed(DATA, now) {
 // REPORT-ONLY until the cleanup lands: the test prints them beside the measured counts and never fails on them.
 // The owner turns them into a gate later.
 //   Room (prepared event, mid-round) 15, plus 1 for each speaker chip (the seed room has 6: 15 + 6 = 21);
-//   Rate 12; Review 6, plus 2 for each speaker (the seed has 6: 6 + 2 x 6 = 18); Settings 8; Setup 8;
+//   Rate 12; Review 6, plus 2 for each speaker (the seed has 6: 6 + 2 x 6 = 18); Settings 8, and 8 on each
+//   Settings page; Setup 8;
 //   My day 10, plus 2 for each round after the first on the day (the seed has 4 rounds, one not started: 10 + 2 x 3
 //   = 16). History, the picker, the two-run room and the Congress log have no budget yet.
 export const BUDGETS = Object.freeze({
   room: Object.freeze({ base: 15, perSpeaker: 1 }), rate: 12, review: Object.freeze({ base: 6, perSpeaker: 2 }), settings: 8, setup: 8,
+  'settings-timer': 8, 'settings-rounds': 8, 'settings-ai': 8, 'settings-about': 8,
   myday: Object.freeze({ base: 10, perExtraRound: 2 }),
 });
 // screen: a seed screen ({ name, speakers? }); rounds: the rounds on the day (My day).

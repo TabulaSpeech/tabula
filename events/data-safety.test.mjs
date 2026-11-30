@@ -159,9 +159,10 @@ test('Settings says plainly whether this browser keeps the rounds', () => {
   assert.match(keptText('may-clear', false), /may clear your rounds.*Install it or download a backup/);
   assert.match(keptText('unknown', false), /may clear your rounds/, 'unknown is never shown as safe');
   assert.match(keptText('may-clear', true), /installed/);
-  const html = settingsHtml({ settings: { theme: 'system', drawGapMin: 7 }, ai: null, keys: '', offline: null, kept: keptText('kept') });
-  assert.match(html, /<p id="set-kept" role="status">This browser keeps your rounds\.<\/p>/);
-  assert.match(html, /<button class="b" type="button" id="set-clear">Clear this device<\/button>/);
+  // Settings pages: the line is the help under Back up now on Your rounds; Clear this device is a row under "Careful".
+  const html = settingsHtml({ page: 'rounds', settings: { theme: 'system', drawGapMin: 7 }, ai: null, offline: null, kept: keptText('kept') });
+  assert.match(html, /<span id="set-kept" role="status">This browser keeps your rounds\.<\/span>/);
+  assert.match(html, /<button class="set-act" type="button" id="set-clear" aria-haspopup="dialog"[^>]*><span class="set-label" id="set-clear-l">Clear this device…<\/span>/);
 });
 
 // ---------- the end-of-day backup reminder ----------
@@ -246,7 +247,7 @@ function settingsRig(local, tab, answer) {
     reload: () => { reloads++; },
   };
   const screen = createSettingsScreen(env);
-  screen.show();
+  screen.show('rounds'); // Clear this device is on Your rounds (#/settings/rounds)
   globalThis.sessionStorage = prevSession;
   return { click: (id) => clickHandler({ target: { id } }), toasts, asks, get forgot() { return forgot; }, get reloads() { return reloads; } };
 }
@@ -320,6 +321,6 @@ test('Clear this device does nothing on Cancel, and "Download backup first" keep
 // Why: the AGPL requires that people who use the hosted app can find its source; without this link a judge or
 // tournament using the app has no way to get it.
 test('Settings links to the source code under the AGPL', () => {
-  const html = settingsHtml({ settings: { theme: 'system', drawGapMin: 7 }, ai: null, keys: '', offline: null, kept: null });
+  const html = settingsHtml({ page: 'about', settings: { theme: 'system', drawGapMin: 7 }, ai: null, offline: null, kept: null });
   assert.ok(html.includes('<a href="https://github.com/TabulaSpeech/tabula" rel="noopener">Source code (AGPL)</a>'));
 });

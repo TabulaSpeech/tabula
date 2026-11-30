@@ -314,17 +314,18 @@ test('canVibrate: true only where navigator.vibrate is a function', () => {
 test('Settings: a Timer part with the switches (role="switch"); Vibrate is hidden where the browser cannot vibrate', () => {
   const s = withSetting({}, TIMER_VIBRATE_KEY, true);
   const html = timerCueSettingsHtml(s, true);
-  assert.match(html, /<h2 id="set-timer-h">Timer<\/h2>/);
-  assert.match(html, /role="switch" id="set-vibrate" checked>/);
-  assert.match(html, /role="switch" id="set-big">/);
+  // Settings pages: the switches are flat rows on Timer and signals (the page's H1 names it), in the shared switch style.
+  assert.match(html, /<label class="set-line switch-row" for="set-vibrate"><span class="set-label">Vibrate at signals<\/span><input type="checkbox" class="switch"/);
+  assert.match(html, /role="switch" id="set-vibrate" checked aria-describedby="set-vibrate-help">/);
+  assert.match(html, /role="switch" id="set-big" aria-describedby="set-big-help">/);
   const none = timerCueSettingsHtml(s, false);
   assert.doesNotMatch(none, /set-vibrate|buzz/);
   assert.match(none, /id="set-big"/);
   // The whole Settings screen carries the part; the builder stays pure (vibrate comes in v).
-  const page = settingsHtml({ settings: {}, ai: null, keys: '', offline: null, kept: null, release: 'x' });
-  assert.match(page, /set-timer-h/);
+  const page = settingsHtml({ page: 'timer', settings: {}, ai: null, offline: null, kept: null, release: 'x' });
+  assert.match(page, /id="set-big"/);
   assert.doesNotMatch(page, /set-vibrate/);
-  assert.match(settingsHtml({ settings: {}, ai: null, keys: '', offline: null, kept: null, release: 'x', vibrate: true }), /set-vibrate/);
+  assert.match(settingsHtml({ page: 'timer', settings: {}, ai: null, offline: null, kept: null, release: 'x', vibrate: true }), /set-vibrate/);
 });
 
 // Why: Timer preferences must not overwrite another setting.

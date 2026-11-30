@@ -175,11 +175,13 @@ test('History: two empty states, the codes-only fact, and a result-only copy toa
 // Why: Settings help must say what each control does and keep the privacy facts (rounds stay on the device, the key
 // stays in the browser), with no vendor name (E50-E53).
 test('Settings: one-line help, privacy facts kept, no vendor name', () => {
-  const view = settingsHtml({ settings: {}, ai: null, keys: '', offline: null });
-  assert.match(view, /My day counts down to this time\.</);
-  assert.match(view, /How long the room shows "Waiting for next speaker" between Extemp speakers\./);
-  assert.match(view, /Your rounds stay on this device\. A backup lets you keep or move them\./);
-  assert.doesNotMatch(view, /Tabroom/);
+  // Settings pages: the timer help is on Timer and signals, the privacy fact is the intro of Your rounds.
+  const timer = settingsHtml({ page: 'timer', settings: {}, ai: null, offline: null });
+  const rounds = settingsHtml({ page: 'rounds', settings: {}, ai: null, offline: null });
+  assert.match(timer, /My day counts down to this time\.</);
+  assert.match(timer, /How long the room shows "Waiting for next speaker" between Extemp speakers\./);
+  assert.match(rounds, /Your rounds stay on this device\. A backup lets you keep or move them\./);
+  for (const page of ['root', 'timer', 'rounds', 'ai', 'about']) assert.doesNotMatch(settingsHtml({ page, settings: {}, ai: { allowed: true }, offline: null }), /Tabroom/);
   assert.match(aiPartHtml({ allowed: true, connected: false }), /Use your own AI key to edit feedback\. The key stays in this browser\./);
   assert.match(aiPartHtml({ allowed: true, connected: true, providerName: 'X' }), /<p>Connected: X\.<\/p>/);
   assert.match(read('js/guide.js'), /'Two students'/);

@@ -53,7 +53,8 @@ test('density budgets: Room 15 + 1 per speaker chip, Review 6 + 2 per speaker, t
   assert.equal(budgetFor({ name: 'rate' }, 4), 12);
   assert.equal(budgetFor({ name: 'history' }, 4), null);
   assert.equal(budgetFor({ name: 'congress', speakers: 12 }, 4), null);
-  assert.deepEqual(Object.keys(BUDGETS).sort(), ['myday', 'rate', 'review', 'room', 'settings', 'setup']);
+  // The four Settings pages (#/settings/<page>) each have a budget of 8, like the Settings root.
+  assert.deepEqual(Object.keys(BUDGETS).sort(), ['myday', 'rate', 'review', 'room', 'settings', 'settings-about', 'settings-ai', 'settings-rounds', 'settings-timer', 'setup']);
   // Report-only: the density test prints the budget and never asserts on it.
   const src = read('density.browser-test.mjs');
   assert.match(src, /budgetsReportOnly: true/);

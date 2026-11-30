@@ -61,6 +61,15 @@ async function seed(page) {
   });
   await page.reload(); await page.locator('#set-auto-h').waitFor();
 }
+// Settings pages: Big digits is on Timer and signals and the preferences on AI; the data controls are on Your rounds.
+// Run one step on another page, then come back to Your rounds, where the rest of each scenario works.
+async function onPage(page, hash, ready, run) {
+  await page.evaluate((h) => { location.hash = h; }, hash); await page.locator(ready).first().waitFor();
+  const result = await run();
+  await page.evaluate(() => { location.hash = '#/settings/rounds'; }); await page.locator('#set-auto-h').waitFor();
+  return result;
+}
+const bigDigits = (page, run) => onPage(page, '#/settings/timer', '#set-big', run);
 async function denied(page) {
   return page.evaluate(async () => {
     const { createEventsStore, ROOMS_KEY, PREFIX } = await import('/js/store.js');
@@ -92,7 +101,7 @@ test('same-context pages enforce one writable Events page through Clear, failure
   const contexts = [], evidence = process.env.TABULA_WRITER_EVIDENCE, observations = [], errors = [], providers = [];
   try {
     browser = await chromium.launch();
-    const url = `http://127.0.0.1:${server.address().port}/#/settings`;
+    const url = `http://127.0.0.1:${server.address().port}/#/settings/rounds`; // the data controls are on Your rounds
     const fresh = async (mode = 'native') => {
       const c = await browser.newContext({ viewport: { width: 390, height: 844 } }); contexts.push(c); await observe(c, mode);
       c.on('page', (p) => { p.on('pageerror', (error) => errors.push(error.message)); p.on('request', (req) => { if (/api\.(openai|anthropic|x\.ai)|generativelanguage|openrouter/.test(req.url())) providers.push(req.url()); }); });
@@ -117,12 +126,12 @@ test('same-context pages enforce one writable Events page through Clear, failure
       await a.close();
       await b.locator('#events-writer-retry').click(); await b.locator('#set-auto-h').waitFor();
       assert.deepEqual(await saved(b), original);
-      await b.locator('#set-big').uncheck(); assert.equal(JSON.parse((await saved(b))['tabulaEvents.settings.v1']).timerBig, false, 'ordinary checkbox save is enabled only after native ownership');
+      await bigDigits(b, () => b.locator('#set-big').uncheck()); assert.equal(JSON.parse((await saved(b))['tabulaEvents.settings.v1']).timerBig, false, 'ordinary checkbox save is enabled only after native ownership');
       await b.evaluate(() => navigator.serviceWorker.ready); await b.reload(); await b.locator('#set-auto-h').waitFor();
       await b.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
       await c.setOffline(true); await b.reload(); await b.locator('#set-auto-h').waitFor();
       assert.equal(await b.evaluate(() => navigator.onLine), false);
-      await b.locator('#set-big').check(); assert.equal(JSON.parse((await saved(b))['tabulaEvents.settings.v1']).timerBig, true);
+      await bigDigits(b, () => b.locator('#set-big').check()); assert.equal(JSON.parse((await saved(b))['tabulaEvents.settings.v1']).timerBig, true);
       observations.push({ scenario: 'second page waits through primary Clear/Undo; explicit retry after close; ordinary, reload and offline saves', pass: true });
       await c.close();
     }
@@ -153,8 +162,8 @@ test('same-context pages enforce one writable Events page through Clear, failure
       }
       await b.locator('#events-writer-retry').click(); await b.locator('#set-auto-h').waitFor();
       assert.deepEqual(await saved(b), original, 'new owner recovers exact originals before eligible old rounds can auto-delete');
-      assert.equal(await b.locator('#set-big').isChecked(), true);
-      assert.equal(await b.locator('#event-ai-preferences [data-pref="style"]').inputValue(), 'Original ownership style');
+      assert.equal(await bigDigits(b, () => b.locator('#set-big').isChecked()), true);
+      assert.equal(await onPage(b, '#/settings/ai', '#event-ai-preferences', () => b.locator('#event-ai-preferences [data-pref="style"]').inputValue()), 'Original ownership style');
       assert.equal(await b.evaluate(() => sessionStorage.getItem('tabulaEvents.aiKeys.v1')), null);
       assert.equal(await b.evaluate(() => JSON.stringify(Object.fromEntries(Object.entries(localStorage))).includes('synthetic-owner-tab-only')), false);
       assert.equal(await b.evaluate(() => Object.keys(localStorage).some((key) => key.startsWith('tabulaEventsRecovery.journal.'))), false);
@@ -182,20 +191,20 @@ test('same-context pages enforce one writable Events page through Clear, failure
       await a.evaluate(() => dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
       await a.locator('#events-writer-retry').click(); await a.locator('#events-waiting').waitFor();
       assert.deepEqual(await saved(b), before);
-      await b.locator('#set-big').uncheck();
+      await bigDigits(b, () => b.locator('#set-big').uncheck());
       const latest = await saved(b); await b.close();
       await a.locator('#events-writer-retry').click();
       await a.waitForFunction((old) => window.syntheticWriterPageToken !== old && document.documentElement.dataset.ready === 'true', token);
       await a.locator('#set-auto-h').waitFor();
       assert.deepEqual(await saved(a), latest, 'stale page reacquisition reloads and revalidates the new owner saved state');
-      assert.equal(await a.locator('#set-big').isChecked(), false);
+      assert.equal(await bigDigits(a, () => a.locator('#set-big').isChecked()), false);
       observations.push({ scenario: 'preserved-JavaScript pagehide/pageshow revokes stale callbacks; Retry reacquires then forces a fresh document', pass: true, lifecycle: 'explicit persisted PageTransitionEvents' });
 
       // Also exercise real navigation away and browser Back. Record rather than assume BFCache retention.
       const navigationToken = await a.evaluate(() => window.syntheticWriterPageToken);
       await a.goto(url.split('/#/')[0] + '/writer-away');
       const next = await c.newPage(); await next.goto(url); await next.locator('#set-auto-h').waitFor();
-      await next.locator('#set-big').check(); const newer = await saved(next);
+      await bigDigits(next, () => next.locator('#set-big').check()); const newer = await saved(next);
       await a.goBack(); await a.locator('#events-waiting').waitFor();
       assert.deepEqual(await denied(a), { read: true, clear: true, ai: true, save: false, recovery: false, writer: false });
       const retained = await a.evaluate((old) => window.syntheticWriterPageToken === old, navigationToken);

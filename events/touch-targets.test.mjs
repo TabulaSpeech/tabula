@@ -144,11 +144,12 @@ const WIDE_TOUCH = [
   { id: '1366 touch laptop', width: 1366, height: 768, pointer: 'coarse' },
 ];
 // Settings controls a judge taps on a phone or tablet, by the selector that sizes them.
-const SETTINGS = ['.set-part .radios .radio', '.set-part .tick', '.set-part .fold-row']; // Theme and other radios, Include my AI key, fold rows
+// Settings pages: the theme cells, the switch rows, the "Include my AI key" tick in the backup sheet and the fold rows.
+const SETTINGS = ['.set-theme .seg-opt', '.set-list .switch-row', '.set-sheet .tick', '.set-list .fold-row', '.set-part .fold-row'];
 
 // Why: a judge sets the theme, the AI key backup and the folded parts of Settings with a finger, on a phone or a
 // tablet. Under 44 px they pick the wrong theme or tick "Include my AI key" by mistake and put their key in a backup.
-test('touch targets: Settings radios, tick box and fold rows are 44 x 44 on phones and wide touch screens', () => {
+test('touch targets: Settings theme cells, switches, tick box and fold rows are 44 x 44 on phones and wide touch screens', () => {
   for (const dev of [...PHONES, ...WIDE_TOUCH]) {
     for (const sel of SETTINGS) {
       for (const prop of ['min-width', 'min-height']) {
@@ -158,13 +159,16 @@ test('touch targets: Settings radios, tick box and fold rows are 44 x 44 on phon
     }
   }
   // The rule must follow the pointer, not only the width: a wide touch screen gets it, a wide mouse screen does not.
-  assert.equal(px('.set-part .tick', 'min-height', { width: 1366, height: 768, pointer: 'fine' }), null);
-  // The selectors must match what Settings draws: the theme radios, the AI key tick box and a fold row.
-  const screen = read('./js/settings-screen.js');
-  assert.match(screen, /<section class="set-part"[^>]*><h2 id="set-theme-h">Theme<\/h2>\s*<fieldset class="radios">/);
-  assert.match(screen, /class="radio"><input type="radio"/);
+  assert.equal(px('.set-list .switch-row', 'min-height', { width: 1366, height: 768, pointer: 'fine' }), null);
+  // The selectors must match what Settings draws: the theme cells, a switch row, the AI key tick box in the backup
+  // sheet and a fold row.
+  const pages = read('./js/settings-pages.js'), screen = read('./js/settings-screen.js');
+  assert.match(pages, /<fieldset class="set-theme"><legend class="set-label">Theme<\/legend>\$\{segHtml\('set-theme'/);
+  assert.match(pages, /<label class="seg-opt"><input type="radio"/);
+  assert.match(pages, /<label class="set-line switch-row"/);
+  assert.match(screen, /className: 'set-sheet'/);
   assert.match(screen, /<label class="tick"><input type="checkbox" id="set-backup-keys"> Include my AI key<\/label>/);
-  assert.match(screen, /<section class="set-part[^"]*"[^>]*><details class="fold">\$\{foldSummaryHtml\(/);
+  assert.match(screen, /<div class="set-item"><details class="fold">\$\{foldSummaryHtml\(/);
   assert.match(read('./js/fold.js'), /class="fold-row"/);
 });
 

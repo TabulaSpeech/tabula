@@ -215,17 +215,40 @@ export const DRIVERS = {
     await page.waitForSelector('#hist-table');
     await page.locator('button[data-more]').first().click();
   },
+  // Settings: the root, then each page one tap in (#/settings/<page>), with every fold open.
   async settings(page) {
     await go(page, '#/settings');
+    await page.waitForSelector('#set-go-about');
+    await settle(page);
+  },
+  async 'settings-timer'(page) {
+    await go(page, '#/settings/timer');
+    await page.waitForSelector('#set-due');
+    await settle(page);
+  },
+  async 'settings-rounds'(page) {
+    await go(page, '#/settings/rounds');
     await page.waitForSelector('#set-offline');
     await page.evaluate(() => { for (const d of document.querySelectorAll('#screen details')) d.open = true; });
     await settle(page);
   },
+  async 'settings-ai'(page) {
+    await go(page, '#/settings/ai');
+    await page.waitForSelector('#set-edit-default');
+    await page.evaluate(() => { for (const d of document.querySelectorAll('#screen details')) d.open = true; });
+    await settle(page);
+  },
+  async 'settings-about'(page) {
+    await go(page, '#/settings/about');
+    await page.waitForSelector('#set-release');
+    await settle(page);
+  },
   async keyboard(page) {
-    await go(page, '#/settings');
-    await page.waitForSelector('.set-keys summary');
-    await page.locator('.set-keys summary').click();
-    await page.locator('.set-keys').scrollIntoViewIfNeeded();
+    await go(page, '#/settings/timer');
+    await page.waitForSelector('#set-keys-open');
+    await page.locator('#set-keys-open').click();
+    await page.waitForSelector('.set-sheet');
+    await settle(page);
   },
   async type(page) {
     await newRoom(page, 'hi');

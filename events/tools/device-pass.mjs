@@ -157,6 +157,7 @@ async function walk(browser, engine, profile, theme, server, log, trace) {
   await shot('Rate');
   await go('#/history'); await shot('History');
   await go('#/settings'); await shot('Settings');
+  for (const [sub, name] of [['timer', 'Timer and signals'], ['rounds', 'Your rounds'], ['ai', 'AI'], ['about', 'About and help']]) { await go('#/settings/' + sub); await shot('Settings ' + name); }
   await page.keyboard.press(profile.context.userAgent.includes('Mac') || profile.context.userAgent.includes('iPhone') ? 'Meta+k' : 'Control+k'); await sleep(300);
   await check('Palette', 'the palette opens with the keyboard shortcut', async () => page.isVisible('#palette'));
   if (!(await page.isVisible('#palette'))) { await page.keyboard.press('Control+k'); await sleep(300); }

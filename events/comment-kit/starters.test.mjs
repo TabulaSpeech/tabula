@@ -42,11 +42,12 @@ test('the "Sentence starters" setting: open when the judge taps the box by defau
 });
 
 test('Settings shows one small "Sentence starters" choice with the saved value picked', () => {
-  const html = settingsHtml({ settings: migrateSettings({ [STARTERS_KEY]: 'open' }), ai: null, keys: '', offline: null, kept: null });
-  assert.match(html, /<h2 id="set-starters-h">Comment box<\/h2><label class="field set-starters"><span>Sentence starters<\/span><select id="set-starters">/);
+  // Settings pages: the choice is one row on Timer and signals, the select on the label line.
+  const html = settingsHtml({ page: 'timer', settings: migrateSettings({ [STARTERS_KEY]: 'open' }), ai: null, offline: null, kept: null });
+  assert.match(html, /<div class="set-line"><label for="set-starters">Sentence starters<\/label><select id="set-starters">/);
   assert.match(html, /<option value="open" selected>Always open<\/option>/);
   assert.match(html, /<option value="focus">Open when I tap the comment box<\/option>/);
-  assert.match(settingsHtml({ settings: migrateSettings({}), ai: null, keys: '', offline: null, kept: null }), /<option value="focus" selected>Open when I tap the comment box<\/option>/);
+  assert.match(settingsHtml({ page: 'timer', settings: migrateSettings({}), ai: null, offline: null, kept: null }), /<option value="focus" selected>Open when I tap the comment box<\/option>/);
 });
 
 test('the first-room walk step 2 asks for the starters; the other steps do not', () => {
