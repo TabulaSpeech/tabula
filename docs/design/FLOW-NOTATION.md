@@ -72,3 +72,8 @@ Connor said “Yep, implement and push all these changes” after approving: det
 ### Detail control polish
 
 The user requested smaller colored read symbols, one footer row with editing/navigation on the left and reading states on the right, and removal of the duplicate detail heading and full-width picker. Symbols are 14px inside 44px targets: amber unconfirmed, green confirmed read, red explicitly not read. Shapes and selected outlines preserve non-color cues. Edit, Previous, Next and status controls share a row. On the narrowest screens, navigation uses accessible arrows. The selected detail level sits in a quiet compact control in the header, with an accessible name but no duplicate visible label.
+
+
+### Single-row card header
+
+Connor approved keeping argument label and source/read cue on the left and options on the right, with Extend and relationship indicators moving into options when width is limited. Cards at or below260px use this compact header. Shared-column speech labels remain visible with the title. The main grid retains a148px minimum column width. Touch comparison columns retain a136px minimum and scroll within the comparison row at the narrowest width; targets and icons are not shrunk or clipped.

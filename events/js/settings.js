@@ -227,10 +227,10 @@ const DAY = /^\d{4}-\d{2}-\d{2}/;
 // What a release id can look like (releaseId's output). Anything else is not treated as one.
 const RELEASE_TEXT = /^[0-9a-z +-]{1,40}$/;
 
-// A short, readable name for the release this page runs. v: { version (the parsed version.json, { sha, builtAt }, or
-// null when it could not be read), cacheName (the worker's cache name, or null) }.
-//   version.json read:  the first 7 characters of the commit and the build day, e.g. "1a2b3c4 2026-11-25".
-//   not read (offline): the worker's release hash, e.g. "offline 387a7ee".
+// A short, readable name for the release this page runs. v: { version (the build's { sha, builtAt } from release.js,
+// or null/empty in the repo copy), cacheName (the worker's cache name, or null) }.
+//   built page:         the first 7 characters of the commit and the build day, e.g. "1a2b3c4 2026-11-25".
+//   repo copy (empty):  the worker's release hash, e.g. "offline 387a7ee".
 //   neither:            "unknown".
 export function releaseId(v) {
   const o = v || {};
