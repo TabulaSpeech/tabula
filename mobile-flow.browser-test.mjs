@@ -560,6 +560,9 @@ test('the speech action row and round bar keep a 320px page from scrolling sidew
       assert.ok(box && box.x>=0 && box.x+box.width<=320+1,id+' '+JSON.stringify(box));
       assert.ok(box.height>=44,id+' keeps a 44px touch target');
     }
+    // A word must never split across lines (a label reading "Compar / e" is broken, not wrapped).
+    const lineCounts=await page.evaluate(()=>Object.fromEntries(['mobile-compose-toggle','mobile-compare'].map(id=>{const r=document.createRange();r.selectNodeContents(document.getElementById(id));return [id,new Set([...r.getClientRects()].map(x=>Math.round(x.top))).size];})));
+    assert.deepEqual(lineCounts,{'mobile-compose-toggle':1,'mobile-compare':1});
     await openReuse(page,fixture.source);
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),320);
   },{width:320,height:1000});
