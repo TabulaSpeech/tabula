@@ -177,8 +177,8 @@ export const DRIVERS = {
     await go(page, '#/round/' + id + '/review');
     await page.waitForSelector('#screen-title');
     await page.evaluate(() => { window.print = () => {}; }); // no print dialog in the runner
-    // Review has two print buttons (Print / PDF at the top, Save as PDF further down); press the top one.
-    await page.locator('#review-top [data-vact="print"]').click();
+    // Review prints from "Save as PDF" (step 3); Print is also in the page's "⋯" menu.
+    await page.locator('[data-key="print-save"]').click();
     await page.emulateMedia({ media: 'print' });
     await settle(page);
   },
