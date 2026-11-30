@@ -14,6 +14,7 @@
 .rr-line { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rr-reason { font-weight: var(--fw-3); white-space: nowrap; }
 .rr-none { display: inline-block; min-width: 5.5rem; }
+.review-row:hover .ai-edit-actions, .review-row:focus-within .ai-edit-actions { opacity: 1; border-color: var(--border-ctl); }
 .review-hint { margin: 0 0 var(--s3); font-size: var(--fs-2); }
 .review-sheet-card { margin: 0; }
 .review-sheet-card > .card, .review-sheet .reason-card { border: 0; padding: 0; background: transparent; }
@@ -23,4 +24,5 @@
   .rr-line { flex-basis: 100%; order: 3; }
   .review-row .b.small { min-height: 44px; min-width: 44px; }
   .rr-none { min-width: 44px; }
+  .review-row .ai-edit-actions > .b { min-width: 44px; min-height: 44px; }
 }

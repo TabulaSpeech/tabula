@@ -14,7 +14,7 @@ export const diffHtml = (diff) => (diff || []).map((d) => d.op === 'del' ? `<del
 const action = (id, act, text, cls = '', attrs = '') => `<button class="b ${cls}" type="button" data-vact="${act}" data-id="${esc(id)}" data-key="${act}-${esc(id)}"${attrs}>${text}</button>`;
 
 // The AI entry points (the star, More, the selection toolbar) show only when a key is connected and AI is allowed
-// ('own'; 'hosted' when a plan pays). With no key there is no button at all, not a disabled one (Settings connects one).
+// ('own'; 'hosted': a key the app provides). With no key there is no button at all, not a disabled one (Settings connects one).
 export const cleanupShown = (path) => path === 'own' || path === 'hosted';
 
 export function cleanupButtonHtml(c, path, mode = 'full') {

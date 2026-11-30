@@ -203,7 +203,8 @@ export async function copyText(text) {
 // The page: Back, the title and the "⋯" menu; one line of checks; 1. the ranks with Copy ranks (the main button);
 // 2. one compact row per comment; 3. Save as PDF. A tap on a row opens the full comment in the shared detail sheet
 // (core/sheet.js): the text, the checks, Edit, Copy, and Previous / Next through the rows in the order shown. AI
-// clean-up lives in the sheet, and only with a connected key (cleanup-view.js cleanupShown).
+// edit star sits on the row and the selection toolbar in the sheet, both only with a connected key (cleanup-view.js
+// cleanupShown).
 export function createReviewScreen(env) {
   let roomId = null;
   let view = { order: 'rank', editing: null };
@@ -268,8 +269,9 @@ export function createReviewScreen(env) {
       onClose: () => {
         if (stopSheetSelection) stopSheetSelection(); stopSheetSelection = null;
         if (cleanup) cleanup.reset();
-        const was = view.editing; view.editing = null; sheet = null;
-        if (was) draw();
+        const was = view.editing, last = (sheet && sheet.item()) || id; view.editing = null; sheet = null;
+        // The sheet already put focus on the row; a redraw replaces that row, so focus it again.
+        if (was) draw('open-' + last);
       },
       escLayer: env.ui.escLayer, behind: 'header, main', className: 'review-sheet',
     });

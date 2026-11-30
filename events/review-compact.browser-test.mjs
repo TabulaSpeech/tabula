@@ -70,7 +70,9 @@ test('Edit in the sheet saves, and the row and the checks follow', () => visit(a
   assert.match(await page.locator(`[data-row="${b07}"]`).innerText(), /Good energy\./);
   assert.match(await page.locator('#review-checks').innerText(), /Still open: no reason|All checks met|Still open/);
   assert.equal((await saved(page)).entries.find((e) => e.id === b07).comment, 'Good energy.\nNext time, slow down.');
-  await page.keyboard.press('Escape');
+  await sheet(page).getByRole('button', { name: 'Close' }).click();
+  await sheet(page).waitFor({ state: 'detached' });
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.key), 'open-' + b07, 'focus goes back to the row after an edit');
 }));
 
 test('clipboard text matches the fixture: ranks, a row, the sheet and Copy all from the menu', () => visit(async (page) => {
