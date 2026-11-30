@@ -62,3 +62,8 @@ The current symbol legend and expanded desktop screenshot were shared with Conno
 NL is accepted as an alias for N/L. The National Debate Project manual lists NL; Kansas State's debate worksheet uses N/L. Display N/L as Connor requested: https://www.k-state.edu/debate/virtualroom/DaAnswers.htm.
 
 T/, o/w and Ø require an explicit symbol or a manual selection. Do not derive dropped/conceded status from silence. These labels describe the note; they do not assert an adjudicated result or change read status.
+
+
+## Approved follow-up
+
+Connor said “Yep, implement and push all these changes” after approving: detail anchored over the selected card; a clickable label badge with a compact picker; direct unconfirmed/read/not-read icon controls at the bottom of the opened card; removing persistent movement helper text in favor of handle tooltips. The pencil remains restricted to user-entered/edited personal notes. AI evidence is not relabeled as user advice. This supersedes the side-panel placement and label/read-status dropdowns.

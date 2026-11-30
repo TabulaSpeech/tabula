@@ -53,7 +53,6 @@
 .item-flow[data-flow-density="compact"] .item-text { line-height: var(--lh-ui); }
 .item-flow[data-flow-density="standard"] .item-title { -webkit-line-clamp: 3; }
 .item-flow[data-flow-density="standard"] .item-text { padding: var(--s2) var(--s3); }
-.item-key-help { width: 100%; margin: var(--s1); color: var(--text-2); font-size: var(--fs-1); }
 .flow-entry-detail { position: fixed; inset: var(--s3) var(--s3) var(--s3) auto; margin: 0; width: min(27rem, calc(100vw - var(--s6))); max-height: calc(100dvh - var(--s6)); padding: var(--s4); border: 1px solid var(--border-ctl); border-radius: var(--r-lg); background: var(--panel); color: var(--text); box-shadow: var(--shadow-2); overflow-y: auto; }
 .flow-entry-detail::backdrop { background: rgb(0 0 0 / 12%); }
 .flow-detail-head, .flow-detail-actions { display: flex; gap: var(--s2); align-items: center; justify-content: space-between; }
@@ -158,3 +157,11 @@
 /* A debate label is part of the title, separate from source and reading cues. */
 .item-notation { display: inline-block; margin-right: var(--s2); padding: 0 var(--s1); border: 1px solid var(--border); border-radius: var(--r-sm); font: var(--fw-4) var(--fs-1)/var(--lh-read) var(--font-sans); color: var(--text-2); vertical-align: baseline; }
 .detail-citation { display: flex; align-items: center; gap: var(--s1); }
+
+.flow-entry-detail[data-anchored] { inset: auto; width: min(27rem, calc(100vw - 24px)); max-width: calc(100vw - 24px); max-height: calc(100dvh - 24px); border-radius: var(--r-lg); }
+.argument-labels { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s3); }
+.argument-labels button { min-width: 44px; min-height: 44px; }
+.item-read-controls { display: flex; gap: var(--s2); width: 100%; margin: var(--s2) 0; }
+.item-read-controls button { min-width: 44px; min-height: 44px; font-size: var(--fs-4); }
+:is(.item-read-controls, .argument-labels) button[aria-pressed="true"] { background: var(--sunk); outline: 2px solid var(--text); outline-offset: -2px; }
+.item-flow button.item-notation { width: auto; font-weight: var(--fw-4); }

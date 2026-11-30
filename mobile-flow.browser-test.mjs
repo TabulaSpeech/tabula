@@ -406,16 +406,18 @@ test('argument labels infer explicit shorthand and preserve a manual correction'
   await page.evaluate(id=>{R.itemFlow.items.find(e=>e.id===id).title='NL: No evidence on plan';renderFlow();},fixture.source);
   const card=page.locator(`[data-entry="${fixture.source}"]`);
   assert.equal(await card.locator('.item-notation').innerText(),'N/L');
-  await card.locator('[data-item-action="menu"]').click();
-  await card.getByLabel('Argument label',{exact:true}).selectOption('N/U');
+  await card.getByRole('button',{name:'Argument label: No link',exact:true}).click();
+  await page.getByRole('dialog',{name:'Argument label',exact:true}).getByRole('button',{name:'Not unique',exact:true}).click();
   assert.equal(await card.locator('.item-notation').innerText(),'N/U');
   await page.reload();await page.locator('#mobile-speech').waitFor();
   assert.equal(await card.locator('.item-notation').innerText(),'N/U');
-  await card.locator('[data-item-action="menu"]').click();
-  await card.getByLabel('Argument label',{exact:true}).selectOption('');
+  await card.getByRole('button',{name:'Argument label: Not unique',exact:true}).click();
+  await page.getByRole('dialog',{name:'Argument label',exact:true}).getByRole('button',{name:'No label',exact:true}).click();
   assert.equal(await card.locator('.item-notation').count(),0);
-  await card.getByLabel('Argument label',{exact:true}).selectOption('auto');
-  assert.equal(await card.locator('.item-notation').innerText(),'N/L');
+  await card.locator('[data-item-action="menu"]').click();
+  await card.getByRole('button',{name:'Choose argument label',exact:true}).click();
+  await page.getByRole('dialog',{name:'Argument label',exact:true}).getByRole('button',{name:'Automatic',exact:true}).click();
+  assert.equal(await card.locator('.item-notation').first().innerText(),'N/L');
   await card.locator('.item-text').click();
   assert.equal(await page.locator('.detail-status').count(),0);
   assert.equal(await page.locator('.flow-entry-detail .flow-source-cue').count(),1);
@@ -437,3 +439,35 @@ test('speech caret has an inset and card actions remain available inside options
   await picker.focus(); await picker.press('ArrowDown');
   assert.equal(await picker.inputValue(),fixture.speeches[1]);
 }));
+
+// Why: opening an argument must keep its location clear, and manual status controls must not invent transcript evidence.
+test('detail anchors to its card and status icons set explicit overrides',async()=>{
+  for(const width of [390,1440])await pageFor(async page=>{
+    const fixture=await sample(page);
+    const card=page.locator(`[data-entry="${fixture.source}"]`);
+    const before=await card.boundingBox();
+    await card.locator('.item-text').click();
+    const panel=page.locator('.flow-entry-detail'); const box=await panel.boundingBox();
+    assert.ok(box.x>=0 && box.x+box.width<=width);
+    assert.ok(box.y>=12 && box.y+box.height<=1000-12);
+    assert.ok(Math.abs(box.y-Math.max(12,Math.min(before.y,1000-box.height-12)))<2);
+    assert.ok(Math.abs(box.x-Math.max(12,Math.min(before.x,width-box.width-12)))<2);
+    const note=await page.evaluate(id=>R.itemFlow.items.find(e=>e.id===id).notes,fixture.source);
+    for(const [label,status] of [['Not read','unread'],['Read not confirmed','unconfirmed'],['Confirmed read','read']]){
+      await panel.getByRole('button',{name:label,exact:true}).click();
+      assert.equal(await panel.getByRole('button',{name:label,exact:true}).getAttribute('aria-pressed'),'true');
+      assert.equal(await page.evaluate(id=>R.itemFlow.items.find(e=>e.id===id).status,fixture.source),status);
+      assert.equal(await page.evaluate(id=>R.itemFlow.items.find(e=>e.id===id).statusOverride,fixture.source),true);
+    }
+    assert.equal(await panel.locator('.personal-note').count(),0);
+    assert.equal(await page.evaluate(id=>R.itemFlow.items.find(e=>e.id===id).notes,fixture.source),note);
+    await page.getByRole('button',{name:'Close entry details',exact:true}).press('Escape');
+    assert.equal(await card.locator('.item-text').evaluate(el=>el===document.activeElement),true);
+    await card.locator('[data-item-action="menu"]').click();
+    assert.equal(await card.locator('select').count(),0);
+    assert.equal(await card.locator('.item-key-help').count(),0);
+    await card.getByRole('button',{name:'Not read',exact:true}).click();
+    await page.reload();await page.locator('.flow-item').first().waitFor();
+    assert.equal(await page.evaluate(id=>R.itemFlow.items.find(e=>e.id===id).status,fixture.source),'unread');
+  },{width,height:1000});
+});
