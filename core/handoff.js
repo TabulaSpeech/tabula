@@ -14,21 +14,6 @@ export const HANDOFF_APPS = Object.freeze({
 // The most names the card's line shows. A longer list shows the first few, then "and other <kind>".
 export const HANDOFF_NAMES_MAX = 5;
 
-// Lower-case words, split at anything that is not a letter or digit ("Lincoln-Douglas" gives two words).
-export const handoffWords = (text) => String(text || '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
-
-// True when every word the judge typed fits one term: a word of the term is the same word, or starts with it when the
-// typed word has 3 letters or more ("pol" finds "Policy"; "p" and "po" find nothing). terms: strings, each one event
-// with its other names ("Lincoln-Douglas LD"). An empty search matches nothing.
-export function handoffMatch(query, terms) {
-  const typed = handoffWords(query);
-  if (!typed.length) return false;
-  return (terms || []).some((t) => {
-    const have = handoffWords(t);
-    return typed.every((w) => have.some((h) => h === w || (w.length >= 3 && h.startsWith(w))));
-  });
-}
-
 // The card's second line: "For A, B and C." Doubles are dropped. More than HANDOFF_NAMES_MAX names show the first
 // HANDOFF_NAMES_MAX - 1, then "and other <kind>".
 export function handoffLine(app, names) {
@@ -48,8 +33,12 @@ export function handoffAsk(app, names) {
   return 'Judging ' + (list.length ? list.join(', ') + ' or another ' : 'a ') + a.one + '?';
 }
 
-// The icon: Lucide "arrow-up-right" (ISC License, lucide.dev), drawn in currentColor. It sits next to words only.
-const ARROW = '<svg class="handoff-icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg>';
+// The icon: Lucide "arrow-up-right", drawn in currentColor with the 1.5 px stroke of the app icon sets. It sits next to
+// words only. The shape is Lucide's (https://lucide.dev), ISC License: Copyright (c) for portions of Lucide are held by
+// Cole Bemis 2013-2022 as part of Feather (MIT). All other copyright (c) for Lucide are held by Lucide Contributors
+// 2022. Permission to use, copy, modify, and/or distribute this software for any purpose with or without fee is hereby
+// granted, provided that the above copyright notice and this permission notice appear in all copies.
+const ARROW = '<svg class="handoff-icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg>';
 
 // The card as HTML text. One link: the title, one line of event names, and the icon. It opens in a new tab, so the
 // round open in this app stays as it is; noreferrer sends no address along.
@@ -69,4 +58,4 @@ export function handoffHtml(app, names, opts = {}) {
     + '<span class="sr-only"> (opens a new tab)</span></a>';
 }
 
-(globalThis.TabulaCore = globalThis.TabulaCore || {}).handoff = Object.freeze({ HANDOFF_APPS, HANDOFF_NAMES_MAX, handoffWords, handoffMatch, handoffLine, handoffAsk, handoffHtml });
+(globalThis.TabulaCore = globalThis.TabulaCore || {}).handoff = Object.freeze({ HANDOFF_APPS, HANDOFF_NAMES_MAX, handoffLine, handoffAsk, handoffHtml });

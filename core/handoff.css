@@ -1,6 +1,6 @@
 /* The hand-off card (core/handoff.js): one quiet link to the other Tabula app. Neutral chrome only: a full 1 px
    outline, no brand colour, no side stripe (no-stripes.test.mjs covers core/). Tokens only (core/tokens.css). */
-.handoff { display: flex; align-items: center; gap: var(--s3); min-height: 44px; margin-top: var(--s3); padding: var(--s2) var(--s3); border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--panel); color: var(--text); text-decoration: none; }
+.handoff { display: flex; align-items: center; gap: var(--s3); min-height: 44px; margin-top: var(--s3); padding: var(--s2) var(--s3); border: 1px solid var(--border-ctl); border-radius: var(--r-lg); background: var(--panel); color: var(--text); text-decoration: none; }
 .handoff:hover { background: var(--sunk); }
 .handoff:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .handoff-text { display: grid; gap: 2px; flex: 1; min-width: 0; }
@@ -11,3 +11,4 @@
 .handoff-quiet a { display: inline-flex; align-items: center; gap: var(--s1); min-height: 24px; color: var(--text); font-weight: var(--fw-3); }
 .handoff-quiet a:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .handoff-quiet .handoff-icon { width: 14px; height: 14px; }
+@media (max-width: 820px) { .handoff-quiet a { display: flex; width: fit-content; min-height: 44px; } }

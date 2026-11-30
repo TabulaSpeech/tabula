@@ -24,7 +24,7 @@ test('the speech list covers every speech event file and Congress, and no debate
 
 test('the format pick gets exactly one quiet line, to Speech Events, with plain names and no card box', () => {
   assert.equal(SRC.match(/TabulaCore\.handoff\./g).length, 1);
-  assert.match(SRC, /^\$\('#format-pick'\)\.insertAdjacentHTML\('beforeend', TabulaCore\.handoff\.handoffHtml\('events', SPEECH_EVENTS\.map\(\(e\) => e\[1\]\), \{ quiet: true \}\)\);$/m);
+  assert.match(SRC, /^\$\('#format-pick'\)\.insertAdjacentHTML\('afterend', TabulaCore\.handoff\.handoffHtml\('events', SPEECH_EVENTS\.map\(\(e\) => e\[1\]\), \{ quiet: true \}\)\);$/m);
   const html = handoffHtml('events', SPEECH_EVENTS.map((e) => e[1]), { quiet: true });
   assert.match(html, /^<p class="handoff-quiet">Judging Oratory, Interp, Extemp or another speech event\? <a /);
   assert.match(html, /Judge this round in Speech Events/);
@@ -32,7 +32,9 @@ test('the format pick gets exactly one quiet line, to Speech Events, with plain 
   assert.match(html, /href="https:\/\/events\.tabulaspeech\.com\/"/);
 });
 
-test('the page loads the shared card and its styles', () => {
+test('the page loads the shared card and its styles, and the local helper serves both', () => {
+  const bridge = read('bridge.mjs');
+  assert.match(bridge, /FILES\['\/core\/handoff\.css'\] = 'core\/handoff\.css';/);
   assert.match(HTML, /<script type="module" src="core\/handoff\.js"><\/script>/);
   assert.match(HTML, /<link rel="stylesheet" href="core\/handoff\.css">/);
 });

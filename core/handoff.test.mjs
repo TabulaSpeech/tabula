@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { HANDOFF_APPS, HANDOFF_NAMES_MAX, handoffWords, handoffMatch, handoffLine, handoffAsk, handoffHtml } from './handoff.js';
+import { HANDOFF_APPS, HANDOFF_NAMES_MAX, handoffLine, handoffAsk, handoffHtml } from './handoff.js';
 
 const { parseHtml, walk } = createRequire(import.meta.url)('../test-html.js');
 const nodes = (html) => [...walk(parseHtml(html))];
@@ -15,25 +15,6 @@ test('the two apps have fixed addresses with no query, hash or path', () => {
     assert.equal(u.search + u.hash, '');
     assert.equal(u.pathname, '/');
   }
-});
-
-test('words split at punctuation and ignore case', () => {
-  assert.deepEqual(handoffWords('Lincoln-Douglas (LD)'), ['lincoln', 'douglas', 'ld']);
-  assert.deepEqual(handoffWords(''), []);
-});
-
-test('a search matches one term by whole word, or by a start of 3 letters or more', () => {
-  const terms = ['Lincoln-Douglas LD', 'Policy CX'];
-  assert.equal(handoffMatch('ld', terms), true);
-  assert.equal(handoffMatch('LD', terms), true);
-  assert.equal(handoffMatch('pol', terms), true);
-  assert.equal(handoffMatch('lincoln douglas', terms), true);
-  assert.equal(handoffMatch('po', terms), false, 'two letters are too few for a start match');
-  assert.equal(handoffMatch('l', terms), false);
-  assert.equal(handoffMatch('ld cx', terms), false, 'all words must fit one term');
-  assert.equal(handoffMatch('', terms), false);
-  assert.equal(handoffMatch('   ', terms), false);
-  assert.equal(handoffMatch('ld', []), false);
 });
 
 test('the line names a short list in full, and a long one as the first few and "other"', () => {
