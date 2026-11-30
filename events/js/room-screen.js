@@ -17,6 +17,7 @@ import { crossNote } from './cross-entry.js';
 import { createNumberPicker, crossEntryAction } from './room-actions.js';
 import { frameHtml } from './round-frame.js';
 import { mountRoomHelp } from './help/help-view.js';
+import { typedTimeParts } from './typed-time-view.js';
 
 // The status pill in words (DESIGN.md §4.1) with a shape (§5.3) and a tint (D2-A): Waiting is plain words with an
 // empty circle, Speaking a quiet tint with a play circle, Done green with a check. A Done speech over grace keeps a
@@ -84,7 +85,7 @@ export function rosterHtml(room, menuFor, extra, sub) {
 // ctx: { env, room(), save(room), draw(), drawStage(), drawRoster(), primary(room) } (drawStage and drawRoster redraw
 // one pane only; primary is 'timer' | 'next' | 'rank' | 'other', where 'other' means a view's holdsPrimary said so).
 export function createRoomScreen(env, parts) {
-  const views = parts || [];
+  const views = typedTimeParts(parts || []); // a recorded round types each time in place of the clock (typed-time-view.js)
   let roomId = null;
   let menuFor = null;
   let rosterOpen = false;

@@ -77,17 +77,31 @@ export function congressIO(store) {
   });
 }
 
-// Congress chambers in use today (step S6 keeps them in tabulaEvents.congress.v1, apart from rounds and cards): a chamber
-// made today, or one with a session made or saved today. state: the migrated Congress value. Returns [{ id, label }].
+// Every time a session was worked on: when it started, when a speech started, ended or was copied, when a PO term
+// started or ended, and when the ranks were copied or the ballot was marked submitted. createdAt and updatedAt count
+// too, for a record that has them. A session started yesterday and handed in today counts for today.
+export function sessionTimes(session) {
+  const x = isRecord(session) ? session : {};
+  const out = [x.createdAt, x.updatedAt, x.startedAt, x.copiedAt, x.submittedAt];
+  for (const sp of list(x.speeches)) if (isRecord(sp)) out.push(sp.startedAt, sp.endedAt, sp.copiedAt);
+  for (const t of list(x.poTerms)) if (isRecord(t)) out.push(t.startedAt, t.endedAt);
+  return out.filter((t) => Number.isFinite(t));
+}
+// Was this session worked on during the day of now?
+export const sessionOnDay = (session, now) => { const today = dayOf(now); return sessionTimes(session).some((t) => dayOf(t) === today); };
+
+// Congress chambers in use today (kept in tabulaEvents.congress.v1, apart from rounds and cards): a chamber
+// made today, or one with a session worked on today (sessionTimes). state: the migrated Congress value.
+// Returns [{ id, label }].
 // My day (events/js/myday-screen.js) shows these through env.congressToday, so it never reads the Congress shape.
 export function congressToday(state, now) {
   const today = dayOf(now);
   const s = state || {};
   const touched = (t) => Number.isFinite(t) && dayOf(t) === today;
   return (Array.isArray(s.chambers) ? s.chambers : []).filter((c) => c && c.id && (touched(c.createdAt)
-    || (Array.isArray(s.sessions) ? s.sessions : []).some((x) => x && x.chamberId === c.id && (touched(x.createdAt) || touched(x.updatedAt)))))
+    || (Array.isArray(s.sessions) ? s.sessions : []).some((x) => x && x.chamberId === c.id && sessionOnDay(x, now))))
     .map((c) => ({ id: c.id, label: [c.house === 'senate' ? 'Senate' : 'House', c.tournament, c.roomLabel ? 'Room ' + c.roomLabel : ''].filter(Boolean).join(' · ') }));
 }
 
 (globalThis.TabulaEvents = globalThis.TabulaEvents || {}).congressStore = Object.freeze({ CONGRESS_KEY, migrateCongress, migrateChamber, migrateSession,
-  withChamber, withSession, findChamber, findSession, chamberSessions, congressIO, congressToday });
+  withChamber, withSession, findChamber, findSession, chamberSessions, congressIO, congressToday, sessionTimes, sessionOnDay });

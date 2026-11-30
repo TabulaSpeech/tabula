@@ -189,6 +189,7 @@ function slotSheetHtml() {
   const side = (label, list) => `<fieldset class="dlg-set mt-3"><legend>${label}</legend>${list.map(student).join('')}</fieldset>`;
   return head + code + side('Aff', slot.round.aff) + side('Neg', slot.round.neg)
     + `<p class="muted">Pick 0 to 4 themes for each student.</p>`
+    + `<p class="muted">Both sides see your reason for decision.</p>`
     + `<label class="row check-row mt-3"><input type="checkbox" data-slot-name${slot.showName ? ' checked' : ''}> Show my name</label>` + msg
     + `<div class="ask-btns"><button class="b" type="button" data-slot="no">Not now</button><button class="b primary" type="button" data-slot="send"${slot.busy ? ' disabled' : ''}>Send to both teams</button></div>`;
 }

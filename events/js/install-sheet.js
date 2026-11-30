@@ -47,7 +47,8 @@ export const keepBannerHtml = (howTo) => `<section class="md-keep" aria-labelled
 const TITLES = Object.freeze({ 'ios-safari': 'Add Speech Events to your Home Screen', 'android-chrome': 'Install Speech Events', desktop: 'Install Speech Events' });
 
 // The sheet's card as HTML text. hint: installHint's answer. hasWork: rounds are saved here already, so the judge is
-// told how to bring them along (a Home Screen app on iPhone and iPad keeps its own saved data, apart from Safari).
+// told how to bring them along (a Home Screen app on iPhone and iPad keeps its own saved data, apart from Safari). With
+// no rounds yet, the judge is told to add the app before the first round, for the same reason.
 // auto: the sheet opened by itself, so it offers "Don't show again".
 export function installSheetHtml(hint, { hasWork = false, auto = false } = {}) {
   const ios = hint.kind === 'ios-safari';
@@ -57,6 +58,7 @@ export function installSheetHtml(hint, { hasWork = false, auto = false } = {}) {
       <p class="ins-why">${esc(hint.why)}</p>
       <ol class="ins-steps">${hint.steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>
       ${ios && hasWork ? '<p class="muted ins-note">Rounds already saved here stay in Safari. To bring them along, download a backup first, then restore it in the Home Screen app (Settings).</p>' : ''}
+      ${ios && !hasWork ? '<p class="muted ins-note">Add it before your first round. The Home Screen app keeps its own saved rounds, apart from Safari, and rounds saved in Safari do not move over by themselves.</p>' : ''}
     </div>
     <div class="ask-btns">
       ${auto ? '<button class="b quiet" type="button" data-ins="never">Don\'t show again</button>' : ''}

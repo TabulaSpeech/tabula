@@ -118,6 +118,7 @@ export function createRunsParts() {
   }
 
   const cards = {
+    clock: true, // a recorded round types each run's time in place of these cards (typed-time-view.js)
     // While a next run waits, its button is the room's one primary, so the header's Rank button stays secondary.
     holdsPrimary: (r, e) => nextRunWaits(e, roomEvent(env().data.events, r), env().now(), limit()),
     rowExtra: (r, e) => runsRowHtml(e, roomEvent(env().data.events, r), env().now(), limit()),
