@@ -106,7 +106,7 @@ export const speakerDetailsHtml = (value, open) => `<details class="fold speaker
 // extra: the items the views give (menuItems hook; for example the round's timing), put after Add entry.
 // Each item has an id the screen maps to its action. Speaker view shows, off with a hint, while no speaker is up, so
 // the menu keeps the same shape; Roster shows only on a phone (on a wide screen the roster is always in the left pane).
-// Groups: the speaker up now; the room's help; changes to the room; about the event.
+// Groups: the speaker up now; the room's help; changes to the room; about the event; Delete round (s.canDelete) last.
 export function roomMenuItems(s, extra) {
   const o = s || {};
   const out = [];
@@ -116,10 +116,12 @@ export function roomMenuItems(s, extra) {
   out.push({ id: 'add', label: 'Add entry', group: 'room' });
   for (const it of extra || []) out.push(Object.assign({ group: 'room' }, it));
   if (o.aboutHref) out.push({ id: 'about', label: 'About this event', group: 'about' });
+  // Delete (moved here from History's rows): last, in a group of its own, in body colour. It has Undo in its toast.
+  if (o.canDelete) out.push({ id: 'delete', label: 'Delete round', group: 'delete' });
   return out;
 }
 
-// env: { el, ui, data, now, rooms(), saveRoom(room), go(screen, id) }.
+// env: { el, ui, data, now, rooms(), saveRoom(room), go(screen, id), deleteRound(id, after) }.
 // parts: the views that add to this screen (the timer in step E5, the comment sheet in E6). Each may have:
 //   rowExtra(room, entry) -> HTML after a roster row's name     stageHtml(room, entry) -> HTML in the main pane
 //   rowSub(room, entry) -> HTML under a roster row's name
@@ -284,9 +286,12 @@ export function createRoomScreen(env, parts) {
       listen: () => openListenSheet(env, room()),
       add: () => act('add'),
       about: () => { const h = aboutHref(room()); if (h) location.hash = h; },
+      // The round goes, with Undo in the toast; the judge lands on History, where the round was listed.
+      // replace(): browser Back must not reopen the deleted round's address.
+      delete: () => { const id = roomId; if (id) env.deleteRound(id, () => location.replace(routeHash('history'))); },
     };
     const extra = views.flatMap((v) => (v.menuItems ? v.menuItems(r, ctx) : []));
-    return roomMenuItems({ narrow: narrow(), rosterOpen, speakerOn: Boolean(speakerButton()), noClock: recorded(), aboutHref: aboutHref(r) }, extra)
+    return roomMenuItems({ narrow: narrow(), rosterOpen, speakerOn: Boolean(speakerButton()), noClock: recorded(), aboutHref: aboutHref(r), canDelete: typeof env.deleteRound === 'function' }, extra)
       .map((it) => (it.run ? it : Object.assign({}, it, { run: run[it.id] })));
   }
   // Speaker view: the timer card keeps its own button (timer-view.js) and the code behind it; the room hides that

@@ -95,7 +95,9 @@ test('room: the main work shows, rare actions sit in "Room options", details fol
   await page.keyboard.press('Enter');
   const menu = page.getByRole('menu', { name: 'Room options' });
   await menu.waitFor();
-  assert.deepEqual(await menu.getByRole('menuitem').allInnerTexts(), ['Speaker view', 'What to listen for', 'Show roster', 'Add entry', 'Timing: Live timer', 'About this event']);
+  // CHANGED 2026-11-30: Delete moved here from the History row; it is the last item, set apart. Old line:
+  // assert.deepEqual(await menu.getByRole('menuitem').allInnerTexts(), ['Speaker view', 'What to listen for', 'Show roster', 'Add entry', 'Timing: Live timer', 'About this event']);
+  assert.deepEqual(await menu.getByRole('menuitem').allInnerTexts(), ['Speaker view', 'What to listen for', 'Show roster', 'Add entry', 'Timing: Live timer', 'About this event', 'Delete round']);
   await page.keyboard.press('Escape');
   await menu.waitFor({ state: 'detached' });
   assert.equal(await page.evaluate(() => document.activeElement.id), 'room-more');
@@ -186,7 +188,9 @@ test('room on a wide screen: no Roster item (the roster pane always shows)', { t
   await openRoom(page, room, 1280);
   await page.locator('#room-more').click();
   const menu = page.getByRole('menu', { name: 'Room options' });
-  assert.deepEqual(await menu.getByRole('menuitem').allInnerTexts(), ['Speaker view', 'What to listen for', 'Add entry', 'Timing: Live timer', 'About this event']);
+  // CHANGED 2026-11-30: Delete moved here from the History row; it is the last item, set apart. Old line:
+  // assert.deepEqual(await menu.getByRole('menuitem').allInnerTexts(), ['Speaker view', 'What to listen for', 'Add entry', 'Timing: Live timer', 'About this event']);
+  assert.deepEqual(await menu.getByRole('menuitem').allInnerTexts(), ['Speaker view', 'What to listen for', 'Add entry', 'Timing: Live timer', 'About this event', 'Delete round']);
   await page.mouse.click(5, 400);
   await menu.waitFor({ state: 'detached' });
   assert.equal(await page.locator('#roster').getByRole('button', { name: 'Add entry' }).count(), 0, 'Add entry moved to the menu');

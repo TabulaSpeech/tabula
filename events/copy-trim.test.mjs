@@ -168,7 +168,9 @@ test('History: two empty states, the codes-only fact, and a result-only copy toa
   assert.match(historyTableHtml([], [], false), />No rounds match\.</);
   assert.match(historyHtml([], {}), /No rounds yet\./);
   const src = read('js/history-screen.js');
-  assert.match(src, /Codes only, unless you tick the box\./);
+  // CHANGED 2026-11-30: the tick box is now a switch in the Export sheet, so the help line says "turn this on". Old line:
+  //   assert.match(src, /Codes only, unless you tick the box\./);
+  assert.match(src, /Codes only, unless you turn this on\./);
   assert.doesNotMatch(src, /Paste them into a spreadsheet/);
 });
 

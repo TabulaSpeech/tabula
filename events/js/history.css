@@ -1,0 +1,82 @@
+/* ---------- History (#/history, history-screen.js) ----------
+   Under 820 px: a list grouped by day, one link per round (56 px rows, dividers, no stripes). From 820 px up: the
+   table. Both are in the page; these rules show one. The title row holds the count, the Filter chip and Export.
+   Phones: every control is at least 44 px (events/touch-targets.test.mjs). Tokens only; neutral chrome; green only
+   for the done state. */
+.hist-head h1 { flex: 1 1 auto; }
+.hist-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); min-width: 0; max-width: 100%; }
+.hist-count { margin: 0; font-size: var(--fs-2); white-space: nowrap; }
+.hist-filter { display: inline-flex; align-items: center; font-weight: var(--fw-3); }
+.hist-chip-set { display: inline-flex; align-items: center; max-width: 100%; border-radius: var(--r-pill); background: var(--accent); color: var(--on-accent); }
+.hist-bar .hist-filter.is-set { display: block; flex: 0 1 auto; min-width: 0; border-color: transparent; background: transparent; color: inherit; padding-right: var(--s1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hist-chip-set { min-width: 0; }
+.hist-chip-x { display: inline-flex; align-items: center; justify-content: center; flex: none; min-width: var(--h-md); min-height: var(--h-md); padding: 0; border: 0; border-radius: var(--r-pill); background: transparent; color: inherit; cursor: pointer; }
+/* The ring sits inside the solid chip in the chip's own text colour, so it shows on the dark (or light) fill. */
+.hist-chip-set :is(.hist-filter, .hist-chip-x):focus-visible { outline: 2px solid var(--on-accent); outline-offset: -4px; }
+.hist-export-btn { display: inline-flex; align-items: center; gap: var(--s1); }
+.hist-season { margin: calc(-1 * var(--s2)) 0 var(--s3); font-size: var(--fs-2); }
+.hist-season a { color: var(--text-2); }
+.hist-wrap { position: relative; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--panel); overflow: hidden; }
+.hist-wrap > p { margin: var(--s3) var(--s4); }
+.hist-clear-link { text-decoration: underline; }
+
+/* The list (under 820 px). */
+.hist-day { margin: 0; padding: var(--s3) var(--s4) var(--s1); font-size: var(--fs-1); font-weight: var(--fw-3); color: var(--text-3); }
+.hist-day:not(:first-child) { border-top: 1px solid var(--border); }
+.hist-rows { list-style: none; margin: 0; padding: 0; }
+.hist-rows li + li { border-top: 1px solid var(--border); }
+.hist-row { display: flex; align-items: center; gap: var(--s2); box-sizing: border-box; min-height: 56px; padding: var(--s1) var(--s2) var(--s1) var(--s4); color: var(--text); text-decoration: none; }
+.hist-row:hover { background: var(--sunk); }
+.hist-row:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.hist-row-main { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }
+/* Line 1 never truncates: a very long round name wraps instead of being cut. */
+.hist-row-title { font-size: var(--fs-3); font-weight: var(--fw-4); line-height: var(--lh-ui); overflow-wrap: anywhere; }
+.hist-row-sub { font-size: var(--fs-2); color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hist-row-state { flex: none; font-size: var(--fs-2); color: var(--text-2); text-align: right; }
+.hist-row-state.is-done { color: var(--ok); font-weight: var(--fw-3); }
+.hist-word-short { display: none; }
+.hist-row > svg.i { flex: none; color: var(--text-3); }
+
+/* The table (820 px and up). */
+.hist-table { display: none; width: 100%; border-collapse: collapse; font-size: var(--fs-2); }
+.hist-table th, .hist-table td { padding: var(--s2) var(--s3); text-align: left; border-top: 1px solid var(--border); white-space: nowrap; }
+.hist-table thead th { border-top: 0; color: var(--text-2); font-weight: var(--fw-3); }
+.hist-table tbody tr[data-id] { cursor: pointer; }
+.hist-table tbody tr:hover { background: var(--sunk); }
+.hist-table a { color: var(--text); }
+.hist-table td[data-col="state"] .pill + .pill { margin-left: var(--s1); }
+
+/* The two sheets (core/sheet.js). */
+.hist-sheet .field + .field { margin-top: var(--s3); }
+.hist-kind { margin: 0 0 var(--s3); padding: 0; border: 0; min-width: 0; }
+.hist-kind .seg { display: flex; width: 100%; }
+.hist-kind .seg-opt { flex: 1 1 0; justify-content: center; padding: 0 var(--s2); font-size: var(--fs-2); text-align: center; }
+.hist-switch { margin-top: var(--s1); }
+.hist-sheet-acts { display: flex; align-items: center; justify-content: flex-end; gap: var(--s2); }
+.hist-sheet-acts .b { display: inline-flex; align-items: center; gap: var(--s1); }
+
+@media (min-width: 820px) {
+  main:has(.hist-table) { max-width: 1120px; }
+  .hist-list { display: none; }
+  .hist-table { display: table; }
+  .hist-wrap { overflow-x: auto; }
+}
+@media (max-width: 820px) {
+  .hist-filter, .hist-export-btn, .hist-clear-link, .hist-switch, .hist-kind .seg-opt { min-height: 44px; }
+  .hist-chip-x { min-width: 44px; min-height: 44px; }
+  /* At exactly 820 px the table shows: its round link keeps a 44 px target too. */
+  .hist-table td a { display: inline-flex; align-items: center; min-height: 44px; }
+  .hist-bar .hist-filter.is-set { line-height: 44px; }
+  .hist-season a { display: inline-flex; align-items: center; min-height: 44px; }
+  .hist-sheet-acts { flex: 1 1 auto; }
+  .hist-sheet-acts .b { min-height: 44px; }
+  .hist-sheet-acts .b.primary { flex: 1 1 auto; justify-content: center; }
+}
+/* A narrow phone shows the short state word; the row's accessible name keeps the long one. */
+@media (max-width: 359px) {
+  .hist-word-long { display: none; }
+  .hist-word-short { display: inline; }
+}
+@media (forced-colors: active) {
+  .hist-chip-set { border: 1px solid CanvasText; }
+}

@@ -87,12 +87,18 @@ test('Undo after leaving History does not draw History over the new screen', () 
   const el = { innerHTML: '', querySelector: () => null, querySelectorAll: () => [],
     addEventListener: (t, f) => { listeners[t] = f; }, removeEventListener: (t) => { delete listeners[t]; } };
   const rooms = [room('rA', 'R1'), room('rB', 'R2')];
-  const screen = createHistoryScreen({ el, data: DATA, now: () => 0, rooms: () => rooms, ui: { toast() {} },
-    deleteRound: (id, cb) => { after = cb; } });
+  // CHANGED 2026-11-30: Delete moved from the History row to the round's Room options menu, so History no longer
+  // hands deleteRound a redraw; the Undo redraws through refresh() (app.js current.refresh). The rule is the same:
+  // a refresh while History is hidden must not draw History. Old lines:
+  //   const screen = createHistoryScreen({ ..., deleteRound: (id, cb) => { after = cb; } });
+  //   screen.show();
+  //   const del = { dataset: { del: 'rA' }, closest: () => null };
+  //   listeners.click({ target: { closest: (s) => (s === 'button[data-del]' ? del : null), id: '' } });
+  //   assert.equal(typeof after, 'function', 'History passed a redraw for the Undo');
+  const screen = createHistoryScreen({ el, data: DATA, now: () => 0, rooms: () => rooms, ui: { toast() {} } });
   screen.show();
-  const del = { dataset: { del: 'rA' }, closest: () => null };
-  listeners.click({ target: { closest: (s) => (s === 'button[data-del]' ? del : null), id: '' } });
-  assert.equal(typeof after, 'function', 'History passed a redraw for the Undo');
+  assert.equal(typeof listeners.click, 'function');
+  after = () => screen.refresh();
   screen.hide();
   el.innerHTML = '<p>Settings screen</p>';
   after();

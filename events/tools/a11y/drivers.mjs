@@ -213,7 +213,9 @@ export const DRIVERS = {
     await newRoom(page, 'hi');
     await go(page, '#/history');
     await page.waitForSelector('#hist-table');
-    await page.locator('button[data-more]').first().click();
+    // Delete moved into the round's "Room options" menu; the open Export sheet is the deepest History layer.
+    await page.locator('#hist-export').click();
+    await page.waitForSelector('.hist-sheet');
   },
   // Settings: the root, then each page one tap in (#/settings/<page>), with every fold open.
   async settings(page) {
@@ -282,10 +284,10 @@ export const DRIVERS = {
     await settle(page); // the empty field shows its error line
   },
   async 'toast-undo'(page) {
-    await newRoom(page, 'oo');
-    await go(page, '#/history');
-    await page.locator('button[data-more]').first().click();
-    await page.locator('button[data-del]').first().click();
+    const id = await newRoom(page, 'oo');
+    await go(page, '#/round/' + id + '/judge');
+    await page.locator('#room-more').click();
+    await page.locator('.menu-item', { hasText: 'Delete round' }).click();
     if (await page.locator('#ask:not([hidden])').count()) await page.locator('#ask-btns button').last().click();
     await page.waitForSelector('.toasts .toast, #toasts > *');
   },
