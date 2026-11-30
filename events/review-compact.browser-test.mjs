@@ -68,7 +68,7 @@ test('Edit in the sheet saves, and the row and the checks follow', () => visit(a
   assert.equal(await page.evaluate(() => document.activeElement.dataset.vfield), 'comment');
   await box.fill('Good energy.\nNext time, slow down.');
   assert.match(await page.locator(`[data-row="${b07}"]`).innerText(), /Good energy\./);
-  assert.match(await page.locator('#review-checks').innerText(), /Still open: no reason|All checks met|Still open/);
+  assert.match(await page.locator('#review-checks').innerText(), /All checks met\./);
   assert.equal((await saved(page)).entries.find((e) => e.id === b07).comment, 'Good energy.\nNext time, slow down.');
   await sheet(page).getByRole('button', { name: 'Close' }).click();
   await sheet(page).waitFor({ state: 'detached' });

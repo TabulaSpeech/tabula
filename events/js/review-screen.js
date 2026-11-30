@@ -208,7 +208,7 @@ export async function copyText(text) {
 export function createReviewScreen(env) {
   let roomId = null;
   let view = { order: 'rank', editing: null };
-  let stopSelection = null, stopSheetSelection = null, sheet = null, menu = null;
+  let stopSheetSelection = null, sheet = null, menu = null;
   const $ = (s) => env.el.querySelector(s);
   const sheetOpen = () => Boolean(sheet && sheet.isOpen());
   const inSheet = (s) => (sheetOpen() ? sheet.el.querySelector(s) : null);
@@ -249,6 +249,9 @@ export function createReviewScreen(env) {
       const c = list.find((x) => x.id === id);
       // The AI star stays on the row; in the sheet, a text selection still offers the AI toolbar (with a key).
       el.innerHTML = c ? `<ol class="cards review-sheet-card">${cardHtml(c, view.editing === id, null, next)}</ol>` : '';
+      // A selection in the comment text offers the AI toolbar (edit-selection.js reads data-ai-text), with a key only.
+      const text = el.querySelector('.card-text');
+      if (text && cleanup && cleanupShown(cleanup.path())) text.dataset.aiText = id;
     }
     el.insertAdjacentHTML('beforeend', '<div class="review-sheet-ai" id="review-sheet-ai" data-ai-layer></div>');
     drawEditor();
@@ -306,7 +309,8 @@ export function createReviewScreen(env) {
     $('#review-comments').innerHTML = commentsStageHtml(r, viewNow());
     $('#review-save').innerHTML = saveStageHtml(r, nextCopy(r, cards(r, order(), event(r))));
     if (comparison) { comparison.invalidate(); drawComparison(); }
-    if (sheetOpen()) { const items = sheetItems(r); if (items.includes(sheet.item())) sheet.setItems(items); else sheet.refresh(); }
+    // setItems keeps the same item when it is still listed, else moves to the same place in the new list.
+    if (sheetOpen()) sheet.setItems(sheetItems(r));
     focusOn(focusKey);
     drawEditor();
   }
@@ -356,9 +360,8 @@ export function createReviewScreen(env) {
       const id = b.dataset.id;
       view.editing = view.editing === id ? null : id;
       if (cleanup && view.editing) cleanup.closeFor(id);
-      if (sheetOpen()) sheet.refresh();
       // Open: the focus goes into the edit box. Done: back to the Edit button (data-key edit-<id>).
-      focusOn(view.editing === 'reason' ? 'edit-reason-box' : 'edit-' + id);
+      draw(view.editing === 'reason' ? 'edit-reason-box' : 'edit-' + id);
       return;
     }
     if (act === 'print') return print();
@@ -419,7 +422,6 @@ export function createReviewScreen(env) {
       window.addEventListener('afterprint', afterPrint);
       const trigger = $('#review-more');
       if (trigger && typeof trigger.setAttribute === 'function') menu = createMenu(trigger, { items: () => menuItems(room(), view.order), onSelect: menuChose, escLayer: env.ui.escLayer, align: 'end', label: 'More review actions' });
-      if (cleanup && cleanupShown(cleanup.path())) stopSelection = trackFeedbackSelection(env.el, (value) => cleanup.select(value));
       draw();
       $('#screen-title').focus();
     },
@@ -434,7 +436,6 @@ export function createReviewScreen(env) {
       window.removeEventListener('resize', onPosition);
       window.removeEventListener('scroll', onPosition, true);
       window.removeEventListener('afterprint', afterPrint);
-      if (stopSelection) stopSelection(); stopSelection = null;
       if (stopSheetSelection) stopSheetSelection(); stopSheetSelection = null;
       removePrintSheet();
       if (cleanup) cleanup.reset();
