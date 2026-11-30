@@ -44,7 +44,7 @@ test('basic exits delegate sessions without account marketing copy', () => {
   // Connor removed this account-drawer copy on 2026-11-28.
   assert.doesNotMatch(html, /Free tools need no account|Account pages check your session|data-account-note/);
   assert.match(html, /Links open in a new tab/);
-  assert.doesNotMatch(html, /Plan and billing|Send to Programs|Return to assignment|mailto:|<form/);
+  assert.doesNotMatch(html, /Plan and billing|Send to your team|Return to assignment|mailto:|<form/);
   assert.equal((html.match(/target="_blank" rel="noopener noreferrer"/g) || []).length, 9);
   assert.doesNotMatch(html, /You are offline|chevron-down/);
   assert.match(html, /sr-only">Apps/);
