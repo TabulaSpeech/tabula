@@ -11,7 +11,7 @@ Gated source code is not a promise that a feature is active.
 ## 1. The rules first
 
 - **Judging content stays on the device.** The current judging and Hosted AI paths do not save Debate speech content, transcripts,
-  flows, ballot text or AI replies. Held Programs team storage is listed separately below. A Hosted AI request passes through the server to a provider and back.
+  flows, ballot text or AI replies. Separate team storage exists on the server but is not enabled for the public apps; it is listed below. A Hosted AI request passes through the server to a provider and back.
   The [Hosted AI policy](https://tabulaspeech.com/privacy/#hosted-ai) applies.
 - **Names are not required as separate surname fields.** A display name is free text. A person can put a name in it.
 - **Usage records hold metadata.** They hold identifiers, times, tasks, models, token counts and cost, not the round text.
@@ -33,7 +33,7 @@ Gated source code is not a promise that a feature is active.
 | A school | Identifier, name, product, settings, entitlements, invitation history, join codes and change records. An invitation may keep its recipient address after its link stops working. |
 | Use | Hosted call and round identifiers, counts, task, format, model, token counts, cost and times. Short-lived meter records hold reservations and round budgets. |
 | Money | Checkouts, payments, subscriptions, balance and lot records, refunds, disputes, renewal consent and payment-customer links. Card details stay with the payment service. |
-| Gated features | Purchase setup, sending and parent-answer records; optional passkey and recovery records; separate Programs team data. The [data lists](../data/console.md) state their release and cleanup limits. |
+| Gated features | Purchase setup, sending and parent-answer records; optional passkey and recovery records; separate team storage, on the server but not enabled for the public apps (its full data list is published when that feature is public). The [data lists](../data/console.md) state their release and cleanup limits. |
 
 The age band (`adult`, `teen` or `unknown`) is calculated from the birth date.
 
