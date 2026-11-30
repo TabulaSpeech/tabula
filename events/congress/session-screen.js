@@ -12,6 +12,7 @@ import { barHtml, logHtml, rankHtml, reviewHtml, sessionClock, enterPick, picker
 import { congressKeymap, buttonFor, CONGRESS_SCOPE } from './keys.js';
 import { createWakeLock } from '../js/wake-lock.js';
 import { keyOf } from '../js/keys.js';
+import { singleKeysOn } from '../js/settings.js';
 import { focusKind } from '../../core/keys.js';
 import { copyText } from '../js/review-screen.js';
 import { newId } from '../js/room.js';
@@ -254,7 +255,7 @@ export function mountSession(el, env, sessionId, stage) {
     if (!keys || ev.defaultPrevented || (env.el && env.el.inert)) return; // the sample tour holds the page
     const a = document.activeElement;
     if (a && a !== document.body && !el.contains(a)) return; // the palette or a dialog has the focus
-    const action = keys.keymap.keyAction(keyOf(ev), { scopes: ['global', CONGRESS_SCOPE], focus: focusKind(a),
+    const action = keys.keymap.keyAction(keyOf(ev), { scopes: ['global', CONGRESS_SCOPE], focus: focusKind(a), singleKeysOn: singleKeysOn(env.settings && env.settings()),
       modal: Boolean(env.ui.askIsOpen && env.ui.askIsOpen()) || Boolean(document.querySelector && document.querySelector('.overlay:not([hidden])')) });
     const cact = buttonFor(action);
     const btn = cact ? el.querySelector(`[data-cact="${cact}"]`) : null;

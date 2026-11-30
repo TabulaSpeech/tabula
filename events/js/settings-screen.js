@@ -26,6 +26,7 @@ import { BUILD } from './release.js';
 import { updateWaiting, WAITING_TEXT } from './update-gate.js';
 import { askConnectKey, askForgetKey } from './ai-connect.js';
 import { mountTipsPart } from './help/help-view.js';
+import { openShortcutSheet } from './help-menu.js';
 import { openSheet } from '../../core/sheet.js';
 import { settingsPage, settingsRootHtml, subHeadHtml, itemHtml, segHtml, timerValue, backupValue, aiValue } from './settings-pages.js';
 import { EDIT_MODES, editDefaults } from './edit-options.js';
@@ -554,7 +555,7 @@ export function createSettingsScreen(env) {
     if (id === 'set-backup-now') return backupNow();
     if (id === 'set-backup') { const r = backup(); closePanel(); return r; }
     if (id === 'set-season-open') return openPanel('Save my season file', seasonSaveHtml().replace(/<h3>[^<]*<\/h3>\s*/, ''), '#set-season');
-    if (id === 'set-keys-open') return openPanel('Keyboard shortcuts', keySheetHtml(sheetKeymap.shortcutRows(mac(), true)), null, true);
+    if (id === 'set-keys-open') return openShortcutSheet(env);
     if (id === 'set-copy-release') return copyRelease();
     if (id === 'set-restore-btn') return $('#set-restore').click();
     if (id === 'set-clear') return clearDevice();

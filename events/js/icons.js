@@ -2,7 +2,7 @@
 // sprite of Lucide outline icons: app.js adds it to the page at boot (mountSprite), and each icon points to a symbol by
 // name. A static import, so the service worker crawl caches this file and the icons work offline (no font, no CDN, no
 // fetch). Icons are drawn in currentColor with a 1.5 px stroke and never carry a color of their own.
-// Rules: an icon always sits next to a word (icon() is aria-hidden). Only the six controls in ICON_ONLY may show the
+// Rules: an icon always sits next to a word (icon() is aria-hidden). Only the seven controls in ICON_ONLY may show the
 // icon alone, through iconButton(), which needs an aria-label.
 // The shapes are Lucide's (https://lucide.dev), ISC License: Copyright (c) for portions of Lucide are held by Cole
 // Bemis 2013-2022 as part of Feather (MIT). All other copyright (c) for Lucide are held by Lucide Contributors 2022.
@@ -27,6 +27,7 @@ export const ICONS = Object.freeze({
   circle: c10,
   'circle-check': c10 + '<path d="m9 12 2 2 4-4"/>',
   'circle-dashed': '<path d="M10.1 2.18a10 10 0 0 1 3.8 0"/><path d="M13.9 21.82a10 10 0 0 1-3.8 0"/><path d="M17.61 3.72a10 10 0 0 1 2.69 2.7"/><path d="M2.18 13.9a10 10 0 0 1 0-3.8"/><path d="M20.28 17.61a10 10 0 0 1-2.7 2.69"/><path d="M21.82 10.1a10 10 0 0 1 0 3.8"/><path d="M3.72 6.39a10 10 0 0 1 2.7-2.69"/><path d="M6.39 20.28a10 10 0 0 1-2.69-2.7"/>',
+  'circle-help': c10 + '<path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>',
   'circle-play': c10 + '<path d="M10 8l6 4-6 4z"/>',
   'cloud-off': '<path d="m2 2 20 20"/><path d="M5.78 5.78A7 7 0 0 0 9 19h8.5a4.5 4.5 0 0 0 1.31-.19"/><path d="M21.53 16.5A4.5 4.5 0 0 0 17.5 10h-1.79A7 7 0 0 0 10 5.07"/>',
   copy: '<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
@@ -53,9 +54,9 @@ export const ICONS = Object.freeze({
   x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
 });
 
-// The six controls that may show an icon with no word (§5.3), each with an aria-label: back (phone only), more, close,
-// drag handle, rank up, rank down. "x" (close) is kept for the allowlist; no screen draws a close button yet.
-export const ICON_ONLY = Object.freeze(['chevron-left', 'ellipsis', 'x', 'grip-vertical', 'chevron-up', 'chevron-down']);
+// The seven controls that may show an icon with no word (§5.3), each with an aria-label: back (phone only), more, close,
+// drag handle, rank up, rank down, help. "x" (close) is kept for the allowlist; no screen draws a close button yet.
+export const ICON_ONLY = Object.freeze(['chevron-left', 'ellipsis', 'x', 'grip-vertical', 'chevron-up', 'chevron-down', 'circle-help']);
 
 // One icon as HTML text: hidden from screen readers (the word next to it says what it means). size: 14 (pills),
 // 16 (inline, the default), 20 (buttons, chevrons), or 24 (family navigation). An unknown name draws nothing (the icon test

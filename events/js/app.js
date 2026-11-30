@@ -43,6 +43,7 @@ import { createHistoryScreen } from './history-screen.js';
 import { createSettingsScreen } from './settings-screen.js';
 import { createSeasonScreen } from '../season/season-screen.js';
 import { createPalette } from './palette-screen.js';
+import { mountHelpMenu, singleKeysOn } from './help-menu.js';
 import { mountSprite } from './icons.js';
 import { loadWorkspace, roundFamily } from './workspaces.js';
 import { registerOffline } from './offline.js';
@@ -292,6 +293,7 @@ function boot(data) {
       if (row.act === 'undo') { runUndo(ui, row); return; }
       if (row.hash === location.hash || (row.hash === '#/' && !location.hash)) route(); else location.hash = row.hash;
     });
+  const help = mountHelpMenu(env, { openPalette: palette.open }); // the header's "?" Help menu (help-menu.js)
 
   // One key handler for the page: core/keys.js matches the key in the 'global' scope and the showing screen's scope.
   document.addEventListener('keydown', (ev) => {
@@ -304,8 +306,9 @@ function boot(data) {
       return;
     }
     const action = keymap.keyAction(key, { scopes: ['global'].concat(current && current.scope ? [current.scope] : []), focus: focusKind(document.activeElement),
-      modal: ui.askIsOpen() || Boolean(document.querySelector('.overlay:not([hidden])')), narrow: window.innerWidth < 820 });
+      modal: ui.askIsOpen() || Boolean(document.querySelector('.overlay:not([hidden])')), narrow: window.innerWidth < 820, singleKeysOn: singleKeysOn(env.settings()) });
     if (action === 'palette') { ev.preventDefault(); palette.open(); return; }
+    if (action === 'shortcuts') { ev.preventDefault(); help.showShortcuts(); return; }
     if (action && current && current.run && current.run(action)) ev.preventDefault();
   });
   stopCurrent = () => { routeNo++; if (current?.hide) current.hide(); current = null; palette.close(); };

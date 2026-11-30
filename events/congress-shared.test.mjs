@@ -14,6 +14,7 @@ import { mountSession } from './congress/session-screen.js';
 import { CONGRESS_SHORTCUTS, CONGRESS_SCOPE, congressKeymap } from './congress/keys.js';
 import { SHORTCUTS, sheetKeymap } from './js/keys.js';
 import { keySheetHtml } from './js/settings-screen.js';
+import { shortcutListHtml } from './js/help-menu.js';
 import { shortcutProblems } from '../core/keys.js';
 import { congressDay, backupReminderDue, lastChangeAt } from './js/settings.js';
 
@@ -176,7 +177,10 @@ test('the Settings keyboard sheet lists the Congress keys with the Log button la
     assert.match(views, new RegExp('aria-keyshortcuts="' + key + '">' + label + '</button>'), label + ' is the Log button text');
   }
   assert.match(sheet, /<h3>Congress<\/h3>/);
-  assert.match(read('./js/settings-screen.js'), /keySheetHtml\(sheetKeymap\.shortcutRows\(/, 'Settings draws the sheet that holds the Congress keys');
+  // MOVED (Help menu): Settings opens the shared keyboard sheet (help-menu.js), which draws the same rows.
+  assert.match(read('./js/settings-screen.js'), /openShortcutSheet\(env\)/, 'Settings opens the shared keyboard sheet');
+  assert.match(read('./js/help-menu.js'), /const groups = sheetKeymap\.shortcutRows\([\s\S]*?shortcutListHtml\(groups\)/, 'the shared sheet draws the rows that hold the Congress keys');
+  assert.equal(shortcutListHtml(sheetKeymap.shortcutRows(true, true)), keySheetHtml(sheetKeymap.shortcutRows(true, true)), 'the shared sheet draws the same list');
 });
 
 // Why: a scorer with a keyboard logs speeches fast; N must open the speaker picker, Q start questions and E end the
