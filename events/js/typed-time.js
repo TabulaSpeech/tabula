@@ -12,6 +12,7 @@
 // Two runs (F4, PCC, runs.js): one field per run; the clock's time is their sum and entry.runs keeps the split.
 // Prep events (F3, prep.js): the field is the speech time only. Prep is not tracked in a recorded round.
 import { clockText, maxUsed, flagsFor } from './timer.js';
+import { runsAt, eventRuns } from './runs.js';
 
 export const DELIVERIES = Object.freeze(['live', 'recorded']);
 export const DELIVERY_DEFAULT = 'live';
@@ -33,6 +34,7 @@ const EXAMPLE = 'for example 5:40';
 //   "540"    "1030"               3 or 4 digits with no mark: the last two are the seconds
 //   "5"      "12"                 1 or 2 digits: whole minutes
 //   "5m40s"  "5m"  "40s"  "40 sec"  minutes and seconds in words
+//   "5:40.3"                      tenths from a video player are dropped (the timer also rounds down)
 // The seconds after a mark are always two digits ("5:4" is refused, so it is never read as 5:04 or 5:40 by mistake).
 // opts.max: the most seconds it may be (the limit plus 9:59, timer.js maxUsed). opts.limit: the limit, for the words.
 // Returns { ok: true, sec } (sec null when the text is empty: no time) or { ok: false, error } with a plain sentence.
@@ -44,7 +46,7 @@ export function parseTypedTime(text, opts) {
   let min = null;
   let sec = null;
   let m;
-  if ((m = /^(\d{0,3})\s*[:.,\s]\s*(\d+)$/.exec(s))) {
+  if ((m = /^(\d{0,3})\s*[:.,\s]\s*(\d+)(?:[.,]\d+)?$/.exec(s))) {
     if (m[2].length !== 2) return { ok: false, error: 'Type two digits for the seconds, ' + EXAMPLE + ' or 5:04.' };
     min = m[1] === '' ? 0 : Number(m[1]); sec = Number(m[2]);
   } else if ((m = /^(\d{1,2})$/.exec(s))) {
@@ -72,14 +74,17 @@ export function parseTypedTime(text, opts) {
 // The timing for a typed time of `sec` seconds (null or 0: no time). The typed time is the whole speech, so it
 // replaces the time and the flags (a retyped, shorter time takes a wrong flag away); the flags are worked out as a
 // stopped timer works them out (timer.js flagsFor). No clock runs. Each typed time is one finished speech record, so
-// the timing keeps the same shape a stopped clock leaves. limit: the speech's own limit (on a prep event, the limit
-// left after prep, prep.js speechLimit). Returns a new timing; the one given is not changed.
+// the timing keeps the same shape a stopped clock leaves. Prep is not tracked in a recorded round: prep time left from
+// a live part goes, so the speech is judged against the whole limit (the caller saves only a changed time, with Undo).
+// limit: the event's limit. Returns a new timing; the one given is not changed.
 export function typedTiming(timing, sec, limit, grace, now) {
   const t = timing || {};
   const used = Math.min(maxUsed(limit), Math.max(0, Math.round(Number(sec) || 0)));
   const flags = flagsFor({}, used, limit, grace);
   const runs = used > 0 ? [{ kind: 'speech', startedAt: now, stoppedAt: now, typed: true }] : [];
-  return Object.assign({}, t, { run: null, usedMs: used * 1000, runs: (t.runs || []).filter((r) => r && r.kind === 'prep').concat(runs) }, flags);
+  const out = Object.assign({}, t, { run: null, usedMs: used * 1000, runs }, flags);
+  if ('prepRun' in t || 'prepMs' in t) Object.assign(out, { prepRun: null, prepMs: 0 });
+  return out;
 }
 
 // The status that goes with a typed time: done once it has time, else waiting. A no show or a cross-entered entry
@@ -120,12 +125,13 @@ export function restoreTyped(entry, before) {
   return out;
 }
 
-// The typed time of each run as it stands, for the fields: { side: seconds } (0 when a run has none).
-export function typedRunSecs(entry, sides) {
-  const stored = Array.isArray(entry && entry.runs) ? entry.runs : [];
+// The time of each run as it stands, for the fields: { side: seconds } (0 when a run has none). It reads runs.js
+// runsAt, which caps a run at the clock (after a −10 s under a live split), so the fields always add up to the clock.
+export function typedRunSecs(entry, event, now, limit) {
+  const runs = runsAt(entry, event, now, limit);
   const out = {};
-  for (const s of sides || []) {
-    const r = stored.find((x) => x && x.side === s.side);
+  for (const s of eventRuns(event)) {
+    const r = runs.find((x) => x && x.side === s.side);
     out[s.side] = r ? Math.floor(Math.max(0, Number(r.ms) || 0) / 1000) : 0;
   }
   return out;

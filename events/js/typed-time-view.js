@@ -14,7 +14,7 @@ import { roomPrimary, nextTopHtml } from './room-primary.js';
 import { stoppedResult } from './timer-card-html.js';
 import { trackModel, trackHtml, piecesFor, pointsFor } from './time-track.js';
 import { limitOf, graceOf, clockText, maxUsed, usedAt } from './timer.js';
-import { hasSharedPrep, speechLimit } from './prep.js';
+import { hasSharedPrep } from './prep.js';
 import { eventRuns, hasRuns } from './runs.js';
 import { entryOf, updateEntry, roomEvent } from './room.js';
 import {
@@ -25,13 +25,13 @@ import {
 const RESULT = { inside: ['', 'circle-check', () => 'Inside time'], grace: ['caution', 'info', (p) => 'Grace +' + clockText(p)], over: ['err', 'circle-alert', (p) => 'Over grace +' + clockText(p)] };
 
 // The fields of one entry: one for the speech, or one per run (PCC). Each is { id, side, label, value }.
+// Prep is not tracked in a recorded round, so a prep event's speech is typed against the whole limit.
 export function typedFields(entry, event, now, limit) {
   if (hasRuns(event)) {
-    const secs = typedRunSecs(entry, eventRuns(event));
+    const secs = typedRunSecs(entry, event, now, limit);
     return eventRuns(event).map((s) => ({ id: 'typed-' + s.side, side: s.side, label: s.label + ' time', value: fieldText(secs[s.side]) }));
   }
-  const lim = hasSharedPrep(event) ? speechLimit(entry.timing || {}, now, limit) : limit;
-  return [{ id: 'typed-speech', side: '', label: hasSharedPrep(event) ? 'Speech time' : 'Time used', value: fieldText(usedAt(entry.timing, now, lim)) }];
+  return [{ id: 'typed-speech', side: '', label: hasSharedPrep(event) ? 'Speech time' : 'Time used', value: fieldText(usedAt(entry.timing, now, limit)) }];
 }
 
 // The "Type the time" card for one entry as HTML text. m: { fields, used, speechLimit, limit, grace, shared, runs,
@@ -40,8 +40,9 @@ export function typedCardHtml(entry, m) {
   if (entry.status === 'noShow') return `<p class="timer-none">${statusPillHtml('outline', 'No show')} <button class="b small" type="button" data-act="show" data-id="${esc(entry.id)}" data-key="ns-typed-${esc(entry.id)}">Undo no show</button></p>`;
   const res = stoppedResult({ stage: 'stopped', used: m.used, left: m.speechLimit - m.used }, m.grace);
   const pill = res ? statusPillHtml(RESULT[res.kind][0], RESULT[res.kind][2](res.past), RESULT[res.kind][1], 'id="typed-result"') : '';
-  const fields = m.fields.map((f) => `<label class="field typed-field" for="${esc(f.id)}"><span>${esc(f.label)}</span>
-        <input id="${esc(f.id)}" data-side="${esc(f.side)}" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="m:ss" value="${esc(f.value)}" aria-describedby="typed-help typed-err"></label>`).join('');
+  // The first field answers to the room's "go" focus (data-key="startstop": after Next speaker, the focus lands here).
+  const fields = m.fields.map((f, i) => `<label class="field typed-field" for="${esc(f.id)}"><span>${esc(f.label)}</span>
+        <input id="${esc(f.id)}"${i === 0 ? ' data-key="startstop"' : ''} data-side="${esc(f.side)}" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="m:ss" value="${esc(f.value)}" aria-describedby="typed-help typed-err"></label>`).join('');
   const help = m.runs ? 'Type each run as minutes and seconds, for example 5:40. One limit covers both runs.'
     : m.shared ? 'Type the speech time only, for example 5:40. Prep is not timed in a recorded round.'
       : 'Type the time from the recording, for example 5:40 or 5.40.';
@@ -86,14 +87,19 @@ export function createTypedTimeView() {
     const now = env().now();
     const limit = limitOf(ev);
     const grace = graceOf(r);
-    const lim = hasSharedPrep(ev) ? speechLimit(e.timing || {}, now, limit) : limit;
+    const lim = limit;
     const used = usedAt(e.timing, now, lim);
     const tm = trackModel({ limit, grace, pieces: piecesFor(e, ev, limit, now), points: pointsFor(e, ev, limit, grace, now), running: false });
     return {
-      fields: typedFields(e, ev, now, limit), used, speechLimit: lim, limit, grace, shared: hasSharedPrep(ev), runs: hasRuns(ev),
+      fields: typedFields(e, ev, now, limit).map((f) => (drafts.has(e.id + '|' + f.id) ? Object.assign({}, f, { value: drafts.get(e.id + '|' + f.id) }) : f)), used, speechLimit: lim, limit, grace, shared: hasSharedPrep(ev), runs: hasRuns(ev),
       track: trackHtml(tm, { id: 'typed-track' }), primary: ctx.primary ? ctx.primary(r) : roomPrimary(r, e), nextHtml: nextTopHtml(r),
     };
   }
+
+  // Text typed but not saved yet, by entry and field: a redraw of the stage by another part (the topic line, a
+  // piece edit) draws the field again from this, so a half-typed time is not lost. A save clears the entry's drafts.
+  const drafts = new Map();
+  const dropDrafts = (id) => { for (const k of [...drafts.keys()]) if (k.startsWith(id + '|')) drafts.delete(k); };
 
   const err = (text, focusId) => { const p = $('#typed-err'); if (p) p.textContent = text; if (focusId) { const f = $('#' + focusId); if (f) f.focus(); } };
 
@@ -117,13 +123,18 @@ export function createTypedTimeView() {
       if (res.error) { err(res.error, 'typed-' + eventRuns(ev)[0].side); return false; }
       next = res.entry;
     } else {
-      const lim = hasSharedPrep(ev) ? speechLimit(e.timing || {}, now, limit) : limit;
+      const lim = limit;
       const input = $('#typed-speech');
       const res = parseTypedTime(input ? input.value : '', { max: maxUsed(lim), limit: lim });
       if (!res.ok) { err(res.error, 'typed-speech'); return false; }
       next = withTypedTime(e, res.sec || 0, lim, grace, now);
     }
-    if (JSON.stringify(next) === JSON.stringify(e)) { err(''); return true; }
+    // The same times as stored (and no prep left from a live part): nothing to save. A save would stamp a new record and
+    // work the flags out again, so an over-grace flag the judge kept from a live part would go with no change of time.
+    const had = typedFields(e, ev, now, limit).map((f) => parseTypedTime(f.value).sec || 0).join() + (e.timing && (e.timing.prepMs > 0 || e.timing.prepRun) ? ' prep' : '');
+    const got = typedFields(next, ev, now, limit).map((f) => parseTypedTime(f.value).sec || 0).join();
+    dropDrafts(e.id);
+    if (had === got) { err(''); return true; }
     const before = typedBefore(e);
     ctx.save(updateEntry(r, e.id, () => next, now));
     ctx.draw();
@@ -178,6 +189,7 @@ export function createTypedTimeView() {
       if (!box) return;
       box.addEventListener('submit', onSubmit);
       box.addEventListener('click', onClick);
+      box.addEventListener('input', (ev) => { const r = room(); if (r && r.current && ev.target.id) drafts.set(r.current + '|' + ev.target.id, ev.target.value); });
     },
     footHtml: (r) => deliveryFoldHtml(r),
     footMounted() { const d = $('#typed-delivery'); if (d) d.addEventListener('change', onDelivery); },

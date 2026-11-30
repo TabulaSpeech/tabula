@@ -36,7 +36,7 @@ const roomOf = (event, codes) => createRoom({ event, profile: DISTRICT, entries:
 // or read as a different time ("5.4" as 5:40), would put a wrong time and a wrong flag on the ballot.
 test('typed times: the accepted shapes all read as minutes and seconds', () => {
   const cases = { '5:40': 340, '05:40': 340, ':40': 40, '0:45': 45, '5.40': 340, '5,40': 340, '5 40': 340, ' 5:40 ': 340, '540': 340,
-    '1030': 630, '5': 300, '12': 720, '5m40s': 340, '5m 40s': 340, '5 min 40 sec': 340, '5m': 300, '40s': 40, '90s': 90, '40 sec': 40, '10:00': 600 };
+    '1030': 630, '5': 300, '12': 720, '5m40s': 340, '5m 40s': 340, '5 min 40 sec': 340, '5m': 300, '40s': 40, '90s': 90, '40 sec': 40, '10:00': 600, '5:40.3': 340, '5:40,9': 340 };
   for (const [text, sec] of Object.entries(cases)) assert.deepEqual(parseTypedTime(text), { ok: true, sec }, text);
   assert.deepEqual(parseTypedTime(''), { ok: true, sec: null }, 'empty is no time, not an error');
   assert.deepEqual(parseTypedTime('   '), { ok: true, sec: null });
@@ -160,7 +160,10 @@ test('PCC: one field per run; the runs add up on the one clock and keep the spli
   assert.equal(storedRunsLine(res.entry, PCC), 'Pro 4:12 · Con 3:58');
   assert.equal(runsLine(res.entry, PCC, NOW, limit), 'Pro 4:12 · Con 3:58', 'the live line reads the same split');
   assert.deepEqual(runsAt(res.entry, PCC, NOW, limit).map((x) => x.ms), [252000, 238000]);
-  assert.deepEqual(typedRunSecs(res.entry, sides), { pro: 252, con: 238 });
+  assert.deepEqual(typedRunSecs(res.entry, PCC, NOW, limit), { pro: 252, con: 238 });
+  // A live split where a −10 s took the clock under the fixed Pro run: the fields add up to the clock, not more.
+  const under = Object.assign({}, e0, { timing: Object.assign({}, e0.timing, { usedMs: 240000 }), runs: [{ side: 'pro', startedAt: NOW, ms: 245000 }, { side: 'con', startedAt: NOW, ms: 0 }] });
+  assert.deepEqual(typedRunSecs(under, PCC, NOW, limit), { pro: 240, con: 0 });
   const over = withTypedRuns(e0, sides, { pro: 400, con: 300 }, limit, grace, NOW).entry;
   assert.equal(over.timing.overGrace, true, '11:40 is past 10:30 plus grace');
   const proOnly = withTypedRuns(e0, sides, { pro: 252, con: 0 }, limit, grace, NOW).entry;
@@ -187,6 +190,13 @@ test('prep events: the field is the speech time only; prep is not tracked', () =
   const e = withTypedTime(e0, 300, lim, grace, NOW);
   assert.equal(e.timing.prepMs || 0, 0);
   assert.equal(totalUsedAt(e.timing, NOW, limit), 300);
+  // Prep left from a live part goes on a typed save: the speech is judged against the whole limit, as the card says.
+  const withPrep = Object.assign({}, e0, { timing: Object.assign({}, e0.timing, { prepMs: 120000, prepRun: null }) });
+  const typedPrep = withTypedTime(withPrep, 390, limit, grace, NOW);
+  assert.equal(typedPrep.timing.prepMs, 0);
+  assert.equal(typedPrep.timing.overGrace, false, '6:30 is inside 7:00');
+  assert.equal(totalUsedAt(typedPrep.timing, NOW, limit), 390);
+  assert.ok(!('prepMs' in withTypedTime(roomOf(OO, ['A1']).entries[0], 300, 600, 30, NOW).timing), 'no prep fields added to an event with no prep');
   const html = typedCardHtml(e, { fields: typedFields(e, IMP, NOW, limit), used: 300, speechLimit: lim, limit, grace, shared: true, runs: false });
   assert.match(html, /speech time only/);
   assert.match(html, /Prep is not timed in a recorded round/);
