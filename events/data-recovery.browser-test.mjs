@@ -111,17 +111,22 @@ test('actual fresh pages quarantine failed Restore and Undo, recover exact origi
     const page = await context.newPage(), errors = [], providers = [];
     page.on('pageerror', (error) => errors.push(error.message));
     page.on('request', (request) => { if (/api\.(openai|anthropic|x\.ai)|generativelanguage|openrouter/.test(request.url())) providers.push(request.url()); });
-    const url = `http://127.0.0.1:${server.address().port}/#/settings`;
+    const url = `http://127.0.0.1:${server.address().port}/#/settings/rounds`; // the data controls are on Your rounds
     await page.goto(url); await page.locator('#set-auto-h').waitFor();
     await seed(page);
-    const defaultFile = await downloadText(page, () => page.locator('#set-backup').click());
+    // Back up now opens the backup sheet when an AI key is saved; "Include my AI key" there is off by default.
+    const backupFile = (keys) => downloadText(page, async () => {
+      await page.locator('#set-backup-now').click();
+      if (keys) await page.locator('#set-backup-keys').check();
+      await page.locator('#set-backup').click();
+    });
+    const defaultFile = await backupFile(false);
     noKeyLeak(defaultFile);
-    await page.locator('#set-backup-keys').check();
-    const explicitFile = await downloadText(page, () => page.locator('#set-backup').click());
+    const explicitFile = await backupFile(true);
     assert.equal(explicitFile.includes(REMEMBERED), true);
     assert.equal(explicitFile.includes(TAB_ONLY), false);
     assert.equal(explicitFile.includes(META), false);
-    await page.locator('#set-backup-keys').uncheck();
+    assert.equal(await page.locator('#set-backup-keys').count(), 0, 'the sheet closes after the download');
     await page.evaluate(() => localStorage.setItem('tabulaEvents.lifetime.v1', '{"days":7}'));
     const original = await saved(page), originalTab = await tabSaved(page), file = await incoming(page);
     await fault(page, { key: 'tabulaEvents.settings.v1' });
@@ -157,13 +162,18 @@ test('actual fresh pages quarantine failed Restore and Undo, recover exact origi
     assert.deepEqual(reread.before, original);
     if (evidence) { mkdirSync(evidence, { recursive: true }); await page.screenshot({ path: join(evidence, '390-crash-quarantine.jpg'), fullPage: true }); }
     await fault(page, null);
-    await page.evaluate(() => { location.hash = '#/settings'; });
+    await page.evaluate(() => { location.hash = '#/settings/rounds'; });
     await page.reload();
     await page.locator('#set-auto-h').waitFor();
     assert.deepEqual(await saved(page), original, 'fresh startup recovers originals before eligible old rounds can be deleted');
     assert.deepEqual(await tabSaved(page), originalTab);
+    // The recovered settings show on their own pages: Big digits on Timer and signals, the preferences on AI.
+    await page.evaluate(() => { location.hash = '#/settings/timer'; });
     assert.equal(await page.locator('#set-big').isChecked(), true);
+    await page.evaluate(() => { location.hash = '#/settings/ai'; });
     assert.equal(await page.locator('#event-ai-preferences [data-pref="style"]').inputValue(), 'Keep the original saved style.');
+    await page.evaluate(() => { location.hash = '#/settings/rounds'; });
+    await page.locator('#set-auto-h').waitFor();
     observations.push({ scenario: 'failed Restore -> actual reload quarantine -> fresh exact recovery', pass: true });
 
     // Failed Undo retains requested A durably, while startup first restores committed B and still blocks new work.
@@ -231,7 +241,7 @@ test('actual fresh pages quarantine failed Restore and Undo, recover exact origi
       await page.waitForFunction(() => document.documentElement.dataset.ready === 'true' && JSON.parse(localStorage.getItem('tabulaEvents.rooms.v1'))?.length === 2);
       assert.deepEqual(await saved(page), a);
       assert.deepEqual(await tabSaved(page), aTab);
-      await page.evaluate(() => { location.hash = '#/settings'; });
+      await page.evaluate(() => { location.hash = '#/settings/rounds'; });
       await page.locator('#set-auto-h').waitFor();
       observations.push({ scenario: 'committed ' + action + ' -> true original download -> cleanup keeps B -> normal Undo returns exact A', pass: true });
     }

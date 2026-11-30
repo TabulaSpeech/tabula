@@ -56,10 +56,11 @@ test('auto-delete is off by default and only 7, 30 or 90 days turn it on', () =>
   assert.deepEqual(lifetimeValue('0'), { days: 0 });
   assert.deepEqual(lifetimeValue('45'), { days: 0 }, 'a value not offered saves off');
   assert.deepEqual(AUTO_DELETE_CHOICES.map((c) => c.id), ['0', '7', '30', '90']);
-  const html = settingsHtml({ settings: { theme: 'system', drawGapMin: 7 }, ai: null, keys: '', offline: null, kept: null });
-  assert.match(html, /name="set-auto" value="0" checked> Off/, 'Off is picked when nothing is saved');
-  assert.doesNotMatch(html, /name="set-auto" value="(7|30|90)" checked/);
-  assert.doesNotMatch(html, /set-mode|>Mode</, 'no Mode setting comes back');
+  // Settings pages: Auto-delete is one select on Your rounds (one control on the label line, not four radios).
+  const html = settingsHtml({ page: 'rounds', settings: { theme: 'system', drawGapMin: 7 }, ai: null, offline: null, kept: null });
+  assert.match(html, /<option value="0" selected>Off<\/option>/, 'Off is picked when nothing is saved');
+  assert.doesNotMatch(html, /<option value="(7|30|90)" selected>/);
+  for (const page of ['root', 'timer', 'rounds', 'ai', 'about']) assert.doesNotMatch(settingsHtml({ page, settings: {}, ai: null, offline: null }), /set-mode|>Mode</, 'no Mode setting comes back');
 });
 
 // Why: with the setting off, start-up must not touch the saved rounds at all.
@@ -333,7 +334,7 @@ function screenRig(local, session = memStorage({})) {
   const prevSession = globalThis.sessionStorage;
   globalThis.sessionStorage = session;
   const screen = createSettingsScreen(env);
-  screen.show();
+  screen.show('rounds'); // the data controls are on Your rounds (#/settings/rounds)
   globalThis.sessionStorage = prevSession;
   const pickFile = async (text) => { await handlers.change({ target: { id: 'set-restore', value: 'x', files: [{ text: async () => text }] } }); };
   return { ui, env, session, pickFile, click: (id) => handlers.click({ target: { id } }), change: (t) => handlers.change({ target: t }), get html() { return html; }, get reloads() { return reloads; } };

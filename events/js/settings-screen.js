@@ -1,8 +1,12 @@
-// Speech Events step S2 (docs/events/EXPERIENCE.md §7, §8.5, §9): the Settings screen, #/settings. Only the parts that
-// work today: Mode, Theme, Ranks due (step S3, the minutes after the last speaker, §5.3), the extemp draw gap (step
-// S4), Connect AI, the keyboard sheet, Ready for offline, and Data (whether the browser keeps the data, backup, Check a
-// backup before a restore, Auto-delete old rounds, Wrap up the season, and Clear this device; lifetime.js has the
-// rules), and About (the release id, Send feedback, known issues and the link to the source code).
+// Speech Events step S2 (docs/events/EXPERIENCE.md §7, §8.5, §9): the Settings screen, #/settings, and its four
+// pages (settings-pages.js has the root and the shared row parts). The root: Theme, then one row for each page.
+//   Timer and signals (#/settings/timer): Vibrate, Big digits, Ranks due (step S3, §5.3), the extemp draw gap (step S4),
+//     Sentence starters and the keyboard sheet.
+//   Your rounds (#/settings/rounds): whether the browser keeps the data, Back up now, Check a backup before a restore,
+//     Auto-delete old rounds, the season file and Ready for offline; then, under "Careful", Wrap up the season and
+//     Clear this device (lifetime.js has the rules).
+//   AI (#/settings/ai): Connect AI, the default edit and the preferences.
+//   About and help (#/settings/about): the release id, Send feedback, known issues and the link to the source code.
 // Deferred (EXPERIENCE.md §11.1): league pack and default profile, defaults for each type, Congress scale defaults
 // (S6), Shared device (S8).
 // The rules are in settings.js; the builders at the top are pure (Node tests call them); createSettingsScreen does the
@@ -22,6 +26,8 @@ import { BUILD } from './release.js';
 import { updateWaiting, WAITING_TEXT } from './update-gate.js';
 import { askConnectKey, askForgetKey } from './ai-connect.js';
 import { mountTipsPart } from './help/help-view.js';
+import { openSheet } from '../../core/sheet.js';
+import { settingsPage, settingsRootHtml, subHeadHtml, itemHtml, segHtml, timerValue, backupValue, aiValue } from './settings-pages.js';
 import { EDIT_MODES, editDefaults } from './edit-options.js';
 import { PREFERENCE_LIMIT, cleanPreferenceText as roomPriorities } from '../../core/ai-preferences.js';
 import { preferencesHtml, bindPreferences } from '../../core/ai-preferences.js';
@@ -32,26 +38,27 @@ import { seasonSaveHtml, saveSeasonFile } from '../season/season-screen.js';
 import { timerCueSettingsHtml, timerCueSettingChange, canVibrate } from './timer-cue-view.js';
 import { LIFETIME_KEY, AUTO_DELETE_DAYS, autoDeleteDaysOf, lifetimeValue, autoDeleteHelp, autoDeletePaused, deviceSummaryText, backupSummary, backupSummaryRows, pendingPutBack, putBackRemoved, forgetRemoved, finishLifetimeRecovery, removedText, AUTO_DELETE_TOAST_KEY } from './lifetime.js';
 
-const radios = (name, list, picked) => list.map((x) => `<label class="radio"><input type="radio" name="${name}" value="${esc(x.id)}"${x.id === picked ? ' checked' : ''}> ${esc(x.label)}</label>`).join('');
-
 // The keyboard sheet as HTML text. groups: keymap.shortcutRows(mac, ...).
 export function keySheetHtml(groups) {
   return groups.map((g) => `<h3>${esc(g.group)}</h3><dl class="ks-list">${g.rows.map((r) => `<div class="ks-row"><dt>${esc(r.label)}</dt><dd><kbd>${esc(r.keys)}</kbd></dd></div>`).join('')}</dl>`).join('');
 }
 
-// The AI part as HTML text. ai: { allowed (the gate lets the judge set up a key), connected, providerName }. With AI
-// setup not allowed, the part is not built at all (AI-POLICY.md §3: removed means gone).
+// The AI page's rows as HTML text. ai: { allowed (the gate lets the judge set up a key), connected, providerName,
+// feedbackAllowed, comparisonAllowed }. With AI setup not allowed, nothing is built at all (AI-POLICY.md §3: removed
+// means gone), and the root leaves out the AI row.
 export function aiPartHtml(ai, settings = {}) {
   if (!ai || !ai.allowed) return '';
   const edit = editDefaults(settings.feedbackEdit);
-  const defaults = `<div class="edit-defaults"><label class="field" for="set-edit-default">Default AI edit<select id="set-edit-default">${EDIT_MODES.map((m) => `<option value="${m.id}"${edit.mode === m.id ? ' selected' : ''}>${esc(m.label)}</option>`).join('')}</select></label>
+  const defaults = `<div class="set-item edit-defaults"><div class="set-line"><label for="set-edit-default">Default AI edit</label><select id="set-edit-default">${EDIT_MODES.map((m) => `<option value="${m.id}"${edit.mode === m.id ? ' selected' : ''}>${esc(m.label)}</option>`).join('')}</select></div>
     <div id="set-edit-request-wrap"${edit.mode === 'custom' ? '' : ' hidden'}><label class="field" for="set-edit-request">Saved wording request<textarea id="set-edit-request" rows="3" maxlength="${PREFERENCE_LIMIT}">${esc(edit.request)}</textarea></label></div>
-    <p class="field-help">The star runs this edit using your saved feedback style. Your words stay until you accept the suggestion.</p><p class="field-help" id="set-edit-status" role="status"></p><details class="fold">${foldSummaryHtml('About AI editing')}<p class="field-help">Your words go to the AI provider you connect with your own key. Known codes, names, titles and authors are swapped out first. A name you wrote only in your notes is sent as you wrote it. Other private details in your request or preferences are sent as written.</p></details></div>`;
+    <p class="field-help">The star runs this edit using your saved feedback style. Your words stay until you accept the suggestion.</p><p class="field-help" id="set-edit-status" role="status"></p></div>
+    <div class="set-item"><details class="fold">${foldSummaryHtml('About AI editing')}<p class="field-help">Your words go to the AI provider you connect with your own key. Known codes, names, titles and authors are swapped out first. A name you wrote only in your notes is sent as you wrote it. Other private details in your request or preferences are sent as written.</p></details></div>`;
   const body = ai.connected
-    ? `<p>Connected: ${esc(ai.providerName)}.</p><button class="b" type="button" id="set-ai-forget">Forget my key</button>`
-    : `<p class="field-help">Use your own AI key to edit feedback. The key stays in this browser.</p><button class="b" type="button" id="set-ai-connect">Connect AI</button>`;
-  const judging = ai.comparisonAllowed === true ? `<details class="fold room-judging-settings">${foldSummaryHtml('Room comparison')}<label class="field" for="set-room-priorities">Judging priorities<textarea id="set-room-priorities" rows="3" maxlength="${PREFERENCE_LIMIT}" placeholder="For example: Give clear reasoning more weight than polish.">${esc(roomPriorities(settings.roomJudging?.priorities))}</textarea></label><p class="field-help">Optional. Compare the room follows the event criteria first. These priorities guide the comparison, not feedback wording. Your final ranks stay yours.</p><p class="field-help">Only use AI review where the tournament permits it. Public notes and these priorities go to your connected provider. Known names and codes are replaced first. Private notes stay on this device.</p><p class="field-help" id="set-room-status" role="status"></p></details>` : '';
-  return `<section class="set-part" aria-labelledby="set-ai-h"><h2 id="set-ai-h">AI editing</h2>${body}${ai.feedbackAllowed === false ? '' : defaults}<div id="event-ai-preferences">${ai.feedbackAllowed === false ? '' : preferencesHtml({ id: 'event-pref', scopes: FEEDBACK_SCOPE, title: 'Feedback preferences', summary: foldSummaryHtml })}</div>${judging}</section>`;
+    ? `<div class="set-item"><div class="set-line"><p>Connected: ${esc(ai.providerName)}.</p><button class="b" type="button" id="set-ai-forget">Forget my key</button></div></div>`
+    : `<div class="set-item"><div class="set-line"><span class="set-label">Your AI key</span><button class="b" type="button" id="set-ai-connect">Connect AI</button></div><p class="field-help">Use your own AI key to edit feedback. The key stays in this browser.</p></div>`;
+  const judging = ai.comparisonAllowed === true ? `<div class="set-item"><details class="fold room-judging-settings">${foldSummaryHtml('Room comparison')}<label class="field" for="set-room-priorities">Judging priorities<textarea id="set-room-priorities" rows="3" maxlength="${PREFERENCE_LIMIT}" placeholder="For example: Give clear reasoning more weight than polish.">${esc(roomPriorities(settings.roomJudging?.priorities))}</textarea></label><p class="field-help">Optional. Compare the room follows the event criteria first. These priorities guide the comparison, not feedback wording. Your final ranks stay yours.</p><p class="field-help">Only use AI review where the tournament permits it. Public notes and these priorities go to your connected provider. Known names and codes are replaced first. Private notes stay on this device.</p><p class="field-help" id="set-room-status" role="status"></p></details></div>` : '';
+  const prefs = ai.feedbackAllowed === false ? '' : preferencesHtml({ id: 'event-pref', scopes: FEEDBACK_SCOPE, title: 'Feedback preferences', summary: foldSummaryHtml });
+  return `<div class="set-list set-ai">${body}${ai.feedbackAllowed === false ? '' : defaults}<div class="set-item" id="event-ai-preferences">${prefs}</div>${judging}</div>`;
 }
 
 // The offline state (D2-A, under the owner's reading of DESIGN.md §1.2: the app files are saved, so the work is done):
@@ -145,65 +152,82 @@ export function checkHtml(check) {
 // cannot say.)
 const installed = () => isStandalone();
 
-// The whole screen as HTML text. v: { settings, ai, keys (keySheetHtml), offline ({ text } or null while checking),
-// kept (keptText's line, or null while checking), release (the release id), autoDelete (0, 7, 30 or 90),
-// autoPaused (auto-delete waits for the clock), putBack (lifetime.js pendingPutBack), check (checkHtml's value), recovery }.
-export function settingsHtml(v) {
+// ---------- the pages ----------
+// "Ready for offline": the green or caution pill, and "Check again" only while it is not ready.
+const offlineItemHtml = (res) => itemHtml('<span class="set-label">Ready for offline</span>', `<button class="b" type="button" id="set-offline-check"${res && res.ready ? ' hidden' : ''}>Check again</button>`, '',
+  { more: `<p class="set-offline-line" id="set-offline" role="status">${offlineHtml(res)}</p>` });
+
+// Timer and signals: the two switches, Ranks due, the Extemp draw gap, Sentence starters and the keyboard sheet.
+function timerPageHtml(v) {
   const s = v.settings;
-  return `<div class="screen-head"><h1 id="screen-title" tabindex="-1">Settings</h1></div>
-  <section class="set-part" aria-labelledby="set-theme-h"><h2 id="set-theme-h">Theme</h2>
-    <fieldset class="radios"><legend class="sr-only">Theme</legend>${radios('set-theme', THEMES, s.theme)}</fieldset>
-  </section>
-  <section class="set-part" aria-labelledby="set-due-h"><h2 id="set-due-h">Ranks due</h2>
-    <label class="field set-due"><span>Minutes after the last speaker</span><input id="set-due" type="number" inputmode="numeric" min="1" max="${RANKS_DUE_MAX}" step="1" value="${esc(ranksDueMinOf(s))}"></label>
-    <p class="field-help">My day counts down to this time.</p>
-  </section>
-  <section class="set-part" aria-labelledby="set-gap-h"><h2 id="set-gap-h">Extemp draw gap</h2>
-    <fieldset class="radios"><legend class="sr-only">Extemp draw gap</legend>${radios('set-gap', DRAW_GAPS.map((n) => ({ id: String(n), label: n + ' minutes' })), String(s.drawGapMin))}</fieldset>
-    <p class="field-help">How long the room shows "Waiting for next speaker" between Extemp speakers.</p>
-  </section>
-  ${timerCueSettingsHtml(s, Boolean(v.vibrate))}
-  <section class="set-part" aria-labelledby="set-starters-h"><h2 id="set-starters-h">Comment box</h2><label class="field set-starters"><span>Sentence starters</span><select id="set-starters">${STARTERS_CHOICES.map((c) => `<option value="${c.id}"${c.id === startersModeOf(s) ? ' selected' : ''}>${esc(c.label)}</option>`).join('')}</select></label></section>
-  ${aiPartHtml(v.ai, s)}
-  <section class="set-part set-keys" aria-labelledby="set-keys-h"><details class="fold">${foldSummaryHtml('<h2 id="set-keys-h">Keyboard</h2>')}${v.keys}</details></section>
-  <section class="set-part" aria-labelledby="set-off-h"><h2 id="set-off-h">Ready for offline</h2>
-    <p id="set-offline" role="status">${offlineHtml(v.offline)}</p>
-    <button class="b" type="button" id="set-offline-check">Check again</button>
-  </section>
-  <section class="set-part" aria-labelledby="set-data-h"><h2 id="set-data-h">Data</h2>
-    <p class="field-help">Your rounds stay on this device. A backup lets you keep or move them.</p>
-    <p class="field-help" id="set-other-tabs">Events uses one tab at a time. After an update, close or reload every other Events tab before you use these data controls. This keeps an older tab from changing the same saved data.</p>
-    <p id="set-kept" role="status">${esc(v.kept || 'Checking…')}</p>
-    <div class="set-row"><button class="b" type="button" id="set-backup">Download backup</button>
-      <label class="tick"><input type="checkbox" id="set-backup-keys"> Include my AI key</label></div>
-    <div class="set-row"><button class="b" type="button" id="set-restore-btn">Check a backup</button>
-      <input type="file" id="set-restore" accept=".json,application/json" hidden></div>
-    <p class="field-help">See what a backup file holds before you restore it.</p>
-    ${checkHtml(v.check)}
-    ${seasonSaveHtml()}
-    <h3 id="set-auto-h">Auto-delete old rounds</h3>
-    <fieldset class="radios set-auto-options" aria-labelledby="set-auto-h" aria-describedby="set-auto-help">${radios('set-auto', AUTO_DELETE_CHOICES, String(v.autoDelete || 0))}</fieldset>
-    <p class="field-help" id="set-auto-help">${esc(autoDeleteHelp(v.autoDelete || 0, !v.autoPaused))}</p>
-    ${v.putBack ? `<div class="set-row"><span>${esc(removedText(v.putBack.rounds, v.putBack.chambers).replace(/ removed\.$/, ' removed when the app started.'))}</span><button class="b" type="button" id="set-putback">Put them back</button></div>` : ''}
-    <h3>Wrap up the season</h3>
-    <p class="field-help">Save a backup, check that it saved, then clear this device.</p>
-    <div class="set-row"><button class="b" type="button" id="set-wrap">Wrap up the season</button></div>
-    <h3>Shared computer?</h3>
-    <p class="field-help">Clear this device when you are done, so the next person cannot see your rounds.</p>
-    <div class="set-row"><button class="b" type="button" id="set-clear">Clear this device</button></div>
-  </section>
-  ${aboutHtml(v.release || 'unknown', Boolean(v.updateWaiting))}`;
+  return `${subHeadHtml('timer')}
+  <div class="set-list">
+    ${timerCueSettingsHtml(s, Boolean(v.vibrate))}
+    ${itemHtml('<label for="set-due">Ranks due</label>', `<span class="set-due"><input id="set-due" type="number" inputmode="numeric" min="1" max="${RANKS_DUE_MAX}" step="1" value="${esc(ranksDueMinOf(s))}" aria-describedby="set-due-help"> <span aria-hidden="true">min</span></span>`, '<span id="set-due-help">Minutes after the last speaker. My day counts down to this time.</span>')}
+    ${itemHtml('<span class="set-label" id="set-gap-l">Extemp draw gap</span>', segHtml('set-gap', DRAW_GAPS.map((n) => ({ id: String(n), label: n + ' min' })), String(s.drawGapMin)), 'How long the room shows "Waiting for next speaker" between Extemp speakers.', { attrs: 'role="group" aria-labelledby="set-gap-l"' })}
+    ${itemHtml('<label for="set-starters">Sentence starters</label>', `<select id="set-starters">${STARTERS_CHOICES.map((c) => `<option value="${c.id}"${c.id === startersModeOf(s) ? ' selected' : ''}>${esc(c.label)}</option>`).join('')}</select>`, 'Under the comment box.')}
+    ${itemHtml('<span class="set-label">Keyboard</span>', '<button class="b" type="button" id="set-keys-open" aria-haspopup="dialog">Shortcuts</button>', '', { cls: 'set-keys' })}
+  </div>`;
+}
+
+// Your rounds: backup, check, auto-delete, season file, offline; then, set apart under "Careful", Wrap up the season
+// and Clear this device (text rows in body colour; each opens a confirm whose button keeps the danger fill).
+function roundsPageHtml(v) {
+  return `${subHeadHtml('rounds', 'Your rounds stay on this device. A backup lets you keep or move them.')}
+  <p class="field-help set-intro" id="set-other-tabs">Events uses one tab at a time. After an update, close or reload every other Events tab before you use these data controls. This keeps an older tab from changing the same saved data.</p>
+  <div class="set-list">
+    ${itemHtml('<span class="set-label">Backup</span>', '<button class="b primary" type="button" id="set-backup-now">Back up now</button>', `<span id="set-kept" role="status">${esc(v.kept || 'Checking…')}</span>`)}
+    ${itemHtml('<span class="set-label">Restore</span>', '<button class="b" type="button" id="set-restore-btn">Check a backup</button><input type="file" id="set-restore" accept=".json,application/json" hidden>', 'See what a backup file holds before you restore it.', { more: checkHtml(v.check) })}
+    ${itemHtml('<label for="set-auto" id="set-auto-h">Auto-delete old rounds</label>', `<select id="set-auto" name="set-auto" aria-describedby="set-auto-help">${AUTO_DELETE_CHOICES.map((x) => `<option value="${x.id}"${x.id === String(v.autoDelete || 0) ? ' selected' : ''}>${esc(x.label)}</option>`).join('')}</select>`, `<span id="set-auto-help">${esc(autoDeleteHelp(v.autoDelete || 0, !v.autoPaused))}</span>`)}
+    ${v.putBack ? `<div class="set-item"><div class="set-line"><span>${esc(removedText(v.putBack.rounds, v.putBack.chambers).replace(/ removed\.$/, ' removed when the app started.'))}</span><button class="b" type="button" id="set-putback">Put them back</button></div></div>` : ''}
+    ${itemHtml('<span class="set-label">Season file</span>', '<button class="b" type="button" id="set-season-open" aria-haspopup="dialog">Save my season file</button>', 'Codes only, unless you choose names and comments.')}
+    ${offlineItemHtml(v.offline)}
+  </div>
+  <h2 class="set-careful" id="set-careful-h">Careful</h2>
+  <div class="set-list" role="group" aria-labelledby="set-careful-h">
+    <button class="set-act" type="button" id="set-wrap" aria-haspopup="dialog"><span class="set-label">Wrap up the season…</span><span class="field-help">Saves a backup, then starts a fresh year.</span></button>
+    <button class="set-act" type="button" id="set-clear" aria-haspopup="dialog"><span class="set-label">Clear this device…</span><span class="field-help">Shared computer? Clear it when you are done, so the next person cannot see your rounds.</span></button>
+  </div>`;
+}
+
+// AI: today's Connect AI flow, the default edit and the preferences.
+const aiPageHtml = (v) => `${subHeadHtml('ai')}${aiPartHtml(v.ai, v.settings)}`;
+
+// About and help: the release line with a small Copy, then the links (aboutHtml stays as it is; the tips line goes
+// before it when the screen draws).
+function aboutPageHtml(v) {
+  const about = aboutHtml(v.release || 'unknown', Boolean(v.updateWaiting))
+    .replace('</span></p>', '</span> <button class="b small quiet" type="button" id="set-copy-release">Copy</button></p>');
+  return `${subHeadHtml('about')}${about}`;
+}
+
+// The page as HTML text. v: { page ('timer', 'rounds', 'ai', 'about'; anything else is the root), settings, ai,
+// offline ({ ready, text } or null while checking), kept (keptText's line, or null while checking), release (the
+// release id), updateWaiting, vibrate (canVibrate()), backupAt, now, autoDelete (0, 7, 30 or 90), autoPaused
+// (auto-delete waits for the clock), putBack (lifetime.js pendingPutBack), check (checkHtml's value) }.
+export function settingsHtml(v) {
+  const page = settingsPage(v.page) ? v.page : 'root';
+  if (page === 'timer') return timerPageHtml(v);
+  if (page === 'rounds') return roundsPageHtml(v);
+  if (page === 'about') return aboutPageHtml(v);
+  if (page === 'ai' && v.ai && v.ai.allowed) return aiPageHtml(v);
+  return settingsRootHtml({ theme: v.settings.theme, timer: timerValue(v.settings, Boolean(v.vibrate)), rounds: backupValue(v.backupAt, v.now ?? Date.now()),
+    ai: v.ai && v.ai.allowed ? aiValue(v.ai) : null, about: v.release || 'unknown' });
 }
 
 // env: { el, ui, now, store, settings(), saveSettings(s), ai, reload() }.
 export function createSettingsScreen(env) {
-  const $ = (s) => env.el.querySelector(s);
+  // A part of the screen, or of the sheet it opened (the backup, season and keyboard sheets live at the end of <body>).
+  const $ = (s) => env.el.querySelector(s) || (sheet && sheet.isOpen() ? sheet.el.querySelector(s) : null);
   let offline = null;
   let kept = null;
   let shown = false;
   let checkNo = 0;
   let recovery = null; // A refused Undo can still be retried in this tab. An interrupted write also has a durable journal.
   let checked = null; // Check a backup: pending, error, or { rows, here, backup } while the result shows
+  let page = 'root'; // the page that shows: 'root' or a settings-pages.js id
+  let from = null; // the page the judge came back from, so the root puts focus on its row
+  let sheet = null; // the open sheet (backup, season file or keyboard), core/sheet.js
 
   // The tab-only AI key lives in sessionStorage under the same prefix (page-ai.js), so Clear this device clears it too.
   const sessionStorage = globalThis.sessionStorage;
@@ -223,11 +247,11 @@ export function createSettingsScreen(env) {
       $('#set-recovery-h')?.focus();
       return;
     }
-    env.el.innerHTML = settingsHtml({ settings: env.settings(), ai: aiView(), keys: keySheetHtml(sheetKeymap.shortcutRows(mac(), true)), offline, kept, release: currentRelease(), updateWaiting: updateWaiting(), // read at each draw; the gate's notice covers an update found while Settings is open
-      vibrate: canVibrate(),
+    env.el.innerHTML = settingsHtml({ page, settings: env.settings(), ai: aiView(), offline, kept, release: currentRelease(), updateWaiting: updateWaiting(), // read at each draw; the gate's notice covers an update found while Settings is open
+      vibrate: canVibrate(), backupAt: env.store.get(BACKUP_AT_KEY, null), now: env.now(),
       autoDelete: autoDeleteDaysOf(env.store.get(LIFETIME_KEY, null)), autoPaused: autoDeletePaused(env.store, env.now()), putBack: pendingPutBack(), check: checked });
-    mountTipsPart(env, env.el);
-    const preferences = $('#event-ai-preferences');
+    if (page === 'about') mountTipsPart(env, env.el);
+    const preferences = page === 'ai' && $('#event-ai-preferences');
     if (preferences && aiView().feedbackAllowed) bindPreferences(preferences, {
       scopes: FEEDBACK_SCOPE, read: () => env.settings().aiPreferences,
       write: (value) => env.saveSettings(withSetting(env.settings(), 'aiPreferences', value)),
@@ -243,6 +267,7 @@ export function createSettingsScreen(env) {
     if (!shown) return;
     offline = res;
     if ($('#set-offline')) $('#set-offline').innerHTML = offlineHtml(res);
+    if ($('#set-offline-check')) $('#set-offline-check').hidden = Boolean(res && res.ready);
   }
 
   async function checkKept() {
@@ -257,6 +282,7 @@ export function createSettingsScreen(env) {
     const rel = await lookupRelease();
     if (!shown) return;
     if ($('#set-release')) $('#set-release').textContent = rel;
+    if ($('#set-v-about')) $('#set-v-about').textContent = rel;
     if ($('#set-feedback')) $('#set-feedback').href = feedbackMailto({ release: rel, ua: globalThis.navigator && globalThis.navigator.userAgent });
   }
 
@@ -481,15 +507,45 @@ export function createSettingsScreen(env) {
     }
   }
 
+  // A sheet (core/sheet.js) with the screen's own click handler, so its buttons run like the screen's.
+  function openPanel(title, html, focus) {
+    sheet = openSheet({ title, className: 'set-sheet', escLayer: env.ui.escLayer, focus,
+      render(el) { el.innerHTML = html; el.addEventListener('click', onClick); },
+      onClose() { sheet = null; } });
+  }
+  const closePanel = () => { if (sheet && sheet.isOpen()) sheet.close(); sheet = null; };
+
+  // Back up now: with no AI key there is nothing to choose, so the file downloads at once. With a key, the backup
+  // sheet asks whether to put the key in the file (off by default).
+  function backupNow() {
+    if (!env.ai.own.hasKey()) return backup();
+    openPanel('Back up now', `<p>The file holds every round, comment and setting on this device.</p>
+      <div class="set-row"><label class="tick"><input type="checkbox" id="set-backup-keys"> Include my AI key</label></div>
+      <p class="field-help">Keep the file private if it holds your key.</p>
+      <div class="set-row"><button class="b primary" type="button" id="set-backup">Download backup</button></div>`, '#set-backup');
+  }
+
+  // Copy the release id (for a message to support). The line itself shows the id, so only the result is announced.
+  async function copyRelease() {
+    let ok = false;
+    try { await navigator.clipboard.writeText(currentRelease()); ok = true; } catch { ok = false; }
+    env.ui.toast(ok ? 'Release copied.' : 'Could not copy. Select the release and copy it.', { key: 'copy-release', kind: ok ? undefined : 'error' });
+  }
+
   async function onClick(e) {
-    const id = e.target.id;
+    const t = e.target;
+    const id = (t && t.closest ? t.closest('button, a, input') || t : t || {}).id;
     if (id === 'set-offline-check') return check();
-    if (id === 'set-backup') return backup();
+    if (id === 'set-backup-now') return backupNow();
+    if (id === 'set-backup') { const r = backup(); closePanel(); return r; }
+    if (id === 'set-season-open') return openPanel('Save my season file', seasonSaveHtml().replace(/<h3>[^<]*<\/h3>\s*/, ''), '#set-season');
+    if (id === 'set-keys-open') return openPanel('Keyboard shortcuts', keySheetHtml(sheetKeymap.shortcutRows(mac(), true)));
+    if (id === 'set-copy-release') return copyRelease();
     if (id === 'set-restore-btn') return $('#set-restore').click();
     if (id === 'set-clear') return clearDevice();
     if (id === 'set-wrap') return wrapUp();
-    if (id === 'set-season') return saveSeasonFile(env, $('#set-season-comments').checked);
-    if (id === 'set-putback') { if (putBackRemoved({ store: env.store, ui: env.ui, refresh: () => env.reload() })) draw('input[name="set-auto"]:checked'); return; }
+    if (id === 'set-season') { const f = saveSeasonFile(env, $('#set-season-comments').checked); closePanel(); return f; }
+    if (id === 'set-putback') { if (putBackRemoved({ store: env.store, ui: env.ui, refresh: () => env.reload() })) draw('#set-auto'); return; }
     if (id === 'set-check-restore') return restoreChecked();
     if (id === 'set-check-close') { checkNo++; checked = null; draw('#set-restore-btn'); return; }
     if (id === 'set-recover') return recover();
@@ -549,18 +605,24 @@ export function createSettingsScreen(env) {
       completeRecovery(result);
       return true;
     },
-    show() {
+    // id: the page from the address (#/settings/<id>); anything else, or AI where the gate allows no setup, is the root.
+    show(id) {
       shown = true;
+      const prev = page;
+      page = settingsPage(id) && (id !== 'ai' || aiView().allowed) ? id : 'root';
+      from = page === 'root' && prev !== 'root' ? prev : null;
       env.el.addEventListener('click', onClick);
       env.el.addEventListener('change', onChange);
       env.el.addEventListener('input', onInput);
       draw('#screen-title');
+      if (from && $('#set-go-' + from)) $('#set-go-' + from).focus(); // back on the root: focus the row the judge opened
       check();
       checkKept();
       showRelease();
     },
     hide() {
       shown = false; checkNo++; checked = null;
+      closePanel();
       env.el.removeEventListener('click', onClick);
       env.el.removeEventListener('change', onChange);
       env.el.removeEventListener('input', onInput);

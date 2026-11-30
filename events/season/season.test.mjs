@@ -74,8 +74,9 @@ test('Save my season file: the Settings part has the button, the tick off, and s
   assert.doesNotMatch(html, /checked/);
   assert.match(html, /Codes only/);
   const settings = read('../js/settings-screen.js');
-  assert.match(settings, /\$\{seasonSaveHtml\(\)\}/);
-  assert.match(settings, /id === 'set-season'\) return saveSeasonFile\(env, \$\('#set-season-comments'\)\.checked\)/);
+  // Settings pages: "Save my season file" on Your rounds opens a sheet that holds this part.
+  assert.match(settings, /openPanel\('Save my season file', seasonSaveHtml\(\)/);
+  assert.match(settings, /id === 'set-season'\) \{ const f = saveSeasonFile\(env, \$\('#set-season-comments'\)\.checked\);/);
 });
 
 test('saveSeasonFile downloads a file that parse reads back, and says so', () => {

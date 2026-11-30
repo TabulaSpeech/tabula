@@ -34,7 +34,7 @@ test('leaving Room before the blur check does not announce its detached comment'
   await inRoom(async (page) => {
     await page.locator('#notes').fill('ugly');
     await page.locator('#nav-settings').click();
-    await page.locator('#set-backup').waitFor();
+    await page.locator('#set-go-rounds').waitFor();
     await page.clock.runFor(500);
     assert.doesNotMatch(await page.locator('#sr-status').innerText(), /Check this comment/);
   });
@@ -63,7 +63,7 @@ test('leaving Room before the live message does not announce its detached commen
   await inRoom(async (page) => {
     await page.locator('#notes').fill('ugly.');
     await page.locator('#nav-settings').click();
-    await page.locator('#set-backup').waitFor();
+    await page.locator('#set-go-rounds').waitFor();
     await page.clock.runFor(100);
     assert.doesNotMatch(await page.locator('#sr-status').innerText(), /Check this comment/);
   });

@@ -65,7 +65,12 @@ export function densitySeed(DATA, now) {
       { name: 'room', hash: '#/round/' + room.id + '/judge', ready: '#timer-card' },
       { name: 'rate', hash: '#/round/' + rate.id + '/rank', ready: '.rate-row' },
       { name: 'review', hash: '#/round/' + review.id + '/review', ready: '#review-status' },
-      { name: 'settings', hash: '#/settings', ready: '#set-release' },
+      // Settings is a root page and four pages one tap in; the root row for About is drawn only on the root.
+      { name: 'settings', hash: '#/settings', ready: '#set-go-about' },
+      { name: 'settings-timer', hash: '#/settings/timer', ready: '#set-due' },
+      { name: 'settings-rounds', hash: '#/settings/rounds', ready: '#set-backup-now' },
+      { name: 'settings-ai', hash: '#/settings/ai', ready: '#set-edit-default' },
+      { name: 'settings-about', hash: '#/settings/about', ready: '#set-release' },
       { name: 'setup', hash: '#/new', ready: '#setup-paste' },
       { name: 'history', hash: '#/history', ready: '#hist-table' },
       { name: 'picker', hash: '#/pick', ready: '.pk-pick' },
