@@ -1372,6 +1372,14 @@
     <div class="row mt-2"><button class="b primary" id="acct-save" type="button">Save to my account</button><span class="muted" id="acct-count"></span></div>
     <p id="acct-status" class="status-line" role="status" aria-live="polite"></p>
   </div>
+  <div class="card" id="data-card">
+    <h2>Saved data</h2>
+    <p class="help-line" id="keep-state" role="status">Checking whether this browser keeps your saved data…</p>
+    <div class="row mt-2">
+      <button class="b" type="button" id="keep-backup">Back up and restore</button>
+      <button class="b" type="button" id="keep-install" hidden>Add to Home Screen</button>
+    </div>
+  </div>
   <div class="card" id="appearance-card">
     <h2>Appearance</h2>
     <fieldset class="theme-pick" aria-describedby="theme-help">
@@ -1445,7 +1453,7 @@
     <button class="b" id="b-save" type="button" aria-label="Save to History"><span class="wide-only">Save to History</span><span class="narrow-only" aria-hidden="true">Save</span></button>
     <span class="bar-status" id="save-status"></span>
   </div>
-  <section class="card mt-3 noprint" id="programs-practice-panel" aria-label="Focused practice feedback" hidden><h2>Focused practice feedback</h2><p class="muted">Send one student what worked, one improvement, and a next practice task. Your flow, private notes and ballot stay separate.</p><button class="b" type="button" id="pp-open">Open focused feedback</button></section>
+  <section class="card mt-3 noprint" id="practice-feedback-panel" aria-label="Focused practice feedback" hidden><h2>Focused practice feedback</h2><p class="muted">Send one student what worked, one improvement, and a next practice task. Your flow, private notes and ballot stay separate.</p><button class="b" type="button" id="pp-open">Open focused feedback</button></section>
 </section>
 
 <section class="tab" id="tab-log">
@@ -1612,6 +1620,20 @@
     <div class="ask-btns"><button class="b" id="print-cancel" type="button">Cancel</button><button class="b primary" id="print-go" type="button">Print</button></div>
   </div>
 </div>
+<div id="install-sheet" class="overlay ask" hidden>
+  <div class="overlay-card ask-card" id="install-card" role="dialog" aria-modal="true" aria-labelledby="install-title" aria-describedby="install-why">
+    <h2 id="install-title">Keep Tabula on this device</h2>
+    <button class="iconbtn ask-x" id="install-x" type="button" aria-label="Close">×</button>
+    <p id="install-why"></p>
+    <ol id="install-steps"></ol>
+    <p class="warn" id="install-copy" hidden>The Home Screen app keeps its own copy of your data, apart from Safari. Before you switch, download a backup here in Safari. Then open Tabula from your Home Screen and restore it (History, then Back up and restore).</p>
+    <div class="ask-btns">
+      <button class="b" id="install-backup" type="button" hidden>Download backup</button>
+      <button class="b" id="install-never" type="button">Don't show again</button>
+      <button class="b primary" id="install-done" type="button">Done</button>
+    </div>
+  </div>
+</div>
 <div id="copy-sheet" class="overlay ask" hidden>
   <div class="overlay-card ask-card copy-card" id="copy-card" role="dialog" aria-modal="true" aria-labelledby="copy-title" aria-describedby="copy-hint">
     <h2 id="copy-title">Copy for the tournament ballot</h2>
@@ -1662,7 +1684,7 @@
 <script defer src="logic/demo.js"></script>
 <script defer src="logic/learning-routes.js"></script>
 <script defer src="logic/learning.js"></script>
-<script defer src="logic/programs-practice.js"></script>
+<script defer src="logic/practice-feedback.js"></script>
 <script defer src="logic.js"></script>
 <script defer src="providers.js"></script>
 <script defer src="tour.js"></script>
@@ -1691,12 +1713,13 @@
 <script defer src="js/help.js"></script>
 <script defer src="js/insights.js"></script>
 <script defer src="js/decide.js"></script>
+<script defer src="js/keep.js"></script>
 <script defer src="js/shell.js"></script>
 <script defer src="js/palette.js"></script>
 <script defer src="js/study.js"></script>
 <script defer src="js/judging.js"></script>
 <script defer src="js/account.js"></script>
-<script defer src="js/programs-practice.js"></script>
+<script defer src="js/practice-feedback.js"></script>
 <script type="module" src="app.js"></script>
 </body>
 </html>

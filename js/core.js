@@ -45,7 +45,7 @@ const layerRank = (name) => (layerSeq[name] || 0) / 1e6;
 // ---------- shortcuts (keys.js registry; spec 4.1, 1.3, 1.5) ----------
 // A dialog (the welcome is one), the tour or the node editor turns shortcuts off.
 // A modal <dialog> (the flow's entry details, label and extend panels) also counts.
-function modalOpen() { return askIsOpen() || !$('#node-editor').hidden || Boolean(tourState) || !$('#print-dialog').hidden || !$('#copy-sheet').hidden || !$('#palette').hidden || Boolean(document.querySelector('dialog[open]:modal')); }
+function modalOpen() { return askIsOpen() || !$('#node-editor').hidden || Boolean(tourState) || !$('#print-dialog').hidden || !$('#copy-sheet').hidden || !$('#install-sheet').hidden || !$('#palette').hidden || Boolean(document.querySelector('dialog[open]:modal')); }
 // The narrow layout (under 820 px, Q-10): the palette opens from the ? menu only there (spec 5.4).
 const narrowNow = () => innerWidth < 820;
 document.addEventListener('keydown', (e) => {

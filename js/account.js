@@ -47,7 +47,7 @@ function myParadigm() { return L.activeParadigm(acctProfile, S.customParadigm); 
 // The one place that changes the signed-in state. R.ai.customParadigm (what the prompts read) follows it here; the
 // Analysis box writes it only while signed out (js/insights.js).
 function applyProfile(next) {
-  if (typeof resetProgramsPractice === 'function') resetProgramsPractice();
+  if (typeof resetPracticeFeedback === 'function') resetPracticeFeedback();
   if (!next) { accountNavCheck++; accountNavProfile = null; }
   const was = acctProfile;
   acctProfile = next;

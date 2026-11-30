@@ -19,7 +19,7 @@
     micTestVerdict, stallWarning, recStatus, REC_PROBLEM_WORD, encodeWav, rms, mergeOverlap } = part('audio');
   const { speechColumn, FLOW_LEVELS, partText, aiFlowCell, flowCellText, editIsBehind, mergeMap, applyLiveFlow,
     FLOW_MARK_KINDS, flowMarkTokens, flowMarkHtml, flowLinesChanged, AI_FLOW_EMPTY, emptyFlowHtml } = part('flow');
-  const { buildBackup, parseBackup, backupSummary, backupDayOver, backupDue, backupReminderDue, stampRestoredBackup, DOC_SIDES, DOC_NOTE, ITEM_DOC_NOTE, DOC_FLOW_NOTE, docSpeech, docsForSpeech,
+  const { buildBackup, parseBackup, backupSummary, backupDayOver, backupDue, backupReminderDue, stampRestoredBackup, keepStateText, offerInstallSheet, DOC_SIDES, DOC_NOTE, ITEM_DOC_NOTE, DOC_FLOW_NOTE, docSpeech, docsForSpeech,
     parseSpeechDropCode, speechDropFiles, guessSpeech, speechSide, anonymize, deanonymize, isRoundEmpty, orderInUse,
     buildRoundFile, parseRoundFile, roundFileName, docTitle, buildDocBlocks, buildUserContent } = part('files');
   const { parseRoundPaste, roundPasteChanges, swapSides } = part('pairing');
@@ -63,7 +63,7 @@
     TRANSCRIBE_HINT, buildTranscribePrompt, isHintEcho, appendChunk, AUDIO_MODES, micConstraints, levelInfo, micTestVerdict, stallWarning, recStatus, REC_PROBLEM_WORD, encodeWav, rms, mergeOverlap,
     PARADIGM_LABELS, paradigmText, hashText, lensKey,
     ANALYSIS_SYSTEM, MAP_SPEECHES, MAP_SCHEMA, MAP_TASK, IMPACT_SCHEMA, IMPACT_TASK, LENS_SCHEMA, LENS_TASK, buildAnalysisPrompt, buildMermaid, layoutMap,
-    buildBackup, parseBackup, backupSummary, backupDayOver, backupDue, backupReminderDue, stampRestoredBackup,
+    buildBackup, parseBackup, backupSummary, backupDayOver, backupDue, backupReminderDue, stampRestoredBackup, keepStateText, offerInstallSheet,
     READING_LEVELS, readingGuide, BALLOT_SCHEMA, BALLOT_TASK, BALLOT_FIELDS, buildBallotPrompt, applyBallotDraft,
     speechesSoFar, nextSpeech, EVAL_SYSTEM, EVAL_SCHEMA, buildEvalPrompt,
     DOC_SIDES, DOC_NOTE, ITEM_DOC_NOTE, DOC_FLOW_NOTE, docSpeech, docsForSpeech, parseSpeechDropCode, speechDropFiles, guessSpeech, speechSide, anonymize, deanonymize, isRoundEmpty, orderInUse, buildRoundFile, parseRoundFile, roundFileName, docTitle, buildDocBlocks, buildUserContent,

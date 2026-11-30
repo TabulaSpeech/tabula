@@ -66,10 +66,11 @@ test('Flow keyboard workflow: enter the grid, answer line by line, edit, extend,
       await page.keyboard.press(' ');
       assert.equal(await page.evaluate(()=>Boolean(R.run)),false);
 
-      // Shift + F10 opens the card's options; Esc closes them and puts the cursor back on the card.
+      // Shift + F10 opens the card's options; Esc closes them and puts the cursor back on the card. The first Esc may
+      // close the label tip that keyboard focus shows on "Edit" (one Esc per layer, spec S0.4), so allow a second one.
       await page.keyboard.press('Shift+F10');
       assert.equal(await page.evaluate(()=>document.activeElement.textContent.trim()),'Edit');
-      await page.keyboard.press('Escape');
+      for(let i=0;i<2&&await page.locator('[data-entry] > .item-tools').count();i++)await page.keyboard.press('Escape');
       assert.equal(await page.locator('[data-entry] > .item-tools').count(),0);
       assert.equal(await label(),'Details for Adv 1 warming');
 
