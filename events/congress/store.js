@@ -90,7 +90,7 @@ export function sessionTimes(session) {
 // Was this session worked on during the day of now?
 export const sessionOnDay = (session, now) => { const today = dayOf(now); return sessionTimes(session).some((t) => dayOf(t) === today); };
 
-// Congress chambers in use today (step S6 keeps them in tabulaEvents.congress.v1, apart from rounds and cards): a chamber
+// Congress chambers in use today (kept in tabulaEvents.congress.v1, apart from rounds and cards): a chamber
 // made today, or one with a session worked on today (sessionTimes). state: the migrated Congress value.
 // Returns [{ id, label }].
 // My day (events/js/myday-screen.js) shows these through env.congressToday, so it never reads the Congress shape.

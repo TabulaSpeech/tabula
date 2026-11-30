@@ -251,7 +251,7 @@ export function mountSession(el, env, sessionId, stage) {
   // The page unmounts this screen when another tab takes over or the data is blocked, so those cases need no check here.
   const keys = stage === 'log' ? congressKeymap() : null;
   const onPageKey = (ev) => {
-    if (!keys || ev.defaultPrevented) return;
+    if (!keys || ev.defaultPrevented || (env.el && env.el.inert)) return; // the sample tour holds the page
     const a = document.activeElement;
     if (a && a !== document.body && !el.contains(a)) return; // the palette or a dialog has the focus
     const action = keys.keymap.keyAction(keyOf(ev), { scopes: ['global', CONGRESS_SCOPE], focus: focusKind(a),
