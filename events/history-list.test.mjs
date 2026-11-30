@@ -43,7 +43,7 @@ test('the phone list: date headers, a bold first line, the tournament under it, 
   // The long words are the accessible name; a round with no tournament shows the event name on line 2.
   assert.match(html, /aria-label="HI · Round 2, Northfield, Comments open"/);
   assert.match(html, /<span class="hist-row-sub">Dramatic Interpretation<\/span>/);
-  assert.equal(rowName(rows[2]), 'DI · Round 2, Timing speeches');
+  assert.equal(rowName(rows[2]), 'DI · Round 2, Dramatic Interpretation, Timing speeches', 'the name says what line 2 shows');
 });
 
 test('every room state has a short word, and the list uses the words from state-words.js', () => {
@@ -75,7 +75,7 @@ test('the title row: count, Filter chip and Export; a set filter is a solid chip
   const html = historyHtml(rows, {});
   assert.match(html, /id="hist-count" role="status">2 rounds</);
   assert.match(html, /<button class="chip hist-filter" type="button" id="hist-filter" aria-haspopup="dialog">Filter<\/button>/);
-  assert.match(html, /id="hist-export" aria-haspopup="dialog"><svg[^>]*>.*?<\/svg>Export<\/button>/);
+  assert.match(html, /id="hist-export" aria-haspopup="dialog">Export<\/button>/);
   assert.match(html, /<p class="hist-season"><a href="#\/season">My season<\/a><\/p>/, 'My season stays a quiet text link');
   assert.match(html, /<div class="hist-wrap" id="hist-table"><div class="hist-list">/, 'the density seed selector holds the list');
   assert.doesNotMatch(html, /<select|type="checkbox"|id="hist-tsv"|id="hist-csv"/, 'no export or filter controls above the data');
@@ -167,7 +167,7 @@ test('Delete is the last item of the round\'s Room options menu, in a group of i
   assert.deepEqual(groups[groups.length - 1].map((i) => i.id), ['delete'], 'set apart after a separator');
   assert.ok(!roomMenuItems({ speakerOn: true, aboutHref: 'x' }).some((i) => i.id === 'delete'), 'no Delete without a way to delete');
   const src = read('./js/room-screen.js');
-  assert.match(src, /delete: \(\) => \{ const id = roomId; if \(id\) env\.deleteRound\(id, \(\) => env\.go\('history'\)\); \}/);
+  assert.match(src, /delete: \(\) => \{ const id = roomId; if \(id\) env\.deleteRound\(id, \(\) => location\.replace\(routeHash\('history'\)\)\); \}/);
   assert.match(src, /canDelete: typeof env\.deleteRound === 'function'/);
 });
 
@@ -178,6 +178,9 @@ test('history.css: a list under 820 px, the table from 820 px, 56 px rows, divid
   assert.match(css, /\.hist-row \{[^}]*min-height: 56px;/);
   assert.match(css, /\.hist-rows li \+ li \{ border-top: 1px solid var\(--border\); \}/);
   assert.doesNotMatch(css, /nth-child|nth-of-type/, 'no striped rows');
+  // A long filter value is cut with an ellipsis inside the chip; the toolbar never pushes the page sideways.
+  assert.match(css, /\.hist-bar \{[^}]*min-width: 0; max-width: 100%;/);
+  assert.match(css, /\.hist-bar \.hist-filter\.is-set \{ display: block; flex: 0 1 auto; min-width: 0;[^}]*text-overflow: ellipsis;/);
   assert.match(css, /@media \(max-width: 359px\) \{\s*\.hist-word-long \{ display: none; \}\s*\.hist-word-short \{ display: inline; \}/);
   assert.equal((read('./index.html').match(/<link rel="stylesheet" href="js\/history\.css">/g) || []).length, 1);
   assert.doesNotMatch(read('./app.css'), /\.hist-/, 'the History rules live in one file');

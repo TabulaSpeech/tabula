@@ -287,7 +287,8 @@ export function createRoomScreen(env, parts) {
       add: () => act('add'),
       about: () => { const h = aboutHref(room()); if (h) location.hash = h; },
       // The round goes, with Undo in the toast; the judge lands on History, where the round was listed.
-      delete: () => { const id = roomId; if (id) env.deleteRound(id, () => env.go('history')); },
+      // replace(): browser Back must not reopen the deleted round's address.
+      delete: () => { const id = roomId; if (id) env.deleteRound(id, () => location.replace(routeHash('history'))); },
     };
     const extra = views.flatMap((v) => (v.menuItems ? v.menuItems(r, ctx) : []));
     return roomMenuItems({ narrow: narrow(), rosterOpen, speakerOn: Boolean(speakerButton()), noClock: recorded(), aboutHref: aboutHref(r), canDelete: typeof env.deleteRound === 'function' }, extra)

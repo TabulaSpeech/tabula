@@ -85,6 +85,7 @@ const GROWN = [
   ['.cf-radios .radio', ['min-width', 'min-height']], // Picker: Flight and Level
   ['.hist-switch', ['min-height']], ['.hist-kind .seg-opt', ['min-height']], // History export sheet: the names switch, TSV / CSV
   ['.hist-season a', ['min-height']], // History: My season
+  ['.hist-table td a', ['min-height']], // History table: the round link (the table shows from exactly 820 px)
   ['.ty-rounds a', ['min-height']], // Type page: your rounds
   ['.pal-row', ['min-height']], // Command palette rows
   ['.toast-act', ['min-width', 'min-height']], ['.toast button.b.quiet', ['min-height']], // Toast: Undo, Dismiss

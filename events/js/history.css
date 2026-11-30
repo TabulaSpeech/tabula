@@ -4,13 +4,15 @@
    Phones: every control is at least 44 px (events/touch-targets.test.mjs). Tokens only; neutral chrome; green only
    for the done state. */
 .hist-head h1 { flex: 1 1 auto; }
-.hist-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+.hist-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); min-width: 0; max-width: 100%; }
 .hist-count { margin: 0; font-size: var(--fs-2); white-space: nowrap; }
 .hist-filter { display: inline-flex; align-items: center; font-weight: var(--fw-3); }
 .hist-chip-set { display: inline-flex; align-items: center; max-width: 100%; border-radius: var(--r-pill); background: var(--accent); color: var(--on-accent); }
-.hist-filter.is-set { min-width: 0; border-color: transparent; background: transparent; color: inherit; padding-right: var(--s1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hist-bar .hist-filter.is-set { display: block; flex: 0 1 auto; min-width: 0; border-color: transparent; background: transparent; color: inherit; padding-right: var(--s1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hist-chip-set { min-width: 0; }
 .hist-chip-x { display: inline-flex; align-items: center; justify-content: center; flex: none; min-width: var(--h-md); min-height: var(--h-md); padding: 0; border: 0; border-radius: var(--r-pill); background: transparent; color: inherit; cursor: pointer; }
-.hist-chip-set :is(.hist-filter, .hist-chip-x):focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+/* The ring sits inside the solid chip in the chip's own text colour, so it shows on the dark (or light) fill. */
+.hist-chip-set :is(.hist-filter, .hist-chip-x):focus-visible { outline: 2px solid var(--on-accent); outline-offset: -4px; }
 .hist-export-btn { display: inline-flex; align-items: center; gap: var(--s1); }
 .hist-season { margin: calc(-1 * var(--s2)) 0 var(--s3); font-size: var(--fs-2); }
 .hist-season a { color: var(--text-2); }
@@ -62,6 +64,9 @@
 @media (max-width: 820px) {
   .hist-filter, .hist-export-btn, .hist-clear-link, .hist-switch, .hist-kind .seg-opt { min-height: 44px; }
   .hist-chip-x { min-width: 44px; min-height: 44px; }
+  /* At exactly 820 px the table shows: its round link keeps a 44 px target too. */
+  .hist-table td a { display: inline-flex; align-items: center; min-height: 44px; }
+  .hist-bar .hist-filter.is-set { line-height: 44px; }
   .hist-season a { display: inline-flex; align-items: center; min-height: 44px; }
   .hist-sheet-acts { flex: 1 1 auto; }
   .hist-sheet-acts .b { min-height: 44px; }

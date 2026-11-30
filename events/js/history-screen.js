@@ -53,7 +53,7 @@ export function historyTableHtml(rows, columns, noRoundsAtAll) {
 // The full words a row says, for its accessible name: "HI · Round 2, Example Invitational, Comments open".
 export function rowName(r) {
   const extra = r.commentsOpen && !saysCommentsOpen(r.state) ? ', comments open' : '';
-  return [rowTitle(r), r.tournament, r.state + extra].filter(Boolean).join(', ');
+  return [rowTitle(r), r.tournament || r.eventName, r.state + extra].filter(Boolean).join(', ');
 }
 
 // One list row: a single link to the round. Line 1 (bold, never cut) and line 2 (the tournament, muted, cut with an
@@ -91,7 +91,7 @@ export function historyHtml(allRows, filter) {
   const tools = none ? '' : `<div class="hist-bar">
       <p class="muted hist-count" id="hist-count" role="status">${roundCount(rows.length)}</p>
       ${filterChipHtml(label)}
-      ${rows.length ? `<button class="b hist-export-btn" type="button" id="hist-export" aria-haspopup="dialog">${icon('download')}Export</button>` : ''}
+      ${rows.length ? `<button class="b hist-export-btn" type="button" id="hist-export" aria-haspopup="dialog">Export</button>` : ''}
     </div>`;
   const body = rows.length ? historyListHtml(rows, none) + historyTableHtml(rows, historyColumns(rows, f), none) : historyEmptyHtml(none);
   return `<div class="screen-head hist-head"><h1 id="screen-title" tabindex="-1">History</h1>${tools}</div>
@@ -120,13 +120,18 @@ export function exportSheetHtml(kind) {
 export const exportGoHtml = (kind) => (kind === 'csv' ? icon('download') + 'Download CSV' : icon('copy') + 'Copy as TSV');
 export const showLabel = (n) => 'Show ' + roundCount(n);
 
-// env: { el, ui, data, now, rooms(), storage? }.
+// env: { el, ui, data, now, rooms(), store? (the app store), storage? (a getItem / setItem stand-in, for tests) }.
 export function createHistoryScreen(env) {
   let filter = { eventId: '', tournament: '' };
   let sheet = null;
   const $ = (s) => env.el.querySelector(s);
   const allRows = () => historyRows(env.rooms(), env.data.events);
-  const storage = () => { try { return env.storage || globalThis.localStorage || null; } catch { return null; } };
+  // The export kind goes through the app's store (writer lock, journal, failed-save toast) when there is one.
+  const storage = () => {
+    if (env.storage) return env.storage;
+    if (env.store && typeof env.store.get === 'function') return { getItem: (k) => env.store.get(k, null), setItem: (k, v) => env.store.set(k, v) };
+    try { return globalThis.localStorage || null; } catch { return null; }
+  };
 
   function draw(focusSel) {
     const rows = allRows();
@@ -163,9 +168,11 @@ export function createHistoryScreen(env) {
     env.ui.toast('The CSV file is in your downloads.', { key: 'hist' });
   }
 
+  // The count is rebuilt with the screen, so it is also announced once (a new live region is not reliably read).
   function setFilter(next, focusSel) {
     filter = { eventId: next.eventId || '', tournament: next.tournament || '' };
     draw(focusSel);
+    if (env.ui && env.ui.announce) env.ui.announce(roundCount(filterRows(allRows(), filter).length) + '.');
   }
 
   // ---- the Filter sheet: the two selects, Clear, and a live "Show N rounds" ----
@@ -174,7 +181,7 @@ export function createHistoryScreen(env) {
     const choices = filterChoices(rows);
     let draft = Object.assign({}, filter);
     sheet = openSheet({
-      title: 'Filter', escLayer: env.ui && env.ui.escLayer, opener: $('#hist-filter'), className: 'hist-sheet', keys: false, focus: '#hist-event',
+      title: 'Filter', escLayer: env.ui && env.ui.escLayer, opener: () => $('#hist-filter'), className: 'hist-sheet', keys: false, focus: '#hist-event',
       onClose: () => { sheet = null; },
       render(body) {
         body.innerHTML = filterSheetHtml(draft, choices);
@@ -186,7 +193,7 @@ export function createHistoryScreen(env) {
       },
       renderFoot(foot) {
         foot.innerHTML = `<div class="hist-sheet-acts"><button class="b quiet" type="button" id="hist-filter-clear">Clear</button>`
-          + `<button class="b primary" type="button" id="hist-show">${esc(showLabel(filterRows(rows, draft).length))}</button></div>`;
+          + `<button class="b primary" type="button" id="hist-show"${filterRows(rows, draft).length ? '' : ' disabled'}>${esc(showLabel(filterRows(rows, draft).length))}</button></div>`;
         foot.querySelector('#hist-filter-clear').addEventListener('click', () => {
           draft = { eventId: '', tournament: '' };
           for (const s of sheet.el.querySelectorAll('select')) s.value = '';
@@ -199,7 +206,9 @@ export function createHistoryScreen(env) {
     });
     function update() {
       const b = sheet && sheet.el.querySelector('#hist-show');
-      if (b) b.textContent = showLabel(filterRows(rows, draft).length);
+      // Hide what cannot work: a choice with no rounds cannot be shown.
+      const count = filterRows(rows, draft).length;
+      if (b) { b.textContent = showLabel(count); b.disabled = !count; }
     }
   }
 
@@ -207,7 +216,7 @@ export function createHistoryScreen(env) {
   function openExport() {
     let kind = readExportKind(storage());
     sheet = openSheet({
-      title: 'Export', escLayer: env.ui && env.ui.escLayer, opener: $('#hist-export'), className: 'hist-sheet', keys: false, focus: 'input[name="hist-kind"]:checked',
+      title: 'Export', escLayer: env.ui && env.ui.escLayer, opener: () => $('#hist-export'), className: 'hist-sheet', keys: false, focus: 'input[name="hist-kind"]:checked',
       onClose: () => { sheet = null; },
       render(body) {
         body.innerHTML = exportSheetHtml(kind);
@@ -256,6 +265,6 @@ export function createHistoryScreen(env) {
       env.el.removeEventListener('click', onClick);
     },
     // After a delete's Undo (from the round's menu), the list redraws in place, but only while History shows.
-    refresh() { if (showing) draw(); },
+    refresh() { if (!showing) return; if (sheet) { sheet.close(false); sheet = null; } draw('#screen-title'); },
   };
 }

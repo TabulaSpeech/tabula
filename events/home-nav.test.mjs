@@ -197,7 +197,7 @@ test('History: no Delete on the row, the state is a pill, and Comments open is a
   // CHANGED 2026-11-24 because the owner approved EVENTS-COLOR-ICON-REVIEW.md (§5.3: Lucide icons replace the text marks). Old line:
   //   assert.match(html, /<button class="iconbtn hist-more-btn" type="button" data-more aria-expanded="false" aria-label="More for HI Round 1 from [^"]+">⋯<\/button><div class="hist-menu" role="group" aria-label="[^"]+" hidden><button[^>]*data-del=/);
   // CHANGED 2026-11-30: Delete left the History row; it is the last item of the round's Room options menu
-  // (room-menu.test.mjs pins it there). Each row has one control. Old line:
+  // (history-list.test.mjs and room-menu.browser-test.mjs pin it there). Each row has one control. Old line:
   //   assert.match(html, /<button class="iconbtn hist-more-btn" type="button" data-more aria-expanded="false" aria-label="More for HI Round 1 from [^"]+"><svg class="i i-20" aria-hidden="true" focusable="false"><use href="#i-ellipsis"\/><\/svg><\/button><div class="hist-menu" role="group" aria-label="[^"]+" hidden><button[^>]*data-del=/);
   assert.doesNotMatch(html, /data-del=|data-more|hist-more-btn/, 'no Delete and no "⋯" on the row');
   // CHANGED 2026-11-30 because the architect approved one word per state (state-words.js): the review stage word is "Comments open", so no second caution pill doubles it. Old line:
