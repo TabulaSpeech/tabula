@@ -20,30 +20,33 @@ export function densitySeed(DATA, now) {
   const hi = DATA.events.get('hi'), di = DATA.events.get('di'), oo = DATA.events.get('oo');
   const district = DATA.profiles.get('nsda-district'), rateOnly = DATA.profiles.get('rate-only');
   const tournament = 'Example Invitational';
-  // Today's rounds stay on today even just after midnight, so My day counts the same at any hour.
-  const midnight = new Date(now).setHours(0, 0, 0, 0);
-  const ago = (ms) => Math.max(midnight + 1000, now - ms);
+  // The test fixes the page clock at noon, so every "today" round below stays on today.
+  const ago = (ms) => now - ms;
 
   // The prepared-event room: 6 speakers, 3 done with comments, the 4th up now.
   const room = createRoom({ event: hi, profile: district, entries: entries(6), tournament, round: 'Round 2', now: ago(40 * MIN), makeId });
   room.entries = room.entries.map((e, i) => (i < 3 ? spoke(e, 560 + i * 20, 'Clear opening. Strong character work in the middle section.') : e));
   room.current = room.entries[3].id;
+  room.updatedAt = ago(5 * MIN);
 
   // A Rate-only room: every speaker done, two rated.
   const rate = createRoom({ event: oo, profile: rateOnly, entries: entries(5), tournament, round: 'Round 1', now: ago(3 * 60 * MIN), makeId });
   rate.entries = rate.entries.map((e, i) => Object.assign(spoke(e, 540 + i * 10, 'Good structure.'), i < 2 ? { rating: 8 - i } : {}));
+  rate.updatedAt = ago(2 * 60 * MIN);
 
   // A round at Review: every speaker done and ranked.
   const review = createRoom({ event: di, profile: district, entries: entries(6), tournament, round: 'Round 1', now: ago(2 * 60 * MIN), makeId });
   review.entries = review.entries.map((e, i) => Object.assign(spoke(e, 580 + i * 5, 'Thoughtful cutting; work on pacing.'), { rank: String(i + 1) }));
   review.state = 'ranking';
   review.reasonForRank = 'The top two held the room from start to finish.';
+  review.updatedAt = ago(60 * MIN);
 
   // Older rounds for History.
   const older = [1, 2].map((d) => {
     const r = createRoom({ event: hi, profile: district, entries: entries(6), tournament: 'Example Classic', round: 'Round ' + d, now: now - (7 + d) * 24 * 60 * MIN, makeId });
     r.entries = r.entries.map((e, i) => Object.assign(spoke(e, 570, 'Done.'), { rank: String(i + 1) }));
     r.state = 'done';
+    r.ranksCopiedAt = r.updatedAt = r.createdAt + 60 * MIN;
     return r;
   });
 
@@ -55,15 +58,17 @@ export function densitySeed(DATA, now) {
   return {
     storage: { [ROOMS_KEY]: rounds, [DAYS_KEY]: [day], [CARDS_KEY]: cards },
     rounds: cards.length,
+    // ready: an element only that screen draws, so a round that fails to open (the app falls back to My day) is
+    // never measured under the wrong name.
     screens: [
-      { name: 'myday', hash: '#/', ready: '#screen h1, #screen h2' },
+      { name: 'myday', hash: '#/', ready: '#md-start' },
       { name: 'room', hash: '#/round/' + room.id + '/judge', ready: '#timer-card' },
       { name: 'rate', hash: '#/round/' + rate.id + '/rank', ready: '.rate-row' },
-      { name: 'review', hash: '#/round/' + review.id + '/review', ready: '#screen h1, #screen h2' },
-      { name: 'settings', hash: '#/settings', ready: '#screen h1, #screen h2' },
+      { name: 'review', hash: '#/round/' + review.id + '/review', ready: '#review-status' },
+      { name: 'settings', hash: '#/settings', ready: '#set-release' },
       { name: 'setup', hash: '#/new', ready: '#setup-paste' },
-      { name: 'history', hash: '#/history', ready: '#screen h1, #screen h2' },
-      { name: 'picker', hash: '#/pick', ready: '#screen h1, #screen h2' },
+      { name: 'history', hash: '#/history', ready: '#hist-table' },
+      { name: 'picker', hash: '#/pick', ready: '.pk-pick' },
     ],
   };
 }
