@@ -17,7 +17,6 @@ import { mountDemo } from '../sample-guide/journey.js';
 import { mountAccountNavigation } from './account-nav.js';
 import { createUI } from '../../core/ui.js';
 import { focusKind } from '../../core/keys.js';
-import { escapeHtml as esc } from '../../core/sheets.js';
 import { createEventsStore, ROOMS_KEY, SETTINGS_KEY } from './store.js';
 import { loadEventData } from './data.js';
 import { groupRoomsByDay } from './rooms.js';
@@ -25,7 +24,6 @@ import { parseRoute, routeHash, roundTarget } from './routes.js';
 import { upsertRoom, findRoom } from './room.js';
 import { createDeleteRound } from './delete-round.js';
 import { migrateRooms, migrateSettings } from './migrate.js';
-import { MODES, modeMenuShown, withSetting } from './settings.js';
 import { keymap, keyOf } from './keys.js';
 import { paletteRows, runUndo } from './palette.js';
 import { createSetupScreen, eventChoices } from './setup-screen.js';
@@ -178,15 +176,10 @@ const readRooms = () => migrateRooms(store.get(ROOMS_KEY, []));
 const readSettings = () => migrateSettings(store.get(SETTINGS_KEY, {}));
 if (!isDemo) watchUpdates(registerOffline(), () => !writer.isHeld() || store.journal.state().blocked || pageBusy({ screen: parseRoute(location.hash).screen, rooms: readRooms(), congress: congressIO(store).read() })); // a new release waits for a quiet screen
 
-// The header (EXPERIENCE.md §1.1): the mode menu shows only when the settings say so; the link for the screen that
-// shows is marked with aria-current (a fill, never an underline); the offline chip shows with the network off.
+// The header (EXPERIENCE.md §1.1): the link for the screen that shows is marked with aria-current (a fill, never an
+// underline); the offline chip shows with the network off. There is no Mode control: every device is in Judge mode.
 function renderHeader(screen) {
-  if (!writer.isHeld() || store.journal.state().blocked) { $('#mode-menu').hidden = true; return; }
-  const s = readSettings();
-  const menu = $('#mode-menu'), sel = $('#mode-select');
-  menu.hidden = !modeMenuShown(s); // Shows only for a saved Coach or Student mode (copy trim E46); Settings cannot set one now.
-  if (!sel.options.length) sel.innerHTML = MODES.map((m) => `<option value="${esc(m.id)}">${esc(m.label)}</option>`).join('');
-  sel.value = s.mode;
+  if (!writer.isHeld() || store.journal.state().blocked) return;
   // Design build (color review §6 Header): My day joins the nav; the current page gets a tint and bold.
   for (const [id, name] of [['#nav-myday', 'rooms'], ['#nav-history', 'history'], ['#nav-settings', 'settings']]) {
     if (screen === name) $(id).setAttribute('aria-current', 'page'); else $(id).removeAttribute('aria-current');
@@ -288,7 +281,6 @@ function boot(data) {
   window.addEventListener('hashchange', route);
 
   // The mode menu in the header (shown only after Coach or Student is on). In S2 the mode changes nothing else.
-  $('#mode-select').addEventListener('change', (e) => env.saveSettings(withSetting(readSettings(), 'mode', e.target.value)));
   window.addEventListener('online', renderOffline);
   window.addEventListener('offline', renderOffline);
   renderOffline();

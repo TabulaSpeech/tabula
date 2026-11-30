@@ -11,7 +11,7 @@ import { runEntryDefaults } from './runs.js';
 
 // The defaults for a round (room families): a tournament round, a prelim (§8.2).
 export const ROUND_DEFAULTS = Object.freeze({ mode: 'tournament', level: 'prelim' });
-// The defaults for the device settings (§1.1, §8.5): Judge mode, no mode menu, the system theme.
+// The defaults for the device settings (§1.1, §8.5): Judge mode, no mode menu (kept so old backups load), the system theme.
 // Step S3 adds ranksDueMin (§5.3) and recentEvents (the picker's last 5 events, §5.2). A list default is copied on
 // every read (fill), so two settings records never share one array.
 // drawGapMin (step S4, §3): the F2 draw gap in minutes, 7 or 10 (not confirmed, so the judge picks; settings.js DRAW_GAPS).
@@ -51,7 +51,15 @@ export function migrateRoom(room) {
 export const migrateRooms = (rooms) => (Array.isArray(rooms) ? rooms.map(migrateRoom) : []);
 
 // The settings record. A value that is not a record reads as the defaults.
-export const migrateSettings = (settings) => fill(isRecord(settings) ? settings : {}, SETTINGS_DEFAULTS);
+// Judge is the only mode now: a saved 'coach' or 'student' (from before the Mode control was removed) reads as 'judge'.
+// This is the one exception to "a field is never changed". showModeMenu stays readable so old backups load; nothing
+// reads it. (The round field mode, 'tournament' | 'practice', is a different thing and is not touched here.)
+const RETIRED_MODES = Object.freeze(['coach', 'student']);
+export function migrateSettings(settings) {
+  const out = fill(isRecord(settings) ? settings : {}, SETTINGS_DEFAULTS);
+  if (RETIRED_MODES.includes(out.mode)) out.mode = 'judge';
+  return out;
+}
 
 // Step S3: the saved days and cards. A value that is not a list reads as none; an item that is not a record is given
 // back as it is (the readers in cards.js leave it out), like migrateRooms.

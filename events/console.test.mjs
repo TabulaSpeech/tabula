@@ -16,7 +16,7 @@ import { customEvent } from './js/custom.js';
 import { roomsHtml, groupRoomsByDay } from './js/rooms.js';
 import { historyRows, filterRows, filterChoices, historyColumns, exportTable, toCSV, toTSV, csvCell, sheetSafe } from './js/history.js';
 import { historyTableHtml, historyHtml } from './js/history-screen.js';
-import { modeMenuShown, withSetting, makeBackup, readBackup, restoreItems, BACKUP_APP } from './js/settings.js';
+import { withSetting, makeBackup, readBackup, restoreItems, BACKUP_APP } from './js/settings.js';
 import { settingsHtml, aiPartHtml, keySheetHtml } from './js/settings-screen.js';
 import { paletteRows } from './js/palette.js';
 import { paletteListHtml } from './js/palette-screen.js';
@@ -192,17 +192,14 @@ test('the Rooms list has a named Delete button on each row', () => {
 
 // ---------- Settings ----------
 
-// Why: a parent who judges once must never see a mode menu (EXPERIENCE.md §1.1); it shows only after Coach or
-// Student. The old "turned on" switch left Settings with copy trim E46, so a stale saved switch must not show it.
-test('the mode menu shows only for Coach or Student, and a bad setting value is refused', () => {
-  assert.equal(modeMenuShown({}), false);
-  assert.equal(modeMenuShown(null), false);
-  assert.equal(modeMenuShown({ mode: 'coach' }), true);
-  assert.equal(modeMenuShown({ mode: 'student' }), true);
-  // CHANGED (copy trim E46, owner kept the Mode setting removed 2026-11-25). Old line:
-  // assert.equal(modeMenuShown({ mode: 'judge', showModeMenu: true }), true);
-  assert.equal(modeMenuShown({ mode: 'judge', showModeMenu: true }), false);
-  assert.equal(withSetting({}, 'mode', 'coach').mode, 'coach');
+// Why: a judge must never see a mode menu (EXPERIENCE.md §1.1), and a bad value from the page must never be saved.
+// CHANGED (Mode control removed): this test checked modeMenuShown, which is gone with the menu, and that withSetting
+// saved 'coach'. Old lines: assert.equal(modeMenuShown({ mode: 'coach' }), true); ... ;
+// assert.equal(withSetting({}, 'mode', 'coach').mode, 'coach'). Judge is the only mode now, so 'coach' is refused.
+test('Judge is the only mode, and a bad setting value is refused', () => {
+  assert.equal(withSetting({}, 'mode', 'coach').mode, 'judge');
+  assert.equal(withSetting({}, 'mode', 'student').mode, 'judge');
+  assert.equal(withSetting({}, 'mode', 'judge').mode, 'judge');
   assert.equal(withSetting({}, 'mode', 'admin').mode, 'judge');
   assert.equal(withSetting({ theme: 'dark' }, 'theme', 'neon').theme, 'dark');
   assert.equal(withSetting({}, 'theme', 'light').theme, 'light');
