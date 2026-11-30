@@ -7,8 +7,8 @@ import { escapeHtml as esc } from './sheets.js';
 
 // The two apps a card can point to: the name on the card, the fixed address, and the word for their events.
 export const HANDOFF_APPS = Object.freeze({
-  debate: Object.freeze({ name: 'Tabula Debate', href: 'https://debate.tabulaspeech.com/', kind: 'debate events' }),
-  events: Object.freeze({ name: 'Speech Events', href: 'https://events.tabulaspeech.com/', kind: 'speech events' }),
+  debate: Object.freeze({ name: 'Tabula Debate', href: 'https://debate.tabulaspeech.com/', kind: 'debate events', one: 'debate event' }),
+  events: Object.freeze({ name: 'Speech Events', href: 'https://events.tabulaspeech.com/', kind: 'speech events', one: 'speech event' }),
 });
 
 // The most names the card's line shows. A longer list shows the first few, then "and other <kind>".
@@ -40,18 +40,33 @@ export function handoffLine(app, names) {
   return 'For ' + (list.length === 1 ? list[0] : list.slice(0, -1).join(', ') + ' and ' + list[list.length - 1]) + '.';
 }
 
+// The quiet line's question: "Judging A, B, C or another speech event?" (the first 3 names, no doubles).
+export function handoffAsk(app, names) {
+  const a = HANDOFF_APPS[app];
+  if (!a) throw new Error('Unknown hand-off app');
+  const list = [...new Set((names || []).map((n) => String(n).trim()).filter(Boolean))].slice(0, 3);
+  return 'Judging ' + (list.length ? list.join(', ') + ' or another ' : 'a ') + a.one + '?';
+}
+
 // The icon: Lucide "arrow-up-right" (ISC License, lucide.dev), drawn in currentColor. It sits next to words only.
 const ARROW = '<svg class="handoff-icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg>';
 
 // The card as HTML text. One link: the title, one line of event names, and the icon. It opens in a new tab, so the
 // round open in this app stays as it is; noreferrer sends no address along.
-export function handoffHtml(app, names) {
+// opts.quiet: one small line of text with the same link words and icon, and no card box, for a place on an app's main
+// path where a card would add clutter.
+export function handoffHtml(app, names, opts = {}) {
   const a = HANDOFF_APPS[app];
   if (!a) throw new Error('Unknown hand-off app');
+  if (opts.quiet) {
+    return `<p class="handoff-quiet">${esc(handoffAsk(app, names))} `
+      + `<a href="${esc(a.href)}" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">Judge this round in ${esc(a.name)}${ARROW}`
+      + '<span class="sr-only"> (opens a new tab)</span></a></p>';
+  }
   return `<a class="handoff" href="${esc(a.href)}" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">`
     + `<span class="handoff-text"><span class="handoff-title">Judge this round in ${esc(a.name)}</span>`
     + `<span class="handoff-line">${esc(handoffLine(app, names))}</span></span>${ARROW}`
     + '<span class="sr-only"> (opens a new tab)</span></a>';
 }
 
-(globalThis.TabulaCore = globalThis.TabulaCore || {}).handoff = Object.freeze({ HANDOFF_APPS, HANDOFF_NAMES_MAX, handoffWords, handoffMatch, handoffLine, handoffHtml });
+(globalThis.TabulaCore = globalThis.TabulaCore || {}).handoff = Object.freeze({ HANDOFF_APPS, HANDOFF_NAMES_MAX, handoffWords, handoffMatch, handoffLine, handoffAsk, handoffHtml });

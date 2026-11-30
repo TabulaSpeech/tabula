@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { HANDOFF_APPS, HANDOFF_NAMES_MAX, handoffWords, handoffMatch, handoffLine, handoffHtml } from './handoff.js';
+import { HANDOFF_APPS, HANDOFF_NAMES_MAX, handoffWords, handoffMatch, handoffLine, handoffAsk, handoffHtml } from './handoff.js';
 
 const { parseHtml, walk } = createRequire(import.meta.url)('../test-html.js');
 const nodes = (html) => [...walk(parseHtml(html))];
@@ -67,4 +67,25 @@ test('the card is one link to the fixed address, in a new tab, with no referrer,
   assert.match(handoffHtml('events', []), /Judge this round in Speech Events/);
   assert.match(handoffHtml('events', []), /opens a new tab/);
   assert.throws(() => handoffHtml('nope', []));
+});
+
+test('the quiet form is one line of text with the same link words, icon and safe link, and no card box', () => {
+  assert.equal(handoffAsk('events', ['A', 'A', 'B', 'C', 'D']), 'Judging A, B, C or another speech event?');
+  assert.equal(handoffAsk('debate', []), 'Judging a debate event?');
+  for (const app of Object.keys(HANDOFF_APPS)) {
+    const html = handoffHtml(app, ['A'], { quiet: true });
+    const all = nodes(html);
+    assert.equal(all[0].tag, 'p');
+    assert.equal(all[0].attrs.class, 'handoff-quiet');
+    const links = all.filter((n) => n.tag === 'a');
+    assert.equal(links.length, 1);
+    assert.equal(links[0].attrs.href, HANDOFF_APPS[app].href);
+    assert.equal(links[0].attrs.target, '_blank');
+    assert.match(links[0].attrs.rel, /\bnoreferrer\b/);
+    assert.equal(links[0].attrs.referrerpolicy, 'no-referrer');
+    assert.equal(all.find((n) => n.tag === 'svg').attrs['aria-hidden'], 'true');
+    assert.match(html, new RegExp('Judge this round in ' + HANDOFF_APPS[app].name));
+    assert.match(html, /opens a new tab/);
+    assert.doesNotMatch(html, /class="handoff"/);
+  }
 });

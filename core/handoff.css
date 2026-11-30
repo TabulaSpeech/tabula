@@ -7,3 +7,7 @@
 .handoff-title { font-size: var(--fs-2); font-weight: var(--fw-3); }
 .handoff-line { font-size: var(--fs-1); color: var(--text-2); }
 .handoff-icon { flex: none; color: var(--text-2); }
+.handoff-quiet { margin: var(--s2) 0 0; font-size: var(--fs-1); color: var(--text-2); }
+.handoff-quiet a { display: inline-flex; align-items: center; gap: var(--s1); min-height: 24px; color: var(--text); font-weight: var(--fw-3); }
+.handoff-quiet a:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.handoff-quiet .handoff-icon { width: 14px; height: 14px; }

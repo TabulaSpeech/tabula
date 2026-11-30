@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { DEBATE_EVENTS, debateHandoffPlace, debateHandoffHtml, mountDebateHandoff } from './js/handoff.js';
+import { DEBATE_EVENTS, debateHandoffShows, debateHandoffHtml, mountDebateHandoff } from './js/handoff.js';
 
 const read = (f) => readFileSync(new URL(f, import.meta.url), 'utf8');
 // Every speech event file (v1 and v2), as the words a judge may type for it.
@@ -18,20 +18,18 @@ test('the debate list names the five debate events, and not Congress', () => {
 
 test('a search for a debate event puts the card on top of the results', () => {
   for (const q of ['LD', 'ld', 'Lincoln-Douglas', 'lincoln', 'PF', 'public forum', 'Policy', 'pol', 'CX', 'World Schools', 'wsd', 'Big Questions', 'bq', 'debate', 'LD debate']) {
-    assert.equal(debateHandoffPlace(q), 'top', q);
+    assert.equal(debateHandoffShows(q), true, q);
   }
 });
 
-test('no search puts the card at the end of the list, after every speech event', () => {
-  assert.equal(debateHandoffPlace(''), 'end');
-  assert.equal(debateHandoffPlace('   '), 'end');
-  assert.equal(debateHandoffPlace(undefined), 'end');
+test('no search shows no card', () => {
+  for (const q of ['', '   ', undefined]) assert.equal(debateHandoffShows(q), false, String(q));
 });
 
 test('Congress and every speech event judged here show no card', () => {
-  for (const q of ['congress', 'Congressional Debate', 'Congressional', 'public address', 'poetry', 'p', 'po']) assert.equal(debateHandoffPlace(q), '', q);
+  for (const q of ['congress', 'Congressional Debate', 'Congressional', 'public address', 'poetry', 'p', 'po']) assert.equal(debateHandoffShows(q), false, q);
   assert.ok(DEFS.length >= 17, 'the speech event files are read');
-  for (const d of DEFS) for (const q of [d.id, d.name, d.short]) assert.equal(debateHandoffPlace(q), '', d.id + ': ' + q);
+  for (const d of DEFS) for (const q of [d.id, d.name, d.short]) assert.equal(debateHandoffShows(q), false, d.id + ': ' + q);
 });
 
 test('the card says where to go and names the debate events', () => {
@@ -41,14 +39,14 @@ test('the card says where to go and names the debate events', () => {
   assert.match(html, /href="https:\/\/debate\.tabulaspeech\.com\/"/);
 });
 
-test('mount adds the card at the place the search asks for, and nothing for other searches', () => {
+test('mount puts the card on top of the list for a debate search, and nothing for other searches', () => {
   const calls = [];
   const el = { insertAdjacentHTML: (where, html) => calls.push([where, html]) };
   mountDebateHandoff(el, 'ld');
   mountDebateHandoff(el, '');
   mountDebateHandoff(el, 'oratory');
   mountDebateHandoff(null, 'ld');
-  assert.deepEqual(calls.map((c) => c[0]), ['afterbegin', 'beforeend']);
+  assert.deepEqual(calls.map((c) => c[0]), ['afterbegin']);
   assert.ok(calls.every((c) => c[1] === debateHandoffHtml()));
 });
 
