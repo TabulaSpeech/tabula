@@ -8,10 +8,10 @@ const BASE = '/api/v1';
 // Server path for this feature; switches to a neutral alias later.
 export const PRACTICE_BASE = '/programs/';
 const ID = /^[A-Za-z0-9_-]{8,64}$/;
-// The team id travels as team=. The old hash named it program= and is still read for one release.
+// The team id travels as team=.
 export function practiceParams(hash) {
   const q = new URLSearchParams(String(hash).split('?')[1] || '');
-  const program = q.has('team') ? q.get('team') : q.get('program'), student = q.get('student'), task = q.get('task'), attempt = q.get('attempt');
+  const program = q.get('team'), student = q.get('student'), task = q.get('task'), attempt = q.get('attempt');
   return ID.test(program || '') && ID.test(student || '') && (!task || ID.test(task)) && (!attempt || ID.test(attempt)) ? { program, student, task, attempt } : null;
 }
 export function practiceHash(p) {
@@ -66,8 +66,7 @@ export async function practiceCall(path, body, fetcher = globalThis.fetch) {
 // A small existing Room-screen extension adds the return path beside the real timer and notes.
 export function createPracticeFeedbackLink() {
   return { footHtml(room) {
-    // Rooms saved before the rename keep the link under the old field name.
-    const p = !globalThis.TabulaDemo && room && (room.practiceFeedback || room.programsPractice);
+    const p = !globalThis.TabulaDemo && room && room.practiceFeedback;
     return p ? `<p><a class="b primary" href="${esc(practiceHash(p))}">Review practice feedback</a></p><p class="muted">Original Oratory practice. Room notes stay on this device. Only the three feedback fields you approve are sent.</p>` : '';
   } };
 }
@@ -97,7 +96,7 @@ export function createPracticeFeedbackScreen(env) {
       ${sent ? '' : `<button class="b primary" type="submit" ${!enabled ? 'disabled aria-describedby="practice-status"' : ''}>${pending ? 'Review and retry' : 'Review before sending'}</button>`}
       </form>
       ${sent ? `<div class="cleanup-btns"><a class="b" href="${esc(teamUrl(params.program, params.student))}">Open student page</a><button class="b" type="button" id="practice-new">New practice</button></div>` : ''}
-      <section class="preview" id="practice-preview" hidden aria-labelledby="practice-preview-title"><h2 id="practice-preview-title" tabindex="-1">Send to your team?</h2><p>${esc(person.name || 'Student')} · ${esc(program.name)}</p><p>Includes: what worked, one improvement, and the next practice task.</p><p>This student and the team’s coaches will see this. Teammates won’t.</p><p id="practice-retention">${esc(retention || '')}</p><dl id="practice-preview-fields"></dl><div class="cleanup-btns"><button class="b primary" type="button" id="practice-send">Send to Programs</button><button class="b" type="button" id="practice-cancel">Cancel</button></div></section></div>`;
+      <section class="preview" id="practice-preview" hidden aria-labelledby="practice-preview-title"><h2 id="practice-preview-title" tabindex="-1">Send to your team?</h2><p>${esc(person.name || 'Student')} · ${esc(program.name)}</p><p>Includes: what worked, one improvement, and the next practice task.</p><p>This student and the team’s coaches will see this. Teammates won’t.</p><p id="practice-retention">${esc(retention || '')}</p><dl id="practice-preview-fields"></dl><div class="cleanup-btns"><button class="b primary" type="button" id="practice-send">Send to your team</button><button class="b" type="button" id="practice-cancel">Cancel</button></div></section></div>`;
     if ($('#practice-new')) $('#practice-new').onclick = () => {
       const next = { eventId: newId('practice'), roomId: newId('practice'), worked: '', improve: '', nextTask: '' };
       if (!env.store.set(baseKey + '.' + next.eventId, next) || !env.store.set(baseKey + '.current', next.eventId)) { message('The new practice could not be saved. Try again.', true); return; }
@@ -164,14 +163,14 @@ export function createPracticeFeedbackScreen(env) {
   }
   async function show() {
     active = true; const n = ++generation;
-    if (globalThis.TabulaDemo) { fail('Programs practice is not available in the sample. Exit the sample to open a real practice.'); return; }
+    if (globalThis.TabulaDemo) { fail('Practice feedback is not available in the sample. Exit the sample to open a real practice.'); return; }
     params = practiceParams(location.hash);
-    if (!params) { fail('Open this practice from Programs with a valid student selection.'); return; }
+    if (!params) { fail('Open this practice from the student page with a valid student selection.'); return; }
     env.el.innerHTML = '<h1 id="screen-title" tabindex="-1">Original Oratory practice</h1><p role="status">Checking your program and student…</p>';
     const [me, profile, roster] = await Promise.all([practiceCall('/me'), practiceCall('/me/profile'), practiceCall(PRACTICE_BASE + params.program + '/practice-feedback/students' + (params.task ? '?sourceTaskId=' + encodeURIComponent(params.task) : ''))]);
     if (!active || n !== generation) return;
     const bad = [me, profile, roster].find((r) => !r.ok);
-    if (bad) { fail(ERROR[bad.data?.error] || (bad.status === 401 ? 'Sign in to open this practice from Programs.' : 'We could not verify this practice. Check your connection and try again.')); return; }
+    if (bad) { fail(ERROR[bad.data?.error] || (bad.status === 401 ? 'Sign in to open this practice from the student page.' : 'We could not verify this practice. Check your connection and try again.')); return; }
     program = profile.data.programs?.find((p) => p.id === params.program && p.role === 'coach');
     person = roster.data.students?.find((s) => s.id === params.student);
     if (!program || !person || !ID.test(me.data.id || '')) { fail('This practice needs a current coach and student in the same program.'); return; }
@@ -182,7 +181,7 @@ export function createPracticeFeedbackScreen(env) {
     const attempt = params.attempt || env.store.get(baseKey + '.current', null);
     key = attempt && ID.test(attempt) ? baseKey + '.' + attempt : null;
     draft = key ? env.store.get(key, null) : null;
-    if (params.attempt && !draft) { fail('This practice is not saved for this account on this device. Open it from Programs.'); return; }
+    if (params.attempt && !draft) { fail('This practice is not saved for this account on this device. Open it from the student page.'); return; }
     if (!draft) {
       draft = { eventId: newId('practice'), roomId: newId('practice'), worked: '', improve: '', nextTask: '' };
       key = baseKey + '.' + draft.eventId;

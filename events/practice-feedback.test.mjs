@@ -65,7 +65,7 @@ test('demo refuses practice transport and screen before any data access', async 
     let html = '';
     const el = { set innerHTML(value) { html = value; }, querySelector() { return {}; } };
     await createPracticeFeedbackScreen({ el }).show();
-    assert.match(html, /Programs practice is not available in the sample/);
+    assert.match(html, /Practice feedback is not available in the sample/);
     assert.equal(createPracticeFeedbackLink().footHtml({ practiceFeedback: p }), '');
   } finally {
     if (original) Object.defineProperty(globalThis, 'TabulaDemo', original);
@@ -73,24 +73,3 @@ test('demo refuses practice transport and screen before any data access', async 
   }
 });
 
-// Why: links and bookmarks made before the rename must open the same practice for one release.
-test('old and new practice hashes parse to the same screen and params', () => {
-  const full = { program: 'program_1234', student: 'student_1234', task: 'task_12345', attempt: 'practice_1234' };
-  const now = '#/practice-feedback?team=program_1234&student=student_1234&task=task_12345&attempt=practice_1234';
-  const old = '#/practice-programs?program=program_1234&student=student_1234&task=task_12345&attempt=practice_1234';
-  assert.deepEqual(parseRoute(old), parseRoute(now));
-  assert.deepEqual(parseRoute(now), { screen: 'practice-feedback', id: null });
-  assert.deepEqual(practiceParams(old), practiceParams(now));
-  assert.deepEqual(practiceParams(now), full);
-  assert.equal(practiceHash(practiceParams(old)), now);
-});
-
-// Why: a practice room saved before the rename must still show its way back to the saved feedback.
-test('a room saved under the old field still links to the practice', async () => {
-  const { createPracticeFeedbackLink } = await import('./js/practice-feedback.js');
-  const link = createPracticeFeedbackLink();
-  const now = link.footHtml({ practiceFeedback: p });
-  assert.match(now, /#\/practice-feedback\?team=program_1234&amp;student=student_1234/);
-  assert.equal(link.footHtml({ programsPractice: p }), now);
-  assert.equal(link.footHtml({}), '');
-});

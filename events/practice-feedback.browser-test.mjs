@@ -57,13 +57,13 @@ test('coach opens real timer, previews, cancels, retries exact saved feedback an
       assert.equal(await page.locator('#practice-preview').isVisible(), false, 'editing invalidates the old preview');
       await page.getByRole('button', { name: 'Review before sending' }).click();
       if (process.env.PRACTICE_SCREENSHOTS) { mkdirSync(process.env.PRACTICE_SCREENSHOTS, { recursive: true }); await page.screenshot({ path: process.env.PRACTICE_SCREENSHOTS + '/practice-preview-' + width + '.png', fullPage: true }); }
-      await page.getByRole('button', { name: 'Send to Programs', exact: true }).click();
+      await page.getByRole('button', { name: 'Send to your team', exact: true }).click();
       assert.equal(await page.locator('#practice-worked').isDisabled(), true, 'in-flight feedback cannot change');
       await page.getByText('Delivery was not confirmed.', { exact: false }).waitFor();
       await page.reload();
       await page.getByRole('button', { name: 'Review and retry' }).click();
       assert.equal(await page.locator('#practice-worked').isDisabled(), true);
-      await page.getByRole('button', { name: 'Send to Programs', exact: true }).click();
+      await page.getByRole('button', { name: 'Send to your team', exact: true }).click();
       await page.getByText('Sent. This student and the team’s coaches can see the feedback and the next task.', { exact: true }).waitFor();
       assert.deepEqual(sent[0], sent[1]);
       assert.equal(sent[0].worked, 'The opening was clear and direct.');

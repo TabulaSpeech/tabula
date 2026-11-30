@@ -113,7 +113,7 @@ A join code holds no student data.
 
 | Data | Why | Who can see it | Export | Delete | How long we keep it | Where it lives |
 |---|---|---|---|---|---|---|
-| School, reader id, time, action, item kind, optional student/item id and count. No names, emails, IP addresses or item content in the row. | Records reads of student roster data, per-person usage and limits, another person's student photo, and a student's own export. The Programs path can also add write/delete events when enabled. | Admins with the access-log right see the last 90 days. The screen can join current display names. Students do not see their own read history. | Not in the self-service export; ask us | Scheduled deletion | The daily job deletes rows older than 365 days. A failed run can delay cleanup. | Our server |
+| School, reader id, time, action, item kind, optional student/item id and count. No names, emails, IP addresses or item content in the row. | Records reads of student roster data, per-person usage and limits, another person's student photo, and a student's own export. The separate team storage path can also add write/delete events when enabled. | Admins with the access-log right see the last 90 days. The screen can join current display names. Students do not see their own read history. | Not in the self-service export; ask us | Scheduled deletion | The daily job deletes rows older than 365 days. A failed run can delay cleanup. | Our server |
 
 ## Rounds, purchases and subscriptions
 
@@ -247,7 +247,7 @@ To ask us to delete more, email support@tabulaspeech.com.
 
 | Service | What it gets | Why |
 |---|---|---|
-| Payment service (Stripe) | Your account number as a reference, the product, your email if you are a new customer. It collects your card and billing address itself. | The published Terms identify Link, a Stripe service, as the merchant of record for online Paid Plans. It handles payment and tax under its terms. Programs use separate invoice terms. We do not ask Stripe to erase a customer record on account closure. See the Privacy Policy for the provider terms. |
+| Payment service (Stripe) | Your account number as a reference, the product, your email if you are a new customer. It collects your card and billing address itself. | The published Terms identify Link, a Stripe service, as the merchant of record for online Paid Plans. It handles payment and tax under its terms. School team plans use separate invoice terms. We do not ask Stripe to erase a customer record on account closure. See the Privacy Policy for the provider terms. |
 | Email service (Resend) | Recipient, subject and text of: sign-in and confirmation codes, invites (with the school name), notices that a student was removed, receipts, send links, the parent question, and internal alerts that hold account numbers | Delivers mail. The Privacy Policy identifies its provider role. This review does not establish a separate provider retention period. |
 | Bot check (Cloudflare Turnstile) | A check token and your IP address | Stops automated abuse. Sign-in enforcement is on in staging and off in production in the checked configuration. Sending and guest checkout are off. Other form checks depend on their feature and enforcement switches. |
 | AI providers (OpenAI, Anthropic) | Only when the judging app uses hosted AI. See [debate.md](debate.md). Speech Events has no hosted AI today. | Answers AI requests |

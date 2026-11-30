@@ -26,8 +26,7 @@ const ALIAS_STAGE = Object.freeze({ room: 'judge', rank: 'rank', review: 'review
 // The route for a hash: { screen, id } (a round route adds stage, null when the hash names none). Anything unknown
 // (or a room screen with a bad id) is the Rooms list.
 export function parseRoute(hash) {
-  // The old practice hash still opens the same screen for one release; practiceParams maps its params.
-  if (/^#\/(?:practice-feedback|practice-programs)\?/.test(String(hash || ''))) return { screen: 'practice-feedback', id: null };
+  if (/^#\/practice-feedback\?/.test(String(hash || ''))) return { screen: 'practice-feedback', id: null };
   const parts = String(hash || '').replace(/^#\/?/, '').split('/').filter(Boolean);
   if (!parts.length) return { screen: 'rooms', id: null };
   if (parts[0] === 'new' && parts.length === 1) return { screen: 'setup', id: null };

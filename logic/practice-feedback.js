@@ -40,7 +40,7 @@
       return {ok:r.ok,status:r.status,data:await r.json().catch(()=>({}))};
     } catch { return {ok:false,status:0,data:{}}; }
   }
-  const errorText = r => ERRORS[r?.data?.error] || (r?.status===401 ? 'Sign in, then reopen focused feedback.' : r?.status===403 ? 'This account cannot send feedback for this program.' : 'Could not confirm Programs. Keep your draft and try again.');
+  const errorText = r => ERRORS[r?.data?.error] || (r?.status===401 ? 'Sign in, then reopen focused feedback.' : r?.status===403 ? 'This account cannot send feedback for this program.' : 'Could not confirm the send. Keep your draft and try again.');
   function create(options) {
     const { getContext, store, changed, fetcher = root.fetch } = options;
     let generation=0, signature='', c=null, draft=null, draftKey=null;
@@ -105,7 +105,7 @@
       let r=state.retention;
       if(!draft.pending){const answer=await call(PRACTICE_BASE+expected.program+'/practice-feedback/students',null,expected.account,fetcher);if(!same(n))return;if(!answer.ok){tell(errorText(answer),'edit');return;}const person=answer.data.students?.find(s=>s.id===expected.student);if(!person?.practiceBallots){tell(ERRORS.practice_ballots_off,'edit');return;}r=answer.data.retention;if(!retention(r)){tell(ERRORS.practice_policy_unavailable,'edit');return;}}
       if(await account()!==expected.account){if(same(n))tell(ERRORS.account_changed,'error');return;}if(!same(n))return;
-      const p=draft.pending||payload(draft,expected,r);state={...state,stage:'preview',preview:JSON.parse(JSON.stringify(p)),message:'Review the exact copy below. Nothing is sent until you choose Send to Programs.'};emit();
+      const p=draft.pending||payload(draft,expected,r);state={...state,stage:'preview',preview:JSON.parse(JSON.stringify(p)),message:'Review the exact copy below. Nothing is sent until you choose Send to your team.'};emit();
     }
     function cancel(){if(state.stage==='sending')return;state={...state,stage:draft?.pending?'uncertain':'edit',preview:null,message:'Preview closed. Nothing new was sent.'};emit();}
     async function send(){
