@@ -52,6 +52,11 @@ optional and uses the judge's own key.
   past day left with no rounds. It keeps a round not yet marked submitted, a round with comments open, and a Congress
   chamber still open, and shows Undo while the tab is open. **Check a backup** lists what a backup file holds before any restore. **Wrap up the
   season** saves a backup, asks whether it saved, then offers Clear this device.
+- **Season file and My season.** Settings, Data has "Save my season file": the judge's rounds as one file, codes
+  only unless the judge ticks the box for names and comments. My season, reached from History, shows this device's
+  rounds plus any season files the judge opens (for example one from Tabula Debate), merged by date, with counts per
+  event and per tournament. Opened files stay on that page only and are not stored. Known gap: Congress sessions are
+  not in the season file or on My season yet, the same as on History.
 - **Clear this device.** Settings removes every Speech Events value on a shared computer, with an Undo while the tab
   is open. Tabula Debate data is not touched.
 - **Congress (beta).** Chambers and sessions for Student Congress, marked as beta. The screen stays awake while a
