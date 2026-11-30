@@ -116,6 +116,7 @@ export const STARTERS = {
         "Try a quick preview of your points, like",
         "A real-life example would help when",
         "Try using your prep time to plan",
+        "Try a slower pace and a pause when",
         "Watch your time near",
         "One thing to try next time is"
       ],
