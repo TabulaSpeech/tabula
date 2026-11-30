@@ -71,7 +71,7 @@ export const DRIVERS = {
   async 'picker-confirm'(page) {
     await go(page, '#/pick');
     await page.locator('.pk-pick').first().click();
-    await page.waitForSelector('#confirm:not([hidden]) #cf-room');
+    await page.waitForSelector('.cf-sheet #cf-room');
   },
   async 'setup-paste'(page) {
     await go(page, '#/new/hi');
