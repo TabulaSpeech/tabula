@@ -120,3 +120,12 @@ test('phone: 44 px targets, no sideways scroll, and the sheet is a bottom sheet'
   const box = await sheet(page).boundingBox();
   assert.ok(Math.abs(box.y + box.height - 844) <= 2, 'pinned to the bottom');
 }, 390, 'dark'));
+
+test('the shared sheet styles leave the Room comment area (also class "sheet") in the page flow', () => visit(async (page) => {
+  await page.goto(server.url + '/#/new/oo');
+  await page.locator('#setup-paste').fill('A12\nB07');
+  await page.locator('#setup-start').click();
+  await page.locator('#sheet.sheet').waitFor({ state: 'attached' });
+  const s = await page.locator('#sheet.sheet').evaluate((el) => { const cs = getComputedStyle(el); return [cs.position, cs.display, cs.boxShadow, cs.borderTopWidth]; });
+  assert.deepEqual(s, ['static', 'grid', 'none', '0px']);
+}, 390));
