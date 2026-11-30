@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { loadEventData } from './js/data.js';
-import { pickerRows, pickerSections, RECENT_MAX, searchRows } from './js/picker.js';
+import { pickerRows, pickerSections, RECENT_ROWS, searchRows, todayEventIds, recentIds } from './js/picker.js';
 import { pickerListHtml, sheetHtml } from './js/picker-screen.js';
 import { debateHandoffShows } from './js/handoff.js';
 
@@ -14,12 +14,20 @@ const buttons = (html) => (html.match(/<button\b/g) || []).length;
 const links = (html) => (html.match(/<a\b[^>]*href=/g) || []).length;
 
 test('picker: Recent shows today first, then the recent list, at most 3 rows, and hides when empty', () => {
-  assert.equal(RECENT_MAX, 3);
+  assert.equal(RECENT_ROWS, 3);
   const secs = pickerSections(rows, ['di', 'oo', 'duo', 'poi'], '', ['hi', 'oo']);
   assert.deepEqual(secs[0].rows.map((r) => r.id), ['hi', 'oo', 'di']);
   assert.equal(pickerSections(rows, [], '', []).find((s) => s.id === 'recent'), undefined, 'empty Recent is not shown');
   assert.equal(pickerSections(rows, ['gone'], '', []).find((s) => s.id === 'recent'), undefined, 'unknown ids are dropped');
   assert.equal(pickerSections(rows, ['hi'], '').filter((s) => s.id === 'today').length, 0, 'no second today group');
+});
+
+test('picker: with 4 events judged today, the newest one is still in Recent', () => {
+  const cards = [['hi', 1], ['di', 2], ['oo', 3], ['poi', 4]].map(([id, t]) => ({ id, createdAt: t }));
+  const today = todayEventIds(cards, (c) => c.id);
+  assert.deepEqual(today, ['poi', 'oo', 'di', 'hi']);
+  const recent = recentIds(rows, today, ['poi', 'oo']);
+  assert.deepEqual(pickerSections(rows, recent, '', today)[0].rows.map((r) => r.id), ['poi', 'oo', 'di']);
 });
 
 test('picker: first paint is one button per event with name, code and time; no line, no rule chips, no Guide link', () => {

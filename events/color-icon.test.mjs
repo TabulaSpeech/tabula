@@ -683,7 +683,7 @@ test('header: one row on a phone, and every back link is on its own line above t
 // Why: a judge with three HI flights wants today's event at the top in one tap; and a "Rank" chip on every card said
 // nothing, so the chips that matter (Title, Prep in room) were harder to see.
 // CHANGED 2026-11-30: "Judged today" and Recent are one Recent list now (today first, at most 3 rows), and each row is
-// one button with the time chip on the right instead of a trailing chevron (the picker scan study). Old title and lines:
+// one button with the time chip on the right instead of a trailing chevron, so each row is quicker to scan. Old title and lines:
 //   'picker: a "Judged today" group first, Recent keeps the rest, no Rank chip, a trailing chevron on each card'
 //   assert.deepEqual(secs.slice(0, 2).map((s) => [s.title, s.rows.map((r) => r.id)]), [['Judged today', ['hi', 'oo']], ['Recent', ['di']]]);
 //   assert.match(html, /<span class="pill outline pk-chip">10:00<\/span><\/span><svg class="i i-16"[^>]*><use href="#i-chevron-right"\/><\/svg>\s*<\/button>/);

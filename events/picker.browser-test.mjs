@@ -51,6 +51,7 @@ async function openPicker(page, width) {
   await page.locator('.pk-pick').first().waitFor();
 }
 
+// Recent is checked for order (newest first) in picker-trim.test.mjs.
 const ownControls = (page) => page.evaluate(() => [...document.querySelectorAll('#screen button, #screen a[href], #screen input:not([type="hidden"]), #screen summary')]
   .filter((el) => el.checkVisibility() && el.getBoundingClientRect().width > 1).length);
 
@@ -70,7 +71,7 @@ test('picker: one button per event, Recent at most 3 rows, details on a search h
   await page.fill('#pk-search', 'funny');
   await assert.doesNotReject(screen.getByRole('button', { name: /Humorous Interpretation HI 10:00 A student performs a funny cutting/ }).waitFor());
   await page.fill('#pk-search', 'LD');
-  await assert.doesNotReject(page.locator('#pk-list .handoff, #pk-list [class*="handoff"]').first().waitFor({ timeout: 2000 }), 'the debate hand-off card shows');
+  await assert.doesNotReject(page.locator('#pk-list').getByRole('link', { name: /^Judge this round in / }).first().waitFor({ timeout: 2000 }), 'the debate hand-off card shows');
   assert.deepEqual(errors, []);
 });
 
@@ -92,9 +93,25 @@ test('picker: the confirm sheet opens, closes with Esc, returns focus, and saves
     await page.keyboard.press('Enter');
     await dialog.waitFor();
     await page.keyboard.type('204');
+    // An empty round keeps the sheet open, says why and puts focus on Round.
+    await dialog.getByRole('textbox', { name: 'Round' }).fill('');
+    await dialog.getByRole('button', { name: 'Save for later' }).click();
+    await assert.doesNotReject(dialog.getByText('Type the round, for example Round 2.').waitFor());
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'cf-round');
+    await dialog.getByRole('textbox', { name: 'Round' }).fill('Round 9');
     await dialog.getByRole('button', { name: 'Save for later' }).click();
     await dialog.waitFor({ state: 'detached' });
     await page.waitForFunction(() => location.hash === '#/' || location.hash === '');
+    await assert.doesNotReject(page.getByText('Saved for later: Round 9.').first().waitFor());
   }
+  // Paste the room makes the card and opens its setup.
+  await openPicker(page, 390);
+  await page.locator('button.pk-pick[data-id="hi"]').first().click();
+  const dialog = page.getByRole('dialog', { name: 'Humorous Interpretation' });
+  await dialog.getByRole('button', { name: 'Paste the room' }).click();
+  await dialog.waitFor({ state: 'detached' });
+  await page.waitForFunction(() => /^#\/start\/./.test(location.hash));
+  await page.locator('#setup-paste').waitFor();
+  assert.equal(await page.locator('main').evaluate((m) => m.inert), false, 'nothing left inert');
   assert.deepEqual(errors, []);
 });

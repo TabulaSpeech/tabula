@@ -1,6 +1,6 @@
 // Speech Events step S3 (docs/events/EXPERIENCE.md §5.2): the type picker's rows, #/pick. Pure: no DOM.
 // picker-screen.js draws the list and the confirm sheet.
-//   Recent: today's events, then the last used (settings.recentEvents), at most RECENT_MAX rows. Not shown when empty.
+//   Recent: today's events, then the last used (settings.recentEvents), at most RECENT_ROWS rows. Not shown when empty.
 //   All events: grouped by family (Interp, Public address, Limited prep, Custom). An empty group is not shown. There
 //   is no league pack yet, so there is no Suggested section.
 // First paint: each row is one button with the name, the short code (muted) and the time on the right. A search hit
@@ -34,8 +34,8 @@ export function chipsOf(def) {
   return out;
 }
 
-// The most rows Recent shows.
-export const RECENT_MAX = 3;
+// The most rows Recent shows. (settings.js RECENT_MAX is how many ids the saved recent list keeps: a different number.)
+export const RECENT_ROWS = 3;
 
 // One row: chips is chipsOf(def); time is its last chip (the time limit, or "Timer you set" for Custom), shown on every
 // row; rules are the other chips, shown only on a search hit.
@@ -47,6 +47,12 @@ export function pickerRows(data) {
     .map((d) => rowOf({ id: d.id, name: d.name, short: d.short, line: eventLine(d.id), group: familyOf(d) === 'f4' ? 'twoRuns' : d.category }, chipsOf(d)));
   rows.push(rowOf({ id: CUSTOM_EVENT, name: 'Custom event', short: 'Custom', line: eventLine(CUSTOM_EVENT), group: 'custom' }, chipsOf(null)));
   return rows;
+}
+
+// Today's event ids, newest card first, so the event judged last is the first Recent row. cards: today's cards;
+// idOf(card) gives its event id. Doubles stay (recentIds and pickerSections drop them).
+export function todayEventIds(cards, idOf) {
+  return [...(cards || [])].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).map(idOf);
 }
 
 // The Recent ids: today's events (in the order the cards were made), then the saved recent list. No doubles; only ids
@@ -67,16 +73,15 @@ export function searchRows(rows, q) {
 }
 
 // The picker as sections: [{ id, title, rows }], with empty sections left out. A search shows one flat "Results" list.
-// Recent: the events judged today (today, optional) first, then the recent list; no doubles, at most RECENT_MAX rows.
-// A later "Practice" section goes first, above Recent (the list draws any section that is not a family group above
-// "All events").
+// Recent: the events judged today (today, optional) first, then the recent list; no doubles, at most RECENT_ROWS rows.
+// The list draws every section that is not a family group above "All events", in the order given here.
 export function pickerSections(rows, recent, q, today) {
   if (String(q || '').trim()) return [{ id: 'results', title: 'Results', rows: searchRows(rows, q) }];
   const byId = new Map(rows.map((r) => [r.id, r]));
-  const recentRows = [...new Set([].concat(today || [], recent || []))].filter((id) => byId.has(id)).slice(0, RECENT_MAX).map((id) => byId.get(id));
+  const recentRows = [...new Set([].concat(today || [], recent || []))].filter((id) => byId.has(id)).slice(0, RECENT_ROWS).map((id) => byId.get(id));
   const out = [{ id: 'recent', title: 'Recent', rows: recentRows }];
   for (const g of GROUPS) out.push({ id: g.id, title: g.title, rows: rows.filter((r) => r.group === g.id) });
   return out.filter((s) => s.rows.length);
 }
 
-(globalThis.TabulaEvents = globalThis.TabulaEvents || {}).picker = Object.freeze({ GROUPS, RECENT_MAX, chipsOf, pickerRows, recentIds, searchRows, pickerSections });
+(globalThis.TabulaEvents = globalThis.TabulaEvents || {}).picker = Object.freeze({ GROUPS, RECENT_ROWS, chipsOf, pickerRows, todayEventIds, recentIds, searchRows, pickerSections });

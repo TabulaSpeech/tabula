@@ -6,11 +6,11 @@
 // the DOM. The sheet is the shared detail sheet (core/sheet.js): a bottom sheet on phones, a dialog beside the row on
 // wide screens.
 // First paint is short: each event is one button (name, code, time). The plain line and the rule chips show only in
-// search results. The event guide is on the type page (#/type/<id>) and in the room's Room options menu.
+// search results. The event guide is on the type page (#/type/<id>), in the room's Room options menu and in the palette.
 import { escapeHtml as esc } from '../../core/sheets.js';
 import { openSheet } from '../../core/sheet.js';
 import { icon } from './icons.js';
-import { pickerRows, pickerSections, recentIds } from './picker.js';
+import { pickerRows, pickerSections, recentIds, todayEventIds } from './picker.js';
 import { cardEventId, nextRoundLabel, FLIGHTS, LEVELS, ROOM_MAX } from './cards.js';
 import { CUSTOM_EVENT } from './room.js';
 import { routeHash } from './routes.js';
@@ -133,7 +133,7 @@ export function createPickerScreen(env) {
     show() {
       rows = pickerRows(env.data);
       const today = env.day.today();
-      todayIds = today ? env.day.cards().filter((c) => c.dayId === today.id).sort((a, b) => a.createdAt - b.createdAt).map(cardEventId) : [];
+      todayIds = today ? todayEventIds(env.day.cards().filter((c) => c.dayId === today.id), cardEventId) : [];
       recent = recentIds(rows, todayIds, env.settings().recentEvents);
       env.el.innerHTML = pickerHtml();
       env.el.addEventListener('click', onClick);
