@@ -126,7 +126,11 @@ test('icons: an icon-only button has an aria-label and uses one of the six allow
   // A name off the list draws the label as a word instead of a lone icon.
   assert.equal(iconButton('copy', 'Copy all', 'b'), '<button class="b" type="button" aria-label="Copy all">Copy all</button>');
   // In the code: the "⋯" menus and the rank moves go through iconButton, never a hand-written lone icon.
-  for (const f of ['js/myday-screen.js', 'js/room-screen.js', 'js/history-screen.js']) assert.match(read('./' + f), /iconButton\('ellipsis'/, f);
+  // CHANGED 2026-11-30: History rows have no "⋯" any more (Delete moved to the round's Room options menu); History's
+  // one icon-only button, Clear filter, goes through iconButton too. Old line:
+  //   for (const f of ['js/myday-screen.js', 'js/room-screen.js', 'js/history-screen.js']) assert.match(read('./' + f), /iconButton\('ellipsis'/, f);
+  for (const f of ['js/myday-screen.js', 'js/room-screen.js']) assert.match(read('./' + f), /iconButton\('ellipsis'/, f);
+  assert.match(read('./js/history-screen.js'), /iconButton\('x', 'Clear filter'/);
   assert.match(read('./js/rank-screen.js'), /iconButton\('chevron-up'[\s\S]*iconButton\('chevron-down'/);
   // In the code: a button whose only content is an icon (no word beside it) has an aria-label, and the icon is allowed.
   for (const [f, src] of SOURCES) {

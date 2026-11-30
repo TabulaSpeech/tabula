@@ -187,7 +187,8 @@ test('bug 4: palette groups each show once, in a fixed order with Rounds first, 
 // ---------- History: row menu, state pills ----------
 
 // Why: "Delete" was the loudest word on every row; one slip on a phone deletes a ballot. It must sit behind "⋯".
-test('History: Delete sits in a hidden "⋯" menu, the state is a pill, and Comments open is a pill only when true', () => {
+// CHANGED 2026-11-30: Delete moved off the row into the round's Room options menu; the title said it sat in a row "⋯".
+test('History: no Delete on the row, the state is a pill, and Comments open is a pill only when true', () => {
   const open = round('hi', 'nsda-district', { ranksCopiedAt: 1, state: 'review' }), done = round('oo', 'nsda-district', { state: 'done', ranksCopiedAt: 1 });
   const rows = historyRows([open, done], DATA.events);
   const cols = historyColumns(rows, {});
@@ -195,7 +196,10 @@ test('History: Delete sits in a hidden "⋯" menu, the state is a pill, and Comm
   const html = historyTableHtml(rows, cols);
   // CHANGED 2026-11-24 because the owner approved EVENTS-COLOR-ICON-REVIEW.md (§5.3: Lucide icons replace the text marks). Old line:
   //   assert.match(html, /<button class="iconbtn hist-more-btn" type="button" data-more aria-expanded="false" aria-label="More for HI Round 1 from [^"]+">⋯<\/button><div class="hist-menu" role="group" aria-label="[^"]+" hidden><button[^>]*data-del=/);
-  assert.match(html, /<button class="iconbtn hist-more-btn" type="button" data-more aria-expanded="false" aria-label="More for HI Round 1 from [^"]+"><svg class="i i-20" aria-hidden="true" focusable="false"><use href="#i-ellipsis"\/><\/svg><\/button><div class="hist-menu" role="group" aria-label="[^"]+" hidden><button[^>]*data-del=/);
+  // CHANGED 2026-11-30: Delete left the History row; it is the last item of the round's Room options menu
+  // (room-menu.test.mjs pins it there). Each row has one control. Old line:
+  //   assert.match(html, /<button class="iconbtn hist-more-btn" type="button" data-more aria-expanded="false" aria-label="More for HI Round 1 from [^"]+"><svg class="i i-20" aria-hidden="true" focusable="false"><use href="#i-ellipsis"\/><\/svg><\/button><div class="hist-menu" role="group" aria-label="[^"]+" hidden><button[^>]*data-del=/);
+  assert.doesNotMatch(html, /data-del=|data-more|hist-more-btn/, 'no Delete and no "⋯" on the row');
   // CHANGED 2026-11-30 because the architect approved one word per state (state-words.js): the review stage word is "Comments open", so no second caution pill doubles it. Old line:
   //   assert.equal((html.match(/>Comments open</g) || []).length, 1, 'only the open round has the pill');
   assert.equal((html.match(/>Comments open</g) || []).length, 1, 'only the state pill says it');

@@ -15,7 +15,7 @@ import { createRoom, removeRoom, restoreRoom, upsertRoom } from './js/room.js';
 import { customEvent } from './js/custom.js';
 import { roomsHtml, groupRoomsByDay } from './js/rooms.js';
 import { historyRows, filterRows, filterChoices, historyColumns, exportTable, toCSV, toTSV, csvCell, sheetSafe } from './js/history.js';
-import { historyTableHtml, historyHtml } from './js/history-screen.js';
+import { historyTableHtml, historyListHtml, exportSheetHtml } from './js/history-screen.js';
 import { withSetting, makeBackup, readBackup, restoreItems, BACKUP_APP } from './js/settings.js';
 import { settingsHtml, aiPartHtml, keySheetHtml } from './js/settings-screen.js';
 import { paletteRows } from './js/palette.js';
@@ -163,10 +163,18 @@ test('the History table escapes typed text and opens each round by its router ad
   const html = historyTableHtml(rows, historyColumns(rows, {}));
   assert.ok(!html.includes('<img') && !html.includes('<b>T'), 'escaped');
   assert.match(html, new RegExp('href="#/round/' + r.id + '"'));
-  assert.match(html, new RegExp('data-del="' + r.id + '"'));
+  // CHANGED 2026-11-30: Delete moved from the History row to the round's Room options menu (one control per row), and
+  // the export controls moved into the Export sheet. Old lines:
+  //   assert.match(html, new RegExp('data-del="' + r.id + '"'));
+  //   assert.match(historyHtml(rows, {}), /Include names and comments/);
+  //   assert.doesNotMatch(historyHtml(rows, {}), /id="hist-private" checked/, 'the names box starts off');
+  assert.doesNotMatch(html, /data-del=/, 'no Delete on the row');
+  const list = historyListHtml(rows);
+  assert.ok(!list.includes('<img') && !list.includes('<b>T'), 'the phone list is escaped too');
+  assert.match(list, new RegExp('href="#/round/' + r.id + '"'));
   assert.match(historyTableHtml([], []), /No rounds match/);
-  assert.match(historyHtml(rows, {}), /Include names and comments/);
-  assert.doesNotMatch(historyHtml(rows, {}), /id="hist-private" checked/, 'the names box starts off');
+  assert.match(exportSheetHtml('tsv'), /Include names and comments/);
+  assert.doesNotMatch(exportSheetHtml('csv'), /id="hist-private"[^>]*checked/, 'the names switch starts off');
 });
 
 // ---------- delete with Undo ----------

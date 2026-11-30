@@ -9,6 +9,7 @@
 // anywhere: the screen puts the text on the clipboard or in a file on this device.
 import { roomEvent, present } from './room.js';
 import { STATE_LABEL, dayOf } from './rooms.js';
+import { ROOM_WORDS } from './state-words.js';
 import { familyOf } from './data.js';
 import { questionOf } from './question.js';
 import { ballotComment } from './comments.js';
@@ -44,6 +45,7 @@ export function historyRows(rooms, events) {
         family: familyOf(ev) || 'custom',
         entries: (r.entries || []).length,
         state: STATE_LABEL[r.state] || STATE_LABEL.setup,
+        stateId: Object.prototype.hasOwnProperty.call(ROOM_WORDS, r.state) ? r.state : 'setup',
         commentsOpen: commentsOpen(r),
         questions: list.filter((e) => questionOf(e)).length + ' of ' + list.length,
       };
@@ -54,10 +56,56 @@ export function historyRows(rooms, events) {
 export function filterChoices(rows) {
   const events = [], tournaments = [];
   for (const r of rows || []) {
-    if (!events.some((e) => e.id === r.eventId)) events.push({ id: r.eventId, label: r.eventId === 'custom' ? 'Custom event' : r.eventName });
+    if (!events.some((e) => e.id === r.eventId)) events.push({ id: r.eventId, label: r.eventId === 'custom' ? 'Custom event' : r.eventName, short: r.event });
     if (r.tournament && !tournaments.includes(r.tournament)) tournaments.push(r.tournament);
   }
   return { events, tournaments };
+}
+
+// ---------- the phone list ----------
+// "3 rounds", "1 round".
+export const roundCount = (n) => n + (n === 1 ? ' round' : ' rounds');
+
+// A row's first line: the event and the round ("HI · Round 2"). It never truncates on screen.
+export const rowTitle = (row) => (row.event || 'Custom') + ' · ' + (row.round || 'Untitled round');
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+// A date header for a day (YYYY-MM-DD): "Mon, Nov 30, 2026". Anything else shows as it is.
+export function dayLabel(day) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(day || ''));
+  if (!m) return String(day || '');
+  const y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]);
+  if (mo < 1 || mo > 12 || d < 1 || d > 31) return String(day);
+  return WEEKDAYS[new Date(Date.UTC(y, mo - 1, d)).getUTCDay()] + ', ' + MONTHS[mo - 1] + ' ' + d + ', ' + y;
+}
+
+// The rows in runs of one day, in the order given (newest first): [{ day, label, rows }].
+export function historyGroups(rows) {
+  const out = [];
+  for (const r of rows || []) {
+    const last = out[out.length - 1];
+    if (last && last.day === r.date) last.rows.push(r);
+    else out.push({ day: r.date, label: dayLabel(r.date), rows: [r] });
+  }
+  return out;
+}
+
+// What the set filter says on its chip ("HI · Northfield"), or '' when no filter is set. choices: filterChoices(rows).
+export function filterLabel(filter, choices) {
+  const f = filter || {};
+  const ev = f.eventId ? ((choices && choices.events) || []).find((e) => e.id === f.eventId) : null;
+  return [f.eventId ? (ev ? ev.short || ev.label : f.eventId) : '', f.tournament || ''].filter(Boolean).join(' · ');
+}
+
+// The export kind the judge picked last ('tsv' or 'csv'). Only this choice is kept; the names switch is never kept.
+// storage: localStorage (or a stand-in); a blocked or missing storage reads as 'tsv' and a failed save is ignored.
+export const EXPORT_KIND_KEY = 'tabulaEvents.historyExport.v1';
+export function readExportKind(storage) {
+  try { return storage && storage.getItem(EXPORT_KIND_KEY) === 'csv' ? 'csv' : 'tsv'; } catch { return 'tsv'; }
+}
+export function saveExportKind(storage, kind) {
+  try { if (storage) storage.setItem(EXPORT_KIND_KEY, kind === 'csv' ? 'csv' : 'tsv'); return true; } catch { return false; }
 }
 
 // The rows that match the filter. filter: { eventId, tournament }; '' (or missing) means any.
@@ -130,4 +178,4 @@ export function exportTable(rooms, events, ids, opts) {
 export const csvName = (day) => 'tabula-speech-events-history-' + day + '.csv';
 
 (globalThis.TabulaEvents = globalThis.TabulaEvents || {}).history = Object.freeze({ LEVEL_LABEL, commentsOpen, historyRows, filterChoices, filterRows,
-  historyColumns, sheetSafe, csvCell, toCSV, toTSV, exportTable, csvName });
+  historyColumns, roundCount, rowTitle, dayLabel, historyGroups, filterLabel, EXPORT_KIND_KEY, readExportKind, saveExportKind, sheetSafe, csvCell, toCSV, toTSV, exportTable, csvName });

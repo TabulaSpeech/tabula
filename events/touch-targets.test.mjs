@@ -77,13 +77,14 @@ const GROWN = [
   ['.prob-jump', ['min-height']], // Rank and Rate: jump to a row that still needs a rating
   ['.md-more', ['min-width', 'min-height']], // My day: More for a round
   ['.row-more', ['min-width', 'min-height']], // Room: Change a speaker
-  ['.hist-more-btn', ['min-width', 'min-height']], // History: More for a round
+  // CHANGED 2026-11-30: History rows have one control (the round link); Delete moved to the round's Room options menu.
+  ['.hist-filter', ['min-height']], ['.hist-export-btn', ['min-height']], ['.hist-chip-x', ['min-width', 'min-height']], // History: Filter, Export, Clear filter
   ['.ask-x', ['min-width', 'min-height']], // Dialogs: Close
   ['.field select', ['min-height']], ['.field input', ['min-height']], ['#pal-input', ['min-height']], // fields
   ['.chk-code', ['min-height']], // Setup: the code box on a line to check
   ['.cf-radios .radio', ['min-width', 'min-height']], // Picker: Flight and Level
-  ['.hist-export .tick', ['min-height']], // History: Include names and comments
-  ['.hist-table td a', ['min-width', 'min-height']], // History: the round and event links
+  ['.hist-switch', ['min-height']], ['.hist-kind .seg-opt', ['min-height']], // History export sheet: the names switch, TSV / CSV
+  ['.hist-season a', ['min-height']], // History: My season
   ['.ty-rounds a', ['min-height']], // Type page: your rounds
   ['.pal-row', ['min-height']], // Command palette rows
   ['.toast-act', ['min-width', 'min-height']], ['.toast button.b.quiet', ['min-height']], // Toast: Undo, Dismiss
