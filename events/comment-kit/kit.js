@@ -13,14 +13,16 @@ export const STARTER_KINDS = Object.freeze(['strength', 'toWork', 'reason']);
 export const STARTER_TITLE = Object.freeze({ strength: 'Start a strength', toWork: 'Start a tip', reason: 'Sentence starters' });
 
 // The starter set for an event file (a v1 or v2 def, a Custom event, or a Congress chamber): its key in
-// starters.json. The workspace family picks it (data.js familyOf); the F1 family splits into interp and platform.
+// starters.json. The workspace family picks it (data.js familyOf); the F1 family splits into interp and platform,
+// and the limited-prep families split into limitedPrep (F2: prep outside the room) and impromptu (F3: prep in the room).
 // The congress set is data only for now: the Congress screens do not mount the kit yet.
 export function starterSetKey(def) {
   if (!def) return 'general';
   if (def.family === 'congress' || def.category === 'congress') return 'congress';
   const fam = familyOf(def);
   if (fam === 'f4') return 'twoRuns';
-  if (fam === 'f2' || fam === 'f3') return 'limitedPrep';
+  if (fam === 'f3') return 'impromptu';
+  if (fam === 'f2') return 'limitedPrep';
   if (fam === 'f1') return def.category === 'interp' ? 'interp' : 'platform';
   return 'general';
 }
