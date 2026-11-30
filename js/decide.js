@@ -404,6 +404,8 @@ $('#restore-file').addEventListener('change', async (e) => {
     if (!hasKeys) for (const k of [KEYS, KEY, OAKEY]) if (oldStorage[k] != null) entries[k] = oldStorage[k];
     // The restored file was a backup: its time counts as the last backup (no reminder for what was just restored).
     if (entries[SETTINGS] != null) entries[SETTINGS] = L.stampRestoredBackup(entries[SETTINGS], b.exportedAt);
+    // Whether this browser was asked to keep the data belongs to this browser, not to the backup (js/keep.js).
+    if (oldStorage[PERSIST_ASKED] != null) entries[PERSIST_ASKED] = oldStorage[PERSIST_ASKED]; else delete entries[PERSIST_ASKED];
     // With Remember off, the backup's keys go to this tab only, never to localStorage (spec 2.6, Q-3).
     const split = L.splitRestoreKeys(entries, S.rememberKeys, SETTINGS);
     writeStorage(split.local);
@@ -583,6 +585,7 @@ $('#b-save').addEventListener('click', async () => {
   if (err === 'full') return toast("Not saved: this browser's storage is full. Delete old saved ballots, or use Print / PDF to keep a copy.", { kind: 'error' });
   if (err) return toast('Not saved: this browser is blocking storage. Use Print / PDF to keep a copy.', { kind: 'error' });
   S.lastSavedAt = Date.now(); saveSettings(); renderBackup();
+  afterBallotSaved().catch(() => {}); // js/keep.js: ask the browser to keep the data; the Home Screen sheet the first time
   // Offer a backup when there is none from the last 2 hours (spec 2.4 #16); else the round's end: a PDF of the ballot.
   if (!S.lastBackupAt || Date.now() - S.lastBackupAt > 2 * 3600 * 1000) toast('Saved to History. Your data lives only in this browser.', { action: { label: 'Download backup', run: () => downloadBackup(false) } });
   else toast('Saved to History.', { action: { label: 'Save as PDF', name: 'Save as PDF: this ballot', run: () => openPrintDialog() } });
