@@ -38,4 +38,7 @@
   .bar > #help-btn { grid-column: 3; }
   .bar > .account-navigation { grid-column: 4; }
 }
+/* At 360 px and below the Help column leaves too little room for both links with icons: the icons go, the words stay
+   (the icons are decorative, aria-hidden). */
+@media (max-width: 360px) { .bar-nav a.b > svg.i { display: none; } }
 @media (forced-colors: active) { .tip-box, .help-menu .menu-hint { border-color: CanvasText; } }

@@ -8,7 +8,7 @@
 import { createMenu } from '../../core/menu.js';
 import { openSheet } from '../../core/sheet.js';
 import { escapeHtml as esc } from '../../core/sheets.js';
-import { isMacPlatform, shortcutKeys } from '../../core/keys.js';
+import { isMacPlatform, shortcutKeys, focusKind } from '../../core/keys.js';
 import { SHORTCUTS, sheetKeymap } from './keys.js';
 import { parseRoute, roundTarget, routeHash } from './routes.js';
 import { findRoom } from './room.js';
@@ -72,9 +72,12 @@ export function openShortcutSheet(env) {
   let query = '';
   let body = null;
   const mac = isMac();
+  // Returns how many rows show.
   const drawList = () => {
     const list = body && body.querySelector('#ks-groups');
-    if (list) list.innerHTML = shortcutListHtml(sheetKeymap.shortcutRows(mac, singleKeysOn(env.settings()), query));
+    const groups = sheetKeymap.shortcutRows(mac, singleKeysOn(env.settings()), query);
+    if (list) list.innerHTML = shortcutListHtml(groups);
+    return groups.reduce((n, g) => n + g.rows.length, 0);
   };
   return openSheet({
     title: 'Keyboard shortcuts',
@@ -85,9 +88,14 @@ export function openShortcutSheet(env) {
     render(el) {
       body = el;
       el.innerHTML = `<input class="ks-search" id="ks-search" type="search" autocomplete="off" spellcheck="false" aria-label="Search shortcuts" placeholder="Search shortcuts">
-        <div class="ks-groups" id="ks-groups" role="region" aria-label="Shortcuts" aria-live="polite" tabindex="0"></div>
+        <div class="ks-groups" id="ks-groups" role="region" aria-label="Shortcuts" tabindex="0"></div>
         <div class="ks-switch">${switchHtml('ks-single', singleKeysOn(env.settings()), 'Single-key shortcuts', 'Off: keys like Space, digits and ? do nothing. Keys with ⌘ or Ctrl still work.')}</div>`;
-      el.querySelector('#ks-search').addEventListener('input', (ev) => { query = ev.target.value; drawList(); });
+      // A screen reader hears the count, not every row again on each key press.
+      el.querySelector('#ks-search').addEventListener('input', (ev) => {
+        query = ev.target.value;
+        const n = drawList();
+        if (env.ui && env.ui.announce) env.ui.announce(n ? n + (n === 1 ? ' shortcut' : ' shortcuts') : 'No match.');
+      });
       el.querySelector('#ks-single').addEventListener('change', (ev) => {
         env.saveSettings(withSetting(env.settings(), SINGLE_KEYS_KEY, ev.target.checked));
         drawList();
@@ -101,6 +109,7 @@ export function openShortcutSheet(env) {
 // "?" or the menu's "Keyboard shortcuts". The sheet is modal and the page drops every key while it is open, so while a
 // clock runs Space would stop working: then a toast says why, and no sheet opens.
 export function showShortcuts(env) {
+  if (env.helpMenu && env.helpMenu.isOpen()) env.helpMenu.close(false); // "?" pressed with the menu open
   const store = env.store;
   if (clockRunning(env.rooms ? env.rooms() : [], store ? congressIO(store).read() : null)) {
     env.ui.toast(CLOCK_TOAST, { key: 'help-keys' });
@@ -118,13 +127,13 @@ function mountTip(btn) {
   tip.className = 'tip-box help-tip'; tip.id = 'help-tip'; tip.setAttribute('role', 'tooltip'); tip.hidden = true;
   tip.textContent = btn.dataset.tip || 'Help';
   doc.body.append(tip);
-  let timer = 0, hideTimer = 0, press = 0, eat = false;
+  let timer = 0, hideTimer = 0, press = 0, eat = false, touchHide = 0;
   const place = () => {
     const r = btn.getBoundingClientRect(), w = tip.offsetWidth, vw = doc.documentElement.clientWidth || win.innerWidth;
     tip.style.left = Math.max(8, Math.min(r.left + r.width / 2 - w / 2, vw - 8 - w)) + 'px';
     tip.style.top = (r.bottom + 6) + 'px';
   };
-  const show = () => { clearTimeout(timer); clearTimeout(hideTimer); if (btn.getAttribute('aria-expanded') === 'true') return; tip.hidden = false; place(); };
+  const show = () => { clearTimeout(touchHide); clearTimeout(timer); clearTimeout(hideTimer); if (btn.getAttribute('aria-expanded') === 'true') return; tip.hidden = false; place(); };
   const hide = () => { clearTimeout(timer); clearTimeout(hideTimer); tip.hidden = true; };
   btn.addEventListener('mouseenter', () => { clearTimeout(hideTimer); timer = setTimeout(show, 500); });
   btn.addEventListener('mouseleave', () => { clearTimeout(timer); hideTimer = setTimeout(hide, 150); });
@@ -138,15 +147,17 @@ function mountTip(btn) {
   }, 0));
   btn.addEventListener('blur', hide);
   btn.addEventListener('pointerdown', (e) => {
-    if (e.pointerType !== 'touch') { hide(); return; }
     eat = false; clearTimeout(press);
-    press = setTimeout(() => { eat = true; show(); }, 500);
+    if (e.pointerType !== 'touch') { hide(); return; }
+    // A long-press tip hides by itself after 1.5 s.
+    press = setTimeout(() => { eat = true; show(); touchHide = setTimeout(hide, 1500); }, 500);
   });
   for (const t of ['pointerup', 'pointercancel', 'pointerleave']) btn.addEventListener(t, () => clearTimeout(press));
   btn.addEventListener('contextmenu', (e) => { if (eat) e.preventDefault(); });
   // The tap that ends a long press shows the tip only; it must not open the menu too.
   btn.addEventListener('click', (e) => { if (eat) { eat = false; e.preventDefault(); e.stopImmediatePropagation(); } }, true);
-  doc.addEventListener('keydown', (e) => { if (!tip.hidden && e.key === 'Escape') hide(); }, true);
+  // Esc on a showing tip only hides the tip (WCAG 1.4.13): it does not also close a layer under it.
+  doc.addEventListener('keydown', (e) => { if (!tip.hidden && e.key === 'Escape') { hide(); e.stopPropagation(); } }, true);
   win.addEventListener('scroll', hide, true);
   const menuClosed = () => { skip = true; setTimeout(() => { skip = false; }, 0); };
   return { hide, menuClosed };
@@ -163,16 +174,26 @@ export function mountHelpMenu(env, opts) {
   const run = (row) => {
     if (row.id === 'tips') tipsAgain(env);
     else if (row.id === 'search') { if (o.openPalette) o.openPalette(); }
-    else if (row.id === 'keys') showShortcuts(env);
+    else if (row.id === 'keys') showShortcuts(env); // the menu is closed by now
     else if (row.id === 'sample') location.assign(row.href);
     else if (row.href) location.hash = row.href;
   };
   const items = () => helpMenuRows({ hash: location.hash, rooms: env.rooms ? env.rooms() : [], demo: Boolean(globalThis.TabulaDemo),
     hasEvent: events && typeof events.get === 'function' ? (id) => Boolean(events.get(id)) : null, fine: finePointer(), mac: isMac() })
     .map((row) => ({ label: row.label, hint: row.hint, value: row.id, run: () => run(row) }));
+  // The shared sheets (core/sheet.js: rate, rank, review, the keyboard sheet) step with [ and ]. Those are single keys,
+  // so the switch turns them off on every sheet, here, before the sheet sees them. The arrow keys stay: they are not
+  // single-character keys. A text box keeps its own keys.
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== '[' && e.key !== ']') return;
+    const t = e.target;
+    if (!t || !t.closest || !t.closest('.sheet-wrap') || focusKind(t) === 'text' || singleKeysOn(env.settings())) return;
+    e.stopPropagation();
+  }, true);
   const menu = createMenu(btn, { items, label: 'Help', escLayer: env.ui && env.ui.escLayer, align: 'end', className: 'help-menu', onClose: tip.menuClosed });
   // createMenu opens it on a click, Enter, Space or an arrow key; the tip goes first.
   btn.addEventListener('click', tip.hide);
   btn.addEventListener('keydown', tip.hide);
-  return { menu, showShortcuts: () => showShortcuts(env) };
+  const own = Object.assign({}, env, { helpMenu: menu });
+  return { menu, showShortcuts: () => showShortcuts(own) };
 }

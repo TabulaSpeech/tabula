@@ -153,7 +153,6 @@ export function createRateScreen(env) {
     sheet.el.addEventListener('input', onSheetInput);
     sheet.el.addEventListener('change', onSheetChange);
     sheet.el.addEventListener('keydown', onSheetKey);
-    sheet.el.addEventListener('keydown', (ev) => { if ((ev.key === '[' || ev.key === ']') && !singleKeysOn(env.settings && env.settings())) ev.stopPropagation(); }, true); // the single-key switch: [ ] are core/sheet.js keys
   }
   // Save a change made in the sheet, redraw the list under it and the sheet, and put the focus back where it was: on
   // the control of the same value (focusKey), or the control that had focus (its data-key), when it was in the sheet's

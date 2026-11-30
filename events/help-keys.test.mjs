@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { SHORTCUTS, GROUP_ORDER, byGroup, keymap, rateKeymap, sheetKeymap } from './js/keys.js';
 import { singleKeysOn, withSetting, SINGLE_KEYS_KEY } from './js/settings.js';
+import { congressKeymap, CONGRESS_SCOPE } from './congress/keys.js';
 
 const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
 const key = (k, more) => Object.assign({ key: k, code: k === ' ' ? 'Space' : '' }, more);
@@ -21,6 +22,12 @@ test('with the switch off no single key acts, and ⌘K still does', () => {
   for (const k of [' ', '1', '9', 'Enter', '?']) assert.equal(keymap.keyAction(key(k), ctx), null, JSON.stringify(k));
   for (const k of ['1', '0', 'Enter', '[', ']']) assert.equal(rateKeymap.keyAction(key(k), { scopes: ['rate'], focus: 'none', singleKeysOn: false }), null, k);
   assert.equal(keymap.keyAction(key('k', { meta: true }), ctx), 'palette');
+  const cg = congressKeymap();
+  for (const k of ['n', 'q', 'e']) {
+    assert.equal(cg.keymap.keyAction(key(k), { scopes: ['global', CONGRESS_SCOPE], focus: 'none', singleKeysOn: false }), null, 'Congress ' + k + ' off');
+    assert.ok(cg.keymap.keyAction(key(k), { scopes: ['global', CONGRESS_SCOPE], focus: 'none' }), 'Congress ' + k + ' on');
+  }
+  cg.remove();
   assert.equal(keymap.keyAction(key(' '), Object.assign({}, ctx, { singleKeysOn: true })), 'startStop');
 });
 
@@ -59,7 +66,7 @@ test('every key path passes the single-key switch', () => {
   assert.match(read('./js/app.js'), flag, 'app keys');
   assert.match(read('./js/app.js'), /if \(action === 'shortcuts'\) \{ ev\.preventDefault\(\); help\.showShortcuts\(\); return; \}/);
   assert.match(read('./js/rate-screen.js'), flag, 'rating keys');
-  assert.match(read('./js/rate-screen.js'), /\(ev\.key === '\[' \|\| ev\.key === '\]'\) && !singleKeysOn\(env\.settings && env\.settings\(\)\)\) ev\.stopPropagation\(\); \}, true\)/, '[ and ] of the shared sheet');
+  assert.match(read('./js/help-menu.js'), /if \(e\.key !== '\[' && e\.key !== '\]'\) return;[\s\S]*?closest\('\.sheet-wrap'\)[\s\S]*?singleKeysOn\(env\.settings\(\)\)\) return;\s*e\.stopPropagation\(\);\s*\}, true\);/, '[ and ] of every shared sheet');
   assert.match(read('./js/comment-view.js'), /keyKind: \(ev\) => \(singleKeysOn\(env\(\)\.settings\(\)\) \? tagKeyKind\(ev\) : null\)/, 'tag keys + and -');
   assert.match(read('./congress/session-screen.js'), flag, 'Congress Log keys');
 });

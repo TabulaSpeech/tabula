@@ -179,7 +179,7 @@ test('the Settings keyboard sheet lists the Congress keys with the Log button la
   assert.match(sheet, /<h3>Congress<\/h3>/);
   // MOVED (Help menu): Settings opens the shared keyboard sheet (help-menu.js), which draws the same rows.
   assert.match(read('./js/settings-screen.js'), /openShortcutSheet\(env\)/, 'Settings opens the shared keyboard sheet');
-  assert.match(read('./js/help-menu.js'), /shortcutListHtml\(sheetKeymap\.shortcutRows\(/, 'the shared sheet draws the rows that hold the Congress keys');
+  assert.match(read('./js/help-menu.js'), /const groups = sheetKeymap\.shortcutRows\([\s\S]*?shortcutListHtml\(groups\)/, 'the shared sheet draws the rows that hold the Congress keys');
   assert.equal(shortcutListHtml(sheetKeymap.shortcutRows(true, true)), keySheetHtml(sheetKeymap.shortcutRows(true, true)), 'the shared sheet draws the same list');
 });
 

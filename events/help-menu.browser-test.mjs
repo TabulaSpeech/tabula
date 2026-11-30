@@ -82,6 +82,10 @@ test('the "?" button opens the Help menu by keyboard at 1440, 390 and 320; arrow
     assert.ok(box.y >= bar.y && box.y + box.height <= bar.y + bar.height && box.x + box.width <= width, 'the button stays in the bar at ' + width);
     assert.ok(box.width >= 44 && box.height >= 44, 'a 44 px target');
     if (width <= 390) assert.ok(bar.height <= 60, 'the phone header stays one row: ' + bar.height);
+    for (const s of ['#nav-myday', '#nav-history']) {
+      const b = await page.locator(s).boundingBox();
+      assert.ok(b.y >= bar.y && b.y + b.height <= bar.y + bar.height, s + ' stays on the one header row at ' + width);
+    }
     // Tab reaches it from the header links, and keyboard focus shows the tooltip.
     await page.locator('#nav-history').focus();
     for (let i = 0; i < 4 && (await activeId(page)) !== 'help-btn'; i++) await page.keyboard.press('Tab');
@@ -173,7 +177,10 @@ test('a running clock: "?" opens no sheet and says why, and Space still stops th
   await page.getByText('Stop the clock to see all shortcuts.').first().waitFor();
   assert.equal(await page.locator('.ks-sheet').count(), 0, 'no sheet while the clock runs');
   await page.locator('#help-btn').click();
+  await page.evaluate(() => document.querySelectorAll('.toast').forEach((t) => t.remove()));
   await page.getByRole('menuitem', { name: 'Keyboard shortcuts' }).click();
+  await page.getByText('Stop the clock to see all shortcuts.').first().waitFor();
+  assert.equal(await page.locator('.help-menu').count(), 0, 'the menu closed');
   assert.equal(await page.locator('.ks-sheet').count(), 0, 'the menu item opens no sheet either');
   assert.equal((await roomState(page, roomId(room))).running, true);
   await blur(page);
@@ -227,21 +234,33 @@ test('the single-key switch off: Space, a digit, Enter and [ ] in the rating she
   const title = () => rs.locator('.sheet-title').textContent();
   const figure = () => rs.locator('.rs-figure').textContent();
   const [t0, f0] = [await title(), await figure()];
-  for (const k of ['3', 'Enter', ']', 'BracketLeft']) { await page.keyboard.press(k); await page.waitForTimeout(80); }
-  assert.equal(await title(), t0, 'the same speaker');
-  assert.equal(await figure(), f0, 'the same rating');
+  // Each key alone: ] then [ would move there and back and hide a move.
+  for (const k of ['3', 'Enter', ']', 'BracketLeft']) {
+    await page.keyboard.press(k); await page.waitForTimeout(100);
+    assert.equal(await title(), t0, k + ': the same speaker');
+    assert.equal(await figure(), f0, k + ': the same rating');
+  }
+  // Arrow Left and Right are not single-character keys: they still move the sheet with the switch off.
+  const moves = async (k, to) => { await page.keyboard.press(k); await page.waitForFunction(([want, t0]) => (document.querySelector('.sheet.rate-sheet .sheet-title').textContent === t0) === (want === 'back'), [to, t0]); };
+  await moves('ArrowRight', 'next');
+  await moves('ArrowLeft', 'back');
   await page.keyboard.press('Escape');
 
   // Back on: the same keys work again, so the checks above are not empty.
   await page.evaluate((key) => { const s = JSON.parse(localStorage.getItem(key)); s.singleKeys = true; localStorage.setItem(key, JSON.stringify(s)); }, SETTINGS_KEY);
   await page.locator('.rate-open').first().click();
   await rs.waitFor();
-  await page.keyboard.press(']');
-  await page.waitForFunction((t0) => document.querySelector('.sheet.rate-sheet .sheet-title').textContent !== t0, t0);
+  for (const [k, to] of [[']', 'next'], ['BracketLeft', 'back'], ['ArrowRight', 'next'], ['ArrowLeft', 'back']]) await moves(k, to);
+  await page.keyboard.press('3');
+  await page.waitForFunction((f0) => document.querySelector('.sheet.rate-sheet .rs-figure').textContent !== f0, f0);
   await page.keyboard.press('Escape');
   await open(page, room, 1280);
   await blur(page);
   await page.keyboard.press('Space');
   await page.waitForFunction(([key, id]) => JSON.parse(localStorage.getItem(key)).find((x) => x.id === id).entries.some((e) => e.timing && e.timing.run), [ROOMS_KEY, roomId(room)]);
+  const chipOn = page.locator('.tag-chip[data-tag]:visible').first();
+  await chipOn.focus();
+  await page.keyboard.press('+');
+  await page.waitForFunction(() => document.querySelector('.tag-chip[data-tag]').classList.contains('on'));
   assert.deepEqual(errors, []);
 });
