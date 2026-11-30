@@ -55,11 +55,12 @@ export const DRIVERS = {
     await ctx.context.setOffline(true);
     await page.evaluate(() => window.dispatchEvent(new Event('offline')));
     await go(page, '#/');
-    // On a phone the header tucks the chip into the account menu, so it is on the page but out of sight until the
-    // judge opens that menu. Open it the way a judge would, then wait for the chip to show.
+    // On a phone the header tucks the chip into a utility menu, so it is on the page but out of sight until the
+    // judge opens that menu. Open the menu that holds the chip, whichever it is, then wait for the chip to show.
     await page.waitForSelector('#offline-chip:not([hidden])', { state: 'attached' });
-    if (!(await page.isVisible('#offline-chip')) && await page.isVisible('#account-menu > summary')) {
-      await page.click('#account-menu > summary');
+    if (!(await page.isVisible('#offline-chip'))) {
+      const menu = page.locator('details:has(#offline-chip) > summary').last(); // the closest details holding the chip
+      if (await menu.count()) await menu.click();
     }
     await page.waitForSelector('#offline-chip:not([hidden])');
   },
