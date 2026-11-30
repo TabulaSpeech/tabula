@@ -1,5 +1,5 @@
 // Tests for the Congress fixes found by the device check (docs/events/DEVICE-CHECK.md, CONGRESS-REVIEW.md §6): the
-// screen stays awake during a session, the PO hour prompt shows while the judge types a comment, the timer reads
+// screen stays awake during a session (congress-shared.test.mjs), the PO hour prompt shows while the judge types a comment, the timer reads
 // "0:00" at the limit, and the points chips are big enough to tap. No browser: small fakes stand in for the page.
 // Run with: node --test
 import test from 'node:test';
@@ -12,88 +12,12 @@ import { startSpeech, endSpeech, clockText } from './congress/speech.js';
 import { timerHtml } from './congress/views.js';
 import { startTerm, HOUR_MS } from './congress/po.js';
 import { congressIO, withChamber, withSession } from './congress/store.js';
-import { keepAwake } from './congress/wake.js';
 import { mountSession } from './congress/session-screen.js';
 
 const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
-const tickOnce = () => new Promise((r) => setImmediate(r));
 const MIN = 60000;
 
-// ---------- wake lock ----------
-
-// A fake navigator.wakeLock and document: counts what was asked for and lets the test hide and show the tab.
-function fakeWake({ refuse = false } = {}) {
-  const locks = [];
-  const nav = { wakeLock: { request: async (kind) => {
-    if (refuse) throw new Error('NotAllowedError');
-    const l = { kind, released: false, on: {}, addEventListener(t, f) { this.on[t] = f; }, async release() { this.released = true; if (this.on.release) this.on.release(); } };
-    locks.push(l);
-    return l;
-  } } };
-  const listeners = {};
-  const doc = { visibilityState: 'visible', addEventListener(t, f) { listeners[t] = f; }, removeEventListener(t, f) { if (listeners[t] === f) delete listeners[t]; } };
-  const setVisible = (v) => { doc.visibilityState = v ? 'visible' : 'hidden'; if (listeners.visibilitychange) listeners.visibilitychange(); };
-  const held = () => locks.filter((l) => !l.released).length;
-  return { nav, doc, locks, listeners, setVisible, held };
-}
-
-// Why: a Congress chamber runs up to three hours; if the phone or Chromebook dims and locks between speeches, the judge
-// loses the timer and their place, and may miss a speech or a PO hour on the ballot.
-test('a Congress session keeps the screen awake, lets go when the judge leaves, and asks again when the tab comes back', async () => {
-  const w = fakeWake();
-  const release = keepAwake({ nav: w.nav, doc: w.doc });
-  await tickOnce();
-  assert.equal(w.held(), 1, 'the screen is kept awake while the session is open');
-  assert.equal(w.locks[0].kind, 'screen');
-
-  w.setVisible(false);
-  await tickOnce();
-  assert.equal(w.held(), 0, 'a hidden tab lets the lock go');
-  w.setVisible(true);
-  await tickOnce();
-  assert.equal(w.held(), 1, 'the lock is asked for again when the tab is shown');
-  assert.equal(w.locks.length, 2);
-
-  // The browser can drop the lock on its own (battery saver); showing the tab again asks again.
-  await w.locks[1].release();
-  w.setVisible(true);
-  await tickOnce();
-  assert.equal(w.held(), 1);
-
-  await release();
-  assert.equal(w.held(), 0, 'leaving the session lets the lock go');
-  assert.equal(w.listeners.visibilitychange, undefined, 'and stops listening, so a later tab switch asks for nothing');
-});
-
-// Why: an older phone or a browser that says no must still run the chamber; a throw here would leave a blank screen
-// in the middle of a session.
-test('no wake lock, or a refused one, never throws', async () => {
-  const refused = fakeWake({ refuse: true });
-  const r1 = keepAwake({ nav: refused.nav, doc: refused.doc });
-  await tickOnce();
-  await assert.doesNotReject(r1());
-  const r2 = keepAwake({ nav: {}, doc: { visibilityState: 'visible', addEventListener() {}, removeEventListener() {} } });
-  await assert.doesNotReject(r2());
-  const r3 = keepAwake({ nav: undefined, doc: undefined });
-  await assert.doesNotReject(r3());
-});
-
-// Why: a judge who taps Rank or leaves the chamber before the browser answers must not leave a lock behind that keeps
-// the screen on and drains the battery for the rest of the day.
-test('leaving before the browser answers lets the late lock go', async () => {
-  const w = fakeWake();
-  const release = keepAwake({ nav: w.nav, doc: w.doc });
-  release();
-  await tickOnce(); await tickOnce();
-  assert.equal(w.held(), 0);
-});
-
-// Why: without this wiring the helper exists but the session screen never calls it, and the screen still sleeps.
-test('the session screen asks for the wake lock on open and lets it go on leave', () => {
-  const src = read('./congress/session-screen.js');
-  assert.match(src, /const releaseWake = keepAwake\(\);/);
-  assert.match(src, /return function unmount\(\) \{\n\s+releaseWake\(\);/);
-});
+// The wake lock tests moved to congress-shared.test.mjs (the Congress screens now use events/js/wake-lock.js).
 
 // ---------- the PO hour prompt while the judge types ----------
 
