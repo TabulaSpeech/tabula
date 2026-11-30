@@ -111,7 +111,7 @@ test('Arrow Left / [ go back and Arrow Right / ] go on, from a button or the pan
 
 test('the keys are ignored inside text fields, selects, sliders, radios, editable parts and open menus', () => {
   for (const t of [el('INPUT', { type: 'text' }), el('INPUT', { type: 'search' }), el('INPUT', {}), el('INPUT', { type: 'number' }), el('INPUT', { type: 'range' }),
-    el('INPUT', { type: 'radio' }), el('TEXTAREA'), el('SELECT'), el('DIV', { isContentEditable: true }), el('DIV', { attrs: { role: 'slider' } }),
+    el('INPUT', { type: 'radio' }), el('TEXTAREA'), el('SELECT'), el('VIDEO'), el('AUDIO'), el('DIV', { isContentEditable: true }), el('DIV', { attrs: { role: 'slider' } }),
     el('DIV', { attrs: { role: 'textbox' } }), el('BUTTON', { attrs: { role: 'menuitem' } }), el('BUTTON', { inside: 'role="menu"' }), el('BUTTON', { inside: 'role="tablist"' })]) {
     assert.equal(sheetOwnKeys(t), true, JSON.stringify(t));
     assert.equal(sheetKey({ key: 'ArrowRight', target: t }), 0, JSON.stringify(t));
@@ -122,10 +122,20 @@ test('the keys are ignored inside text fields, selects, sliders, radios, editabl
   }
 });
 
-test('the keys are ignored with Ctrl, Cmd or Alt, and while text is being composed', () => {
+test('the keys are ignored with Ctrl, Cmd or Alt, and while text is being composed; AltGr still types [ and ]', () => {
   const t = el('DIV');
   for (const mod of ['ctrlKey', 'metaKey', 'altKey', 'isComposing']) assert.equal(sheetKey({ key: 'ArrowRight', target: t, [mod]: true }), 0, mod);
   assert.equal(sheetKey({ key: 'ArrowRight', target: t, shiftKey: true }), 1, 'Shift is fine');
+  assert.equal(sheetKey({ key: ']', target: t, ctrlKey: true, altKey: true }), 1, 'AltGr (Ctrl and Alt together) types ]');
+  assert.equal(sheetKey({ key: '[', target: t, ctrlKey: true }), 0, 'Ctrl+[ alone is left to the browser');
+  assert.equal(sheetKey({ key: 'ArrowRight', target: t, ctrlKey: true, altKey: true }), 0);
+});
+
+test('right to left: the arrows swap, [ and ] do not', () => {
+  const t = el('DIV');
+  assert.equal(sheetKey({ key: 'ArrowRight', target: t }, { rtl: true }), -1);
+  assert.equal(sheetKey({ key: 'ArrowLeft', target: t }, { rtl: true }), 1);
+  assert.equal(sheetKey({ key: ']', target: t }, { rtl: true }), 1);
 });
 
 // ---------- lockScroll ----------
@@ -164,9 +174,10 @@ test('openSheet needs a page, and Node can load the file without one', () => {
   assert.throws(() => openSheet({}), /page/);
 });
 
-test('the Esc rank sits above a modal dialog (85), below the shared menu (88) and ask() (90)', async () => {
+test('the Esc rank sits above a modal dialog (85), below the shared menu (88) and ask() (90); under a dialog it opened, below 85', async () => {
   const { MENU_ESC_RANK } = await import('./menu.js');
   assert.ok(SHEET_ESC_RANK > 85 && SHEET_ESC_RANK < MENU_ESC_RANK && MENU_ESC_RANK < 90);
+  assert.ok(sheet.SHEET_ESC_RANK_UNDER < 85);
   assert.match(read('ui.js'), /escLayer\('ask', 90,/);
   assert.match(read('ui.js'), /o\.rank \|\| 85/);
 });

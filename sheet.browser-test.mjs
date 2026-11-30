@@ -52,12 +52,13 @@ test('open and close: a modal dialog with a title, focus moves in and goes back 
   assert.equal(await isOpen(page), false);
   assert.equal(await active(page), 'row-2', 'focus is back on the row');
   assert.equal(await page.locator('#page').evaluate((n) => n.inert), false);
-  assert.deepEqual(await page.evaluate(() => window.log), ['closed']);
+  assert.deepEqual(await page.evaluate(() => window.log), ['closed:button:2'], 'onClose gets the reason and the index');
   // A click on the dim layer closes too.
   await page.locator('#row-0').click();
   await page.mouse.click(5, 795);
   assert.equal(await isOpen(page), false);
   assert.equal(await active(page), 'row-0');
+  assert.equal(await page.evaluate(() => window.log.at(-1)), 'closed:backdrop:0');
   assert.deepEqual(errors, []); assert.deepEqual(requests, [], 'no network calls');
   await context.close();
 });
@@ -66,12 +67,12 @@ test('Tab and Shift+Tab stay inside the sheet', async () => {
   const { page, context } = await demo();
   await page.locator('#row-2').click();
   const seen = [];
-  for (let i = 0; i < 8; i++) { await page.keyboard.press('Tab'); seen.push(await active(page)); }
-  assert.deepEqual(seen.slice(0, 6), ['sheet-close', 'note-2', 'more', 'sheet-nav sheet-prev', 'sheet-nav sheet-next', 'sheet-close'], 'wraps from Next to Close');
+  for (let i = 0; i < 10; i++) { await page.keyboard.press('Tab'); seen.push(await active(page)); }
+  assert.deepEqual(seen, ['sheet-close', 'note-2', 'more', 'ask-from-sheet', 'modal-from-sheet', 'sheet-nav sheet-prev', 'sheet-nav sheet-next', 'foot-edit', 'sheet-close', 'note-2'], 'wraps from the last control to Close');
   assert.equal(await page.evaluate(() => Boolean(document.activeElement.closest('.sheet'))), true);
   await page.locator('.sheet-close').focus();
   await page.keyboard.press('Shift+Tab');
-  assert.equal(await active(page), 'sheet-nav sheet-next', 'Shift+Tab wraps from Close to Next');
+  assert.equal(await active(page), 'foot-edit', 'Shift+Tab wraps from Close to the last control');
   await context.close();
 });
 
@@ -110,12 +111,15 @@ test('Previous / Next move through the items, re-render, show "3 of 6" and stop 
   for (let i = 0; i < 6; i++) await page.locator('.sheet-prev').click({ force: true });
   assert.equal(await pos(page), '1 of 6');
   assert.equal(await page.locator('.sheet-prev').isDisabled(), true);
-  assert.equal(await page.locator('.sheet-pos').getAttribute('aria-live'), 'polite', 'the place is read out');
+  assert.equal(await page.locator('.sheet-live').getAttribute('aria-live'), 'polite');
+  assert.equal(await page.locator('.sheet-live').textContent(), 'Opening speech, 1 of 6', 'the new title and the place are read out');
   assert.deepEqual(await page.evaluate(() => window.log), ['at:3', 'at:4', 'at:5', 'at:4', 'at:3', 'at:2', 'at:1', 'at:0']);
-  // One item: no Previous, no Next, no label.
+  assert.equal(await page.locator('#head-slot').textContent(), '3 min', 'the header slot follows the item');
+  // One item: no Previous, no Next, no label, no footer.
   await page.keyboard.press('Escape');
   await page.locator('#single').click();
   assert.equal(await page.locator('.sheet-foot').isHidden(), true);
+  assert.equal(await page.locator('.sheet-head-slot').isHidden(), true);
   await context.close();
 });
 
@@ -193,7 +197,7 @@ test('a menu opened inside the sheet shows above it, Esc closes the menu first, 
   await page.keyboard.press('Enter');
   await page.keyboard.press('Tab');
   assert.equal(await page.locator('[role="menu"]').count(), 0);
-  assert.equal(await active(page), 'sheet-nav sheet-prev', 'Tab goes on to the next control in the sheet');
+  assert.equal(await active(page), 'ask-from-sheet', 'Tab goes on to the next control in the sheet');
   await page.locator('#more').click();
   await items.nth(1).click();
   assert.deepEqual(await page.evaluate(() => window.log), ['rename']);
@@ -222,3 +226,142 @@ test('the default inert rule leaves live regions alone; motion: a slide unless t
     await calm.context.close();
   }
 });
+
+test('an ask() opened from the sheet shows above it and closes first on Esc; a modal dialog opened from it too', async () => {
+  const { page, context, errors } = await demo();
+  await page.locator('#row-2').click();
+  await page.locator('#ask-from-sheet').click();
+  const onTop = (sel) => page.locator(sel).evaluate((b) => { const r = b.getBoundingClientRect(); return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === b; });
+  await page.waitForSelector('#ask-btns button');
+  assert.equal(await onTop('#ask-btns button >> nth=0'), true, 'the ask() buttons are on top of the sheet');
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('#ask').isHidden(), true, 'Esc closed the ask()');
+  assert.equal(await isOpen(page), true, 'the sheet is still open');
+  assert.equal(await active(page), 'ask-from-sheet');
+  await page.locator('#modal-from-sheet').click();
+  assert.equal(await onTop('#dlg2-close'), true, 'the modal dialog is on top of the sheet');
+  await page.keyboard.press('Escape');
+  assert.equal(await page.evaluate(() => window.dlg2.isOpen()), false, 'Esc closed the modal dialog first');
+  assert.equal(await isOpen(page), true);
+  assert.equal(await active(page), 'modal-from-sheet');
+  assert.equal(await page.locator('.sheet-wrap').getAttribute('data-under'), null, 'the sheet is back on top');
+  await page.keyboard.press('Escape');
+  assert.equal(await isOpen(page), false);
+  assert.equal(await active(page), 'row-2');
+  assert.deepEqual(await page.evaluate(() => window.log), ['ask:false', 'closed:esc:2']);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('a tap on the dim layer closes the sheet without tapping the row under it', async () => {
+  const { page, context } = await demo({ width: 390, height: 800 });
+  await page.locator('#row-0').tap();
+  const r = await page.locator('#row-1').boundingBox();
+  await page.touchscreen.tap(r.x + r.width / 2, r.y + r.height / 2);
+  assert.equal(await isOpen(page), false);
+  await page.waitForTimeout(100);
+  assert.equal(await isOpen(page), false, 'the row under the tap did not open a new sheet');
+  assert.deepEqual(await page.evaluate(() => window.log), ['closed:backdrop:0']);
+  await context.close();
+});
+
+test('refresh(), setItems(), a footer slot, and an opener given as a function', async () => {
+  const { page, context } = await demo();
+  await page.locator('#row-2').click();
+  await page.locator('#foot-edit').click();
+  assert.deepEqual(await page.evaluate(() => window.log), ['edit:2']);
+  await page.evaluate(() => { window.ITEMS[2].name = 'Changed'; window.current.refresh(); });
+  assert.equal(await title(page), 'Changed');
+  assert.equal(await page.evaluate(() => Boolean(document.activeElement.closest('.sheet'))), true, 'focus stays in the sheet');
+  await page.evaluate(() => window.current.setItems(window.ITEMS.slice(1)));
+  assert.equal(await title(page), 'Changed', 'the same item stays');
+  assert.equal(await pos(page), '2 of 5');
+  await page.evaluate(() => window.current.setItems(window.ITEMS.slice(0, 2), 0));
+  assert.equal(await pos(page), '1 of 2');
+  assert.equal(await page.evaluate(() => window.current.item().name), 'Opening speech');
+  await page.keyboard.press('Escape');
+  // The list redraws while the sheet is open: an opener function finds the new row at close time.
+  await page.evaluate(() => {
+    const { openSheet } = window.TabulaCore.sheet;
+    window.current = openSheet({ title: 'Redraw', items: [1, 2], opener: () => document.getElementById('row-3'), behind: '#page', document });
+    const old = document.getElementById('row-3'); const fresh = old.cloneNode(true); old.replaceWith(fresh);
+  });
+  await page.keyboard.press('Escape');
+  assert.equal(await isOpen(page), false);
+  assert.equal(await active(page), 'row-3', 'focus went to the redrawn row');
+  await context.close();
+});
+
+test('the default inert rule makes the page inert even when it holds a live region', async () => {
+  const { page, context } = await demo();
+  await page.locator('#far').click();
+  assert.equal(await page.locator('#page').evaluate((n) => n.inert), true);
+  assert.equal(await page.locator('#ask').evaluate((n) => n.inert), false, 'the ask() layer stays usable');
+  await page.keyboard.press('Escape');
+  await context.close();
+});
+
+test('closing the sheet closes a menu left open inside it, so the next Esc reaches the next layer', async () => {
+  const { page, context } = await demo();
+  await page.locator('#row-2').click();
+  await page.locator('#more').focus(); await page.keyboard.press('ArrowDown');
+  assert.equal(await page.locator('[role="menu"]').count(), 1);
+  await page.evaluate(() => window.current.close());
+  assert.equal(await page.locator('#more').count(), 0);
+  await page.locator('#open-dialog').focus(); await page.keyboard.press('Enter');
+  await page.keyboard.press('Escape');
+  assert.equal(await page.evaluate(() => window.dlg.isOpen()), false, 'one Esc closes the dialog');
+  await context.close();
+});
+
+test('Tab skips controls with a negative tabindex and stops once on a radio group', async () => {
+  const { page, context } = await demo();
+  await page.evaluate(() => {
+    const { openSheet } = window.TabulaCore.sheet;
+    window.current = openSheet({ title: 'Stops', behind: '#page', render: (el) => {
+      for (const n of ['a', 'b']) { const b = document.createElement('button'); b.id = 'roving-' + n; b.tabIndex = n === 'a' ? 0 : -1; b.textContent = n; el.append(b); }
+      for (const n of ['1', '2', '3']) { const r = document.createElement('input'); r.type = 'radio'; r.name = 'pick'; r.id = 'radio-' + n; r.checked = n === '2'; el.append(r); }
+    } });
+  });
+  const seen = [];
+  for (let i = 0; i < 4; i++) { await page.keyboard.press('Tab'); seen.push(await active(page)); }
+  assert.deepEqual(seen, ['sheet-close', 'roving-a', 'radio-2', 'sheet-close']);
+  await context.close();
+});
+
+test('a render() that throws on Next leaves the sheet on its item, and a sheet whose render() throws opens nothing', async () => {
+  const { page, context } = await demo();
+  const r = await page.evaluate(() => {
+    const { openSheet } = window.TabulaCore.sheet;
+    document.getElementById('row-0').focus();
+    const s = openSheet({ title: (x) => 'Item ' + x, items: [1, 2], behind: '#page', render: (el, x) => { if (x === 2) throw new Error('bad'); el.textContent = 'ok ' + x; } });
+    let threw = false;
+    try { s.step(1); } catch { threw = true; }
+    const state = { threw, index: s.index(), title: document.querySelector('.sheet-title').textContent, pos: document.querySelector('.sheet-pos').textContent, body: document.querySelector('.sheet-body').textContent, next: document.querySelector('.sheet-next').disabled };
+    let threw2 = false;
+    try { openSheet({ title: 'Broken', behind: '#page', render: () => { throw new Error('bad'); } }); } catch { threw2 = true; }
+    state.threw2 = threw2; state.stillOpen = s.isOpen(); state.wraps = document.querySelectorAll('.sheet-wrap').length;
+    return state;
+  });
+  assert.deepEqual(r, { threw: true, index: 0, title: 'Item 1', pos: '1 of 2', body: 'ok 1', next: false, threw2: true, stillOpen: true, wraps: 1 });
+  await context.close();
+});
+
+test('focus that leaves the sheet comes back; a re-render keeps focus in it; a sheet opened from a sheet returns to the first opener', async () => {
+  const { page, context } = await demo();
+  await page.locator('#row-2').click();
+  await page.evaluate(() => { document.getElementById('page').inert = false; }); // so a script can move focus out
+  await page.evaluate(() => document.getElementById('row-4').focus());
+  assert.equal(await page.evaluate(() => Boolean(document.activeElement.closest('.sheet'))), true, 'focus came back into the sheet');
+  await page.locator('#note-2').focus();
+  await page.evaluate(() => window.current.refresh());
+  assert.equal(await page.evaluate(() => document.activeElement.classList.contains('sheet')), true, 'the removed field gave focus to the panel');
+  await page.locator('#foot-edit').focus();
+  await page.evaluate(() => { const { openSheet } = window.TabulaCore.sheet; window.current = openSheet({ title: 'Second', behind: '#page' }); });
+  assert.equal(await title(page), 'Second');
+  assert.equal(await page.locator('.sheet-wrap').count(), 1, 'the first sheet closed');
+  await page.keyboard.press('Escape');
+  assert.equal(await active(page), 'row-2', 'focus went back to the first opener');
+  await context.close();
+});
+
