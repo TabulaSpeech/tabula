@@ -175,13 +175,19 @@ test('409 account_changed on an attempt opened by link leaves the account’s ot
 });
 
 // Why: a coach at a school without team saving must see a calm, true message, not a sign-in or permission error.
-test('403 team_data_not_enabled and 503 team_data_off on the roster both show the same calm message', async () => {
-  for (const [status, error] of [[403, 'team_data_not_enabled'], [503, 'team_data_off']]) {
-    const h = harness({ route: (path) => (path.endsWith('/students') ? reply(status, { error }) : null) });
-    await h.screen.show();
-    assert.match(h.el.innerHTML, /Team saving is not available yet\./, error);
-    assert.doesNotMatch(h.el.innerHTML, /Sign in|Only an authorized coach|could not verify/, error);
-  }
+test('403 team_data_not_enabled on the roster shows the calm team saving message', async () => {
+  const h = harness({ route: (path) => (path.endsWith('/students') ? reply(403, { error: 'team_data_not_enabled' }) : null) });
+  await h.screen.show();
+  assert.match(h.el.innerHTML, /Team saving is not available yet\./);
+  assert.doesNotMatch(h.el.innerHTML, /Sign in|Only an authorized coach|could not verify/);
+});
+
+// Why: the older 503 team_data_off answer must keep showing the same calm message while the service moves to the new code.
+test('503 team_data_off on the roster shows the same calm team saving message', async () => {
+  const h = harness({ route: (path) => (path.endsWith('/students') ? reply(503, { error: 'team_data_off' }) : null) });
+  await h.screen.show();
+  assert.match(h.el.innerHTML, /Team saving is not available yet\./);
+  assert.doesNotMatch(h.el.innerHTML, /Sign in|Only an authorized coach|could not verify/);
 });
 
 // Why: the same school can turn team saving off between opening and sending, and the review step must give the same calm message, not a retry prompt.
