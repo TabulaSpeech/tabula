@@ -116,6 +116,9 @@ test('with the switch off the practice screen, its link and its team calls are g
     assert.equal(await page.locator('#screen-title').textContent(), 'My day');
     assert.equal(page.url(), server.url + '/events/#/');
     assert.equal(await page.locator('#practice-form').count(), 0);
+    // Nothing from the old link is kept on the device.
+    const kept = await page.evaluate(() => [localStorage, sessionStorage].flatMap((store) => Object.keys(store).map((k) => k + '=' + store.getItem(k))));
+    assert.equal(kept.some((entry) => /program_1234|student_1234|practiceSelection/.test(entry)), false, JSON.stringify(kept));
     // A practice room saved while the switch was on keeps its timer but shows no feedback link.
     const data = await loadEventData(async (path) => JSON.parse(readFileSync(new URL(path, import.meta.url))));
     const room = createRoom({ event: data.events.get('oo'), profile: data.profiles.get('nsda-district'), entries: [{ code: 'OO1' }], round: 'Practice', now: Date.now() });
@@ -125,6 +128,30 @@ test('with the switch off the practice screen, its link and its team calls are g
     await page.locator('#notes').waitFor();
     assert.equal(await page.getByRole('link', { name: 'Review practice feedback' }).count(), 0);
     assert.deepEqual(calls, []); assert.deepEqual(errors, []);
+    await context.close();
+  } finally { await browser.close(); await server.close(); }
+});
+
+// Why: with school accounts on, a reload or a copied address must never show a student's id, so the ids leave the address before the first draw, the sign-in link or any request.
+test('with the switch on an old link loses its ids before the first render or request', { timeout: 60000 }, async () => {
+  const server = await serve(ROOT); const { chromium } = require('playwright'); const browser = await chromium.launch();
+  try {
+    const { context, page } = await harness(browser);
+    await page.addInitScript(() => {
+      window.__seen = [];
+      const note = (what) => window.__seen.push(what + ' ' + location.href);
+      const fetch = window.fetch; window.fetch = (...args) => { note('fetch'); return fetch(...args); };
+      new MutationObserver((list, observer) => { const screen = document.getElementById('screen'); if (screen && screen.childNodes.length) { note('render'); observer.disconnect(); } }).observe(document, { childList: true, subtree: true });
+    });
+    await page.goto(server.url + '/events/' + hash);
+    await page.getByLabel('What worked', { exact: true }).waitFor();
+    const seen = await page.evaluate(() => window.__seen);
+    assert.ok(seen.some((s) => s.startsWith('render')) && seen.some((s) => s.startsWith('fetch')), JSON.stringify(seen));
+    for (const entry of seen) assert.equal(/program_1234|student_1234|\?team=/.test(entry), false, entry);
+    assert.equal(page.url(), server.url + '/events/#/practice-feedback');
+    assert.equal(/program_1234|student_1234/.test(await page.locator('[data-events-signin]').getAttribute('href')), false);
+    await page.reload(); await page.getByLabel('What worked', { exact: true }).waitFor();
+    assert.equal(page.url(), server.url + '/events/#/practice-feedback');
     await context.close();
   } finally { await browser.close(); await server.close(); }
 });

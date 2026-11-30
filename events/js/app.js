@@ -39,7 +39,7 @@ import { createRankScreen } from './rank-screen.js';
 import { createRateScreen } from './rate-screen.js';
 import { createCrossExView } from './cross-ex-view.js';
 import { createReviewScreen } from './review-screen.js';
-import { createPracticeFeedbackScreen, createPracticeFeedbackLink } from './practice-feedback.js';
+import { createPracticeFeedbackScreen, createPracticeFeedbackLink, takePracticeLink } from './practice-feedback.js';
 import { SCHOOL_ACCOUNT_ON } from './account-flags.js';
 import { createHistoryScreen } from './history-screen.js';
 import { createSettingsScreen } from './settings-screen.js';
@@ -71,6 +71,13 @@ const writer = isDemo ? createSampleWriter() : realWriter;
 let stopDemo = null;
 const $ = (s) => document.querySelector(s);
 const ui = createUI({ behind: 'header, main' });
+// An old practice link holds a team and student id. Before anything draws (the sign-in link reads the address) or
+// calls out, the ids leave the address: into this tab while school accounts are on, or dropped (My day) while off.
+const OLD_PRACTICE_LINK = /^#\/practice-feedback(\?|$)/;
+function dropOldPracticeLink() {
+  if (OLD_PRACTICE_LINK.test(location.hash)) history.replaceState(null, '', location.pathname + location.search + '#/');
+}
+if (SCHOOL_ACCOUNT_ON) takePracticeLink(); else dropOldPracticeLink();
 mountAccountNavigation({ el: $('#account-navigation') });
 mountSprite(document); // the Lucide sprite (icons.js): every icon on every screen points into it
 const store = isDemo ? createEventsStore(ui, undefined, { writer }) : createEventsStore(ui);
@@ -258,8 +265,8 @@ function boot(data) {
 
   route = function () {
     const no = ++routeNo;
-    // An old practice address (it held a student selection) is cleared when that screen is off; My day shows.
-    if (!SCHOOL_ACCOUNT_ON && /^#\/practice-feedback/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search + '#/');
+    // The same for an old link opened while the page is already open.
+    if (SCHOOL_ACCOUNT_ON) takePracticeLink(); else dropOldPracticeLink();
     const r = parseRoute(location.hash);
     if (current && current.hide) current.hide();
     current = null;

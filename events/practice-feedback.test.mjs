@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { practiceParams, practiceHash, feedbackPayload, feedbackReady, practiceCall, practiceRetention, PRACTICE_BASE } from './js/practice-feedback.js';
+import { practiceParams, practiceHash, takePracticeLink, createPracticeFeedbackLink, feedbackPayload, feedbackReady, practiceCall, practiceRetention, PRACTICE_BASE } from './js/practice-feedback.js';
 import { parseRoute } from './js/routes.js';
 
 const p = { program: 'program_1234', student: 'student_1234', task: null, attempt: null };
@@ -85,4 +85,30 @@ test('the practice address never carries a team or student id', () => {
   // An old link is read once into this tab; the selection then opens from the plain address.
   assert.deepEqual(practiceParams('#/practice-feedback?team=program_5678&student=student_5678'), { program: 'program_5678', student: 'student_5678', task: null, attempt: null });
   assert.deepEqual(practiceParams('#/practice-feedback'), { program: 'program_5678', student: 'student_5678', task: null, attempt: null });
+});
+
+// Why: an old practice link's ids must leave the address before anything draws or calls out, or a reload or copied address would show a student's id.
+test('an old practice link moves its ids into the tab and out of the address', () => {
+  const loc = { hash: '#/practice-feedback?team=program_9012&student=student_9012', pathname: '/', search: '?ai=off' };
+  const moves = [];
+  assert.equal(takePracticeLink(loc, { replaceState: (...args) => moves.push(args[2]) }), true);
+  assert.deepEqual(moves, ['/?ai=off#/practice-feedback']);
+  assert.deepEqual(practiceParams('#/practice-feedback'), { program: 'program_9012', student: 'student_9012', task: null, attempt: null });
+  assert.equal(takePracticeLink({ hash: '#/practice-feedback', pathname: '/', search: '' }, { replaceState: () => assert.fail('no move') }), false);
+  assert.equal(takePracticeLink({ hash: '#/history', pathname: '/', search: '' }, { replaceState: () => assert.fail('no move') }), false);
+});
+
+// Why: drawing a practice room must not store a student id the coach never chose to open.
+test('the room link carries no ids and remembers its selection only when used', () => {
+  practiceHash(p);
+  const link = createPracticeFeedbackLink();
+  const other = { program: 'program_3456', student: 'student_3456', task: null, attempt: null };
+  const html = link.footHtml({ practiceFeedback: other });
+  assert.match(html, /href="#\/practice-feedback"/);
+  assert.equal(html.includes('3456'), false);
+  assert.deepEqual(practiceParams('#/practice-feedback'), p);
+  let click;
+  link.footMounted({ room: () => ({ practiceFeedback: other }), env: { el: { querySelector: () => ({ addEventListener: (type, fn) => { assert.equal(type, 'click'); click = fn; } }) } } });
+  click();
+  assert.deepEqual(practiceParams('#/practice-feedback'), other);
 });

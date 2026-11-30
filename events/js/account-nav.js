@@ -25,7 +25,8 @@ export function signinFor(href) {
     if (url.searchParams.get('demo') === 'events') back.searchParams.set('demo', 'events');
     if (url.searchParams.get('ai') === 'off') back.searchParams.set('ai', 'off');
     const route = parseRoute(url.hash);
-    if (route.screen !== 'rooms' || ['', '#', '#/', '#rooms'].includes(url.hash)) back.hash = url.hash;
+    // A hash with a query (an old practice link held ids there) never travels into the return address.
+    if (!url.hash.includes('?') && (route.screen !== 'rooms' || ['', '#', '#/', '#rooms'].includes(url.hash))) back.hash = url.hash;
   }
   return sites.apex + '/signin/?return=' + encodeURIComponent(back.href);
 }

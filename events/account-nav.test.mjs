@@ -90,3 +90,9 @@ test('with the switch off the practice address is the rooms screen', () => {
     assert.equal(parseRoute(hash, { accountOn: true }).screen, 'practice-feedback');
   }
 });
+
+// Why: a sign-in return address must never carry a team or student id from an old practice link.
+test('sign-in return drops a hash that holds a query', () => {
+  const back = new URL(signinFor('https://events.tabulaspeech.dev/#/practice-feedback?team=program_1234&student=student_1234')).searchParams.get('return');
+  assert.equal(back, 'https://events.tabulaspeech.dev/');
+});
