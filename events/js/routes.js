@@ -5,7 +5,7 @@
 //   #/round/<id>  and  #/round/<id>/<stage>   the round-type router (EXPERIENCE.md §1.3, step S1)
 //   #/history     History (step S2)    #/settings     Settings (step S2)
 //   #/chamber, #/chamber/new, #/chamber/<id>   Congress chambers (step S6, EXPERIENCE.md §1.3): the list, setup, overview
-//   #/new/<eventId>   Room setup with that event picked (the palette's "New HI round", step S2). The event id is a
+//   #/new/<eventId>   Room setup with that event picked (the palette's "Start a round: HI", step S2). The event id is a
 //                     public event code ("hi"), never a name; nothing ever goes in a query string.
 // Step S3 (EXPERIENCE.md §1.3): #/ is My day. #/pick is the type picker. #/start/<cardId> is Room setup filled from a
 // ballot card. #/type/<eventId> is the type page (Guide, Rules, Rounds).

@@ -101,7 +101,9 @@ test('the room workspace makes the shipped room record and reads it with the shi
   let r = markNoShow(viaWs, viaWs.entries[2].id, 2000).room;
   r = Object.assign({}, r, { entries: r.entries.map((e, i) => (i === 0 ? Object.assign({}, e, { status: 'done' }) : e)) });
   r = selectEntry(r, r.entries[0].id, 3000);
-  assert.deepEqual(ws.summary(r), { status: 'Judging', done: 1, total: 2, next: 'B2' }, 'a no-show is not counted');
+  // CHANGED 2026-11-30 because the architect approved one word per state (state-words.js): the room's judging stage is "Timing speeches". Old line:
+  //   assert.deepEqual(ws.summary(r), { status: 'Judging', done: 1, total: 2, next: 'B2' }, 'a no-show is not counted');
+  assert.deepEqual(ws.summary(r), { status: 'Timing speeches', done: 1, total: 2, next: 'B2' }, 'a no-show is not counted');
   assert.deepEqual(ws.validate(r), ranksProblems(r));
   assert.deepEqual(ws.reviewModel(r).cards, cards(r));
   assert.deepEqual(ws.reviewModel(r).checklist, checklist(r));
