@@ -158,7 +158,8 @@ $('#dp-go').addEventListener('click', startDraft);
 document.addEventListener('click', (e) => { if (e.target.id === 'dp-retry') startDraft(); });
 // ⌘↵ / Ctrl+↵ in the note box runs Draft; in the review it runs Insert selected (spec 4.1, 4.3).
 $('#draft-panel').addEventListener('keydown', (e) => {
-  if (e.key !== 'Enter' || !(e.metaKey || e.ctrlKey) || e.isComposing) return;
+  // Shift + ⌘↵ is the place jump (docs/design/KEYBOARD.md), not Draft.
+  if (e.key !== 'Enter' || !(e.metaKey || e.ctrlKey) || e.shiftKey || e.isComposing) return;
   if (R.ballotReview) { e.preventDefault(); insertReview(false); }
   else if (e.target.id === 'ballot-input') { e.preventDefault(); startDraft(); }
 });
@@ -597,6 +598,20 @@ function focusBallotProblem() {
     || document.querySelector(FMT().speakerIds.map((s) => (ranksOn() && !r[s] ? (narrow ? `[data-rank-sel="${s}"]` : `[data-rank="${s}"]`) : '')).filter(Boolean)[0] || 'x-none')
     || document.querySelector('[data-bind="ballot.rfd"]');
   if (el) { el.scrollIntoView({ block: 'center' }); el.focus(); }
+}
+// ⌘⇧Enter from Flow (docs/design/KEYBOARD.md): back to the ballot field used last, else the first missing one.
+let lastBallotField = '';
+$('#tab-ballot').addEventListener('focusin', (e) => {
+  const el = e.target.closest('[data-bind], input[name="winner"], [data-rank], [data-rank-sel]');
+  if (!el) return;
+  lastBallotField = el.dataset.bind ? `[data-bind="${CSS.escape(el.dataset.bind)}"]`
+    : el.name === 'winner' ? `input[name="winner"][value="${CSS.escape(el.value)}"]`
+    : el.dataset.rank ? `[data-rank="${CSS.escape(el.dataset.rank)}"][value="${CSS.escape(el.value)}"]` : `[data-rank-sel="${CSS.escape(el.dataset.rankSel)}"]`;
+});
+function focusBallotArrival() {
+  const el = lastBallotField && document.querySelector('#tab-ballot ' + lastBallotField);
+  if (el && el.getClientRects().length) { el.scrollIntoView({ block: 'center' }); el.focus(); return; }
+  focusBallotProblem();
 }
 
 // ----- Copy for the tournament ballot (spec 4.11) -----

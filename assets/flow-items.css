@@ -16,6 +16,8 @@
 .item-compose-cell:empty { padding: 0; border: 0; }
 .item-add { display: flex; flex-wrap: wrap; align-content: start; gap: var(--s1); }
 .item-cell { min-height: var(--h-sm); }
+/* The flow cursor on an empty cell (docs/design/KEYBOARD.md): the same ring as every focus, drawn inside the cell. */
+.item-cell[data-key-grid]:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; background: var(--sunk); }
 .flow-item { border: 1px solid var(--border); border-radius: var(--r-md); background: var(--panel); }
 .flow-item + .flow-item { margin-top: var(--s1); }
 .item-meta, .item-tools, .item-buttons, .item-move-choice { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s1); }

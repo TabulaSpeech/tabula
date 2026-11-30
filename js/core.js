@@ -44,22 +44,51 @@ const layerRank = (name) => (layerSeq[name] || 0) / 1e6;
 
 // ---------- shortcuts (keys.js registry; spec 4.1, 1.3, 1.5) ----------
 // A dialog (the welcome is one), the tour or the node editor turns shortcuts off.
-function modalOpen() { return askIsOpen() || !$('#node-editor').hidden || Boolean(tourState) || !$('#print-dialog').hidden || !$('#copy-sheet').hidden || !$('#palette').hidden; }
+// A modal <dialog> (the flow's entry details, label and extend panels) also counts.
+function modalOpen() { return askIsOpen() || !$('#node-editor').hidden || Boolean(tourState) || !$('#print-dialog').hidden || !$('#copy-sheet').hidden || !$('#palette').hidden || Boolean(document.querySelector('dialog[open]:modal')); }
 // The narrow layout (under 820 px, Q-10): the palette opens from the ? menu only there (spec 5.4).
 const narrowNow = () => innerWidth < 820;
 document.addEventListener('keydown', (e) => {
   const ae = document.activeElement;
   const act = K.keyAction(
     { code: e.code, key: e.key, meta: e.metaKey, ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey, altGraph: Boolean(e.getModifierState && e.getModifierState('AltGraph')), repeat: e.repeat, composing: e.isComposing || e.keyCode === 229 },
-    { place: PLACE_OF[R.tab] || 'setup', tab: R.tab, focus: K.focusKind(ae && { tagName: ae.tagName, type: ae.type, isContentEditable: ae.isContentEditable }), modal: modalOpen(), singleKeysOn: S.singleKeys !== false, narrow: narrowNow() });
-  if (act === 'clock') { e.preventDefault(); toggleClock(); }
+    // keyGrid: the flow cursor (a cell or card in the grid) counts as 'grid' focus, so Space and ? still work there.
+    { place: PLACE_OF[R.tab] || 'setup', tab: R.tab, focus: K.focusKind(ae && { tagName: ae.tagName, type: ae.type, isContentEditable: ae.isContentEditable, keyGrid: Boolean(ae.matches && ae.matches('[data-key-grid]')) }), modal: modalOpen(), singleKeysOn: S.singleKeys !== false, narrow: narrowNow() });
+  if (act === 'clock') {
+    e.preventDefault(); toggleClock();
+    // On a flow cursor button, Space would also click it when the key comes up; this press was the clock's.
+    if (e.code === 'Space' && ae && document.activeElement === ae && ae.matches && ae.matches('button[data-key-grid]')) ae.addEventListener('keyup', (u) => { if (u.code === 'Space') u.preventDefault(); }, { once: true });
+  }
   else if (act === 'speeches') { e.preventDefault(); toggleSpeechesPane(ae); }
   else if (act === 'print') { e.preventDefault(); openPrintDialog(); } // ⌘P on the Ballot: Tabula's print dialog (spec 4.10)
   else if (act === 'palette') { e.preventDefault(); openPalette(); } // ⌘K (spec 5.4); the palette closes itself on ⌘K
   else if (act === 'shortcuts') { e.preventDefault(); toggleKeysSheet(); } // ? (spec 5.5)
   else if (act === 'insights') { e.preventDefault(); toggleInsights(); } // ] (spec 4.1)
   else if (act === 'focus') { e.preventDefault(); toggleFocusMode(); } // \ (spec 4.1)
+  // The deep keyboard workflow (docs/design/KEYBOARD.md).
+  else if (act === 'sheet-next') { e.preventDefault(); stepSheetKey(1); }
+  else if (act === 'sheet-prev') { e.preventDefault(); stepSheetKey(-1); }
+  else if (act === 'speech-next') { e.preventDefault(); viewSpeech(1); }
+  else if (act === 'speech-prev') { e.preventDefault(); viewSpeech(-1); }
+  else if (act === 'prep-aff') { e.preventDefault(); togglePrep('aff'); }
+  else if (act === 'prep-neg') { e.preventDefault(); togglePrep('neg'); }
+  else if (act === 'jump') { e.preventDefault(); jumpPlace(); }
+  else if (act === 'cursor') { if (FlowItems.focusCursor()) e.preventDefault(); }
 });
+// ⌘⇧Enter: from Flow to the Decide page used last (the Ballot the first time), and back to the flow cursor. On the
+// Ballot it lands on the field used last, else on the first thing still missing (focusBallotProblem).
+function jumpPlace() {
+  if ((PLACE_OF[R.tab] || 'setup') === 'flow') {
+    showTab(R.lastDecide || 'ballot');
+    if (R.tab === 'ballot') focusBallotArrival();
+    else document.querySelector('section.tab.on h2, section.tab.on [tabindex], section.tab.on button')?.focus();
+    announce('Decide, ' + (R.tab === 'ballot' ? 'Ballot' : R.tab === 'eval' ? 'Live Eval' : 'Analysis') + '.');
+    return;
+  }
+  showTab('flow');
+  if (!FlowItems.focusCursor()) $('#flow-tabs button.on[data-i]')?.focus();
+  announce('Flow.');
+}
 
 // The round's format (formats/*.js through logic/format.js). Page code reads speeches, flow columns, debaters and prep
 // clocks from it and passes it into the logic; the logic never reads R. A round keeps its format for its whole life.

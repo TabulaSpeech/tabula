@@ -292,6 +292,18 @@ function focusFlowTab(sel) {
   if (disclosure) disclosure.open = true;
   el.focus();
 }
+// ⌘⇧→ / ⌘⇧← (docs/design/KEYBOARD.md): the next or previous sheet, with the flow cursor kept in the grid. The key
+// stops at the ends (the palette rows wrap): past the last sheet it goes to "+ Sheet", so Enter there adds one.
+function stepSheetKey(dir) {
+  if (R.flowView === 'ai') { R.flowView = 'mine'; save(); }
+  const n = flowSheets().length;
+  const next = (R.flowIdx || 0) + dir;
+  if (next >= n) { renderFlow(); focusFlowTab('[data-act="add"]'); announce('Last sheet. Press Enter to add a sheet.'); return; }
+  if (next < 0) { announce('This is the first sheet.'); return; }
+  R.flowIdx = next; save(); renderFlow();
+  if (!FlowItems.focusCursor()) focusFlowTab('#flow-tabs button.on[data-i]');
+  announce('Sheet ' + flowSheets()[next].name + '.');
+}
 const SHEET_INPUT = { label: 'Sheet name', placeholder: 'For example: DA, Cap K, T', maxLength: 40, emptyError: 'Type a name.' };
 async function addSheet() {
   const n = await ask({ title: 'New sheet', input: SHEET_INPUT, buttons: [{ label: 'Cancel', value: null, kind: 'plain' }, { label: 'Add sheet', kind: 'primary' }] });

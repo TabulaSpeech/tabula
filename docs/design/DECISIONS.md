@@ -48,3 +48,11 @@ See `SPEC.md` §7 for the 12 spec answers (round bar off Flow, old defaults off 
   > "Ballot" being under "Decide" and "Ballots" being past ballots is really confusing from a nav perspective.
 - "Ballot" under Decide stays as it is. The internal id `log` and every storage key stay, so old backups and saved data still load.
 - The button is "Save to History". The palette still finds the place with "log", "history" and "ballots".
+
+## Keyboard workflow (2026-11-30)
+
+- The owner asked for a deep keyboard workflow for Tabula Debate. The plan and the key map are in `KEYBOARD.md`.
+- Three choices change the old spec 4.1. The owner approved all three, verbatim: "Yes, keep all three".
+  - **KEYBOARD.md D1.** ⌘⇧← / ⌘⇧→ (Ctrl+Shift+Left / Right) change sheets. Before, next and previous sheet had no key.
+  - **KEYBOARD.md D2.** Space starts or pauses the clock while the flow cursor has focus, not only when nothing has focus.
+  - **KEYBOARD.md D3.** Esc in the entry box closes it and keeps the draft. The Cancel button still throws the draft away.

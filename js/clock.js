@@ -157,6 +157,15 @@ function stepSpeech(dir) {
   pauseSpeech(); selectSpeech(Math.max(0, Math.min(FMT().speeches.length - 1, R.cur + dir)));
   return true;
 }
+// ⌘⇧↓ / ⌘⇧↑ (docs/design/KEYBOARD.md): show the next or previous speech. Unlike stepSpeech it never pauses a running
+// clock, as a tile click does not; at the ends it says why.
+function viewSpeech(dir) {
+  const st = L.stepSpeechState(R.cur, dir, FMT());
+  if (st.disabled) { announce(st.reason + '.'); return false; }
+  selectSpeech(Math.max(0, Math.min(FMT().speeches.length - 1, R.cur + dir)));
+  announce('Showing ' + sp().id + '.');
+  return true;
+}
 $('#t-reset').addEventListener('click', resetSpeechClock);
 $('#t-next').addEventListener('click', () => { pauseSpeech(); selectSpeech(Math.min(FMT().speeches.length - 1, R.cur + 1)); });
 // The clock view's Previous / Next speech say why at the ends (aria-disabled keeps them focusable, so the tip is read).

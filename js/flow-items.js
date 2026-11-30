@@ -170,7 +170,7 @@ const FlowItems = (() => {
     const origin = entry && A.sheetOf(flow(), entry.group)?.name;
     return `<article class="flow-reference" data-reference="${esc(ref.id)}"><button type="button" data-item-action="open-reference"${entry?.removed ? ' disabled' : ''}><span>↪ ${esc(entry?.removed ? 'Source removed' : entry?.title || 'Source unavailable')}</span><small>Cross-applied · ${esc(origin || 'Removed sheet')} · ${esc(entry?.speech || 'Speech unspecified')}</small></button>${control('×', 'remove-reference', 'Remove linked reference')}</article>`;
   }
-  const draftKey = (draft) => draft.id ? "item:" + draft.id : "new:" + draft.group + ":" + draft.speech + ":" + (draft.targets || []).join(",");
+  const draftKey = (draft) => draft.id ? "item:" + draft.id : "new:" + draft.group + ":" + draft.speech + ":" + (draft.targets || []).join(",") + (draft.row != null ? ":row:" + draft.row : "");
   function stashEditor() {
     if (!editor) return;
     if (!R.flowDrafts || typeof R.flowDrafts !== "object" || Array.isArray(R.flowDrafts)) R.flowDrafts = {};
@@ -276,7 +276,7 @@ const FlowItems = (() => {
       <div class="item-meta">${notationHtml(entry)}${shared ? `<span class="item-speech">${esc(entry.speech || 'Speech unspecified')}</span>` : ''}${FlowSource.html(entry)}${symbols}
       <div class="item-buttons">${control('↪', 'reuse', 'Extend or cross-apply ' + entry.title)}${control(FlowMobile.active() ? grip : '⋯', 'menu', 'Options for ' + entry.title, 'draggable="true" aria-expanded="' + (itemMenu === entry.id) + '"', 'Drag to place. Click for options. Alt + Up / Down reorders.')}
       </div></div>
-      <button class="item-text" type="button" data-item-action="inspect" aria-label="Details for ${esc(entry.title)}" aria-haspopup="dialog"><span class="item-title">${L.flowMarkHtml(title)}</span><span class="item-citation">${esc([entry.author, entry.date].filter(Boolean).join(' · '))}</span>${personal && entry.notes ? `<span class="item-note-preview"><span aria-hidden="true">✎ </span><span class="sr-only">My note: </span>${esc(entry.notes)}</span>` : ''}</button>
+      <button class="item-text" type="button" data-key-grid data-item-action="inspect" aria-label="Details for ${esc(entry.title)}" aria-haspopup="dialog"><span class="item-title">${L.flowMarkHtml(title)}</span><span class="item-citation">${esc([entry.author, entry.date].filter(Boolean).join(' · '))}</span>${personal && entry.notes ? `<span class="item-note-preview"><span aria-hidden="true">✎ </span><span class="sr-only">My note: </span>${esc(entry.notes)}</span>` : ''}</button>
       ${itemMenu === entry.id ? itemMenuHtml(entry) : ''}
     </article>`;
   }
@@ -339,7 +339,7 @@ const FlowItems = (() => {
     const add = fmt.flowColumns.map((_, col) => {
       const speeches = A.speechAt(fmt, col);
       return `<div class="item-add" data-group="${groupKey}" data-column="${col}">${speeches.map((id) =>
-        control(speeches.length > 1 ? '+ ' + esc(id) : '+ Entry', 'new', 'Add entry in ' + id + ', ' + (current.groups.length === 1 && group.name === 'General' ? current.name : groupName(group)), `data-speech="${esc(id)}"`)).join('')}</div>`;
+        control(speeches.length > 1 ? '+ ' + esc(id) : '+ Entry', 'new', 'Add entry in ' + id + ', ' + (current.groups.length === 1 && group.name === 'General' ? current.name : groupName(group)), `data-speech="${esc(id)}" data-key-grid`)).join('')}</div>`;
     }).join('');
     const editingGroup = editor?.group === group.id;
     const composer = (row, col) => editingGroup && editor.row === row && editor.column === col ? editorHtml() : '';
@@ -354,10 +354,17 @@ const FlowItems = (() => {
     const occupied = new Set([...items, ...refs].map((entry) => entry.row));
     const cells = group.rows.flatMap((row) => {
       if (!occupied.has(row) && !group.spacers?.[row]) return [];
-      return fmt.flowColumns.map((_, col) => `<div class="item-cell" data-group="${groupKey}" data-column="${col}" data-row="${esc(row)}">
-        ${(indexed.get(row + ':' + col) || []).map((entry) => entry.id === editor?.id ? composer(row, col) : entryHtml(entry, A.speechAt(fmt, col).length > 1, entries)).join('')}
-        ${refs.filter(ref => ref.row === row && A.columnOf(fmt, A.referenceEntry(f, ref)) === col).map(referenceHtml).join('')}
-      </div>`);
+      return fmt.flowColumns.map((column, col) => {
+        const here = indexed.get(row + ':' + col) || [];
+        const cellRefs = refs.filter(ref => ref.row === row && A.columnOf(fmt, A.referenceEntry(f, ref)) === col);
+        const pinned = editingGroup && !editor.id && editor.row === row && editor.column === col;
+        // An empty cell is a stop for the flow cursor (docs/design/KEYBOARD.md): Enter writes there.
+        const empty = !here.length && !cellRefs.length && !pinned;
+        return `<div class="item-cell" data-group="${groupKey}" data-column="${col}" data-row="${esc(row)}"${empty ? ` tabindex="-1" data-key-grid aria-label="${esc('Empty, ' + column.label + ', ' + groupName(group) + '. Press Enter to write here.')}"` : ''}>
+        ${here.map((entry) => entry.id === editor?.id ? composer(row, col) : entryHtml(entry, A.speechAt(fmt, col).length > 1, entries)).join('')}
+        ${cellRefs.map(referenceHtml).join('')}${pinned ? editorHtml() : ''}
+      </div>`;
+      });
     }).join('');
     const orphanDetails = (group.legacyDetails || []).map((old) => `<details class="item-group"><summary>Original details · ${esc(old.speech)}</summary><p>${esc(old[level()] || old.detailed)}</p></details>`).join('');
     const heading = current.groups.length === 1 && group.name === 'General' ? ''
@@ -461,6 +468,8 @@ const FlowItems = (() => {
       const scope = article ? '[data-entry="' + CSS.escape(article.dataset.entry) + '"] ' : '';
       selector = scope + (active.dataset.itemAction ? '[data-item-action="' + CSS.escape(active.dataset.itemAction) + '"]' : '[data-read-status="' + CSS.escape(active.dataset.readStatus) + '"]');
     }
+    // The flow cursor stays where it was when an AI pass or a document redraws the grid.
+    if (!selector && active?.matches('.item-flow-grid [data-key-grid]')) selector = stopSelector(active);
     for (const attr of ['data-item-review', 'data-item-level', 'data-item-assist']) if (active?.hasAttribute(attr)) selector = '[' + attr + ']';
     if (active?.matches('.flow-options > summary')) selector = '.flow-options > summary';
     render(selector, true);
@@ -477,18 +486,22 @@ const FlowItems = (() => {
       badge.textContent = i === active.now ? 'Now' : i === active.viewing ? 'Viewing' : '';
     });
   }
-  function openEditor(group, speech, entry, targets = []) {
+  // options.row: write in that row (the flow cursor's cell) instead of a new row at the end of the group.
+  function openEditor(group, speech, entry, targets = [], options = {}) {
     stashEditor();
     const destination = A.sheetOf(flow(), group);
     if (destination) R.flowIdx = flow().sheets.indexOf(destination);
     if (entry) FlowMobile.reveal(entry);
     move = itemMenu = null;
-    editor = { id: entry?.id, group, speech, row: entry?.row ?? null,
+    editor = { id: entry?.id, group, speech, row: entry?.row ?? options.row ?? null,
       column: entry ? A.columnOf(FMT(), entry) : L.speechColumn(speech, FMT()), fields: entry ? { ...entry } : {}, targets: [...targets] };
     const savedDraft = R.flowDrafts?.[draftKey(editor)];
     const savedFields = savedDraft?.fields || savedDraft;
     if (savedFields && typeof savedFields === 'object') for (const field of Object.keys(fieldNames)) if (typeof savedFields[field] === 'string') editor.fields[field] = savedFields[field];
     render('.item-editor [name="title"]');
+    // Editing goes on from the end of the text, as in a spreadsheet cell (F2).
+    const title = entry && grid.querySelector('.item-editor [name="title"]');
+    if (title && document.activeElement === title) title.setSelectionRange(title.value.length, title.value.length);
   }
   function showPhoneNavigation(enabled) {
     $('#phone-show-flow').hidden = !enabled;
@@ -523,30 +536,40 @@ const FlowItems = (() => {
     if (draft.fields.title?.trim() && (!draft.id || entry)) {
       if (entry) A.updateItem(entry, draft.fields);
       else {
-        const added = A.addItem(flow(), A.groupOf(flow(), draft.group), draft.speech, draft.fields);
+        const added = A.addItem(flow(), A.groupOf(flow(), draft.group), draft.speech, draft.fields, draft.row != null ? { row: draft.row } : {});
         if (added && draft.targets) A.setLinks(flow(), added, draft.targets, FMT());
       }
       save();
     }
     clearDraft(draft); save();
     editor = null;
+    // A box opened from a cell (the flow cursor) goes down the column line by line (docs/design/KEYBOARD.md).
+    if (again && !draft.id && draft.row != null) { stepDown(draft); return; }
     if (again) { openEditor(draft.group, draft.speech || A.speechAt(FMT(), draft.column)[0]); return; }
     render(entry ? `[data-entry="${CSS.escape(entry.id)}"] .item-text` : `[data-group="${CSS.escape(draft.group)}"] [data-speech="${CSS.escape(draft.speech)}"]`);
   }
-  function cancelEditor() {
+  // keep: Esc in the box (docs/design/KEYBOARD.md) keeps the draft, so the same box opens with it again. The Cancel
+  // button still throws it away. Focus goes back to where the box was opened.
+  function cancelEditor(keep = false) {
     const draft = editor;
-    clearDraft(draft); save();
+    const kept = keep && draft && Object.keys(fieldNames).some((name) => String(draft.fields[name] || '').trim() && (!draft.id || draft.fields[name] !== A.byId(flow().items, draft.id)?.[name]));
+    if (kept) stashEditor(); else clearDraft(draft);
+    save();
     editor = null;
-    render(draft?.id ? `[data-entry="${CSS.escape(draft.id)}"] .item-text` : '[data-item-action="new"]');
+    render(draft?.id ? `[data-entry="${CSS.escape(draft.id)}"] .item-text`
+      : draft?.row != null ? cellSelector(draft.group, draft.row, draft.column)
+      : draft ? addSelector(draft.group, draft.speech) : '[data-item-action="new"]');
+    if (kept) announce('Draft kept. Open the same entry box to go on.');
   }
-  function finishMove(entry, group, speech, row, choice) {
+  // focusText: put the flow cursor on the moved or extended entry (the Shift + → key), not on its options button.
+  function finishMove(entry, group, speech, row, choice, focusText = false) {
     const changed = A.moveItem(flow(), entry, group, speech, row, choice, FMT());
     if (!changed) { toast('Choose a later speech for an extension.'); return; }
     FlowMobile.reveal(changed);
     const destination = A.sheetOf(flow(), group.id);
     R.flowIdx = flow().sheets.indexOf(destination);
     move = itemMenu = null;
-    commit(`[data-entry="${CSS.escape(changed.id)}"] [data-item-action="menu"]`);
+    commit(`[data-entry="${CSS.escape(changed.id)}"] ${focusText ? '.item-text' : '[data-item-action="menu"]'}`);
   }
   function chooseMove(entry, group, speech, row, anchor) {
     if (entry.speech === speech || entry.status !== 'unconfirmed') { finishMove(entry, group, speech, row); return; }
@@ -633,14 +656,158 @@ const FlowItems = (() => {
       save(); if (R.tab === 'flow') render('[data-item-action="review"]');
     }, 'Match undone.');
   }
+  // ---------- the flow cursor (docs/design/KEYBOARD.md) ----------
+  // Stops: each card's text button, each empty cell in a shown row, and each group's + Entry buttons (row "add").
+  // The arrows move between stops; the cursor is never saved in the round. Desktop grid only: the phone flow keeps
+  // its own composer and keys.
+  const cellSelector = (group, row, column) => `.item-cell[data-group="${CSS.escape(group)}"][data-row="${CSS.escape(String(row))}"][data-column="${column}"]`;
+  const addSelector = (group, speech) => `.item-add[data-group="${CSS.escape(group)}"] [data-item-action="new"][data-speech="${CSS.escape(String(speech))}"]`;
+  const cursorMemo = {}; // sheet id -> the selector of the stop the cursor was on last
+  function stopSelector(el) {
+    if (el.matches('.item-text')) return `[data-entry="${CSS.escape(el.closest('[data-entry]').dataset.entry)}"] .item-text`;
+    if (el.matches('.item-cell')) return cellSelector(el.dataset.group, el.dataset.row, el.dataset.column);
+    if (el.matches('[data-item-action="new"]')) return addSelector(el.closest('[data-group]').dataset.group, el.dataset.speech);
+    return '';
+  }
+  // Every stop with its place: g (group order), r (row order; the + Entry row is -1), c (column), k (place in a stack).
+  function stops() {
+    const current = sheet();
+    if (!current) return [];
+    const groupAt = new Map(current.groups.map((g, i) => [g.id, i]));
+    const list = [];
+    for (const el of grid.querySelectorAll('.item-flow-grid [data-key-grid]')) {
+      if (!el.getClientRects().length) continue;
+      const cell = el.closest('[data-group][data-column]');
+      if (!cell) continue;
+      const group = current.groups[groupAt.get(cell.dataset.group)];
+      if (!group) continue;
+      const add = cell.matches('.item-add');
+      const r = add ? -1 : group.rows.indexOf(cell.dataset.row);
+      const k = el === cell ? 0 : [...cell.querySelectorAll('[data-key-grid]')].indexOf(el);
+      list.push({ el, g: groupAt.get(group.id), r, c: Number(cell.dataset.column), k });
+    }
+    return list;
+  }
+  const order = (a, b) => a.g - b.g || a.r - b.r || a.k - b.k;
+  // Moves the cursor from el. dir: 'up', 'down', 'left', 'right', 'home', 'end'. Returns true when it moved.
+  function moveCursor(el, dir) {
+    const all = stops();
+    const here = all.find((x) => x.el === el);
+    if (!here) return false;
+    let next;
+    if (dir === 'left' || dir === 'right') {
+      const step = dir === 'left' ? -1 : 1;
+      const width = FMT().flowColumns.length;
+      for (let c = here.c + step; c >= 0 && c < width && !next; c += step) {
+        const row = all.filter((x) => x.g === here.g && x.r === here.r && x.c === c);
+        next = row.sort((a, b) => Math.abs(a.k - here.k) - Math.abs(b.k - here.k))[0];
+      }
+    } else {
+      const column = all.filter((x) => x.c === here.c).sort(order);
+      const at = column.indexOf(here);
+      next = dir === 'home' ? column[0] : dir === 'end' ? column[column.length - 1] : column[at + (dir === 'up' ? -1 : 1)];
+    }
+    if (!next || next.el === el) return false;
+    next.el.focus();
+    next.el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    return true;
+  }
+  // Puts the cursor in the grid: where it was last on this sheet, else the + Entry of the speech being shown, else
+  // the first stop. Returns false when there is no grid to go into (another place, the phone flow, the AI flow).
+  function focusCursor() {
+    if (R.tab !== 'flow' || !flow() || FlowMobile.active()) {
+      if (R.tab === 'flow' && flow() && FlowMobile.active()) { startEntry(); return true; }
+      return false;
+    }
+    // Before the first speech the grid waits behind "Just start flowing": the cursor goes to that button.
+    if (!$('#start-panel').hidden) { $('#start-flow').focus(); return true; }
+    // An entry box that is still open (the judge jumped away while typing) gets the cursor back.
+    const box = editor && grid.querySelector('.item-editor [name="title"]');
+    if (box) { box.focus(); return true; }
+    const current = sheet();
+    const shown = (el) => (el && el.getClientRects().length ? el : null);
+    const remembered = current && cursorMemo[current.id] && shown(grid.querySelector(cursorMemo[current.id]));
+    const target = remembered || (current?.groups[0] && shown(grid.querySelector(addSelector(current.groups[0].id, sp().id))))
+      || stops()[0]?.el;
+    if (!target) return false;
+    target.focus();
+    target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    return true;
+  }
+  grid.addEventListener('focusin', (e) => {
+    const el = e.target.closest('[data-key-grid]');
+    const current = sheet();
+    if (el && current) cursorMemo[current.id] = stopSelector(el);
+  });
+  const sideOf = (speech) => FMT().speeches.find((s) => s.id === speech)?.side;
+  // The speech a new entry in this column is for: the running speech, else the one being shown, else the column's first.
+  function speechForColumn(column) {
+    const here = A.speechAt(FMT(), column);
+    if (R.run && here.includes(R.run.id)) return R.run.id;
+    if (here.includes(sp().id)) return sp().id;
+    return here[0];
+  }
+  // The entry to the left that a new entry in this cell answers: an earlier speech of the other side in the same row.
+  function answerTarget(group, row, column, speech) {
+    if (column < 1) return null;
+    const fmt = FMT();
+    const side = sideOf(speech);
+    const left = A.live(flow()).filter((e) => e.group === group && e.row === row && A.columnOf(fmt, e) === column - 1);
+    return left.filter((e) => side && sideOf(e.speech) && sideOf(e.speech) !== side && A.speechIndex(fmt, e.speech) < A.speechIndex(fmt, speech)).pop() || null;
+  }
+  // Enter on an empty cell: write in that row. Next to an entry of the other side, the new entry answers it.
+  function enterCell(cell) {
+    const group = cell.dataset.group, row = cell.dataset.row, column = Number(cell.dataset.column);
+    const speech = speechForColumn(column);
+    if (!speech) return;
+    const target = answerTarget(group, row, column, speech);
+    openEditor(group, speech, null, target ? [target.id] : [], { row });
+  }
+  // After a save (or Enter on an empty box) in a cell: go down one row in the same column. If that cell is empty and
+  // answers an entry on its left, its box opens at once, so a judge can answer an argument line by line.
+  function stepDown(draft) {
+    const group = A.groupOf(flow(), draft.group);
+    const column = draft.column;
+    const fmt = FMT();
+    const taken = new Set(A.live(flow()).filter((e) => e.group === draft.group && A.columnOf(fmt, e) === column).map((e) => e.row));
+    const rows = group ? group.rows : [];
+    const shown = new Set(A.live(flow()).filter((e) => e.group === draft.group).map((e) => e.row));
+    const next = rows.slice(rows.indexOf(draft.row) + 1).find((row) => shown.has(row));
+    const speech = draft.speech || A.speechAt(fmt, column)[0];
+    const target = next && !taken.has(next) ? answerTarget(draft.group, next, column, speech) : null;
+    if (target) { openEditor(draft.group, speech, null, [target.id], { row: next }); return; }
+    render(next ? cellSelector(draft.group, next, column) : addSelector(draft.group, speech));
+    if (next && document.activeElement?.matches('.item-cell:not([data-key-grid])')) grid.querySelector(cellSelector(draft.group, next, column) + ' .item-text')?.focus();
+  }
+  // Shift + →: extend the entry into the next speech of its side, in the same row.
+  function extendKey(entry) {
+    const fmt = FMT();
+    const side = sideOf(entry.speech);
+    const next = entry.speech && fmt.flowSpeeches.find((id) => A.speechIndex(fmt, id) > A.speechIndex(fmt, entry.speech) && (!side || sideOf(id) === side));
+    if (!next) { toast('There is no later speech for this side to extend into.'); return; }
+    finishMove(entry, A.groupOf(flow(), entry.group), next, entry.row, 'extend', true);
+    announce('Extended into ' + next + '.');
+  }
+  // Delete / Backspace: remove the entry (Undo in the toast); the cursor goes to the next entry down, else up, else + Entry.
+  function removeKey(el, entry) {
+    const all = stops();
+    const here = all.find((x) => x.el === el);
+    const column = here ? all.filter((x) => x.c === here.c && x.el.matches('.item-text')).sort(order) : [];
+    const at = column.findIndex((x) => x.el === el);
+    const neighbour = column[at + 1] || column[at - 1];
+    const focus = neighbour ? stopSelector(neighbour.el) : addSelector(entry.group, entry.speech);
+    remove(entry, focus);
+  }
+
   function getItem(target) {
     const key = target.closest('[data-entry]')?.dataset.entry;
     return A.byId(A.live(flow()), key);
   }
-  function remove(entry) {
+  // focus: where the cursor goes after the entry is gone (the Delete key picks a neighbour).
+  function remove(entry, focus = '[data-item-action="new"]') {
     const round = R;
     if (!A.removeItem(entry)) return;
-    commit('[data-item-action="new"]');
+    commit(focus);
     undoToast('Entry removed.', 'remove ' + entry.title, () => {
       if (!sameRound(round) || !A.restoreItem(entry)) return false;
       save();
@@ -814,6 +981,23 @@ const FlowItems = (() => {
       if (entry && A.stepItem(flow(), entry, e.key === 'ArrowUp' ? -1 : 1)) commit(`[data-entry="${CSS.escape(entry.id)}"] .item-text`);
       return;
     }
+    // The flow cursor's keys (keys.js GRID_KEYS, docs/design/KEYBOARD.md), on the desktop grid.
+    const stop = !FlowMobile.active() && e.target.matches('.item-flow-grid [data-key-grid]') ? e.target : null;
+    if (stop && !e.altKey && !e.ctrlKey && !e.metaKey) {
+      const entry = stop.matches('.item-text') ? getItem(stop) : null;
+      const dir = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', Home: 'home', End: 'end' }[e.key];
+      const run = (fn) => { e.preventDefault(); e.stopPropagation(); fn(); };
+      if (dir && !e.shiftKey) return run(() => moveCursor(stop, dir));
+      if (e.key === 'ArrowRight' && e.shiftKey && entry) return run(() => extendKey(entry));
+      if ((e.key === 'Delete' || e.key === 'Backspace') && !e.shiftKey && entry) return run(() => removeKey(stop, entry));
+      if (((e.key === 'F10' && e.shiftKey) || e.key === 'ContextMenu') && entry) return run(() => { itemMenu = entry.id; render(`[data-entry="${CSS.escape(entry.id)}"] .item-tools button`); });
+      if (e.key === 'F2' && !e.shiftKey) {
+        if (entry) return run(() => openEditor(entry.group, entry.speech, entry));
+        if (stop.matches('.item-cell')) return run(() => enterCell(stop));
+        return run(() => stop.click());
+      }
+      if (e.key === 'Enter' && !e.shiftKey && stop.matches('.item-cell')) return run(() => enterCell(stop));
+    }
     if (e.target.matches('.item-text') && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && ['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) {
       const entry = getItem(e.target);
       if (!entry) return;
@@ -827,14 +1011,23 @@ const FlowItems = (() => {
       items[next]?.focus();
       return;
     }
+    // Esc in an entry's options row closes it and puts the cursor back on the entry.
+    const openMenu = itemMenu && e.target.closest('[data-entry] > .item-tools');
+    if (e.key === 'Escape' && openMenu) {
+      e.stopPropagation(); e.preventDefault();
+      const id = itemMenu; itemMenu = null;
+      render(`[data-entry="${CSS.escape(id)}"] .item-text`);
+      return;
+    }
     if (e.key === 'Escape' && e.target.closest('.item-move-choice')) {
       e.stopPropagation(); e.preventDefault();
       e.target.closest('.item-move-choice').querySelector('[data-item-action="cancel-move"]').click();
       return;
     }
     if (!e.target.closest('.item-editor')) return;
-    if (e.key === 'Escape') { e.stopPropagation(); cancelEditor(); return; }
-    if (e.key !== 'Enter' || e.altKey || ((e.ctrlKey || e.metaKey) && !e.shiftKey)) return;
+    if (e.key === 'Escape') { e.stopPropagation(); cancelEditor(true); return; }
+    // ⌘↵ is the clock and ⌘⇧↵ the place jump (keys.js): both go on to the page's key handler.
+    if (e.key !== 'Enter' || e.altKey || e.ctrlKey || e.metaKey) return;
     if (e.shiftKey && !e.ctrlKey && !e.metaKey) return;
     if (!e.target.matches('input, textarea')) return;
     e.preventDefault(); e.stopPropagation();
@@ -930,5 +1123,5 @@ const FlowItems = (() => {
   function respond(entry, speech) {
     openEditor(entry.group, speech, null, [entry.id]);
   }
-  return { flow, sheet, render, redraw, mark, showPhoneNavigation, startEntry, toggleReview, undoMatch, respond };
+  return { flow, sheet, render, redraw, mark, showPhoneNavigation, startEntry, toggleReview, undoMatch, respond, focusCursor };
 })();
