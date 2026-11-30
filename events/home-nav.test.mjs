@@ -218,20 +218,32 @@ test('History: no Delete on the row, the state is a pill, and Comments open is a
   assert.match(html, /<span class="pill ok"><svg class="i i-14" aria-hidden="true" focusable="false"><use href="#i-circle-check"\/><\/svg>All copied<\/span>/);
 });
 
-// ---------- picker: "Guide" button, readable chips ----------
+// ---------- picker: readable chips ----------
 
 // Why: an italic "i" with no word did not tell a first-time parent it opens the Guide; all-caps mono chips read as code.
-test('picker: each row has a "Guide" text button and plain grey chips, Congress too', () => {
-  const html = pickerListHtml(pickerSections(pickerRows(DATA), [], ''));
+// CHANGED 2026-11-30: the per-row Guide button is removed on purpose (one target per row; the Guide stays on the type
+// page and in the room's Room options menu), and the rule chips show only in search results. Old title:
+//   'picker: each row has a "Guide" text button and plain grey chips, Congress too'
+test('picker: no per-row Guide button; plain grey chips in search results; Congress shows a plain chip', () => {
+  const html = pickerListHtml(pickerSections(pickerRows(DATA), [], 'humorous'));
   assert.doesNotMatch(html, />i<\/a>/);
+  assert.doesNotMatch(html, /pk-guide/);
   // CHANGED 2026-11-24 because the owner approved EVENTS-COLOR-ICON-REVIEW.md (§5.3: Lucide icons replace the text marks). Old line:
   //   assert.match(html, /<a class="b small quiet pk-guide" href="#\/type\/hi" aria-label="Guide for Humorous Interpretation">Guide<\/a>/);
-  assert.match(html, /<a class="b small quiet pk-guide" href="#\/type\/hi" aria-label="Guide for Humorous Interpretation"><svg class="i i-16" aria-hidden="true" focusable="false"><use href="#i-book-open"\/><\/svg>Guide<\/a>/);
+  // CHANGED 2026-11-30 (Guide button removed, see above). Old line:
+  //   assert.match(html, /<a class="b small quiet pk-guide" href="#\/type\/hi" aria-label="Guide for Humorous Interpretation"><svg class="i i-16" aria-hidden="true" focusable="false"><use href="#i-book-open"\/><\/svg>Guide<\/a>/);
   // CHANGED 2026-11-24 because the owner approved EVENTS-COLOR-ICON-REVIEW.md (§6 Picker: no "Rank" chip on every card). Old line:
   //   assert.match(html, /<span class="pill outline pk-chip">Rank<\/span><span class="pill outline pk-chip">Title<\/span><span class="pill outline pk-chip">10:00<\/span>/);
-  assert.match(html, /<span class="pk-chips"><span class="pill outline pk-chip">Title<\/span><span class="pill outline pk-chip">10:00<\/span><\/span>/);
+  // CHANGED 2026-11-30: the time chip sits on the right of the row; the rule chips (here Title) sit under the line, in
+  // search results only. Old line:
+  //   assert.match(html, /<span class="pk-chips"><span class="pill outline pk-chip">Title<\/span><span class="pill outline pk-chip">10:00<\/span><\/span>/);
+  assert.match(html, /<span class="pill outline pk-chip pk-time">10:00<\/span>/);
+  assert.match(html, /<span class="pk-chips"><span class="pill outline pk-chip">Title<\/span><\/span>/);
   assert.doesNotMatch(html, /POINTS\/SPEECH|TIMER /);
-  assert.match(html, /pk-chip">Points per speech</);
+  // CHANGED 2026-11-30: the Congress row is one line now (name, code, Beta chip); "Points per speech" is on its setup
+  // screen. Old line:
+  //   assert.match(html, /pk-chip">Points per speech</);
+  assert.match(pickerListHtml(pickerSections(pickerRows(DATA), [], '')), /Congressional Debate <span class="muted pk-code">Congress<\/span><\/span>\s*<span class="pill outline pk-chip pk-time">Beta<\/span>/);
 });
 
 // ---------- bug 7: Congress setup layout ----------

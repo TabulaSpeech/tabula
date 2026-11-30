@@ -179,7 +179,9 @@ test('icons: the sprite module is a static import the service worker caches', ()
 // Why: the review's root finding — one dark fill did seven jobs, so the eye could not find the next step. Only the
 // primary action and the D4-B number cells may be solid; any other rule that paints the solid fill brings it back.
 test('fill budget: only the primary, the number cells, the signal card and data bars paint the solid fill', () => {
-  const ALLOWED = [/^(a|button)\.b\.primary(:hover|:active)?$/, /^\.pick\.on$/, /^\.rate-word\.on$/, /^\.cg-cell\.on$/, /^\.signal-chip$/, /^\.track-fill$/];
+  // Design study 2026-11-30 (rate one speaker at a time): the rating sheet's chosen cell (.rate-cell.on) and a Rate
+  // row's value cell when rated (.rv.on, "solid ink with the value") are number cells too.
+  const ALLOWED = [/^(a|button)\.b\.primary(:hover|:active)?$/, /^\.pick\.on$/, /^\.rate-word\.on$/, /^\.rate-cell\.on$/, /^\.rv\.on$/, /^\.cg-cell\.on$/, /^\.signal-chip$/, /^\.track-fill$/];
   for (const file of ['./app.css', './congress/congress.css']) {
     const css = read(file).replace(/\/\*[\s\S]*?\*\//g, '');
     for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
@@ -690,17 +692,22 @@ test('header: one row on a phone, and every back link is on its own line above t
 
 // ---------- §6 Picker ----------
 
-// Why: a judge with three HI flights wants today's event at the top in one tap, apart from older recent picks; and a
-// "Rank" chip on every card said nothing, so the chips that matter (Title, Prep in room) were harder to see.
-test('picker: a "Judged today" group first, Recent keeps the rest, no Rank chip, a trailing chevron on each card', () => {
+// Why: a judge with three HI flights wants today's event at the top in one tap; and a "Rank" chip on every card said
+// nothing, so the chips that matter (Title, Prep in room) were harder to see.
+// CHANGED 2026-11-30: "Judged today" and Recent are one Recent list now (today first, at most 3 rows), and each row is
+// one button with the time chip on the right instead of a trailing chevron, so each row is quicker to scan. Old title and lines:
+//   'picker: a "Judged today" group first, Recent keeps the rest, no Rank chip, a trailing chevron on each card'
+//   assert.deepEqual(secs.slice(0, 2).map((s) => [s.title, s.rows.map((r) => r.id)]), [['Judged today', ['hi', 'oo']], ['Recent', ['di']]]);
+//   assert.match(html, /<span class="pill outline pk-chip">10:00<\/span><\/span><svg class="i i-16"[^>]*><use href="#i-chevron-right"\/><\/svg>\s*<\/button>/);
+test('picker: Recent puts today first, no Rank chip, the time chip ends each row', () => {
   const rows = pickerRows(DATA);
   const secs = pickerSections(rows, ['hi', 'oo', 'di'], '', ['hi', 'oo', 'hi']);
-  assert.deepEqual(secs.slice(0, 2).map((s) => [s.title, s.rows.map((r) => r.id)]), [['Judged today', ['hi', 'oo']], ['Recent', ['di']]]);
-  assert.equal(pickerSections(rows, ['di'], '').find((s) => s.id === 'today'), undefined, 'nothing judged today: no empty group');
+  assert.deepEqual([secs[0].title, secs[0].rows.map((r) => r.id)], ['Recent', ['hi', 'oo', 'di']]);
+  assert.equal(secs.find((s) => s.id === 'today'), undefined, 'no separate today group');
   const html = pickerListHtml(secs);
-  assert.ok(html.indexOf('Judged today') < html.indexOf('All events'), 'above All events');
+  assert.ok(html.indexOf('Recent') < html.indexOf('All events'), 'above All events');
   assert.doesNotMatch(html, /pk-chip">Rank</);
-  assert.match(html, /<span class="pill outline pk-chip">10:00<\/span><\/span><svg class="i i-16"[^>]*><use href="#i-chevron-right"\/><\/svg>\s*<\/button>/);
+  assert.match(html, /<span class="pill outline pk-chip pk-time">10:00<\/span>\s*<\/button>/);
 });
 
 // ---------- §6 PCC: the run cards ----------

@@ -10,6 +10,8 @@ const PASTE_DUO = '1. A12 Ann Lee & Bo Chan\n2. B07 Cy Diaz & Di Evans\n3. C33 E
 
 export const ready = (page) => page.waitForSelector('html[data-ready="true"]');
 export const settle = (page) => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+// A detail sheet slides in: wait until its animation ends, so axe does not read colours mid fade.
+const sheetIn = (page) => page.evaluate(() => Promise.all(document.querySelectorAll('.sheet').length ? [...document.querySelectorAll('.sheet')].flatMap((el) => el.getAnimations().map((a) => a.finished)) : []));
 
 async function go(page, hash) {
   await page.evaluate((h) => { location.hash = h; }, hash);
@@ -71,7 +73,7 @@ export const DRIVERS = {
   async 'picker-confirm'(page) {
     await go(page, '#/pick');
     await page.locator('.pk-pick').first().click();
-    await page.waitForSelector('#confirm:not([hidden]) #cf-room');
+    await page.waitForSelector('.cf-sheet #cf-room');
   },
   async 'setup-paste'(page) {
     await go(page, '#/new/hi');
@@ -146,8 +148,32 @@ export const DRIVERS = {
     await page.reload();
     await ready(page);
     await go(page, '#/round/' + id + '/rank');
-    await page.waitForSelector('.rate.words');
-    await page.locator('.rate-word').first().click();
+    await page.waitForSelector('#rate-list');
+    // The word cells live in the rating sheet (one row per speaker opens it): open the first and pick a word.
+    await page.locator('.rate-open').first().click();
+    await page.waitForSelector('.rate-cells.words');
+    await page.locator('.rate-cell').first().click();
+    await sheetIn(page);
+  },
+  async 'rate-sheet'(page) {
+    const id = await newRoom(page, 'oo', PASTE, 'rate-only');
+    await hearAll(page);
+    await go(page, '#/round/' + id + '/rank');
+    await page.waitForSelector('#rate-list');
+    await page.locator('.rate-open').first().click();
+    await page.waitForSelector('.rate-cells');
+    await page.keyboard.press('7'); // a rating, "Saved" and the hint
+    await sheetIn(page);
+  },
+  async 'rank-detail'(page) {
+    const id = await newRoom(page, 'oo');
+    await hearAll(page);
+    await go(page, '#/round/' + id + '/rank');
+    await page.waitForSelector('#board');
+    const note = page.locator('.board-comment').first();
+    if (await note.count()) await note.click();
+    else await page.evaluate(() => document.querySelector('[data-ract="up"], [data-ract="down"]')?.focus());
+    await sheetIn(page);
   },
   async 'rate-rubric'(page) {
     const id = await newRoom(page, 'oo', PASTE, 'rubric-five');
