@@ -8,6 +8,7 @@ import { join, extname } from 'node:path';
 import { build } from '../build-events.mjs';
 import { loadEventData } from './js/data.js';
 import { densitySeed } from './density-seed.mjs';
+import { ROOMS_KEY, CARDS_KEY } from './js/store.js';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
@@ -94,10 +95,10 @@ async function fixture(t) {
   const card = seed.screens.find((s) => s.name === 'setup-card');
   assert.ok(card, 'the density seed has the setup-card screen');
   // Seed (again) on a blank page of the same origin before the app runs, so each check starts from the same data.
-  const reseed = async () => {
+  const reseed = async (storage = seed.storage) => {
     await page.goto('about:blank');
     await page.goto(HOST + SEED_PAGE);
-    await page.evaluate((items) => { localStorage.clear(); for (const [k, v] of Object.entries(items)) localStorage.setItem(k, JSON.stringify(v)); }, seed.storage);
+    await page.evaluate((items) => { localStorage.clear(); for (const [k, v] of Object.entries(items)) localStorage.setItem(k, JSON.stringify(v)); }, storage);
   };
   const open = async (hash) => {
     await page.goto('about:blank');
@@ -107,13 +108,13 @@ async function fixture(t) {
     await page.evaluate(() => navigator.storage?.persisted?.().catch(() => null));
     await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
   };
-  return { page, errors, reseed, open, cardHash: card.hash };
+  return { page, errors, reseed, open, seed, cardHash: card.hash };
 }
 
 const inView = (page) => page.locator('#setup-start').evaluate((el) => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight && r.height > 0; });
 
 test('setup: sticky Start on a phone, Ctrl+Enter starts, the event chip, the elim fold, and at most 8 controls', { timeout: 120000 }, async (t) => {
-  const { page, errors, reseed, open, cardHash } = await fixture(t);
+  const { page, errors, reseed, open, seed, cardHash } = await fixture(t);
   await reseed();
 
   await t.test('at 390 px Start stays in the view at the top and the bottom of a long page; at 1280 px it is inline', async () => {
@@ -142,6 +143,8 @@ test('setup: sticky Start on a phone, Ctrl+Enter starts, the event chip, the eli
       await page.keyboard.press('Control+Enter');
       await page.waitForFunction(() => /^#\/round\//.test(location.hash), null, { timeout: 5000 });
       assert.match(new URL(page.url()).hash, /^#\/round\//, hash + ' opened the round');
+      const rounds = await page.evaluate((k) => JSON.parse(localStorage.getItem(k) || '[]').length, ROOMS_KEY);
+      assert.equal(rounds, seed.storage[ROOMS_KEY].length + 1, hash + ': exactly one round was saved');
     }
     await reseed();
   });
@@ -182,6 +185,59 @@ test('setup: sticky Start on a phone, Ctrl+Enter starts, the event chip, the eli
     // A prelim summary is not bold.
     await open('#/new/hi');
     assert.equal(await page.locator('#setup-more-value').evaluate((el) => getComputedStyle(el).fontWeight), '500');
+  });
+
+  await t.test('Rules, Flight and Judges update the summary; a changed Rules choice is bold; the start key shows with a mouse', async () => {
+    await page.setViewportSize({ width: 1280, height: HEIGHT });
+    await open('#/new/hi');
+    const value = page.locator('#setup-more-value');
+    const weight = () => value.evaluate((el) => getComputedStyle(el).fontWeight);
+    assert.equal(await page.locator('#setup-key').textContent(), 'Ctrl+Enter', 'a fine pointer shows the start key on Linux');
+    assert.equal(await page.locator('#setup-key').isVisible(), true);
+    await page.evaluate(() => { document.querySelector('#setup-more').open = true; });
+    await page.fill('#setup-flight', 'B');
+    assert.equal(await value.textContent(), 'NSDA district rules · Prelim · Only me · Flight B');
+    assert.equal(await weight(), '500', 'a flight alone is not bold');
+    await page.selectOption('#setup-panel', '3');
+    assert.equal(await value.textContent(), 'NSDA district rules · Prelim · Panel of 3 · Flight B');
+    await page.selectOption('#setup-panel', '1');
+    const other = await page.locator('#setup-profile option').evaluateAll((os) => os.map((o) => ({ v: o.value, t: o.textContent })).find((o) => o.v !== 'nsda-district'));
+    await page.selectOption('#setup-profile', other.v);
+    assert.equal(await value.textContent(), other.t + ' · Prelim · Only me · Flight B');
+    assert.equal(await weight(), '600', 'rules the judge changed are bold');
+    await page.selectOption('#setup-profile', 'nsda-district');
+    assert.equal(await weight(), '500', 'back to the default rules is not bold');
+  });
+
+  await t.test('an elim card with a flight opens the fold; a Custom card shows its chip with the custom fields open', async () => {
+    await page.setViewportSize({ width: 1280, height: HEIGHT });
+    const cards = seed.storage[CARDS_KEY].map((c) => ({ ...c }));
+    const id = cardHash.split('/').pop();
+    const i = cards.findIndex((c) => c.id === id);
+    cards[i] = { ...cards[i], level: 'elim', flight: 'B' };
+    await reseed({ ...seed.storage, [CARDS_KEY]: cards });
+    await open(cardHash);
+    assert.equal(await page.locator('#setup-more').evaluate((d) => d.open), true, 'an elim card opens the fold');
+    assert.equal(await page.locator('#setup-more-value').textContent(), 'NSDA district rules · Elim · Only me · Flight B');
+    cards[i] = { ...cards[i], level: 'prelim', flight: '', eventKey: 'custom' };
+    await reseed({ ...seed.storage, [CARDS_KEY]: cards });
+    await open(cardHash);
+    assert.equal((await page.locator('#setup-event-chip .setup-chip').textContent()).trim(), 'Custom event');
+    assert.equal(await page.locator('#setup-custom').isVisible(), true, 'the custom fields stay open');
+    assert.equal(await page.locator('#setup-more').evaluate((d) => d.open), false);
+    await reseed();
+  });
+
+  await t.test('on a phone an error shows inside the sticky bar, in view', async () => {
+    await page.setViewportSize({ width: 390, height: HEIGHT });
+    await open('#/new');
+    await page.fill('#setup-paste', LONG);
+    await page.evaluate(() => scrollTo(0, 0));
+    await page.focus('#setup-paste');
+    await page.keyboard.press('Control+Enter');
+    const err = page.locator('#setup-err');
+    assert.match(await err.textContent(), /\S/, 'an error is written');
+    assert.equal(await err.evaluate((el) => { const r = el.getBoundingClientRect(); const bar = el.closest('.setup-btns').getBoundingClientRect(); return r.height > 0 && r.top >= bar.top && r.bottom <= bar.bottom && bar.bottom <= innerHeight; }), true);
   });
 
   await t.test(`hard density check: at most ${BUDGET} controls on #/new and #/start/<card> at 390 and 1280 px`, async () => {
