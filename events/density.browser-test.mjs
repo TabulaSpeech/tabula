@@ -24,7 +24,6 @@ const NARROW = 320;
 
 // Control budgets per screen: density-seed.mjs (BUDGETS, budgetFor). REPORT-ONLY: printed beside the counts, never a
 // failure.
-export { BUDGETS };
 
 // What counts as a control a person can use. A <label> is not counted (its input is).
 const CONTROLS = ['button', 'a[href]', 'input:not([type="hidden"])', 'select', 'textarea', 'summary', '[contenteditable=""]', '[contenteditable="true"]',

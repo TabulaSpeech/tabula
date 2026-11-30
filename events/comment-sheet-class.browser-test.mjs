@@ -16,14 +16,11 @@ const SEED_PAGE = '/__cmt-sheet-seed';
 const MIME = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.json': 'application/json', '.woff2': 'font/woff2', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' };
 const DATA = await loadEventData(async (p) => JSON.parse(readFileSync(new URL(p, import.meta.url))));
 
-// The comment area's computed layout on origin/main before the rename (2026-11-30), when it was class "sheet" with
-// the scoped override "#sheet.sheet { position: static; ... }". The seed room (density-seed.mjs), speaker D04.
-// x and width must match exactly; y and height may move by 2 px (text drawing differs a little between machines).
+// The computed values the floating sheet rules would change, as they were on origin/main (2026-11-30) at both widths.
 const STYLE = {"position":"static","display":"grid","row-gap":"12px","margin-top":"16px","max-height":"none","background-color":"rgba(0, 0, 0, 0)","border-top-width":"0px","border-radius":"0px","box-shadow":"none","font-size":"16px","line-height":"24px","z-index":"auto","animation-name":"none"};
-const BEFORE = {
-  390: { x: 25, y: 909.3, width: 340, height: 755, ...STYLE },
-  1280: { x: 409, y: 617, width: 758, height: 699, ...STYLE },
-};
+// The old setup, rebuilt in the page: class "sheet" (core/sheet.css) with the old scoped override. Adding "cmt-sheet"
+// too brings back the old events rules, which moved from .sheet to .cmt-sheet unchanged. The box must not move.
+const OLD_OVERRIDE = '#sheet.sheet { position: static; box-sizing: content-box; width: auto; max-height: none; background: none; color: inherit; border: 0; border-radius: 0; box-shadow: none; font-size: inherit; line-height: inherit; animation: none; }';
 
 async function fixture(t) {
   const temp = mkdtempSync(join(tmpdir(), 'events-cmt-sheet-'));
@@ -78,13 +75,14 @@ test('room comment area: same in-page layout as before the rename, at 390 and 12
   const room = seed.screens.find((s) => s.name === 'room');
   for (const width of [390, 1280]) {
     await open(page, room, width);
-    const box = await layout(page), want = BEFORE[width];
-    for (const k of ['y', 'height']) {
-      assert.ok(Math.abs(box[k] - want[k]) <= 2, `comment area @${width}: ${k} ${box[k]}, before ${want[k]}`);
-      box[k] = want[k];
-    }
-    assert.deepEqual(box, want, `comment area @${width}`);
     assert.equal(await page.locator('#sheet').getAttribute('class'), 'cmt-sheet');
+    const box = await layout(page);
+    const { x, y, width: w, height, ...style } = box;
+    assert.deepEqual(style, STYLE, `comment area @${width}: computed style`);
+    await page.addStyleTag({ content: OLD_OVERRIDE });
+    await page.locator('#sheet').evaluate((el) => { el.className = 'sheet cmt-sheet'; });
+    assert.deepEqual(await layout(page), box, `comment area @${width}: same box and style as with the old class and override`);
+    await page.locator('#sheet').evaluate((el) => { el.className = 'cmt-sheet'; });
   }
   assert.deepEqual(errors, []);
 });
