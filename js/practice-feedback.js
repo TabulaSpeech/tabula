@@ -1,14 +1,17 @@
 // Optional coach feedback beside the ballot. The old practice-slot ballot sheet stays off.
 'use strict';
+// The one switch. Off until the feature's server parts exist: the panel stays hidden,
+// nothing is called and no listener is added.
+const SCHOOL_ACCOUNT_ON = false;
 const ppLogic = window.TabulaPracticeFeedback;
 const ppRoot = $('#practice-feedback-panel');
-const pp = ppLogic.create({
+const pp = !SCHOOL_ACCOUNT_ON ? null : ppLogic.create({
   getContext: () => ({round:R.id,event:FMT().id,demo:demoOn}),
   store,
   changed: renderPracticeFeedbackState,
 });
-function renderPracticeFeedback() { pp.sync(); renderPracticeFeedbackState(pp.getState()); }
-function resetPracticeFeedback() { pp.reset(); }
+function renderPracticeFeedback() { if (!pp) return; pp.sync(); renderPracticeFeedbackState(pp.getState()); }
+function resetPracticeFeedback() { if (pp) pp.reset(); }
 function ppDate(n) { return new Date(n).toLocaleString(undefined,{dateStyle:'long',timeStyle:'short'}); }
 function renderPracticeFeedbackState(s) {
   if(!ppRoot)return;
@@ -46,7 +49,9 @@ function renderPracticeFeedbackState(s) {
     }
   }
 }
-escLayer('practice-feedback',44,()=>pp.getState().stage==='preview',()=>{pp.cancel();$('#pp-review')?.focus();});
-// Returning from another tab can reveal a sign-in change. The next action always checks /me again.
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')resetPracticeFeedback();});
-renderPracticeFeedback();
+if (pp) {
+  escLayer('practice-feedback',44,()=>pp.getState().stage==='preview',()=>{pp.cancel();$('#pp-review')?.focus();});
+  // Returning from another tab can reveal a sign-in change. The next action always checks /me again.
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')resetPracticeFeedback();});
+  renderPracticeFeedback();
+}
