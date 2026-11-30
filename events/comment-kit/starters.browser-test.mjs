@@ -31,6 +31,10 @@ async function inRoom(run, { settings, walk = false, viewport = { width: 390, he
     await page.reload();
     await ready(page);
     await newRoom(page, 'oo', 'A12\nB7');
+    // The private note (the control these tests use as "outside the comment area") sits in the room's closed
+    // "Speaker details" fold; open it first, as a judge would, so the note can take the focus.
+    await page.locator('#speaker-details > summary').click();
+    await page.locator('#private-note').waitFor();
     await run(page);
   } finally { await context.close(); }
 }

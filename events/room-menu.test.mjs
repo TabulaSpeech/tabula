@@ -95,5 +95,5 @@ test('safe area: with viewport-fit=cover the header and the page keep clear of a
   for (const side of ['left', 'right', 'bottom']) assert.match(block, new RegExp(`main \\{[^}]*env\\(safe-area-inset-${side}\\)`), 'main ' + side);
   // Each width keeps its own padding as the floor (max(), never a plain env() that would drop it to 0).
   assert.match(block, /@media \(max-width: 820px\) \{\s*main \{ padding-left: max\(var\(--s3\)/);
-  assert.match(block, /@media \(max-width: 560px\) \{\s*header\.bar \{ padding: max\(var\(--s1\)/);
+  assert.match(css, /header\.bar \{ padding: max\(var\(--s1\), env\(safe-area-inset-top\)\)/, 'the phone header too');
 });
