@@ -96,6 +96,7 @@ export function densitySeed(DATA, now) {
       { name: 'settings-ai', hash: '#/settings/ai', ready: '#set-edit-default' },
       { name: 'settings-about', hash: '#/settings/about', ready: '#set-release' },
       { name: 'setup', hash: '#/new', ready: '#setup-paste' },
+      { name: 'setup-card', hash: '#/start/' + cards[3].id, ready: '#setup-paste' },
       { name: 'history', hash: '#/history', ready: '#hist-table' },
       { name: 'picker', hash: '#/pick', ready: '.pk-pick' },
       // Measured for later rows; no budget yet.
@@ -111,12 +112,13 @@ export function densitySeed(DATA, now) {
 // The owner turns them into a gate later.
 //   Room (prepared event, mid-round) 15, plus 1 for each speaker chip (the seed room has 6: 15 + 6 = 21);
 //   Rate 12; Review 6, plus 2 for each speaker (the seed has 6: 6 + 2 x 6 = 18); Settings 8, and 8 on each
-//   Settings page; Setup 8;
+//   Settings page; Setup 8, from #/new and from a ballot card (#/start/<card>);
 //   My day 10, plus 2 for each round after the first on the day (the seed has 4 rounds, one not started: 10 + 2 x 3
 //   = 16). History, the picker, the two-run room and the Congress log have no budget yet.
 export const BUDGETS = Object.freeze({
   room: Object.freeze({ base: 15, perSpeaker: 1 }), rate: 12, review: Object.freeze({ base: 6, perSpeaker: 2 }), settings: 8, setup: 8,
   'settings-timer': 8, 'settings-rounds': 8, 'settings-ai': 8, 'settings-about': 8,
+  'setup-card': 8,
   myday: Object.freeze({ base: 10, perExtraRound: 2 }),
 });
 // screen: a seed screen ({ name, speakers? }); rounds: the rounds on the day (My day).

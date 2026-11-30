@@ -16,6 +16,7 @@ import { customError, customEvent, withGrace } from './custom.js';
 import { graceOf } from './timer.js';
 import { profileChoices as allProfileChoices } from './data.js';
 import { cardEventId } from './cards.js';
+import { formatKeys, isMacPlatform } from '../../core/keys.js';
 
 // The event files' { id, name, short } in the picker order, for the enabled events only.
 export function eventChoices(data) {
@@ -64,29 +65,60 @@ export function customHtml(grace) {
     </fieldset>`;
 }
 
-// The whole setup form as HTML text.
-// The current value of the "Elim or panel?" fold in words (§5.4): "Prelim · Only me", "Elim · Panel of 3".
+// The current value of the Level and Judges fields in words (§5.4): "Prelim · Only me", "Elim · Panel of 3".
 export const levelSummary = (level, panel) => (level === 'elim' ? 'Elim' : 'Prelim') + ' · ' + (String(panel) === '1' ? 'Only me' : 'Panel of ' + panel);
 
-export function setupHtml(data) {
-  const evOpts = eventChoices(data).map((e) => `<option value="${esc(e.id)}">${esc(e.name)} (${esc(e.limitMinutes)} min)</option>`).join('');
+// The closed "Round details" fold in words: the rules, the level and judges, and the flight only when one is set
+// ("NSDA district rules · Prelim · Only me", "NSDA district rules · Elim · Panel of 3 · Flight B").
+export function roundDetailsSummary(profileName, level, panel, flight) {
+  const f = String(flight || '').trim();
+  return [profileName, levelSummary(level, panel)].filter(Boolean).join(' · ') + (f ? ' · Flight ' + f : '');
+}
+
+// An elimination round name, the same words parse.js reads from a pasted room (ROUND_ELIM): Octafinal, Quarterfinal,
+// Semifinal, Final, singular or plural ("Double octafinals" too).
+const ELIM_ROUND = /\b((?:double[- ]?|triple[- ]?)?(?:octa|quarter|semi)?[- ]?finals?)\b/i;
+export const isElimRound = (round) => ELIM_ROUND.test(String(round || ''));
+
+// Does the "Round details" fold hold something the judge must see? True for an elim level, a round named as an elim,
+// or rules other than the default. The screen opens the fold for it once, and marks the closed summary in bold.
+export function detailsOpenFor({ level, round, profileId } = {}) {
+  return level === 'elim' || isElimRound(round) || (profileId != null && profileId !== '' && profileId !== DEFAULT_PROFILE);
+}
+
+// The Event row as HTML text: one control. eventId: the event known at first paint (#/new/<eventId>, or the ballot
+// card of #/start/<cardId>). An enabled event or the Custom event shows a neutral chip ("HI · Humorous
+// Interpretation") and a Change button; the select waits hidden until Change. Any other id, or none, shows the select.
+export function eventFieldHtml(data, eventId) {
+  const choices = eventChoices(data);
+  const evOpts = choices.map((e) => `<option value="${esc(e.id)}"${e.id === eventId ? ' selected' : ''}>${esc(e.name)} (${esc(e.limitMinutes)} min)</option>`).join('');
+  const custom = eventId === CUSTOM_EVENT;
+  const ev = custom ? null : choices.find((e) => e.id === eventId);
+  const select = (attrs) => `<select id="setup-event"${attrs}><option value="">Pick the event</option>${evOpts}<option value="${CUSTOM_EVENT}"${custom ? ' selected' : ''}>Custom event</option></select>`;
+  if (!custom && !ev) return `<label class="field wide"><span>Event</span>${select('')}</label>`;
+  const text = custom ? 'Custom event' : (ev.short ? ev.short + ' · ' : '') + ev.name;
+  return `<div class="field wide setup-event-field"><span id="setup-event-label">Event</span>
+        <div class="setup-event-chip" id="setup-event-chip"><span class="setup-chip">${esc(text)}</span><button class="b quiet small" type="button" id="setup-event-change" aria-label="Change event">Change</button></div>
+        ${select(' aria-labelledby="setup-event-label" hidden')}</div>`;
+}
+
+// The whole setup form as HTML text. opts.eventId: the event known at first paint (eventFieldHtml). First paint shows
+// only the task of this minute: the event, the tournament, the round, the paste box and its preview. The fields people
+// seldom change (rules, flight, level, judges) wait in the "Round details" fold, which says what is set in one line.
+export function setupHtml(data, opts) {
+  const o = opts || {};
   const opt = (p) => `<option value="${esc(p.id)}"${p.id === DEFAULT_PROFILE ? ' selected' : ''}>${esc(p.name)}</option>`;
   const shapes = shapeChoices(data);
   const prOpts = shapes.length ? `<optgroup label="League rules">${profileChoices(data).map(opt).join('')}</optgroup><optgroup label="Other ballot shapes">${shapes.map(opt).join('')}</optgroup>` : profileChoices(data).map(opt).join('');
+  const def = data.profiles.get(DEFAULT_PROFILE);
   return `<div class="screen-head"><a class="b quiet back" href="#/">${icon('chevron-left')}My day</a><h1 id="screen-title" tabindex="-1">New room</h1></div>
   <form class="setup" id="setup-form" novalidate>
     <div class="setup-fields">
-      <label class="field"><span>Event</span><select id="setup-event"><option value="">Pick the event</option>${evOpts}<option value="${CUSTOM_EVENT}">Custom event</option></select></label>
-      <label class="field"><span>Rules</span><select id="setup-profile">${prOpts}</select></label>
+      ${eventFieldHtml(data, o.eventId)}
+      ${customHtml(graceOf({ profile: def }))}
+      <label class="field setup-tournament"><span>Tournament</span><input id="setup-tournament" autocomplete="off"></label>
       <label class="field"><span>Round</span><input id="setup-round" autocomplete="off" placeholder="Round 1"></label>
-      <label class="field"><span>Flight</span><input id="setup-flight" autocomplete="off"></label>
-      <label class="field wide"><span>Tournament</span><input id="setup-tournament" autocomplete="off"></label>
     </div>
-    <!-- The rare fields (design review §2.3 change 3): closed for a prelim, open when the ballot card says elim. -->
-    <details class="setup-more fold" id="setup-more">${foldSummaryHtml('Elim or panel?', foldValueHtml(levelSummary('prelim', '1'), 'setup-more-value'))}
-      <div class="setup-fields">${levelFieldsHtml()}</div></details>
-    <p class="field-help setup-round-help">Check your ballot or room posting for the round stage and judges. Not sure? Ask tournament staff.</p>
-    ${customHtml(graceOf({ profile: data.profiles.get(DEFAULT_PROFILE) }))}
     <!-- Laptop: the paste box on the left and the live preview on the right. Phone: the preview under the box. -->
     <div class="setup-paste-area">
       <div class="setup-paste-col">
@@ -96,8 +128,15 @@ export function setupHtml(data) {
       </div>
       <div class="preview" id="setup-preview" aria-live="polite"></div>
     </div>
-    <p class="form-err" id="setup-err" role="status"></p>
-    <div class="setup-btns"><button class="b primary" type="submit" id="setup-start">Start room</button></div>
+    <!-- The rare fields (design review §2.3 change 3): closed for a prelim, open when the card or the paste says elim. -->
+    <details class="setup-more fold" id="setup-more">${foldSummaryHtml('Round details', foldValueHtml(roundDetailsSummary(def ? def.name : '', 'prelim', '1', ''), 'setup-more-value'))}
+      <div class="setup-fields">
+        <label class="field"><span>Rules</span><select id="setup-profile">${prOpts}</select></label>
+        <label class="field"><span>Flight</span><input id="setup-flight" autocomplete="off"></label>
+        ${levelFieldsHtml()}</div></details>
+    <p class="field-help setup-round-help">Check your ballot or room posting for the round stage and judges. Not sure? Ask tournament staff.</p>
+    <!-- Phone: a sticky bar at the bottom of the view keeps Start in reach. Laptop: inline, and Ctrl/⌘+Enter starts. -->
+    <div class="setup-btns"><p class="form-err" id="setup-err" role="status"></p><span class="setup-key muted" id="setup-key" hidden></span><button class="b primary" type="submit" id="setup-start">Start room</button></div>
   </form>`;
 }
 
@@ -107,6 +146,8 @@ export function createSetupScreen(env) {
   let cardId = null; // the ballot card this setup starts (#/start/<cardId>), or null (#/new)
   let eventTouched = false;
   let graceTouched = false;
+  let levelTouched = false; // the judge changed Round stage: a pasted elim round no longer sets it
+  let autoOpened = false; // the fold opened once for an elim; it never opens again after the judge closes it
   let parsed = null;
   const $ = (s) => env.el.querySelector(s);
   const evList = () => eventChoices(env.data).map((e) => ({ id: e.id, name: e.name, short: e.short }));
@@ -116,14 +157,28 @@ export function createSetupScreen(env) {
     // The pasted text may name the event; use it unless the judge already picked one.
     if (!eventTouched && parsed.event && parsed.event.id && ENABLED_EVENTS.includes(parsed.event.id)) $('#setup-event').value = parsed.event.id;
     if (parsed.round && !$('#setup-round').value) $('#setup-round').value = parsed.round;
+    if (isElimRound(parsed.round)) elimRound();
     $('#setup-preview').innerHTML = previewHtml(parsed);
     $('#setup-err').textContent = '';
   }
 
   // The Custom event fields show only for the Custom event.
   function showCustom() { $('#setup-custom').hidden = $('#setup-event').value !== CUSTOM_EVENT; }
-  // The fold's value follows the Level and Judges fields (§5.4: the closed row still says what is set).
-  function showLevel() { $('#setup-more-value').textContent = levelSummary($('#setup-level').value, $('#setup-panel').value); }
+  // The fold's value follows the Rules, Flight, Level and Judges fields (§5.4: the closed row still says what is set).
+  // Bold when it holds a value that is not the default (an elim, a panel, rules the judge changed); never a tint.
+  function showSummary() {
+    const profile = env.data.profiles.get($('#setup-profile').value);
+    const level = $('#setup-level').value, panel = $('#setup-panel').value;
+    const value = $('#setup-more-value');
+    value.textContent = roundDetailsSummary(profile ? profile.name : '', level, panel, $('#setup-flight').value);
+    value.classList.toggle('is-set', detailsOpenFor({ level, round: $('#setup-round').value, profileId: $('#setup-profile').value }) || String(panel) !== '1');
+  }
+  // The card or the paste names an elim round: the stage follows (unless the judge set it) and the fold opens once,
+  // so the summary never says "Prelim" under a paste that says "Semifinal".
+  function elimRound() {
+    if (!levelTouched && $('#setup-level').value !== 'elim') { $('#setup-level').value = 'elim'; showSummary(); }
+    if (!autoOpened) { autoOpened = true; $('#setup-more').open = true; }
+  }
 
   function start(e) {
     e.preventDefault();
@@ -169,12 +224,19 @@ export function createSetupScreen(env) {
 
   return {
     scope: 'setup',
+    // Ctrl/⌘+Enter (keys.js setupStart) starts the room from any field, the same as the Start button.
+    run(action) {
+      const form = env.el.querySelector('#setup-form');
+      if (action !== 'setupStart' || !form) return false;
+      form.requestSubmit();
+      return true;
+    },
     // eventId: the event to pick at the start (#/new/<eventId>, the palette's "Start a round: HI"; step S2). An id that is
     // not an enabled event is ignored, so the judge picks as before.
     // opts.cardId: the ballot card to start (#/start/<cardId>). A card that is not on this device, or that already has
     // its round, goes back to My day with a word (a reload must never make a second round for one card).
     show(eventId, opts) {
-      decided = {}; eventTouched = false; graceTouched = false; cardId = null;
+      decided = {}; eventTouched = false; graceTouched = false; levelTouched = false; autoOpened = false; cardId = null;
       const card = opts && opts.cardId && env.day ? env.day.card(opts.cardId) : null;
       const started = card && card.roundId && findRoom(env.rooms(), card.roundId);
       if (opts && opts.cardId && (!card || started || card.status === 'cancelled')) {
@@ -182,31 +244,42 @@ export function createSetupScreen(env) {
         if (started) env.go('round', card.roundId); else env.go('rooms');
         return;
       }
-      env.el.innerHTML = setupHtml(env.data);
-      if (eventId && ENABLED_EVENTS.includes(eventId)) { $('#setup-event').value = eventId; eventTouched = true; }
+      // The event known at first paint shows as a chip with a Change button (eventFieldHtml); an unknown one keeps the select.
+      const cardEv = card ? cardEventId(card) : '';
+      const known = card && (cardEv === CUSTOM_EVENT || ENABLED_EVENTS.includes(cardEv)) ? cardEv : eventId && ENABLED_EVENTS.includes(eventId) ? eventId : '';
+      env.el.innerHTML = setupHtml(env.data, { eventId: known });
+      if (known) eventTouched = true;
       if (card) {
         cardId = card.id;
-        const id = cardEventId(card);
-        if (id === CUSTOM_EVENT || ENABLED_EVENTS.includes(id)) { $('#setup-event').value = id; eventTouched = true; }
         $('#setup-round').value = card.round || '';
         $('#setup-flight').value = card.flight || '';
         $('#setup-tournament').value = card.tournament || '';
         $('#setup-level').value = card.level === 'elim' ? 'elim' : 'prelim'; // the S4 Level field starts as the card's level
-        $('#setup-more').open = card.level === 'elim'; // an elim card opens the rare fields
-        showLevel();
+        if (card.level === 'elim') { autoOpened = true; $('#setup-more').open = true; } // an elim card opens the rare fields
+        if (isElimRound(card.round)) elimRound();
         $('#screen-title').textContent = 'Paste the room';
         showCustom();
       }
+      showSummary();
+      // A fine pointer (a mouse or a trackpad) shows the start key beside Start: "⌘ Enter" on Mac, "Ctrl+Enter" elsewhere.
+      const nav = globalThis.navigator;
+      if (globalThis.matchMedia && globalThis.matchMedia('(pointer: fine)').matches) {
+        $('#setup-key').textContent = formatKeys('Meta+Enter', isMacPlatform(nav && (nav.userAgentData ? nav.userAgentData.platform : nav.platform)));
+        $('#setup-key').hidden = false;
+      }
+      if ($('#setup-event-change')) $('#setup-event-change').addEventListener('click', () => { $('#setup-event-chip').hidden = true; $('#setup-event').hidden = false; $('#setup-event').focus(); });
       $('#setup-paste').addEventListener('input', update);
       $('#setup-event').addEventListener('change', () => { eventTouched = true; $('#setup-err').textContent = ''; showCustom(); });
       // The grace starts as the picked rules' grace, until the judge types their own.
       $('#custom-grace').addEventListener('input', () => { graceTouched = true; });
-      $('#setup-profile').addEventListener('change', () => { if (!graceTouched) $('#custom-grace').value = String(graceOf({ profile: env.data.profiles.get($('#setup-profile').value) })); });
-      $('#setup-panel').addEventListener('change', () => { $('#setup-panel-note-box').hidden = $('#setup-panel').value === '1'; showLevel(); });
-      $('#setup-level').addEventListener('change', showLevel);
+      $('#setup-profile').addEventListener('change', () => { if (!graceTouched) $('#custom-grace').value = String(graceOf({ profile: env.data.profiles.get($('#setup-profile').value) })); showSummary(); });
+      $('#setup-panel').addEventListener('change', () => { $('#setup-panel-note-box').hidden = $('#setup-panel').value === '1'; showSummary(); });
+      $('#setup-level').addEventListener('change', () => { levelTouched = true; showSummary(); });
+      $('#setup-flight').addEventListener('input', showSummary);
+      $('#setup-round').addEventListener('input', showSummary);
       $('#setup-form').addEventListener('submit', start);
       $('#setup-preview').addEventListener('click', onClick);
-      $('#setup-preview').addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.classList.contains('chk-code')) { e.preventDefault(); e.target.parentElement.querySelector('[data-act="use"]').click(); } });
+      $('#setup-preview').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.metaKey && !e.ctrlKey && e.target.classList.contains('chk-code')) { e.preventDefault(); e.target.parentElement.querySelector('[data-act="use"]').click(); } });
       update();
       (card && !$('#setup-custom').hidden ? $('#custom-limit') : card ? $('#setup-paste') : $('#screen-title')).focus();
     },
