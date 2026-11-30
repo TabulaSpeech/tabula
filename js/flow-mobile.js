@@ -28,6 +28,8 @@ const FlowMobile = (() => {
     (entry.links.includes(e.id) || e.links.includes(entry.id) || entry.card === e.card));
   function controls(f, current, editing) {
     resetRound();
+    // A removed editor cannot emit focusout; restore the chrome after Save/Cancel.
+    if (!editing && !document.activeElement.closest('#flow-mobile-compose')) document.body.classList.remove('mobile-typing');
     const on = active();
     document.body.classList.toggle('mobile-flow-enabled', on);
     $('#flow-mobile-head').hidden = !on;
@@ -175,8 +177,9 @@ const FlowMobile = (() => {
   window.visualViewport?.addEventListener('resize',viewport);
   window.visualViewport?.addEventListener('scroll',viewport);
   window.addEventListener('resize',viewport);
-  document.addEventListener('focusin',e => { if (active() && e.target.matches('#mobile-analytic,.item-editor input,.item-editor textarea')) { document.body.classList.add('mobile-typing'); viewport(); } });
-  document.addEventListener('focusout',() => setTimeout(() => { if (!document.activeElement.matches('#mobile-analytic,.item-editor input,.item-editor textarea')) document.body.classList.remove('mobile-typing'); viewport(); },0));
+  const inEntryForm = el => Boolean(el?.closest('#flow-mobile-compose, .item-editor'));
+  document.addEventListener('focusin',e => { if (active()) { document.body.classList.toggle('mobile-typing', inEntryForm(e.target)); viewport(); } });
+  document.addEventListener('focusout',() => setTimeout(() => { if (!inEntryForm(document.activeElement)) document.body.classList.remove('mobile-typing'); viewport(); },0));
   new ResizeObserver(() => document.documentElement.style.setProperty('--mobile-compose-h', Math.ceil($('#flow-mobile-compose').getBoundingClientRect().height)+'px')).observe($('#flow-mobile-compose'));
   viewport();
   return { active, speech, controls, html, reveal, relatedItems, showRelated, clockLabel };
