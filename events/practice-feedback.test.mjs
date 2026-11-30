@@ -87,7 +87,7 @@ test('the practice address never carries a team or student id', () => {
   assert.deepEqual(practiceParams('#/practice-feedback'), { program: 'program_5678', student: 'student_5678', task: null, attempt: null });
 });
 
-// Why: an old practice link's ids must leave the address before anything draws or calls out, or a reload or copied address would show a student's id.
+// Why: if an old practice link's ids stayed in the address, a coach who reloads or copies the address would expose a student's id.
 test('an old practice link moves its ids into the tab and out of the address', () => {
   const loc = { hash: '#/practice-feedback?team=program_9012&student=student_9012', pathname: '/', search: '?ai=off' };
   const moves = [];
@@ -98,7 +98,7 @@ test('an old practice link moves its ids into the tab and out of the address', (
   assert.equal(takePracticeLink({ hash: '#/history', pathname: '/', search: '' }, { replaceState: () => assert.fail('no move') }), false);
 });
 
-// Why: drawing a practice room must not store a student id the coach never chose to open.
+// Why: if just showing a practice room stored its student id, a coach could open the wrong student's feedback from a room they only looked at.
 test('the room link carries no ids and remembers its selection only when used', () => {
   practiceHash(p);
   const link = createPracticeFeedbackLink();

@@ -91,7 +91,7 @@ test('with the switch off the practice address is the rooms screen', () => {
   }
 });
 
-// Why: a sign-in return address must never carry a team or student id from an old practice link.
+// Why: if the sign-in return carried an old practice link's ids, a coach signing in would hand a student's id to the sign-in page and its history.
 test('sign-in return drops a hash that holds a query', () => {
   const back = new URL(signinFor('https://events.tabulaspeech.dev/#/practice-feedback?team=program_1234&student=student_1234')).searchParams.get('return');
   assert.equal(back, 'https://events.tabulaspeech.dev/');

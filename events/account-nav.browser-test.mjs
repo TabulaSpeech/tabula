@@ -290,3 +290,36 @@ test('with the switch off there is no account menu and Help is reachable from Ap
   assert.deepEqual(requests.filter(r => r.url.includes('/api/')), []);
   assert.deepEqual(errors, []);
 });
+
+// Why: with school accounts off, a judge on a phone must still reach Settings, the mode menu and the offline notice, which now live inside the Apps menu.
+test('with the switch off a phone keeps Settings, the mode menu and the offline chip in Apps, reachable by keyboard', { timeout: 60000 }, async t => {
+  const { context, page, errors } = await fixture(t);
+  await ready(page);
+  await page.evaluate(() => localStorage.setItem('tabulaEvents.settings.v1', JSON.stringify({ mode: 'coach' })));
+  await page.reload(); await page.locator('html[data-ready="true"]').waitFor();
+  await context.setOffline(true);
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 740 });
+    await page.waitForFunction(() => Boolean(document.querySelector('#apps-menu > nav #offline-chip')));
+    for (const selector of ['#offline-chip', '#nav-settings', '#mode-menu']) assert.equal(await page.locator('#apps-menu > nav ' + selector).count(), 1, selector + ' is inside Apps');
+    const summary = page.locator('#apps-menu > summary');
+    await summary.focus(); await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.getElementById('apps-menu').open);
+    for (const selector of ['#offline-chip', '#nav-settings', '#mode-select']) assert.equal(await page.locator(selector).isVisible(), true, selector + ' shows at ' + width);
+    const reached = new Set();
+    for (let i = 0; i < 15; i++) {
+      await page.keyboard.press('Tab');
+      const id = await page.evaluate(() => document.activeElement?.id);
+      if (id) reached.add(id);
+    }
+    for (const id of ['nav-settings', 'mode-select']) assert.ok(reached.has(id), id + ' is reachable by Tab at ' + width + ': ' + [...reached]);
+    // Tabbing past the end leaves Apps, which closes it; reopen, then Escape from inside closes it and returns focus.
+    await summary.focus(); if (!(await page.locator('#apps-menu').evaluate(el => el.open))) await page.keyboard.press('Enter');
+    await page.locator('#nav-settings').focus();
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('#apps-menu').evaluate(el => el.open), false, 'Escape closes Apps');
+    assert.equal(await summary.evaluate(el => el === document.activeElement), true, 'focus returns to Apps');
+  }
+  await context.setOffline(false);
+  assert.deepEqual(errors, []);
+});
