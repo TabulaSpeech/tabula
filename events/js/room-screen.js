@@ -165,7 +165,8 @@ export function createRoomScreen(env, parts) {
       + views.map((v) => (v.stageHtml ? v.stageHtml(r, e) : '')).join('')
       // Top 10 #1: when "Next speaker" is the room's primary it sits next to the timer; else it waits here, secondary.
       + (roomPrimary(r, e) === 'next' ? '' : `<div class="stage-foot"><button class="b" type="button" data-act="next" data-key="next">Next speaker${icon('arrow-right')}</button></div>`)
-      : '<p class="muted">Add an entry to start.</p>';
+      // An empty room: "Add entry" also sits in the "Room options" menu; here it is the one next step.
+      : `<p class="muted">Add an entry to start.</p><p><button class="b" type="button" data-act="add" data-key="add-entry">${icon('plus')}Add entry</button></p>`;
     for (const v of views) if (v.mounted) v.mounted(ctx);
     foldDetails(r, e);
     const back = keep && document.getElementById(keep.id);
