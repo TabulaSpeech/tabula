@@ -24,14 +24,15 @@ const FILES = { '/': 'index.html', '/index.html': 'index.html', '/logic.js': 'lo
 FILES['/learning-progress/export.js'] = 'vendor/learning-export.js';
 for (const f of ['tabula-mark-black.webp', 'tabula-mark-white.webp', 'tabula-wordmark-black.webp', 'tabula-wordmark-white.webp', 'tabula-mark-black.png', 'tabula-mark-white.png', 'tabula-icon-64.png', 'debate-favicon-64.png', 'flow-items.css', 'flow-source.css', 'flow-mobile.css', 'fonts/InterTight-latin.woff2', 'fonts/InterTight-Italic-latin.woff2', 'tokens.css', 'theme-boot.js', 'brand.js', 'caps-boot.js', 'demo-boot.js']) FILES['/assets/' + f] = 'assets/' + f;
 // The page code and the pure logic are split by job into js/ and logic/ (the files index.html loads in order).
-for (const f of ['demo', 'core', 'formatsetup', 'pairing', 'caps', 'clock', 'recording', 'flow', 'flow-items', 'flow-source', 'flow-notation', 'flow-mobile', 'docs', 'ai', 'limits', 'consent', 'settings', 'preferences', 'help', 'insights', 'decide', 'shell', 'palette', 'study', 'judging', 'account', 'practice-feedback']) FILES['/js/' + f + '.js'] = 'js/' + f + '.js';
+for (const f of ['demo', 'core', 'formatsetup', 'pairing', 'caps', 'clock', 'recording', 'flow', 'flow-items', 'flow-source', 'flow-notation', 'flow-mobile', 'docs', 'ai', 'limits', 'consent', 'settings', 'preferences', 'help', 'insights', 'decide', 'keep', 'shell', 'palette', 'study', 'judging', 'account', 'practice-feedback']) FILES['/js/' + f + '.js'] = 'js/' + f + '.js';
 for (const f of ['format', 'round', 'audio', 'flow', 'atomic-flow', 'flow-reconcile', 'files', 'pairing', 'rules', 'decide', 'prompts', 'shell', 'account', 'flags', 'caps', 'limits', 'hosted', 'demo', 'learning-routes', 'learning', 'practice-feedback']) FILES['/logic/' + f + '.js'] = 'logic/' + f + '.js';
 for (const f of ['policy-hs.v1', 'ld.v1', 'pf.v1']) FILES['/formats/' + f + '.js'] = 'formats/' + f + '.js';
 for (const f of ['policy', 'ld', 'pf']) FILES['/demo/' + f + '.js'] = 'demo/' + f + '.js'; // the demo's sample rounds
 // Shared ES modules (the core both apps use). index.html loads them with type="module".
-for (const f of ['defs', 'store', 'ui', 'keys', 'clock', 'ranks', 'points', 'sheets', 'review', 'ai', 'install-hint', 'keep-data', 'ai-mark', 'ai-preferences']) FILES['/core/' + f + '.js'] = 'core/' + f + '.js';
+for (const f of ['defs', 'store', 'ui', 'keys', 'clock', 'ranks', 'points', 'sheets', 'review', 'ai', 'install-hint', 'keep-data', 'ai-mark', 'ai-preferences', 'handoff']) FILES['/core/' + f + '.js'] = 'core/' + f + '.js';
 FILES['/core/tokens.css'] = 'core/tokens.css'; // the shared tokens; assets/tokens.css imports it
 FILES['/core/ai-mark.css'] = 'core/ai-mark.css';
+FILES['/core/handoff.css'] = 'core/handoff.css';
 FILES['/core/ai-preferences.css'] = 'core/ai-preferences.css';
 FILES['/core/policy.js'] = 'core/policy.js'; // the head file: a plain script, loaded in <head> before logic/caps.js
 for (const f of ['mammoth-1.6.0.browser.min.js', 'mermaid-10.9.1.min.js', 'anthropic-sdk-0.137.0.bundle.mjs']) FILES['/vendor/' + f] = 'vendor/' + f;
