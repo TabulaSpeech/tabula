@@ -14,15 +14,10 @@ import { dayOf } from './rooms.js';
 import { clockText } from './timer.js';
 import { RANKS_DUE_DEFAULT } from './migrate.js';
 import { layerOf } from './profile-layer.js';
+import { CARD_WORDS } from './state-words.js';
 
-export const STATUS_WORDS = Object.freeze({
-  notStarted: 'Not started',
-  judging: 'Judging',
-  ranksIn: 'Ranks copied (comments open)',
-  submitted: 'Submitted',
-  done: 'Done',
-  cancelled: 'Cancelled',
-});
+// The words live in state-words.js (one word per state across My day, History, the type page and the palette).
+export const STATUS_WORDS = CARD_WORDS;
 // The My day section for each status (§1.2). "Mark submitted" moves a card from Now to Done (comments open).
 export const SECTION_OF = Object.freeze({ notStarted: 'later', judging: 'now', ranksIn: 'now', submitted: 'open', done: 'done', cancelled: 'done' });
 export const SECTIONS = Object.freeze([

@@ -40,7 +40,9 @@ test('the Rooms list groups by day, newest first, and leaves out broken records'
     { id: 'c' }, null,
   ]);
   assert.deepEqual(groups.map((g) => [g.day, g.rooms.map((r) => r.id)]), [['2026-11-21', ['b']], ['2026-11-20', ['a']]]);
-  assert.deepEqual(roomRow(groups[1].rooms[0], data.events), { id: 'a', name: 'Original Oratory', round: 'R1', count: '2 entries', state: 'Copied' });
+  // CHANGED 2026-11-30 because the architect approved one word per state (state-words.js): the room's done stage is "All copied". Old line:
+  //   assert.deepEqual(roomRow(groups[1].rooms[0], data.events), { id: 'a', name: 'Original Oratory', round: 'R1', count: '2 entries', state: 'Copied' });
+  assert.deepEqual(roomRow(groups[1].rooms[0], data.events), { id: 'a', name: 'Original Oratory', round: 'R1', count: '2 entries', state: 'All copied' });
   assert.equal(roomRow({ id: 'x', eventId: 'zz', entries: [] }, data.events).name, 'Custom event');
   assert.deepEqual(groupRoomsByDay([]), []);
   const html = roomsHtml(groupRoomsByDay([{ id: 'z', createdAt: day1, eventId: 'oo', eventVersion: 1, round: '<b>R1</b>', entries: [] }]), data.events);
