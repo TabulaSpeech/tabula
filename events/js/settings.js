@@ -56,6 +56,11 @@ export const withRecentEvent = (settings, eventId) => {
 export const TIMER_VIBRATE_KEY = 'timerVibrate';
 export const TIMER_BIG_KEY = 'timerBig';
 
+// The single-key switch (the keyboard sheet, help-menu.js): off turns off every one-key shortcut (WCAG 2.1.4).
+// Boolean; missing reads as on.
+export const SINGLE_KEYS_KEY = 'singleKeys';
+export const singleKeysOn = (settings) => migrateSettings(settings)[SINGLE_KEYS_KEY] !== false;
+
 // The sentence starters under the comment box (the comment kit, kit-view.js): 'open' (always open) or 'focus' (open
 // when the judge taps the comment box, the default). An unknown value reads as the default.
 export const STARTERS_KEY = 'commentStarters';
@@ -79,9 +84,9 @@ export function withSetting(settings, key, value) {
   if (key === 'ranksDueMin' && !validRanksDue(value)) return s;
   if (key === 'recentEvents' && !(Array.isArray(value) && value.length <= RECENT_MAX && value.every((x) => typeof x === 'string' && /^[a-z0-9-]{1,20}$/.test(x)))) return s;
   if (key === 'drawGapMin' && !DRAW_GAPS.includes(value)) return s;
-  if ((key === TIMER_VIBRATE_KEY || key === TIMER_BIG_KEY) && typeof value !== 'boolean') return s;
+  if ((key === TIMER_VIBRATE_KEY || key === TIMER_BIG_KEY || key === SINGLE_KEYS_KEY) && typeof value !== 'boolean') return s;
   if (key === STARTERS_KEY && !STARTERS_CHOICES.some((c) => c.id === value)) return s;
-  if (!['mode', 'theme', 'showModeMenu', 'ranksDueMin', 'recentEvents', 'drawGapMin', TIMER_VIBRATE_KEY, TIMER_BIG_KEY, STARTERS_KEY].includes(key)) return s;
+  if (!['mode', 'theme', 'showModeMenu', 'ranksDueMin', 'recentEvents', 'drawGapMin', TIMER_VIBRATE_KEY, TIMER_BIG_KEY, SINGLE_KEYS_KEY, STARTERS_KEY].includes(key)) return s;
   return Object.assign({}, s, { [key]: Array.isArray(value) ? value.slice() : value });
 }
 

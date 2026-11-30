@@ -17,6 +17,7 @@ import { boardCtx, ratingsOf, withRating } from './board.js';
 import { layerOf, layerProblems } from './profile-layer.js';
 import { rateCellsHtml, rateInputOf, digitValue, rubricGridHtml, scoreClick, scoreInput, scoreKey, isScoreBox } from './score-view.js';
 import { rateKeymap, rateDigit, keyOf } from './keys.js';
+import { singleKeysOn } from './settings.js';
 import { entryOf, findRoom, present, roomEvent } from './room.js';
 import { roundLine } from './rooms.js';
 import { limitOf, clockText } from './timer.js';
@@ -152,6 +153,7 @@ export function createRateScreen(env) {
     sheet.el.addEventListener('input', onSheetInput);
     sheet.el.addEventListener('change', onSheetChange);
     sheet.el.addEventListener('keydown', onSheetKey);
+    sheet.el.addEventListener('keydown', (ev) => { if ((ev.key === '[' || ev.key === ']') && !singleKeysOn(env.settings && env.settings())) ev.stopPropagation(); }, true); // the single-key switch: [ ] are core/sheet.js keys
   }
   // Save a change made in the sheet, redraw the list under it and the sheet, and put the focus back where it was: on
   // the control of the same value (focusKey), or the control that had focus (its data-key), when it was in the sheet's
@@ -206,7 +208,7 @@ export function createRateScreen(env) {
     const sk = scoreKey(ev, r, env.now()); // the arrows and digits inside a rubric row of number buttons
     if (sk) { ev.preventDefault(); if (sk.room !== r) commit(sk.room, sk.focusKey); return; }
     const t = document.activeElement;
-    const action = rateKeymap.keyAction(keyOf(ev), { scopes: ['rate'], focus: focusKind(t) });
+    const action = rateKeymap.keyAction(keyOf(ev), { scopes: ['rate'], focus: focusKind(t), singleKeysOn: singleKeysOn(env.settings && env.settings()) });
     if (!action) return;
     if (action === 'rateEnter') {
       // Enter goes on from the panel, a rating cell or a rubric number row; on any other control (Close, Previous,

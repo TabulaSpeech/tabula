@@ -113,10 +113,10 @@ test('icons: every svg.i is aria-hidden, from icon() and in the page shell', () 
   assert.match(spriteHtml(), /^<svg id="icon-sprite"[^>]* aria-hidden="true"/);
 });
 
-// Why (test 2): an icon with no word is a guess for most judges; the review allows only six well-known ones (back,
-// more, close, drag, rank up, rank down), and each must have a spoken name or a screen reader says "button".
-test('icons: an icon-only button has an aria-label and uses one of the six allowed icons', () => {
-  assert.deepEqual([...ICON_ONLY].sort(), ['chevron-down', 'chevron-left', 'chevron-up', 'ellipsis', 'grip-vertical', 'x']);
+// Why (test 2): an icon with no word is a guess for most judges; the review allows only seven well-known ones (back,
+// more, close, drag, rank up, rank down, help), and each must have a spoken name or a screen reader says "button".
+test('icons: an icon-only button has an aria-label and uses one of the seven allowed icons', () => {
+  assert.deepEqual([...ICON_ONLY].sort(), ['chevron-down', 'chevron-left', 'chevron-up', 'circle-help', 'ellipsis', 'grip-vertical', 'x']);
   for (const name of ICON_ONLY) {
     const html = iconButton(name, 'More for HI Round 1', 'iconbtn', 'data-act="menu"');
     assert.match(html, /^<button class="iconbtn" type="button" data-act="menu" aria-label="More for HI Round 1"><svg class="i i-20"/);

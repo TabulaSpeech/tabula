@@ -221,5 +221,8 @@ test('Speech Events screen density: controls on first paint, page height, no sid
   assert.deepEqual(wide, [], 'no screen sticks out sideways at 320 px');
   assert.deepEqual(unnamed, [], 'every counted control has an accessible name with a letter or digit');
   for (const r of rows) assert.ok(r.controls > r.header, `${r.screen} @${r.width} drew its own controls`);
+  // The shared header (brand, My day, History, Settings, Help, Apps): at most 5 on a phone (Settings is in Apps) and 6
+  // on a wide screen, so a new header control must replace one.
+  for (const r of rows) assert.ok(r.header <= (r.width <= 390 ? 5 : 6), `${r.screen} @${r.width}: the header has ${r.header} controls`);
   assert.deepEqual(errors, []);
 });

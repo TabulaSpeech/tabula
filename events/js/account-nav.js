@@ -35,7 +35,8 @@ function link(label, href, extra = '') {
   return `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer"${extra}>${esc(label)}<span class="sr-only"> (opens a new tab)</span></a>`;
 }
 
-// With school accounts off there is no account menu at all: no sign-in, no account pages, and Help sits in Apps.
+// With school accounts off there is no account menu at all: no sign-in and no account pages. Help is the header's "?"
+// menu (help-menu.js), not a link here.
 // accountOn is a test seam; the page always uses SCHOOL_ACCOUNT_ON.
 export function navigationHtml(href, { accountOn = SCHOOL_ACCOUNT_ON } = {}) {
   const sites = sitesFor(href);
@@ -48,7 +49,6 @@ export function navigationHtml(href, { accountOn = SCHOOL_ACCOUNT_ON } = {}) {
       ${link('Tabula home', sites.home + '/')}
       ${link('Debate', sites.debate + '/')}
       ${link('Learn', sites.apex + '/learn/')}
-      ${accountOn ? '' : link('Help', sites.apex + '/learn/')}
       <p class="account-nav-note">Links open in a new tab. This Events screen stays open.</p>
     </nav>
   </details>`;
@@ -63,7 +63,6 @@ export function navigationHtml(href, { accountOn = SCHOOL_ACCOUNT_ON } = {}) {
       ${link('School access', sites.home + '/teams/')}
       ${link('Your data', sites.home + '/data/')}
       ${link('Sign-in settings', sites.home + '/settings/')}
-      ${link('Help', sites.apex + '/learn/')}
     </nav>
   </details>`;
 }
@@ -98,7 +97,7 @@ export function mountAccountNavigation({ el, win = window, doc = document, accou
   // On a phone one menu holds the header's utilities: the account menu, or Apps when there is no account menu.
   const panel = el.querySelector(accountOn ? '#account-menu > nav' : '#apps-menu > nav');
   panel.classList.add('utility-panel'); // the phone utility styles in app.css follow this class
-  const controls = [...(accountOn ? ['#apps-menu'] : []), '#nav-settings', '.bar-nav a[href="?demo=events"]', '#offline-chip'].map(selector => {
+  const controls = [...(accountOn ? ['#apps-menu'] : []), '#nav-settings', '#offline-chip'].map(selector => {
     const node = doc.querySelector(selector), slot = doc.createComment('mobile utility home');
     node.before(slot); return { node, slot };
   });

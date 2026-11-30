@@ -1,0 +1,41 @@
+/* Speech Events: the header's "?" Help button, its tooltip, its menu and the keyboard sheet (js/help-menu.js).
+   Tokens only. Neutral chrome: no brand color on the button, the menu or the sheet. */
+
+/* The button: an icon-only 44 px target, quiet like the Apps menu next to it. */
+.bar > #help-btn { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 44px; min-width: 44px; height: 44px; min-height: 44px; padding: 0; color: var(--text-2); }
+.bar > #help-btn:hover, .bar > #help-btn[aria-expanded="true"] { background: var(--fill-quiet); color: var(--text); }
+.bar > #help-btn:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+
+/* The tooltip: the debate data-tip look (root index.html .tip-box). */
+.tip-box { position: fixed; z-index: var(--z-tip); max-width: 260px; padding: var(--s2) 10px; background: var(--panel); color: var(--text-2); border: 1px solid var(--border); border-radius: var(--r-md); box-shadow: var(--shadow-2); font-size: var(--fs-1); font-weight: var(--fw-1); line-height: var(--lh-ui); text-align: left; white-space: normal; pointer-events: auto; }
+.tip-box[hidden], .tip-box:empty { display: none; }
+
+/* The menu: each key hint sits on the right of its row, as a key cap. */
+.help-menu .menu-item:has(.menu-hint) { flex-direction: row; align-items: center; justify-content: space-between; gap: var(--s3); }
+.help-menu .menu-hint { flex: none; padding: 0 var(--s1); border: 1px solid var(--border-ctl); border-radius: var(--r-sm); color: var(--text-2); font-family: var(--font-mono); }
+
+/* The keyboard sheet: about 560 px on a wide screen, one column; the search on top, the switch at the bottom. */
+.ks-sheet { width: min(35rem, calc(100vw - 24px)); }
+.ks-sheet .ks-search { box-sizing: border-box; width: 100%; min-height: 44px; margin-bottom: var(--s2); }
+.ks-sheet .ks-groups h3 { margin: var(--s3) 0 var(--s1); font-size: var(--fs-2); font-weight: var(--fw-3); color: var(--text-2); }
+.ks-sheet .ks-groups h3:first-child { margin-top: 0; }
+.ks-sheet .ks-groups:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.ks-sheet .ks-row { align-items: center; }
+.ks-sheet .ks-row dd { display: flex; align-items: center; gap: var(--s2); text-align: right; }
+.ks-sheet .ks-row.is-off dt, .ks-sheet .ks-row.is-off kbd { color: var(--text-3); }
+.ks-sheet .ks-off { font-size: var(--fs-1); color: var(--text-3); }
+.ks-sheet .ks-switch { margin-top: var(--s3); padding-top: var(--s2); border-top: 1px solid var(--border); }
+.ks-sheet .ks-switch .switch-row { min-height: 44px; }
+
+/* The header grid on narrow screens (app.css): the button gets its own column, between the links and Apps. */
+@media (max-width: 1000px) {
+  .bar { grid-template-columns: auto minmax(0, 1fr) auto auto; }
+  .bar > #help-btn { grid-column: 3; grid-row: 1; justify-self: end; }
+  .bar > .account-navigation { grid-column: 4; }
+}
+@media (max-width: 560px) {
+  header.bar { grid-template-columns: 44px minmax(0, 1fr) 44px 44px; }
+  .bar > #help-btn { grid-column: 3; }
+  .bar > .account-navigation { grid-column: 4; }
+}
+@media (forced-colors: active) { .tip-box, .help-menu .menu-hint { border-color: CanvasText; } }

@@ -31,16 +31,18 @@ const digit = (n) => ({ id: 'pick' + n, keys: { mac: String(n), other: String(n)
 
 export const SHORTCUTS = Object.freeze([
   // Space starts and stops the clock (the debate Space rule, DESIGN.md §4.2). noFocus: on a button Space presses it.
-  { id: 'startStop', keys: { mac: 'Space', other: 'Space' }, single: true, noFocus: true, scope: 'room', action: 'startStop', label: 'Start or stop the clock', group: 'Room' },
+  { id: 'startStop', keys: { mac: 'Space', other: 'Space' }, single: true, noFocus: true, scope: 'room', action: 'startStop', label: 'Start or stop the clock', group: 'Timer' },
   ...[1, 2, 3, 4, 5, 6, 7, 8].map(digit),
   // Step S4 (EXPERIENCE.md §2.5): a room over 8 types the place number, then Enter (number-pick.js). 9 and 0 only
   // count in such a room. Enter runs only when digits wait; otherwise it keeps its own job (room-screen.js run).
   { id: 'num9', keys: { mac: '9', other: '9' }, single: true, scope: 'room', action: 'num9', label: 'Type 9 in rooms over 8', group: 'Room' },
   { id: 'num0', keys: { mac: '0', other: '0' }, single: true, scope: 'room', action: 'num0', label: 'Type 0 in rooms over 8', group: 'Room' },
   { id: 'numEnter', keys: { mac: 'Enter', other: 'Enter' }, single: true, scope: 'room', action: 'numEnter', label: 'Pick the speaker number you typed', group: 'Room' },
+  // "?" opens the keyboard sheet on every screen (help-menu.js showShortcuts). single: the single-key switch turns it off.
+  { id: 'shortcuts', keys: { mac: '?', other: '?' }, single: true, scope: 'global', action: 'shortcuts', label: 'Keyboard shortcuts', group: 'Anywhere' },
   // Step S2 (EXPERIENCE.md §7): the palette, on every screen. typing: it also opens from a text box (it is a modifier
   // combo, so it never types a character). ⌘K on Mac, Ctrl+K elsewhere; core/keys.js accepts either.
-  { id: 'palette', keys: { mac: 'Meta+k', other: 'Meta+k' }, typing: true, scope: 'global', action: 'palette', label: 'Search and commands', group: 'Page' },
+  { id: 'palette', keys: { mac: 'Meta+k', other: 'Meta+k' }, typing: true, scope: 'global', action: 'palette', label: 'Search and commands', group: 'Anywhere' },
   ...TAG_SHORTCUTS,
 ]);
 
@@ -77,9 +79,16 @@ export const rateKeymap = createKeymap(RATE_SHORTCUTS);
 // The digit of a rate1..rate9 or rate0 action, or null.
 export const rateDigit = (action) => (/^rate[0-9]$/.test(action || '') ? Number(action.slice(4)) : null);
 
-// The keyboard sheet: every key a judge can press, the app's list and then the Congress Log and rating sheet keys. For
-// the sheet only (shortcutRows); key presses go through keymap above, the Log's own registry, or rateKeymap.
-export const sheetKeymap = createKeymap(SHORTCUTS.concat(CONGRESS_SHORTCUTS, RATE_SHORTCUTS));
+// The keyboard sheet's group order. A group that is not on the list goes last, never first.
+export const GROUP_ORDER = Object.freeze(['Timer', 'Room', 'Rate', 'Congress', 'Setup', 'Anywhere']);
+const groupRank = (group) => { const i = GROUP_ORDER.indexOf(group); return i < 0 ? GROUP_ORDER.length : i; };
+// The list in GROUP_ORDER, a stable sort: rows keep their order inside a group.
+export const byGroup = (list) => list.map((e, i) => [e, i]).sort((a, b) => groupRank(a[0].group) - groupRank(b[0].group) || a[1] - b[1]).map((x) => x[0]);
+
+// The keyboard sheet: every key a judge can press, the app's list and the Congress Log and rating sheet keys, in
+// GROUP_ORDER. For the sheet only (shortcutRows); key presses go through keymap above, the Log's own registry, or
+// rateKeymap.
+export const sheetKeymap = createKeymap(byGroup(SHORTCUTS.concat(CONGRESS_SHORTCUTS, RATE_SHORTCUTS)));
 
 // A browser key event in the plain shape core/keys.js matches ({ code, key, meta, ctrl, alt, shift, ... }).
 export const keyOf = (ev) => ({ code: ev.code, key: ev.key, meta: ev.metaKey, ctrl: ev.ctrlKey, alt: ev.altKey, shift: ev.shiftKey,
@@ -88,4 +97,4 @@ export const keyOf = (ev) => ({ code: ev.code, key: ev.key, meta: ev.metaKey, ct
 // The speaker number of a 'pickN' action, or null.
 export const pickNumber = (action) => (/^pick([1-8])$/.test(action || '') ? Number(action.slice(4)) : null);
 
-(globalThis.TabulaEvents = globalThis.TabulaEvents || {}).keys = Object.freeze({ SHORTCUTS, CONGRESS_SHORTCUTS, RATE_SHORTCUTS, keymap, rateKeymap, sheetKeymap, keyOf, pickNumber, rateDigit, tagKeyKind });
+(globalThis.TabulaEvents = globalThis.TabulaEvents || {}).keys = Object.freeze({ SHORTCUTS, CONGRESS_SHORTCUTS, RATE_SHORTCUTS, GROUP_ORDER, byGroup, keymap, rateKeymap, sheetKeymap, keyOf, pickNumber, rateDigit, tagKeyKind });
