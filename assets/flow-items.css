@@ -162,6 +162,26 @@
 .argument-labels { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s3); }
 .argument-labels button { min-width: 44px; min-height: 44px; }
 .item-read-controls { display: flex; gap: var(--s2); width: 100%; margin: var(--s2) 0; }
-.item-read-controls button { min-width: 44px; min-height: 44px; font-size: var(--fs-4); }
+.item-read-controls button { min-width: 44px; min-height: 44px; font-size: var(--fs-2); }
 :is(.item-read-controls, .argument-labels) button[aria-pressed="true"] { background: var(--sunk); outline: 2px solid var(--text); outline-offset: -2px; }
 .item-flow button.item-notation { width: auto; font-weight: var(--fw-4); }
+
+/* Detail controls stay quiet and leave the argument text uninterrupted. */
+.flow-detail-head #entry-detail-level { width: auto; max-width: 10rem; margin-left: auto; min-height: 44px; font-size: var(--fs-1); color: var(--text-2); border-color: transparent; background-color: transparent; }
+.flow-detail-head #entry-detail-level:hover, .flow-detail-head #entry-detail-level:focus-visible { border-color: var(--border-ctl); }
+.flow-detail-footer { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: var(--s3); }
+.flow-detail-footer .flow-detail-actions { justify-content: flex-start; gap: 0; }
+.flow-detail-footer .item-read-controls { width: auto; margin: 0 0 0 auto; gap: 0; }
+.flow-detail-footer button { min-width: 44px; height: 44px; min-height: 44px; padding: var(--s1); font-size: var(--fs-1); border-color: transparent; background: transparent; }
+.detail-nav-arrow { display: none; }
+.item-read-controls [data-read-status="unconfirmed"] { color: var(--caution); }
+.item-read-controls [data-read-status="read"] { color: var(--ok); }
+.item-read-controls [data-read-status="unread"] { color: var(--error); }
+.item-read-controls button span { display: inline-block; font-size: 14px; line-height: 1; }
+.item-read-controls button[aria-pressed="true"] { outline: 1px solid currentColor; outline-offset: -6px; background: var(--sunk); }
+@media (max-width: 359.98px) {
+  .flow-entry-detail[data-anchored] { padding: var(--s3); }
+  .flow-detail-footer .detail-nav-label { display: none; }
+  .flow-detail-footer .detail-nav-arrow { display: inline; }
+}
+@media (forced-colors: active) { .item-read-controls button[data-read-status] { color: ButtonText; } }
