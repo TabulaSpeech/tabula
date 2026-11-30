@@ -80,7 +80,10 @@ test('practice ranks and completes a local ballot',()=>visit(async(page,context)
  await page.locator('[data-ract="down"][data-id="sample-1"]').click();
  await page.locator('#rank-reason').fill('Jordan first in my practice decision.');
  await act(page,'next');
- for (const what of ['ranks','sample-1','sample-2','reason']) {
+ // CHANGED 2026-11-30 because the owner approved the Review simplification: comment rows default to rank order
+ // (sample-2 is ranked 1st above). Old line:
+ //  for (const what of ['ranks','sample-1','sample-2','reason']) {
+ for (const what of ['ranks','sample-2','sample-1','reason']) {
   await page.locator(`[data-vact="copy"][data-what="${what}"].events-demo-target`).waitFor();
   await page.locator(`[data-vact="copy"][data-what="${what}"]`).click();
   await page.waitForFunction(what=>{const r=JSON.parse(localStorage.getItem('tabulaEvents.rooms.v1')).find(r=>r.id==='events-practice');return what==='ranks'?r.ranksCopiedAt:what==='reason'?r.reasonCopiedAt:r.entries.find(e=>e.id===what).commentCopiedAt;},what);
