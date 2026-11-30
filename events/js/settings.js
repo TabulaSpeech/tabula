@@ -26,11 +26,9 @@ export const BACKUP_APP = 'tabula-events';
 // The app name debate writes in its own backup files (core/store.js buildBackup's default).
 const DEBATE_APP = 'tabula';
 
-export const MODES = Object.freeze([
-  { id: 'judge', label: 'Judge' },
-  { id: 'coach', label: 'Coach' },
-  { id: 'student', label: 'Student' },
-]);
+// Judge is the only mode. There is no Mode control; withSetting refuses any other value, and the read-time migration
+// (migrate.js) reads an old saved Coach or Student as Judge.
+export const MODES = Object.freeze([{ id: 'judge', label: 'Judge' }]);
 export const THEMES = Object.freeze([
   { id: 'system', label: 'Match this device' },
   { id: 'light', label: 'Light' },
@@ -54,11 +52,6 @@ export const withRecentEvent = (settings, eventId) => {
   return withSetting(s, 'recentEvents', [eventId].concat(old).slice(0, RECENT_MAX));
 };
 
-// Does the header show the mode menu? Only when a saved mode is Coach or Student (§1.1: a parent who judges once never
-// sees it). Copy trim E46: Settings has no Mode part until those screens ship, so the old "Show the mode menu" switch is
-// gone and no longer counts; a judge left in Coach or Student uses this menu to go back to Judge, and then it hides.
-export const modeMenuShown = (settings) => migrateSettings(settings).mode !== 'judge';
-
 // The timer switches (timer-cue-view.js): Vibrate at signals and Big digits. Booleans; missing means off.
 export const TIMER_VIBRATE_KEY = 'timerVibrate';
 export const TIMER_BIG_KEY = 'timerBig';
@@ -81,7 +74,7 @@ export function withSetting(settings, key, value) {
   if (key === 'aiPreferences') return Object.assign({}, s, { aiPreferences: normalizePreferences(value) });
   if (key === 'mode' && !MODES.some((m) => m.id === value)) return s;
   if (key === 'theme' && !THEMES.some((t) => t.id === value)) return s;
-  // showModeMenu is retired (copy trim E46): still accepted so old backups load, but modeMenuShown no longer reads it.
+  // showModeMenu is retired: still accepted so old backups load, but nothing reads it and no page shows a mode menu.
   if (key === 'showModeMenu' && typeof value !== 'boolean') return s;
   if (key === 'ranksDueMin' && !validRanksDue(value)) return s;
   if (key === 'recentEvents' && !(Array.isArray(value) && value.length <= RECENT_MAX && value.every((x) => typeof x === 'string' && /^[a-z0-9-]{1,20}$/.test(x)))) return s;
@@ -278,5 +271,5 @@ export function feedbackMailto(v) {
   return 'mailto:' + FEEDBACK_TO + '?subject=' + encodeURIComponent(FEEDBACK_SUBJECT) + '&body=' + encodeURIComponent(body);
 }
 
-(globalThis.TabulaEvents = globalThis.TabulaEvents || {}).settings = Object.freeze({ keptText, lastChangeAt, congressDay, eventsDayOver, backupReminderDue, CLEAR_WHAT, BACKUP_APP, MODES, THEMES, RANKS_DUE_MAX, RECENT_MAX, DRAW_GAPS, drawGapOf, STARTERS_KEY, STARTERS_CHOICES, startersModeOf, validRanksDue, ranksDueMinOf, withRecentEvent, modeMenuShown, withSetting,
+(globalThis.TabulaEvents = globalThis.TabulaEvents || {}).settings = Object.freeze({ keptText, lastChangeAt, congressDay, eventsDayOver, backupReminderDue, CLEAR_WHAT, BACKUP_APP, MODES, THEMES, RANKS_DUE_MAX, RECENT_MAX, DRAW_GAPS, drawGapOf, STARTERS_KEY, STARTERS_CHOICES, startersModeOf, validRanksDue, ranksDueMinOf, withRecentEvent, withSetting,
   makeBackup, backupName, readBackup, restoreItems, releaseId, browserFamily, feedbackMailto, FEEDBACK_TO, FEEDBACK_SUBJECT, KNOWN_ISSUES_URL });

@@ -47,10 +47,13 @@ test('the migration is idempotent and never overwrites a value that is there, ev
   assert.equal(elim.level, 'elim');
   assert.equal(elim.mode, 'practice');
   assert.equal(migrateRoom(Object.assign({}, once, { level: 'quarters' })).level, 'quarters', 'an unknown value is kept, not "fixed"');
-  const s = migrateSettings({ theme: 'dark', mode: 'coach' });
+  // CHANGED (Mode control removed): this used mode 'coach', which now reads as 'judge' on purpose (role-select.test.mjs).
+  // An unknown mode value is still kept, not "fixed". Old lines: migrateSettings({ theme: 'dark', mode: 'coach' }) ...
+  // assert.equal(s.mode, 'coach');
+  const s = migrateSettings({ theme: 'dark', mode: 'other' });
   assert.deepEqual(migrateSettings(s), s);
   assert.equal(s.theme, 'dark');
-  assert.equal(s.mode, 'coach');
+  assert.equal(s.mode, 'other');
 });
 
 // Why: damaged storage (a null, a string where a list should be) must not crash the page or make up a room; the
