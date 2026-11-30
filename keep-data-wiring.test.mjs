@@ -70,6 +70,19 @@ test('a restore keeps this browser\'s own asked-once mark, not the backup\'s', (
   assert.match(read('js/decide.js'), /if \(oldStorage\[PERSIST_ASKED\] != null\) entries\[PERSIST_ASKED\] = oldStorage\[PERSIST_ASKED\]; else delete entries\[PERSIST_ASKED\];/);
 });
 
+// Why: without the offered mark the sheet would open after every saved ballot; on top of another dialog it would fight that dialog for focus and Esc.
+test('the automatic sheet opens once, and never over another dialog', () => {
+  const js = read('js/keep.js');
+  assert.match(js, /if \(L\.offerInstallSheet\(\{ hint, never: S\.installHintNever, offered: S\.installHintOffered \}\) && !modalOpen\(\)\) \{\s*S\.installHintOffered = true; saveSettings\(\);\s*openInstallSheet\(\);/);
+});
+
+// Why: a computer has no Home Screen; a button that says so would send the judge looking for something that is not there.
+test('the Settings button names what this browser can do', () => {
+  const js = read('js/keep.js');
+  assert.match(js, /\$\('#keep-install'\)\.hidden = !hint;/);
+  assert.match(js, /\$\('#keep-install'\)\.textContent = hint\.kind === 'ios-safari' \? 'Add to Home Screen' : 'Install Tabula';/);
+});
+
 // Why: asking the browser on every save would repeat a permission prompt (Firefox shows one); the shared helper asks once and saves the time under Debate's own key.
 test('a saved ballot asks the browser once to keep the data, under policyJudge.persistAsked.v1', () => {
   const js = read('js/keep.js');

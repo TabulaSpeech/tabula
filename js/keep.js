@@ -49,7 +49,8 @@ async function afterBallotSaved() {
   await KEEP.askToKeepOnce(store, PERSIST_ASKED, Date.now, navigator);
   renderKeepState().catch(() => {});
   const hint = hintNow();
-  if (L.offerInstallSheet({ hint, never: S.installHintNever, offered: S.installHintOffered })) {
+  // Never on top of another dialog (one opened while the browser answered): then it waits for the next saved ballot.
+  if (L.offerInstallSheet({ hint, never: S.installHintNever, offered: S.installHintOffered }) && !modalOpen()) {
     S.installHintOffered = true; saveSettings();
     openInstallSheet();
   }
