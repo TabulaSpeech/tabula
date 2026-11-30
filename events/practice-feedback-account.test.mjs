@@ -173,3 +173,29 @@ test('409 account_changed on an attempt opened by link leaves the account’s ot
   assert.equal(h.store.get(BASE_KEY + '.current', null), 'practice_9999');
   assert.match(h.el.innerHTML, /different account/);
 });
+
+// Why: a coach at a school without team saving must see a calm, true message, not a sign-in or permission error.
+test('403 team_data_not_enabled and 503 team_data_off on the roster both show the same calm message', async () => {
+  for (const [status, error] of [[403, 'team_data_not_enabled'], [503, 'team_data_off']]) {
+    const h = harness({ route: (path) => (path.endsWith('/students') ? reply(status, { error }) : null) });
+    await h.screen.show();
+    assert.match(h.el.innerHTML, /Team saving is not available yet\./, error);
+    assert.doesNotMatch(h.el.innerHTML, /Sign in|Only an authorized coach|could not verify/, error);
+  }
+});
+
+// Why: the same school can turn team saving off between opening and sending, and the review step must give the same calm message, not a retry prompt.
+test('403 team_data_not_enabled on the review roster read shows the same calm message', async () => {
+  let reads = 0;
+  const h = harness({ route: (path) => (path.endsWith('/students') && ++reads === 2 ? reply(403, { error: 'team_data_not_enabled' }) : null) });
+  await h.screen.show(); h.fill(); await h.review();
+  assert.match(h.el.querySelector('#practice-status').textContent, /Team saving is not available yet\./);
+  assert.equal(h.calls.filter((c) => c.method === 'POST').length, 0);
+});
+
+// Why: if the send itself is refused because team saving is not switched on, the coach must see the calm message and keep the draft.
+test('403 team_data_not_enabled on send shows the same calm message', async () => {
+  const h = harness({ route: (path, init) => (init.method === 'POST' ? reply(403, { error: 'team_data_not_enabled' }) : null) });
+  await h.screen.show(); h.fill(); await h.review(); await h.sendNow();
+  assert.match(h.el.querySelector('#practice-status').textContent, /Team saving is not available yet\./);
+});
