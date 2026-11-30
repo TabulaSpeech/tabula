@@ -129,7 +129,7 @@ test('the ranks-due pill shows on Up next once every speaker has spoken', () => 
 // ---------- OD3 A: the green Speech Events mark, in the header only ----------
 
 // Why: OD3 allows the brand green in one place only; if it leaked into a button, pill or outline, color would start to
-// carry meaning in the chrome, which DESIGN.md §3 and BRAND.md §7 forbid.
+// carry meaning in the chrome. Brand color is a logo, never a signal (DESIGN.md).
 test('OD3: the header shows the green mark next to the name, and the greens appear nowhere else in the app', () => {
   const html = read('index.html');
   const bar = html.slice(html.indexOf('<header class="bar">'), html.indexOf('</header>'));

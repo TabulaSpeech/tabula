@@ -1,4 +1,4 @@
-// Tests for events/js/rank.js: the rank board, overtime and rating rules (docs/events/LANDING.md §4.1, step E7).
+// Tests for events/js/rank.js: the rank board, overtime and rating rules.
 // Run with: node --test
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -91,7 +91,7 @@ test('the overtime effect comes from the profile, with noFirst as the default', 
   assert.equal(overtimeEffect({ overtime: { effect: 'dropRanks' } }), 'none');
 });
 
-// Why: LANDING E7: under noFirst (NSDA) an over-grace entry must not sit at rank 1; a judge who places one there submits an illegal ballot.
+// Why: under noFirst (NSDA) an over-grace entry must not sit at rank 1; a judge who places one there submits an illegal ballot.
 test('noFirst: an over-grace entry cannot be dragged or tapped to rank 1, and the board does not change', () => {
   const over = stickyOver(false, -41, DISTRICT.overtime.grace); // 0:41 past the limit, 30 s grace
   assert.equal(over, true);
@@ -126,7 +126,7 @@ test('noFirst: an over-grace entry already at rank 1 can move down, other moves 
   assert.deepEqual(checkBoard({ ranks: fixed }, ctx), []);
 });
 
-// Why: LANDING E7: under flagOnly the tab room applies the penalty, so the rank must be allowed and the note must show.
+// Why: under flagOnly the tab room applies the penalty, so the rank must be allowed and the note must show.
 test('flagOnly: an over-grace entry may take rank 1, and the row shows the pill and the tab-room note', () => {
   const ctx = ctxFor(FLAG_ONLY, { overGrace: { c: true } });
   const res = moveTo(startRanks(ctx), 'c', 1, ctx);

@@ -1,4 +1,4 @@
-// The Speech Events data files load through the shared registry, core/defs.js (docs/events/LANDING.md §3, step C1).
+// The Speech Events data files load through the shared registry, core/defs.js, the same one the debate app uses.
 // Run with: node --test
 import test from 'node:test';
 import assert from 'node:assert/strict';

@@ -1,4 +1,4 @@
-// Speech Events step E11 (docs/events/LANDING.md §4.1; MODELS.md §4.3, family F3: IMP): the in-room prep phase on one
+// Speech Events, Impromptu (MODELS.md, family F3: IMP): the in-room prep phase on one
 // shared limit (primitive N6). Pure: the time is passed in.
 //
 // In Impromptu the speaker draws in the room and prep and speech share one limit (NSDA: 7:00 in all). The judge starts

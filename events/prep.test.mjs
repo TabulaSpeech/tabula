@@ -1,4 +1,4 @@
-// Tests for step E11 (docs/events/LANDING.md §4.1; MODELS.md §4.3; primitive N6): Impromptu, with prep in the room and
+// Tests for Impromptu (MODELS.md; primitive N6), with prep in the room and
 // one shared limit for prep and speech (events/js/prep.js and the timer card in events/js/timer-view.js).
 // Run with: node --test
 import test from 'node:test';
@@ -56,7 +56,7 @@ function clocks(state, id) {
   };
 }
 
-// Why: LANDING.md E11's done-check, "the shared 7:00 covers prep and speech": if prep did not come off the speech, an
+// Why: the shared 7:00 covers prep and speech. If prep did not come off the speech, an
 // impromptu speaker with 2:00 of prep could talk 7:00 more and never be flagged, and the "no rank 1" rule would fail.
 test('the shared 7:00 covers prep and speech: prep comes off the speech, and over grace counts the total', () => {
   const state = { room: impRoom(), now: T0 };
@@ -89,7 +89,7 @@ test('the shared 7:00 covers prep and speech: prep comes off the speech, and ove
   assert.equal(timerFace({ timing: { usedMs: 361000 } }, limitOf(USX), 30, state.now).overGrace, false);
 });
 
-// Why: LANDING.md E11's done-check, "both runs restore after a reload": a judge's phone that sleeps or reloads during
+// Why: both runs must restore after a reload. A judge's phone that sleeps or reloads during
 // prep or during the speech must come back with the right time on the right clock, not restart prep or lose it.
 test('both runs restore after a reload: a running prep, and a running speech after prep', () => {
   // Prep running when the page reloads, 40 s later.

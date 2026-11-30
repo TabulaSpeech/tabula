@@ -2,7 +2,7 @@
 // Review screens behind the workspace contract, so the round-type router (js/workspaces.js) can open a round of any
 // room family the same way. It is a thin wrapper: each stage is the shipped screen, drawn by its own show() and hide().
 // The stage names are the router's (#/round/<id>/<stage>): judge is the Room screen.
-// It does not import the screens: only app.js imports and makes them (LANDING.md §3, events/room.test.mjs), once for
+// It does not import the screens: only app.js boots the page and makes them (events/room.test.mjs checks this), once for
 // the page as before S1, and hands them in as env.roomScreens { judge, rank, review }.
 //
 // Contract (§2.3). §2.3 names one registry key per module (`family`). This one module serves four keys (§2.2), so it

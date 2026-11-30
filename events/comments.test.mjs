@@ -1,4 +1,4 @@
-// Tests for step E6 (docs/events/LANDING.md §4.1): the comment sheet rules (events/js/comments.js) and the sheet
+// Tests for the comment sheet rules (events/js/comments.js) and the sheet
 // builder (events/js/comment-view.js). Run with: node --test
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -23,7 +23,7 @@ const room1 = () => createRoom({ event: OO, profile: DATA.profiles.get('nsda-dis
 const thesis = OO.tags.find((t) => t.id === 'thesis');
 
 // Why: a rule-check flag is the judge's private memory (EVENTS.md §7); if it leaked into the ballot text a student
-// would read an accusation ("Flag: No sign of AI-written text") the judge never chose to write (LANDING.md E6).
+// would read an accusation ("Flag: No sign of AI-written text") the judge never chose to write.
 test('a flag goes in the private note and never reaches the ballot comment unless the judge writes it', () => {
   let e = room1().entries[0];
   e = setNotes(e, 'Strong opening.');
@@ -47,7 +47,7 @@ test('a flag goes in the private note and never reaches the ballot comment unles
 });
 
 // Why: the comment sheet autosaves with no Save button (DESIGN.md §4.3); if a keystroke did not reach storage, a
-// reload (or a phone that drops the tab) would lose the judge's notes (LANDING.md E6).
+// reload (or a phone that drops the tab) would lose the judge's notes.
 test('notes, the private note and the reason for rank survive a reload through the store', () => {
   const m = new Map();
   const box = { get length() { return m.size; }, key: (i) => [...m.keys()][i], getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) };
