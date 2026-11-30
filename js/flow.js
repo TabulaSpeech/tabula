@@ -333,6 +333,8 @@ function deleteItemSheet(flow) {
   const index = R.flowIdx;
   const [sheet] = flow.sheets.splice(index, 1);
   const entries = L.atomicFlow.live(flow).filter((entry) => sheet.groups.some((group) => group.id === entry.group));
+  const references = L.atomicFlow.references(flow).filter(ref => sheet.groups.some(group => group.id === ref.group));
+  references.forEach(ref => { ref.removed = true; });
   entries.forEach(L.atomicFlow.removeItem);
   R.flowIdx = Math.min(index, flow.sheets.length - 1);
   save(); renderFlow(); focusFlowTab('[data-act="del"]');
@@ -340,6 +342,7 @@ function deleteItemSheet(flow) {
     if (R.itemFlow !== flow) { toast('A new round started, so the sheet cannot come back.'); return false; }
     flow.sheets.splice(index, 0, sheet);
     entries.forEach(L.atomicFlow.restoreItem);
+    references.forEach(ref => { delete ref.removed; });
     R.flowIdx = index;
     save(); if (R.tab === 'flow') renderFlow();
   }, 'Sheet restored.');

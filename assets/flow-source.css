@@ -1,0 +1,10 @@
+/* Small source drawings; full targets stay available to touch and keyboard. */
+:is(.item-flow, .flow-entry-detail) .flow-source-cue { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 24px; min-height: 24px; padding: 4px; border: 0; background: transparent; color: var(--text-3); cursor: help; }
+.flow-source-cue svg { width: 14px; height: 14px; flex: none; }
+.flow-source-cue[data-source-state="pending"] svg:last-of-type { color: var(--caution); }
+.flow-source-cue:is([data-source-state="matched"], [data-source-state="confirmed"]) svg:last-of-type { color: var(--ok); }
+.flow-source-cue[data-source-state="unread"] svg:last-of-type { color: var(--flow-unread, #b42335); }
+[data-theme="dark"] .flow-source-cue { --flow-unread: #ff8794; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .flow-source-cue { --flow-unread: #ff8794; } }
+@media (pointer: coarse), (max-width: 819px) { :is(.item-flow, .flow-entry-detail) .flow-source-cue { min-width: 44px; min-height: 44px; } }
+@media (forced-colors: active) { .flow-source-cue svg { color: ButtonText !important; } }

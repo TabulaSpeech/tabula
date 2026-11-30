@@ -329,6 +329,7 @@ function demoInstruction(step, target, stage) {
       if (demoCue.introSeen) return 'Enter the tournament, round and both sides. Choose Ready when you’re done.';
       return 'Choose a format. Enter the tournament, round and both sides, or keep the sample details.';
     case 'manual':
+      if (target?.id === 'mobile-compose-toggle') return 'Tap Add to open the note field.';
       if (target?.id === 'mobile-analytic') return 'Type a reason in the note field, then tap Add.';
       if (target?.closest('.item-editor')) return 'Write one reason. Press Enter or choose Save.';
       break;
@@ -388,7 +389,7 @@ function demoCueUpdate() {
   };
   const selectors = {
     intro: introTargets[stage],
-    manual: ['.item-editor [name="title"]', '#mobile-analytic', '[data-item-action="new"]'],
+    manual: ['.item-editor [name="title"]', '#mobile-analytic', '#mobile-compose-toggle', '[data-item-action="new"]'],
     options: ['#flow-note-length', '.flow-options > summary', '#mobile-tools'],
     documents: DOCS.some(doc => doc.id === demoDocumentId()) ? ['#nav [data-tab="flow"]'] : ['#demo-document'],
     organize: ['[data-item-action="menu"]', '[data-item-action="new-group"]', '#mobile-tools'],

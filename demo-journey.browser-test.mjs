@@ -344,8 +344,10 @@ for (const width of [1280, 390]) test(`all thirteen Policy chapters guide the li
   await next();
   await expectCue('#demo-next', 'setup');
   await next();
-  await expectCue(small ? '#mobile-analytic' : '[data-item-action="new"]', 'flow');
+  await expectCue(small ? '#mobile-compose-toggle' : '[data-item-action="new"]', 'flow');
   if (small) {
+    await page.locator('#mobile-compose-toggle').click();
+    await expectCue('#mobile-analytic', 'flow');
     await page.locator('#mobile-analytic').fill('Protect my own note');
     await page.locator('#flow-mobile-compose button[type="submit"]').click();
   } else {

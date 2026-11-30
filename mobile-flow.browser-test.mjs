@@ -13,7 +13,7 @@ before(async () => { temp = mkdtempSync(join(existsSync('/Volumes/cre-scratch') 
 after(async () => { await browser?.close(); await server?.close(); if (temp) rmSync(temp,{recursive:true,force:true}); });
 async function pageFor(fn, size = { width:390,height:844 }) {
   const context = await browser.newContext({ viewport:size, isMobile:true, hasTouch:true });
-  await context.addInitScript(() => localStorage.setItem('policyJudge.settings.v1',JSON.stringify({setupDone:true,tourOffered:true,d2NoteShown:true})));
+  await context.addInitScript(() => { if (!localStorage.getItem('policyJudge.settings.v1')) localStorage.setItem('policyJudge.settings.v1',JSON.stringify({setupDone:true,tourOffered:true,d2NoteShown:true})); });
   const page = await context.newPage(), errors=[];
   page.on('pageerror',e => { errors.push(e.message); console.error(e.stack); });
   page.setDefaultTimeout(10000);
@@ -32,8 +32,196 @@ async function sample(page, format='policy-hs', firstSide='aff') {
     return {source:source.id,second:second.id,reply:reply.id,imported:imported.id,speeches,group:g.id};
   },{format,firstSide});
 }
+// Why: dense rounds must remain scannable while individual details stay readable and leave alignment unchanged.
+test('compact cards open independent detail in light and dark at phone and desktop widths',async()=>{
+  for (const width of [390,1440]) for (const colorScheme of ['light','dark']) await pageFor(async page=>{
+    await page.emulateMedia({colorScheme});
+    const fixture=await sample(page);
+    await page.evaluate(()=>{
+      const A=L.atomicFlow,f=R.itemFlow,g=f.sheets[0].groups[0];
+      for(let i=0;i<8;i++) A.addItem(f,g,'1AC',{title:'Evidence '+(i+1),author:'Rivera',date:'2025',notes:'A long source explanation. '.repeat(30)},{source:'document',detail:{brief:'Short claim',detailed:'Full explanation'}});
+      renderFlow();save();
+    });
+    const card=page.locator(`[data-entry="${fixture.source}"] .item-text`);
+    const before=await page.evaluate(()=>JSON.stringify(R.itemFlow));
+    const globalLevel=await page.evaluate(()=>R.flowLevel);
+    const height=await card.boundingBox();
+    await card.click();
+    const panel=page.locator('.flow-entry-detail');
+    assert.equal(await panel.isVisible(),true);
+    assert.ok((await panel.boundingBox()).width<=width);
+    await page.getByLabel('☷ Detail',{exact:true}).selectOption('brief');
+    assert.equal(await page.evaluate(id=>R.flowDetailLevels[id],fixture.source),'brief');
+    assert.equal(await page.evaluate(()=>R.flowLevel),globalLevel);
+    await page.getByLabel('☷ Detail',{exact:true}).selectOption('detailed');
+    await page.getByRole('button',{name:'Close entry details',exact:true}).press('Escape');
+    assert.equal(await page.locator('.flow-entry-detail').count(),0);
+    assert.equal(await card.evaluate(el=>el===document.activeElement),true);
+    assert.equal((await card.boundingBox()).height,height.height);
+    assert.equal(await page.evaluate(()=>JSON.stringify(R.itemFlow)),before);
+    assert.equal(await page.locator('[data-item-action="up"], [data-item-action="down"]').count(),0);
+  },{width,height:1000});
+});
+// Why: dragging and keyboard movement must operate on the actual card without changing an opponent's evidence.
+test('desktop cards support drag reorder, keyboard reorder, and a linked opposing response',()=>pageFor(async page=>{
+  const fixture=await sample(page);
+  const first=page.locator(`[data-entry="${fixture.source}"].flow-item`);
+  const second=page.locator(`[data-entry="${fixture.second}"].flow-item`);
+  const targetBox=await second.boundingBox();
+  await first.dragTo(second,{targetPosition:{x:10,y:targetBox.height-3}});
+  assert.deepEqual(await page.evaluate(()=>{const A=L.atomicFlow;return A.rows(R.itemFlow,R.itemFlow.sheets[0].groups[0]).flatMap(r=>r.items.filter(e=>e.speech==='1AC')).map(e=>e.title);}),['Access matters more than ridership','Transit access lowers household costs']);
+  await first.locator('.item-text').focus();await first.locator('.item-text').press('Alt+ArrowUp');
+  assert.equal(await page.locator('.item-cell[data-column="0"] .flow-item').first().getAttribute('data-entry'),fixture.source);
+  await first.dragTo(page.locator('.item-add[data-column="1"]').first());
+  await page.locator('.item-editor').waitFor();
+  assert.match(await page.locator('.item-response-target').innerText(),/Transit access/);
+  await page.locator('.item-editor [name="title"]').fill('Answer to monitoring');
+  await page.locator('.item-editor button[type="submit"]').click();
+  const state=await page.evaluate(id=>({source:R.itemFlow.items.find(e=>e.id===id),response:R.itemFlow.items.find(e=>e.title==='Answer to monitoring')}),fixture.source);
+  assert.equal(state.source.speech,'1AC');assert.equal(state.source.spoken,12);
+  assert.equal(state.response.speech,'1NC');assert.deepEqual(state.response.links,[fixture.source]);assert.equal(state.response.status,'unconfirmed');
+},{width:1440,height:1000}));
+// Why: touch users need direct card placement without opening a chain of move dialogs.
+test('touch dragging the options handle reorders a card without opening its menu',()=>pageFor(async page=>{
+  const fixture=await sample(page);
+  await page.locator('.item-text').first().focus();
+  const handle=await page.locator(`[data-entry="${fixture.source}"] [data-item-action="menu"]`).boundingBox();
+  const target=await page.locator(`[data-entry="${fixture.second}"].flow-item`).boundingBox();
+  const session=await page.context().newCDPSession(page);
+  await session.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:handle.x+handle.width/2,y:handle.y+handle.height/2}]});
+  await session.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:target.x+20,y:target.y+target.height-4}]});
+  assert.equal(await page.locator('[data-drop-edge="after"]').count(),1);
+  await session.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+  assert.deepEqual(await page.evaluate(()=>{const A=L.atomicFlow;return A.rows(R.itemFlow,R.itemFlow.sheets[0].groups[0]).flatMap(r=>r.items.filter(e=>e.speech==='1AC')).map(e=>e.title);}),['Access matters more than ridership','Transit access lowers household costs']);
+  assert.equal(await page.locator('[data-drop-edge]').count(),0);
+  assert.equal(await page.locator('[data-item-action="menu"][aria-expanded="true"]').count(),0);
+  await session.detach();
+}));
+// Why: display settings must change density and shorthand without rewriting the saved source.
+test('density and shorthand affect only the display and item detail survives reload',()=>pageFor(async page=>{
+  const fixture=await sample(page);
+  await page.evaluate(id=>{const e=R.itemFlow.items.find(e=>e.id===id);e.source='transcript';e.detail={brief:'Transit saves money'};renderFlow();save();},fixture.source);
+  const item=page.locator(`[data-entry="${fixture.source}"] .item-text`);
+  await item.focus();
+  const initial=await item.boundingBox();
+  const before=await page.evaluate(()=>JSON.stringify(R.itemFlow));
+  await page.locator('#mobile-tools').click();await page.locator('.flow-options summary').click();
+  await page.getByLabel('Card size',{exact:true}).selectOption('standard');
+  assert.ok((await item.boundingBox()).height>initial.height);
+  await page.getByLabel('Titles',{exact:true}).selectOption('short');
+  assert.equal(await item.locator('.item-title').innerText(),'Transit saves money');
+  await page.locator('[data-item-shorthand]').press('Escape');
+  await item.click();await page.getByLabel('☷ Detail',{exact:true}).selectOption('brief');
+  await page.getByRole('button',{name:'Close entry details',exact:true}).click();
+  assert.equal(await page.evaluate(()=>JSON.stringify(R.itemFlow)),before);
+  await page.reload();await item.waitFor();await item.click();
+  assert.equal(await page.getByLabel('☷ Detail',{exact:true}).inputValue(),'brief');
+  assert.equal(await page.locator('#flow-detail-title').innerText(),'Transit access lowers household costs');
+}));
+// Why: selecting Standard must not expose Detailed source text, while personal notes must remain available at every level.
+test('each detail level shows only its selected source variant and preserves personal notes',()=>pageFor(async page=>{
+  const fixture=await sample(page);
+  await page.evaluate(id=>{
+    const e=R.itemFlow.items.find(e=>e.id===id);e.source='transcript';e.notes='Full evidence and reasoning';
+    e.detail={brief:'Short claim',standard:'Normal warrant',detailed:'Full evidence and reasoning'};renderFlow();
+  },fixture.source);
+  await page.locator(`[data-entry="${fixture.source}"] .item-text`).click();
+  for(const [level,expected] of [['brief','Short claim'],['standard','Normal warrant'],['detailed','Full evidence and reasoning']]){
+    await page.getByLabel('☷ Detail',{exact:true}).selectOption(level);
+    const panel=page.locator('.flow-entry-detail');
+    assert.equal(await panel.locator('.detail-summary').innerText(),expected);
+    for(const other of ['Short claim','Normal warrant','Full evidence and reasoning'].filter(s=>s!==expected))assert.equal((await panel.innerText()).includes(other),false);
+    assert.equal((await panel.innerText()).split(expected).length-1,1);
+  }
+  await page.getByRole('button',{name:'Edit entry',exact:true}).click();
+  await page.locator('.item-editor [name="notes"]').fill('My comparison of the timeframes');
+  await page.locator('.item-editor button[type="submit"]').click();
+  await page.locator(`[data-entry="${fixture.source}"] .item-text`).click();
+  for(const level of ['brief','standard','detailed']){
+    await page.getByLabel('☷ Detail',{exact:true}).selectOption(level);
+    assert.equal(await page.locator('.flow-entry-detail .personal-note p').innerText(),'My comparison of the timeframes');
+  }
+}));
+// Why: a cross-application must show on the destination without becoming new evidence or losing its link after edits and reload.
+test('reuse panel adds a live reference, opens its source, and supports independent removal and Undo',async()=>{
+  for(const width of [390,1440])await pageFor(async page=>{
+    const fixture=await sample(page);
+    const destination=await page.evaluate(()=>R.itemFlow.sheets[1].groups[0].id);
+    const count=await page.evaluate(()=>L.atomicFlow.live(R.itemFlow).length);
+    await page.locator(`[data-entry="${fixture.source}"] [data-item-action="reuse"]`).click();
+    await page.getByLabel('Use this argument',{exact:true}).selectOption('reference');
+    await page.getByLabel('Destination',{exact:true}).selectOption(destination);
+    await page.getByRole('button',{name:'Cross-apply to T',exact:true}).click();
+    const reference=page.locator('.flow-reference');await reference.waitFor();
+    assert.match(await reference.innerText(),/Cross-applied · Case · 1AC/);
+    assert.equal(await page.evaluate(()=>L.atomicFlow.live(R.itemFlow).length),count);
+    await reference.locator('[data-item-action="open-reference"]').click();
+    assert.equal(await page.locator('#flow-detail-title').innerText(),'Transit access lowers household costs');
+    await page.getByRole('button',{name:'Edit entry',exact:true}).click();
+    await page.locator('.item-editor [name="title"]').fill('Updated source title');
+    await page.locator('.item-editor button[type="submit"]').click();
+    await page.locator('#flow-tabs [data-i="1"]').click();
+    assert.match(await reference.innerText(),/Updated source title/);
+    await page.reload();await reference.waitFor();
+    assert.match(await reference.innerText(),/Updated source title/);
+    await reference.locator('[data-item-action="remove-reference"]').click();
+    assert.equal(await reference.count(),0);
+    await page.getByRole('button',{name:'Undo: remove linked reference',exact:true}).click();await reference.waitFor();
+    assert.equal(await page.evaluate(()=>L.atomicFlow.live(R.itemFlow).length),count);
+    assert.equal(await page.evaluate(()=>L.atomicFlow.supported(R.itemFlow)),true);
+    await page.locator('#flow-tabs [data-sheet-options="1"]').click();
+    await page.getByRole('menuitem',{name:'Delete sheet',exact:true}).click();
+    assert.equal(await page.evaluate(()=>L.atomicFlow.supported(R.itemFlow)),true);
+    await page.getByRole('button',{name:'Undo: delete sheet T',exact:true}).click();await reference.waitFor();
+    assert.equal(await page.evaluate(()=>L.atomicFlow.supported(R.itemFlow)),true);
+  },{width,height:1000});
+});
+// Why: the primary reuse action must preserve the original and create a distinct later occurrence with its own notes.
+test('reuse panel extends into a later speech while keeping the original',()=>pageFor(async page=>{
+  const fixture=await sample(page);
+  await page.locator(`[data-entry="${fixture.source}"] [data-item-action="reuse"]`).click();
+  await page.locator('#flow-use-speech').selectOption('2AC');
+  await page.getByRole('button',{name:'Extend to 2AC',exact:true}).click();
+  const state=await page.evaluate(id=>({original:R.itemFlow.items.find(e=>e.id===id),extension:R.itemFlow.items.find(e=>e.from===id)}),fixture.source);
+  assert.equal(state.original.speech,'1AC');assert.equal(state.extension.speech,'2AC');assert.equal(state.extension.card,state.original.card);assert.equal(state.extension.status,'unconfirmed');
+  assert.equal(state.extension.notesEdited,false);
+}));
+// Why: scanning entries with the keyboard must not move arguments or change the record of what was spoken.
+test('card navigation stays in its speech and does not change saved arguments',()=>pageFor(async page=>{
+  const fixture=await sample(page);
+  const before=await page.evaluate(()=>JSON.stringify(R.itemFlow));
+  const first=page.locator(`[data-entry="${fixture.source}"] .item-text`);
+  const second=page.locator(`[data-entry="${fixture.second}"] .item-text`);
+  await first.focus(); await first.press('ArrowDown');
+  assert.equal(await second.evaluate(el=>el===document.activeElement),true);
+  await second.press('ArrowDown');
+  assert.equal(await second.evaluate(el=>el===document.activeElement),true);
+  await second.press('Home');
+  assert.equal(await first.evaluate(el=>el===document.activeElement),true);
+  await first.press('End'); await second.press('ArrowUp');
+  assert.equal(await first.evaluate(el=>el===document.activeElement),true);
+  assert.equal(await page.evaluate(()=>JSON.stringify(R.itemFlow)),before);
+}));
+// Why: readers must be able to compare legible fonts without rewriting their notes or losing their preference.
+test('flow font preference changes rendering and survives reload',()=>pageFor(async page=>{
+  await sample(page);
+  await page.locator('.item-text').first().focus();
+  const before=await page.evaluate(()=>JSON.stringify(R.itemFlow));
+  await page.locator('#mobile-tools').click();
+  await page.locator('.flow-options summary').click();
+  await page.getByLabel('Flow font',{exact:true}).selectOption('mono');
+  assert.match(await page.locator('.item-text').first().evaluate(el=>getComputedStyle(el).fontFamily),/mono|Menlo|Consolas/i);
+  await page.getByLabel('Flow font',{exact:true}).selectOption('sans');
+  assert.match(await page.locator('.item-text').first().evaluate(el=>getComputedStyle(el).fontFamily),/sans|system-ui/i);
+  assert.equal(await page.evaluate(()=>JSON.stringify(R.itemFlow)),before);
+  await page.reload();
+  await page.waitForFunction(()=>document.querySelector('#flow').dataset.flowTypeface==='sans');
+  assert.equal(await page.evaluate(()=>S.flowTypeface),'sans');
+}));
 // Why: the approved default must make rapid notes available offline and retain unfinished work across reloads.
 test('phone opens Speech focus; analytics and per-speech drafts survive offline reload',()=>pageFor(async(page,context)=>{
+  assert.equal(await page.locator('#flow-mobile-compose').isVisible(),false);
+  await page.locator('#mobile-compose-toggle').click();
   assert.equal(await page.locator('#flow-mobile-compose').isVisible(),true);
   const note=page.getByRole('textbox',{name:'New analytic',exact:true});
   await note.fill('No uniqueness'); await note.press('Shift+Enter'); await note.press('a'); await note.press('Enter');
@@ -92,7 +280,7 @@ test('the phone drawer reads and edits only the viewed speech transcript', () =>
 }));
 // Why: mobile edits must keep occurrence identities, source notes and linked copies intact.
 test('citation edit, read-card extension, removal and Undo use the existing item model',()=>pageFor(async page=>{
-  const fixture=await sample(page); await page.locator(`[data-entry="${fixture.source}"] [data-item-action="edit"]`).click();
+  const fixture=await sample(page); await page.locator(`[data-entry="${fixture.source}"] [data-item-action="menu"]`).click(); await page.locator(`[data-entry="${fixture.source}"] [data-item-action="edit"]`).click();
   await page.getByRole('textbox',{name:'Author optional',exact:true}).fill('Rivera edited'); await page.locator('.item-editor button[type=submit]').click();
   assert.equal(await page.evaluate(id=>R.itemFlow.items.find(e=>e.id===id).author,fixture.source),'Rivera edited');
   await page.locator(`[data-entry="${fixture.source}"] [data-item-action="menu"]`).click(); await page.locator('[data-item-action="move"]').click();
@@ -101,9 +289,9 @@ test('citation edit, read-card extension, removal and Undo use the existing item
   if(await page.getByRole('heading',{name:'Destination row',exact:true}).isVisible())await page.locator('#ask').getByRole('button',{name:'Go',exact:true}).click();
   const extension=await page.evaluate(id=>L.atomicFlow.live(R.itemFlow).find(e=>e.from===id),fixture.source);
   assert.ok(extension); assert.equal(extension.card,fixture.source); assert.equal(extension.notes,'Original evidence notes');
-  await page.locator(`[data-entry="${extension.id}"] [data-item-action="edit"]`).click(); await page.getByRole('textbox',{name:'Notes optional',exact:true}).fill('Extension-only note'); await page.locator('.item-editor button[type=submit]').click();
+  await page.locator(`[data-entry="${extension.id}"] [data-item-action="menu"]`).click(); await page.locator(`[data-entry="${extension.id}"] [data-item-action="edit"]`).click(); await page.getByRole('textbox',{name:'Notes optional',exact:true}).fill('Extension-only note'); await page.locator('.item-editor button[type=submit]').click();
   assert.equal(await page.evaluate(id=>R.itemFlow.items.find(e=>e.id===id).notes,fixture.source),'Original evidence notes');
-  await page.locator(`[data-entry="${extension.id}"] [data-item-action="remove"]`).click(); assert.equal(await page.evaluate(id=>L.atomicFlow.live(R.itemFlow).some(e=>e.id===id),extension.id),false);
+  await page.locator(`[data-entry="${extension.id}"] [data-item-action="menu"]`).click(); await page.locator(`[data-entry="${extension.id}"] [data-item-action="remove"]`).click(); assert.equal(await page.evaluate(id=>L.atomicFlow.live(R.itemFlow).some(e=>e.id===id),extension.id),false);
   await page.getByRole('button',{name:'Undo: remove Transit access lowers household costs',exact:true}).click(); assert.equal(await page.evaluate(id=>L.atomicFlow.live(R.itemFlow).find(e=>e.id===id).notes,extension.id),'Extension-only note');
 }));
 // Why: a comparison must preserve saved alignment and every response target without changing spoken order.
@@ -115,7 +303,7 @@ test('related arguments, response creation and aligned comparison preserve many-
   assert.deepEqual(await page.evaluate(id=>R.itemFlow.items.find(e=>e.id===id).links,fixture.reply),[fixture.source,fixture.second]);
   assert.deepEqual(await page.evaluate(()=>R.itemFlow.items.map(e=>[e.id,e.spoken])),before);
   await page.getByRole('button',{name:'Back to speech',exact:true}).click();
-  await page.locator('#mobile-speech').selectOption(fixture.speeches[0]); await page.locator(`[data-entry="${fixture.source}"] [data-item-action="related"]`).click();
+  await page.locator('#mobile-speech').selectOption(fixture.speeches[0]); await page.locator(`[data-entry="${fixture.source}"] [data-item-action="menu"]`).click(); await page.locator(`[data-entry="${fixture.source}"] [data-item-action="related"]`).click();
   await page.getByRole('button',{name:'Respond in a later speech',exact:true}).click(); await page.locator('#ask').getByRole('button',{name:'Continue',exact:true}).click();
   await page.getByRole('textbox',{name:'Title',exact:true}).fill('New reply'); await page.locator('.item-editor button[type=submit]').click();
   assert.deepEqual(await page.evaluate(()=>L.atomicFlow.live(R.itemFlow).find(e=>e.title==='New reply').links),[fixture.source]);
@@ -123,7 +311,7 @@ test('related arguments, response creation and aligned comparison preserve many-
 // Why: older shared-column notes must remain accessible without guessing which speech owns them.
 test('legacy shared-column entries and unsupported models retain recovery paths',()=>pageFor(async page=>{
   await page.evaluate(()=>{R=freshRound();R.flows[0].cells[3]='Unassigned block note';R.started=true;save();renderFlow();});
-  await page.locator('#mobile-speech').selectOption('unspecified'); assert.equal(await page.getByRole('button',{name:'Edit Unassigned block note',exact:true}).isVisible(),true);
+  await page.locator('#mobile-speech').selectOption('unspecified'); await page.getByRole('button',{name:'Options for Unassigned block note',exact:true}).click(); assert.equal(await page.getByRole('button',{name:'Edit Unassigned block note',exact:true}).isVisible(),true);
   assert.equal(await page.evaluate(()=>L.atomicFlow.live(R.itemFlow).find(e=>e.title==='Unassigned block note').speech),null);
   await page.evaluate(()=>{R.itemFlow.version=999;save();renderFlow();});
   assert.equal(await page.evaluate(()=>R.itemFlow.version),999);assert.equal(await page.locator('#flow-mobile-compose').isVisible(),false);
@@ -149,7 +337,7 @@ test('phone and tablet render without page overflow and retain drafts through re
     else assert.equal(await page.locator('.item-flow-grid').count(),1);
     if(capture)await page.screenshot({path:join(capture,`${theme}-${size.width}.png`)});
   }}
-  await page.setViewportSize({width:390,height:500});await page.getByRole('textbox',{name:'New analytic',exact:true}).fill('Keyboard draft');
+  await page.setViewportSize({width:390,height:500});await page.locator('#mobile-compose-toggle').click();await page.getByRole('textbox',{name:'New analytic',exact:true}).fill('Keyboard draft');
   const add=await page.locator('#flow-mobile-compose button[type=submit]').boundingBox();const clock=await page.locator('#t-start').boundingBox();assert.ok(add.y+add.height<=500);assert.ok(clock.y+clock.height<=500);
   if(capture)await page.screenshot({path:join(capture,'keyboard.png')});
   await page.setViewportSize({width:1024,height:768});await page.setViewportSize({width:390,height:844});assert.equal(await page.getByRole('textbox',{name:'New analytic',exact:true}).inputValue(),'Keyboard draft');
@@ -186,11 +374,66 @@ test('viewport changes during deferred startup wait for the workspace',async()=>
 test('response drafts remain separate by target through navigation and reload',()=>pageFor(async page=>{
   const fixture=await sample(page);
   const replyTo=async id=>{
-    await page.locator('#mobile-speech').selectOption(fixture.speeches[0]);await page.locator(`[data-entry="${id}"] [data-item-action="related"]`).click();await page.getByRole('button',{name:'Respond in a later speech',exact:true}).click();await page.locator('#ask').getByRole('button',{name:'Continue',exact:true}).click();
+    await page.locator('#mobile-speech').selectOption(fixture.speeches[0]);await page.locator(`[data-entry="${id}"] [data-item-action="menu"]`).click(); await page.locator(`[data-entry="${id}"] [data-item-action="related"]`).click();await page.getByRole('button',{name:'Respond in a later speech',exact:true}).click();await page.locator('#ask').getByRole('button',{name:'Continue',exact:true}).click();
   };
   await replyTo(fixture.source);await page.getByRole('textbox',{name:'Title',exact:true}).fill('Reply meant for Rivera');
   await replyTo(fixture.second);assert.equal(await page.getByRole('textbox',{name:'Title',exact:true}).inputValue(),'');assert.match(await page.locator('.item-response-target').textContent(),/Access matters more than ridership/);
   await page.getByRole('textbox',{name:'Title',exact:true}).fill('Reply meant for access');await page.locator('.item-editor button[type=submit]').click();
   await page.reload();await page.locator('#mobile-speech').waitFor();await replyTo(fixture.source);assert.equal(await page.getByRole('textbox',{name:'Title',exact:true}).inputValue(),'Reply meant for Rivera');assert.match(await page.locator('.item-response-target').textContent(),/Transit access lowers household costs/);await page.locator('.item-editor button[type=submit]').click();
   assert.deepEqual(await page.evaluate(()=>['Reply meant for Rivera','Reply meant for access'].map(title=>L.atomicFlow.live(R.itemFlow).find(e=>e.title===title).links)),[[fixture.source],[fixture.second]]);
+}));
+
+// Why: review mode must reclaim space while unfinished typing remains recoverable without touching the clock.
+test('Add and Done retain a draft and return to review mode on reload',()=>pageFor(async page=>{
+  assert.equal(await page.locator('#flow-mobile-compose').isVisible(),false);
+  const clock=await page.evaluate(()=>({cur:R.cur,run:R.run}));
+  await page.locator('#mobile-compose-toggle').click();
+  await page.getByRole('textbox',{name:'New analytic',exact:true}).fill('N/L: Plan not tested');
+  await page.locator('#mobile-compose-close').click();
+  assert.equal(await page.locator('#flow-mobile-compose').isVisible(),false);
+  await page.reload(); await page.locator('#mobile-speech').waitFor();
+  assert.equal(await page.locator('#flow-mobile-compose').isVisible(),false);
+  await page.locator('#mobile-compose-toggle').click();
+  assert.equal(await page.getByRole('textbox',{name:'New analytic',exact:true}).inputValue(),'N/L: Plan not tested');
+  await page.getByRole('textbox',{name:'New analytic',exact:true}).press('Escape');
+  assert.equal(await page.locator('#flow-mobile-compose').isVisible(),false);
+  assert.equal(await page.locator('#mobile-compose-toggle').evaluate(el=>el===document.activeElement),true);
+  assert.deepEqual(await page.evaluate(()=>({cur:R.cur,run:R.run})),clock);
+}));
+// Why: a mistaken inferred label must be correctable and remain corrected after edits, reload and extension.
+test('argument labels infer explicit shorthand and preserve a manual correction',()=>pageFor(async page=>{
+  const fixture=await sample(page);
+  await page.evaluate(id=>{R.itemFlow.items.find(e=>e.id===id).title='NL: No evidence on plan';renderFlow();},fixture.source);
+  const card=page.locator(`[data-entry="${fixture.source}"]`);
+  assert.equal(await card.locator('.item-notation').innerText(),'N/L');
+  await card.locator('[data-item-action="menu"]').click();
+  await card.getByLabel('Argument label',{exact:true}).selectOption('N/U');
+  assert.equal(await card.locator('.item-notation').innerText(),'N/U');
+  await page.reload();await page.locator('#mobile-speech').waitFor();
+  assert.equal(await card.locator('.item-notation').innerText(),'N/U');
+  await card.locator('[data-item-action="menu"]').click();
+  await card.getByLabel('Argument label',{exact:true}).selectOption('');
+  assert.equal(await card.locator('.item-notation').count(),0);
+  await card.getByLabel('Argument label',{exact:true}).selectOption('auto');
+  assert.equal(await card.locator('.item-notation').innerText(),'N/L');
+  await card.locator('.item-text').click();
+  assert.equal(await page.locator('.detail-status').count(),0);
+  assert.equal(await page.locator('.flow-entry-detail .flow-source-cue').count(),1);
+}));
+
+// Why: the speech picker needs room for its caret without taking away native keyboard selection.
+test('speech caret has an inset and card actions remain available inside options',()=>pageFor(async page=>{
+  const fixture=await sample(page);
+  const picker=page.locator('#mobile-speech');
+  const style=await picker.evaluate(el=>({position:getComputedStyle(el).backgroundPosition,padding:parseFloat(getComputedStyle(el).paddingRight)}));
+  assert.match(style.position,/12px/); assert.ok(style.padding>=32);
+  const card=page.locator(`[data-entry="${fixture.source}"]`);
+  assert.equal(await card.locator('[data-item-action="edit"]').count(),0);
+  assert.equal(await card.locator('[data-item-action="remove"]').count(),0);
+  assert.equal(await card.locator('.item-detail-mark').count(),0);
+  await card.locator('[data-item-action="menu"]').press('Enter');
+  assert.equal(await card.locator('[data-item-action="edit"]').isVisible(),true);
+  assert.equal(await card.locator('[data-item-action="remove"]').isVisible(),true);
+  await picker.focus(); await picker.press('ArrowDown');
+  assert.equal(await picker.inputValue(),fixture.speeches[1]);
 }));
