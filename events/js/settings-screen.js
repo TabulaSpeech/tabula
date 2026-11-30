@@ -163,7 +163,7 @@ export function settingsHtml(v) {
     <p class="field-help">How long the room shows "Waiting for next speaker" between Extemp speakers.</p>
   </section>
   ${timerCueSettingsHtml(s, Boolean(v.vibrate))}
-  <section class="set-part" aria-labelledby="set-starters-h"><h2 id="set-starters-h">Comment box</h2><label class="field"><span>Sentence starters</span><select id="set-starters">${STARTERS_CHOICES.map((c) => `<option value="${c.id}"${c.id === startersModeOf(s) ? ' selected' : ''}>${esc(c.label)}</option>`).join('')}</select></label></section>
+  <section class="set-part" aria-labelledby="set-starters-h"><h2 id="set-starters-h">Comment box</h2><label class="field set-starters"><span>Sentence starters</span><select id="set-starters">${STARTERS_CHOICES.map((c) => `<option value="${c.id}"${c.id === startersModeOf(s) ? ' selected' : ''}>${esc(c.label)}</option>`).join('')}</select></label></section>
   ${aiPartHtml(v.ai, s)}
   <section class="set-part set-keys" aria-labelledby="set-keys-h"><details class="fold">${foldSummaryHtml('<h2 id="set-keys-h">Keyboard</h2>')}${v.keys}</details></section>
   <section class="set-part" aria-labelledby="set-off-h"><h2 id="set-off-h">Ready for offline</h2>

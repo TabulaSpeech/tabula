@@ -8,6 +8,9 @@
 .kit-starters [data-kit-more][hidden], .kit-more[hidden] { display: none; }
 .kit-more { justify-self: start; }
 details.kit-starters { margin-top: var(--s2); }
+/* The Settings choice for the starters (settings-screen.js): the long option label never widens a 320 px page. */
+.set-starters { min-width: 0; }
+.set-starters select { width: 100%; max-width: 100%; min-width: 0; }
 .kit-note { margin-top: var(--s2); padding: var(--s2) var(--s3); border: 1px solid var(--border-ctl); border-radius: var(--r-md); background: var(--sunk); font-size: var(--fs-2); color: var(--text); }
 .kit-note[hidden] { display: none; }
 .kit-note-text { display: flex; gap: var(--s2); align-items: flex-start; margin: 0; }

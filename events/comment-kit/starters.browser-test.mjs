@@ -112,7 +112,7 @@ test('dragging a text selection out of the box keeps the starters open', async (
   });
 });
 
-test('the setting "Open" keeps them open on first paint and after the focus leaves', async () => {
+test('the setting "Always open" keeps them open on first paint and after the focus leaves', async () => {
   await inRoom(async (page) => {
     assert.equal(await isOpen(page), true);
     assert.equal(await chipsShown(page), 3);
@@ -123,7 +123,7 @@ test('the setting "Open" keeps them open on first paint and after the focus leav
   }, { settings: { commentStarters: 'open' } });
 });
 
-test('Settings saves the choice, and an old device with no choice reads "Closed until I type"', async () => {
+test('Settings saves the choice, and an old device with no choice reads "Open when I tap the comment box"', async () => {
   await inRoom(async (page) => {
     await page.evaluate(() => { location.hash = '#/settings'; });
     const select = page.locator('#set-starters');

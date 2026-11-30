@@ -63,12 +63,12 @@ export const modeMenuShown = (settings) => migrateSettings(settings).mode !== 'j
 export const TIMER_VIBRATE_KEY = 'timerVibrate';
 export const TIMER_BIG_KEY = 'timerBig';
 
-// The sentence starters above the comment box (the comment kit, kit-view.js): 'focus' (closed until the judge is in the
-// comment box, the default) or 'open'. An unknown value reads as the default.
+// The sentence starters under the comment box (the comment kit, kit-view.js): 'open' (always open) or 'focus' (open
+// when the judge taps the comment box, the default). An unknown value reads as the default.
 export const STARTERS_KEY = 'commentStarters';
 export const STARTERS_CHOICES = Object.freeze([
-  { id: 'focus', label: 'Closed until I type' },
-  { id: 'open', label: 'Open' },
+  { id: 'open', label: 'Always open' },
+  { id: 'focus', label: 'Open when I tap the comment box' },
 ]);
 export const startersModeOf = (settings) => (migrateSettings(settings)[STARTERS_KEY] === 'open' ? 'open' : 'focus');
 

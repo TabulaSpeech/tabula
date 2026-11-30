@@ -29,9 +29,9 @@ test('the sheet fold shows 3 starters and "More"; the rest wait one tap deeper',
   assert.match(sheetStartersHtml(DATA.events.get('oo'), true), /<details class="fold kit-starters" open>/);
 });
 
-test('the "Sentence starters" setting: closed until I type by default, open on request, bad values refused', () => {
+test('the "Sentence starters" setting: open when the judge taps the box by default, open on request, bad values refused', () => {
   assert.equal(STARTERS_DEFAULT, 'focus');
-  assert.deepEqual(STARTERS_CHOICES.map((c) => c.id), ['focus', 'open']);
+  assert.deepEqual(STARTERS_CHOICES.map((c) => c.id), ['open', 'focus']);
   assert.equal(startersModeOf(undefined), 'focus');
   assert.equal(startersModeOf({}), 'focus');
   assert.equal(startersModeOf({ [STARTERS_KEY]: 'nope' }), 'focus');
@@ -43,9 +43,10 @@ test('the "Sentence starters" setting: closed until I type by default, open on r
 
 test('Settings shows one small "Sentence starters" choice with the saved value picked', () => {
   const html = settingsHtml({ settings: migrateSettings({ [STARTERS_KEY]: 'open' }), ai: null, keys: '', offline: null, kept: null });
-  assert.match(html, /<h2 id="set-starters-h">Comment box<\/h2><label class="field"><span>Sentence starters<\/span><select id="set-starters">/);
-  assert.match(html, /<option value="open" selected>Open<\/option>/);
-  assert.match(settingsHtml({ settings: migrateSettings({}), ai: null, keys: '', offline: null, kept: null }), /<option value="focus" selected>Closed until I type<\/option>/);
+  assert.match(html, /<h2 id="set-starters-h">Comment box<\/h2><label class="field set-starters"><span>Sentence starters<\/span><select id="set-starters">/);
+  assert.match(html, /<option value="open" selected>Always open<\/option>/);
+  assert.match(html, /<option value="focus">Open when I tap the comment box<\/option>/);
+  assert.match(settingsHtml({ settings: migrateSettings({}), ai: null, keys: '', offline: null, kept: null }), /<option value="focus" selected>Open when I tap the comment box<\/option>/);
 });
 
 test('the first-room walk step 2 asks for the starters; the other steps do not', () => {

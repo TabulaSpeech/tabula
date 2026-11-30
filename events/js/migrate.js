@@ -15,7 +15,7 @@ export const ROUND_DEFAULTS = Object.freeze({ mode: 'tournament', level: 'prelim
 // Step S3 adds ranksDueMin (§5.3) and recentEvents (the picker's last 5 events, §5.2). A list default is copied on
 // every read (fill), so two settings records never share one array.
 // drawGapMin (step S4, §3): the F2 draw gap in minutes, 7 or 10 (not confirmed, so the judge picks; settings.js DRAW_GAPS).
-// commentStarters: the sentence starters above the comment box (the comment kit, kit-view.js). 'focus' keeps them closed
+// commentStarters: the sentence starters under the comment box (the comment kit, kit-view.js). 'focus' keeps them closed
 // until the judge is in the comment box; 'open' shows them open. A device saved before this setting reads as 'focus'.
 export const RANKS_DUE_DEFAULT = 10;
 export const STARTERS_DEFAULT = 'focus';
