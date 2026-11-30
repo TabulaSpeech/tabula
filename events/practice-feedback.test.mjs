@@ -44,9 +44,11 @@ test('focused payload excludes scratch data and follows field limits', () => {
 });
 // Why: a lost response must stay unconfirmed so a coach can retry the same request instead of losing feedback.
 test('transport distinguishes acknowledgement from lost response and sends CSRF header', async () => {
-  assert.equal((await practiceCall(PRACTICE_BASE + p.program + '/practice-feedback', d, async () => { throw new Error('offline'); })).ok, false);
+  let tried = 0;
+  assert.equal((await practiceCall(PRACTICE_BASE + p.program + '/practice-feedback', d, async () => { tried++; throw new Error('offline'); }, 'coach_1234')).ok, false);
+  assert.equal(tried, 1);
   let request;
-  const r = await practiceCall(PRACTICE_BASE + p.program + '/practice-feedback', d, async (...args) => { request = args; return { ok: true, status: 201, json: async () => ({ id: 'saved' }) }; });
+  const r = await practiceCall(PRACTICE_BASE + p.program + '/practice-feedback', d, async (...args) => { request = args; return { ok: true, status: 201, json: async () => ({ id: 'saved' }) }; }, 'coach_1234');
   assert.equal(r.ok, true);
   assert.equal(request[1].headers['X-Tabula'], '1');
   assert.equal(request[1].credentials, 'same-origin');

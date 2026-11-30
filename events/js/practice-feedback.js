@@ -51,12 +51,19 @@ const ERROR = {
   team_data_off: 'Team saving is not available yet. Your local practice remains available.',
   practice_policy_unavailable: 'Saved practice needs your school’s approved data settings. You can still run practice.',
   retention_preview_changed: 'The approved preview changed or expired. Keep this draft and check the student page before starting another send.',
+  account_changed: 'You signed in with a different account. Start again.',
 };
-export async function practiceCall(path, body, fetcher = globalThis.fetch) {
+// The service refuses a team call whose x-tabula-account no longer matches the signed-in account.
+export const accountChanged = (r) => r?.status === 409 && r?.data?.error === 'account_changed';
+// Team calls carry the account id from GET /me. Without a valid one, a team call is never sent.
+// GET /me itself is the only call made without it.
+export async function practiceCall(path, body, fetcher = globalThis.fetch, account = null) {
   if (globalThis.TabulaDemo) return { ok: false, status: 403, data: { error: 'demo_unavailable' } };
+  const team = path !== '/me';
+  if (team && !ID.test(account || '')) return { ok: false, status: 0, data: { error: 'no_account' } };
   try {
     const r = await fetcher(BASE + path, { method: body ? 'POST' : 'GET', credentials: 'same-origin',
-      headers: body ? { 'Content-Type': 'application/json', 'X-Tabula': '1' } : {},
+      headers: { ...(team ? { 'x-tabula-account': account } : {}), ...(body ? { 'Content-Type': 'application/json', 'X-Tabula': '1' } : {}) },
       ...(body ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(20000) });
     const data = (await r.json()) || {};
     return { ok: r.ok, status: r.status, data };
@@ -73,11 +80,29 @@ export function createPracticeFeedbackLink() {
 
 export function createPracticeFeedbackScreen(env) {
   let generation = 0, previewRevision = 0, key, baseKey, draft, params, person, program, enabled, retention, retentionProof, active = false, previewed = null, sending = false;
+  // The account id from GET /me, kept for this screen session. Every team call (and any retry) sends this same value.
+  let account = null;
+  const call = (path, body, id) => practiceCall(path, body, env.fetch, id);
   const $ = (q) => env.el.querySelector(q);
   const message = (text, err = false) => { const out = $('#practice-status'); if (out) { out.className = err ? 'form-err' : 'muted'; out.textContent = text; } };
   const save = () => env.store.set(key, draft);
   const fail = (text) => { env.el.innerHTML = `<div class="screen-head"><h1 id="screen-title" tabindex="-1">Original Oratory practice</h1></div><p role="alert">${esc(text)}</p><button type="button" class="b" id="practice-reload">Try again</button>`; $('#practice-reload').onclick = () => show(); };
 
+  // The service says a different account is now signed in. The roster and this account's draft are discarded from
+  // memory and from this device, and nothing is retried with the old id. `held` names the draft the failed call used.
+  function discardForAccountChange(held) {
+    const pointer = held.baseKey ? env.store.get(held.baseKey + '.current', null) : null;
+    const attempt = held.key || (ID.test(pointer || '') ? held.baseKey + '.' + pointer : null);
+    if (attempt && held.baseKey && attempt.startsWith(held.baseKey + '.')) env.store.del(attempt);
+    // The pointer goes only if it names the discarded attempt; any other attempt of that account keeps its place.
+    if (held.baseKey && attempt === held.baseKey + '.' + pointer) env.store.del(held.baseKey + '.current');
+    // Memory is cleared only if it still holds this call's screen or draft, never a newer one opened since.
+    if (held.n !== generation && !(held.key && key === held.key)) return;
+    generation++; previewRevision++;
+    account = null; draft = null; key = null; baseKey = null; person = null; program = null;
+    retention = null; retentionProof = null; previewed = null; enabled = false; sending = false;
+    if (active) fail(ERROR.account_changed);
+  }
   function render() {
     previewRevision++;
     previewed = null;
@@ -125,7 +150,9 @@ export function createPracticeFeedbackScreen(env) {
     if (!draft.pending && !feedbackReady(draft)) { message(ERROR.bad_feedback, true); return; }
     const n = generation, revision = ++previewRevision, snapshot = { ...draft };
     if (!draft.pending) {
-      const roster = await practiceCall(PRACTICE_BASE + params.program + '/practice-feedback/students' + (params.task ? '?sourceTaskId=' + encodeURIComponent(params.task) : ''));
+      const held = { n, key, baseKey };
+      const roster = await call(PRACTICE_BASE + params.program + '/practice-feedback/students' + (params.task ? '?sourceTaskId=' + encodeURIComponent(params.task) : ''), null, account);
+      if (accountChanged(roster)) { discardForAccountChange(held); return; }
       if (!active || n !== generation || revision !== previewRevision) return;
       if (!roster.ok) { message(ERROR[roster.data?.error] || 'Could not refresh the approved preview. Keep this draft and retry.', true); return; }
       const current = roster.data.students?.find(s => s.id === params.student);
@@ -145,13 +172,14 @@ export function createPracticeFeedbackScreen(env) {
     if (!enabled || draft.receipt || sending || !previewed) return;
     if (!draft.pending) { draft.pending = { ...previewed }; if (!save()) { delete draft.pending; message('The send could not be saved for retry. Nothing was sent.', true); return; } }
     sending = true;
-    const saved = draft, savedKey = key, n = generation, studentId = params.student, programId = params.program;
+    const saved = draft, savedKey = key, savedBase = baseKey, n = generation, studentId = params.student, programId = params.program, id = account;
     $('#practice-send').disabled = true; $('#practice-cancel').disabled = true;
     $('#practice-form fieldset').disabled = true;
     if ($('#practice-room')) $('#practice-room').disabled = true;
     message('Sending…');
-    const r = await practiceCall(PRACTICE_BASE + programId + '/practice-feedback', saved.pending);
+    const r = await call(PRACTICE_BASE + programId + '/practice-feedback', saved.pending, id);
     sending = false;
+    if (accountChanged(r)) { discardForAccountChange({ n, key: savedKey, baseKey: savedBase }); return; }
     if (r.ok && typeof r.data.id === 'string' && typeof r.data.taskId === 'string' && r.data.studentId === studentId) {
       saved.receipt = r.data;
       const persisted = env.store.set(savedKey, saved);
@@ -167,17 +195,30 @@ export function createPracticeFeedbackScreen(env) {
     params = practiceParams(location.hash);
     if (!params) { fail('Open this practice from the student page with a valid student selection.'); return; }
     env.el.innerHTML = '<h1 id="screen-title" tabindex="-1">Original Oratory practice</h1><p role="status">Checking your program and student…</p>';
-    const [me, profile, roster] = await Promise.all([practiceCall('/me'), practiceCall('/me/profile'), practiceCall(PRACTICE_BASE + params.program + '/practice-feedback/students' + (params.task ? '?sourceTaskId=' + encodeURIComponent(params.task) : ''))]);
+    const unverified = (r) => fail(ERROR[r.data?.error] || (r.status === 401 ? 'Sign in to open this practice from the student page.' : 'We could not verify this practice. Check your connection and try again.'));
+    // The account id comes first: no team call is sent until GET /me has named a valid account.
+    account = null; key = null; baseKey = null; draft = null;
+    const me = await call('/me', null, null);
     if (!active || n !== generation) return;
-    const bad = [me, profile, roster].find((r) => !r.ok);
-    if (bad) { fail(ERROR[bad.data?.error] || (bad.status === 401 ? 'Sign in to open this practice from the student page.' : 'We could not verify this practice. Check your connection and try again.')); return; }
+    if (!me.ok) { unverified(me); return; }
+    if (!ID.test(me.data?.id || '')) { fail('This practice needs a current coach and student in the same program.'); return; }
+    account = me.data.id;
+    const accountBase = 'tabulaEvents.programPractice.v1.' + account + '.' + params.program + '.' + params.student + '.' + (params.task || 'none');
+    const [profile, roster] = await Promise.all([call('/me/profile', null, account), call(PRACTICE_BASE + params.program + '/practice-feedback/students' + (params.task ? '?sourceTaskId=' + encodeURIComponent(params.task) : ''), null, account)]);
+    if ([profile, roster].some(accountChanged)) {
+      const attempt = params.attempt && ID.test(params.attempt) ? accountBase + '.' + params.attempt : null;
+      discardForAccountChange({ n, key: attempt, baseKey: accountBase }); return;
+    }
+    if (!active || n !== generation) return;
+    const bad = [profile, roster].find((r) => !r.ok);
+    if (bad) { unverified(bad); return; }
     program = profile.data.programs?.find((p) => p.id === params.program && p.role === 'coach');
     person = roster.data.students?.find((s) => s.id === params.student);
-    if (!program || !person || !ID.test(me.data.id || '')) { fail('This practice needs a current coach and student in the same program.'); return; }
+    if (!program || !person) { fail('This practice needs a current coach and student in the same program.'); return; }
     retentionProof = roster.data.retention;
     retention = practiceRetention(retentionProof);
     enabled = person.practiceBallots && Boolean(retentionProof?.previewToken) && Boolean(retention);
-    baseKey = 'tabulaEvents.programPractice.v1.' + me.data.id + '.' + params.program + '.' + params.student + '.' + (params.task || 'none');
+    baseKey = accountBase;
     const attempt = params.attempt || env.store.get(baseKey + '.current', null);
     key = attempt && ID.test(attempt) ? baseKey + '.' + attempt : null;
     draft = key ? env.store.get(key, null) : null;

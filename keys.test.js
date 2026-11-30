@@ -186,7 +186,11 @@ test('registry: every entry names an action app.js knows', () => {
   // CHANGED 2026-11-20 because the owner's spec 4.1 / 5.4 / 5.5 (Slice 5) adds ⌘K (palette), ? (shortcut sheet), ] (insights)
   // and \ (focus mode), which app.js runs. Old check:
   // for (const e of K.REGISTRY) assert.ok(['clock', 'speeches', 'close', 'print'].includes(e.action), e.id + ' action ' + e.action);
-  for (const e of K.REGISTRY) assert.ok(['clock', 'speeches', 'close', 'print', 'palette', 'shortcuts', 'insights', 'focus'].includes(e.action), e.id + ' action ' + e.action);
+  // CHANGED 2026-11-30 because the deep keyboard workflow (docs/design/KEYBOARD.md) adds the sheet, speech, prep, jump
+  // and flow-cursor chords, which js/core.js runs. Old check:
+  // for (const e of K.REGISTRY) assert.ok(['clock', 'speeches', 'close', 'print', 'palette', 'shortcuts', 'insights', 'focus'].includes(e.action), e.id + ' action ' + e.action);
+  for (const e of K.REGISTRY) assert.ok(['clock', 'speeches', 'close', 'print', 'palette', 'shortcuts', 'insights', 'focus',
+    'sheet-next', 'sheet-prev', 'speech-next', 'speech-prev', 'prep-aff', 'prep-neg', 'jump', 'cursor'].includes(e.action), e.id + ' action ' + e.action);
 });
 
 // Why: a second path from key to action in app.js (the old ACTION table) could drift from the tested keyAction.
@@ -257,7 +261,10 @@ test('matchKey with single keys off: every single-key entry is off, every modifi
   for (const e of K.REGISTRY) {
     if (e.esc) continue;
     const { mods, key } = K.parseCombo(e.keys.other);
-    const ev = key === 'Space' ? { code: 'Space', key: ' ' } : { key, ctrl: mods.includes('Control'), shift: key === '?' };
+    // CHANGED 2026-11-30 because modifier combos may now name Shift ('Control+Shift+ArrowRight') and the physical keys
+    // Comma and Period (docs/design/KEYBOARD.md); the event must hold Shift and the key's code for those. Old line:
+    // const ev = key === 'Space' ? { code: 'Space', key: ' ' } : { key, ctrl: mods.includes('Control'), shift: key === '?' };
+    const ev = key === 'Space' ? { code: 'Space', key: ' ' } : { key, code: key, ctrl: mods.includes('Control'), shift: key === '?' || mods.includes('Shift') };
     const ctx = { place: e.scope === 'flow' ? 'flow' : 'decide', tab: e.scope === 'ballot' ? 'ballot' : 'eval', focus: 'none', modal: false, singleKeysOn: false };
     assert.equal(K.matchKey(ev, ctx), e.single ? null : e.id, e.id);
   }

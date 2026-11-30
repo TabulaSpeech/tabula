@@ -864,7 +864,7 @@ The order inside the slice: V0 → V1–V4 → V5 → V6–V9 → V10 → V11 (w
 
 | Key | Scope | Works while typing | Action |
 |---|---|---|---|
-| Space | Flow; nothing has focus; no dialog, tour, welcome or node editor; no modifier; not `repeat`; not composing | No | Start or pause the clock (the running speech while viewing). Everywhere else, Space does its native job. |
+| Space | Flow; nothing has focus, or the flow cursor has focus (D2, CHANGED 2026-11-30; old text: "nothing has focus"); no dialog, tour, welcome or node editor; no modifier; not `repeat`; not composing | No | Start or pause the clock (the running speech while viewing). Everywhere else, Space does its native job. |
 | ⌘↵ / Ctrl+↵ | Flow, including the start screen; no dialog | Yes | Start or pause the clock. `preventDefault`. Off Flow it does nothing (Q6). |
 | ⌘K / Ctrl+K | Everywhere, except over the tour, welcome or `ask()` | Yes | Open or close the palette |
 | ? | Nothing has focus | No | Open or close the shortcut sheet |
@@ -875,8 +875,15 @@ The order inside the slice: V0 → V1–V4 → V5 → V6–V9 → V10 → V11 (w
 | ⌘P / Ctrl+P | Ballot | Yes | The Print / PDF dialog |
 | ⌘↵ in the panel | Draft panel / review | Yes | Draft / Insert selected (no clash, because this is not Flow) |
 | Esc | Everywhere | Yes | Close the top layer only (S0.4) |
+| ⌘⇧→ / ⌘⇧← (Ctrl+Shift+Right / Left) | Flow, not typing | No | Next / previous sheet (D1, `KEYBOARD.md`) |
+| ⌘⇧↓ / ⌘⇧↑ (Ctrl+Shift+Down / Up) | Flow, not typing | No | Show the next / previous speech; the clock does not stop |
+| ⌘⇧, / ⌘⇧. (Ctrl+Shift+, / .) | Flow | Yes | Start or stop Aff / Neg prep (match on `event.code`) |
+| ⌘⇧↵ / Ctrl+Shift+↵ | Everywhere; no dialog | Yes | Go between Flow and the Decide page used last |
+| Enter | Flow; nothing has focus | No | Put the flow cursor in the grid |
 
-**Commands with no direct key** [A]. Next / previous sheet, New sheet, Draft with AI and Undo have no key. They run from the palette (⌘K) and from their buttons. The reason: the keys tried before do not work in real browsers.
+The flow cursor's own keys (arrows, F2, Shift+→, Delete, Shift+F10) are in `KEYBOARD.md` 4.2. (CHANGED 2026-11-30: the owner asked for a deep keyboard workflow; the rows above are new. The owner approved D1–D3 in `KEYBOARD.md` 7 on 2026-11-30: "Yes, keep all three".)
+
+**Commands with no direct key** [A]. New sheet, Draft with AI and Undo have no key. (CHANGED 2026-11-30, D1 in `KEYBOARD.md`: next and previous sheet now have ⌘⇧→ / ⌘⇧←, which avoid both reasons below. Old text: "Next / previous sheet, New sheet, Draft with AI and Undo have no key.") They run from the palette (⌘K) and from their buttons. The reason: the keys tried before do not work in real browsers.
 - Ctrl+PageDown / Ctrl+PageUp switch browser tabs in Chrome on Windows, Linux and ChromeOS.
 - Ctrl+Alt+letter is the same as AltGr on many European keyboard layouts, so it types characters there.
 
