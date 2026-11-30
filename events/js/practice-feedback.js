@@ -78,6 +78,7 @@ const ERROR = {
   bad_feedback: 'Check the feedback fields. Use up to 3,000 characters for comments and 200 for the next task.',
   team_data_closed: 'Team saving is not open yet. Your local practice remains available.',
   team_data_off: 'Team saving is not available yet. Your local practice remains available.',
+  team_data_not_enabled: 'Team saving is not available yet. Your local practice remains available.',
   practice_policy_unavailable: 'Saved practice needs your school’s approved data settings. You can still run practice.',
   retention_preview_changed: 'The approved preview changed or expired. Keep this draft and check the student page before starting another send.',
   account_changed: 'You signed in with a different account. Start again.',
