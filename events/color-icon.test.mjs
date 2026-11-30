@@ -181,8 +181,12 @@ test('icons: the sprite module is a static import the service worker caches', ()
 test('fill budget: only the primary, the number cells, the signal card and data bars paint the solid fill', () => {
   // Design study 2026-11-30 (rate one speaker at a time): the rating sheet's chosen cell (.rate-cell.on) and a Rate
   // row's value cell when rated (.rv.on, "solid ink with the value") are number cells too.
-  const ALLOWED = [/^(a|button)\.b\.primary(:hover|:active)?$/, /^\.pick\.on$/, /^\.rate-word\.on$/, /^\.rate-cell\.on$/, /^\.rv\.on$/, /^\.cg-cell\.on$/, /^\.signal-chip$/, /^\.track-fill$/];
-  for (const file of ['./app.css', './congress/congress.css']) {
+  // CHANGED 2026-11-30 because a marked tag chip in the one Tags row is solid, like a selected cell, so
+  // kit.css is scanned too and .tag-chip.on is allowed. Old lines:
+  //   const ALLOWED = [/^(a|button)\.b\.primary(:hover|:active)?$/, /^\.pick\.on$/, /^\.rate-word\.on$/, /^\.rate-cell\.on$/, /^\.rv\.on$/, /^\.cg-cell\.on$/, /^\.signal-chip$/, /^\.track-fill$/];
+  //   for (const file of ['./app.css', './congress/congress.css']) {
+  const ALLOWED = [/^(a|button)\.b\.primary(:hover|:active)?$/, /^\.pick\.on$/, /^\.rate-word\.on$/, /^\.rate-cell\.on$/, /^\.rv\.on$/, /^\.cg-cell\.on$/, /^\.signal-chip$/, /^\.track-fill$/, /^\.tag-chip\.on$/];
+  for (const file of ['./app.css', './congress/congress.css', './comment-kit/kit.css']) {
     const css = read(file).replace(/\/\*[\s\S]*?\*\//g, '');
     for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
       if (!/background:\s*var\(--(text|accent|accent-hover|accent-press)\)/.test(m[2])) continue;
@@ -460,7 +464,9 @@ test('sheet zones: On the ballot holds chips, prompts and comments; Just for you
   const ballot = html.slice(html.indexOf('zone-ballot'), html.indexOf('zone-private'));
   const priv = html.slice(html.indexOf('zone-private'));
   assert.match(ballot, /<h3 class="zone-h" id="zone-ballot"><svg[^>]*><use href="#i-message-square"\/><\/svg>On the ballot<\/h3>/);
-  assert.match(ballot, /data-cact="chip"/);
+  // CHANGED 2026-11-30 because the two tag rows became one Tags row (each tag once; the polarity is in a menu on the chip). Old line:
+  //   assert.match(ballot, /data-cact="chip"/);
+  assert.match(ballot, /data-cact="tag"/);
   assert.match(ballot, /<textarea id="notes"/);
   assert.doesNotMatch(ballot, /private-note|data-cact="check"/);
   assert.match(priv, /<h3 class="zone-h" id="zone-private"><svg[^>]*><use href="#i-lock"\/><\/svg>Just for you <span class="muted">never on the ballot<\/span><\/h3>/);
@@ -495,7 +501,11 @@ test('prompts: open above the comments box, three then "Show all (N)", linked wi
   assert.doesNotMatch(promptsHtml(['One', 'Two'], false), /Show all/, 'nothing hidden, no button');
   assert.equal(promptsHtml([], false), '');
   const custom = sheetHtml(r, r.entries[0], Object.assign({}, OO, { prompts: [] }));
-  assert.doesNotMatch(custom, /aria-describedby/, 'no prompts, no link to them');
+  // CHANGED 2026-11-30 because the Tags row's group now points to its own hint with aria-describedby; the check is on
+  // the comment box, as its message says. Old line:
+  //   assert.doesNotMatch(custom, /aria-describedby/, 'no prompts, no link to them');
+  assert.doesNotMatch(custom, /<textarea id="notes"[^>]*aria-describedby/, 'no prompts, no link to them');
+  assert.doesNotMatch(custom, /prompts-list/, 'no prompts, no link to them');
 });
 
 // Why: a whole-room field inside one speaker's card confused judges (and showed on events with no ranks). It is one
