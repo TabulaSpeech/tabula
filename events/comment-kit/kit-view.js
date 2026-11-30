@@ -9,23 +9,40 @@ import { escapeHtml as esc } from '../../core/sheets.js';
 import { icon } from '../js/icons.js';
 import { foldSummaryHtml } from '../js/fold.js';
 import { STARTER_TITLE, startersFor, insertStarter, settledHits, hitWords, hitKeys, NOTE_TEXT, lengthNote } from './kit.js';
+import { startersModeOf } from '../js/settings.js';
 
-// One row of starters. Each chip shows the starter with "…" (the judge writes the rest).
-export function starterRowHtml(def, kind, idp) {
+// One row of starters. Each chip shows the starter with "…" (the judge writes the rest). shown: how many chips show
+// at first (the rest are hidden until the judge taps "More"; a row with none shown is hidden as a whole). Default: all.
+export function starterRowHtml(def, kind, idp, shown = Infinity) {
   const list = startersFor(def, kind);
   if (!list.length) return '';
   const id = idp + '-' + kind;
-  return `<div class="chip-group kit-row" role="group" aria-labelledby="${esc(id)}">
+  const more = (i) => (i >= shown ? ' kit-more-item" hidden data-kit-more="1' : '');
+  return `<div class="chip-group kit-row${more(0)}" role="group" aria-labelledby="${esc(id)}">
       <p class="chip-title" id="${esc(id)}">${esc(STARTER_TITLE[kind])}</p>
-      <div class="chips">${list.map((s, i) => `<button class="chip kit-chip" type="button" data-kit-kind="${esc(kind)}" data-kit-i="${i}" aria-label="Start a sentence: ${esc(s)}">${esc(s)}…</button>`).join('')}</div></div>`;
+      <div class="chips">${list.map((s, i) => `<button class="chip kit-chip${more(i)}" type="button" data-kit-kind="${esc(kind)}" data-kit-i="${i}" aria-label="Start a sentence: ${esc(s)}">${esc(s)}…</button>`).join('')}</div></div>`;
 }
 
-// The starters for the comment sheet: a fold "Sentence starters" with a Strength row and a To work on row.
+// How many starters the comment sheet's fold shows before "More": 3 in all, 2 strengths then 1 tip (or all 3 from the
+// one kind an event has).
+export const STARTERS_FIRST = 3;
+export function firstCounts(def) {
+  const s = startersFor(def, 'strength').length, t = startersFor(def, 'toWork').length;
+  const strength = Math.min(s, t ? STARTERS_FIRST - 1 : STARTERS_FIRST);
+  return { strength, toWork: Math.min(t, STARTERS_FIRST - strength) };
+}
+
+// The starters for the comment sheet: a fold "Sentence starters" with a Strength row and a To work on row. It shows
+// 3 starters and "More" (the rest, one tap deeper: "More" goes away and the focus moves to the first new starter).
+// It sits under the box, so opening it never moves the box under the judge's finger. open: the fold starts open.
 export function sheetStartersHtml(def, open) {
-  const rows = ['strength', 'toWork'].map((k) => starterRowHtml(def, k, 'kit')).join('');
+  const first = firstCounts(def);
+  const rows = ['strength', 'toWork'].map((k) => starterRowHtml(def, k, 'kit', first[k])).join('');
   if (!rows) return '';
+  const rest = startersFor(def, 'strength').length + startersFor(def, 'toWork').length - first.strength - first.toWork;
+  const more = rest > 0 ? `<button class="b small quiet kit-more" type="button" data-kit-act="more">More</button>` : '';
   return `<details class="fold kit-starters"${open ? ' open' : ''}>${foldSummaryHtml('Sentence starters', '<span class="fold-value muted">tap one, then finish it</span>')}
-      <div class="kit-rows">${rows}</div></details>`;
+      <div class="kit-rows" id="kit-rows">${rows}${more}</div></details>`;
 }
 
 // The calm note under the box. text: the box text; hits: the hits to name. '' when there are none.
@@ -43,7 +60,12 @@ export function noteHtml(text, hits) {
 const kept = new Map();
 // The hit words last announced, by box key, so a redraw of the screen does not read the same note out again.
 const told = new Map();
-let startersOpen = true; // the fold, for this page visit
+// The sentence starters fold on the comment sheet. With the setting 'focus' (the default) it is closed until the judge
+// is in the comment box, and it closes again when the focus leaves the speaker's comment area ("On the ballot"),
+// unless the judge opened it by hand. With 'open' it starts open. What the judge does by hand lasts for the page visit.
+let handOpen = false; // 'focus': the judge opened the fold by hand, so it stays open
+let handClosed = false; // 'open': the judge closed the fold by hand, so it stays closed
+let starterFold = null; // the fold now on the page: { open(reason), close(), reason() }
 // How long after the box loses focus a new note shows: the tap that took the focus lands first, so the note never
 // moves a button (Private note, Flag, Next speaker) out from under the judge's finger.
 const BLUR_WAIT = 400;
@@ -56,18 +78,20 @@ function describedBy(box, id, on) {
 }
 
 // Attach the kit to one text box. key: the "Keep" key; startersBefore: the element the starters go in front of (the
-// box's label), else the box; startersHtml: the starters ('' for none). Returns update(done), or null.
+// box's label), else the box, or 'after' for under the box and its notes; startersHtml: the starters ('' for none).
+// Returns update(done), or null.
 function attach(box, def, key, startersBefore, startersHtml) {
   if (!box || box.dataset.kit) return null;
   box.dataset.kit = '1';
   const doc = box.ownerDocument;
   const make = (html) => { const t = doc.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
   const starters = startersHtml ? make(startersHtml) : null;
-  if (starters) (startersBefore || box).before(starters);
+  if (starters && startersBefore !== 'after') (startersBefore || box).before(starters);
   const nid = (box.id || 'box') + '-kit-note';
   const note = make(`<div class="kit-note" id="${esc(nid)}" hidden></div>`);
   const count = make(`<p class="field-help kit-count" hidden></p>`);
   box.after(note, count);
+  if (starters && startersBefore === 'after') count.after(starters);
 
   let shown = []; // the hits the note names now
   let blurTimer = null, announceTimer = null;
@@ -158,7 +182,6 @@ function attach(box, def, key, startersBefore, startersHtml) {
   if (starters) {
     starters.addEventListener('click', onStarter);
     starters.addEventListener('focusin', revealStarter);
-    starters.addEventListener('toggle', () => { startersOpen = starters.open; });
   }
   note.addEventListener('click', onNote);
   box.addEventListener('focus', cancelPending);
@@ -175,12 +198,95 @@ function attach(box, def, key, startersBefore, startersHtml) {
   return update;
 }
 
-// The comment sheet (comment-view.js). sheet: the #sheet element; def: the room's event file; entryId: the speaker.
-export function mountCommentKit(sheet, def, entryId) {
+// The walk card's step that shows the starters (help.js data-opens="starters"), or null.
+const walkWantsStarters = (doc) => Boolean(doc.querySelector('#help-walk[data-opens="starters"]'));
+
+// Make the comment sheet's starters fold open and close as the setting says. starters: the <details>; box: the comment
+// box; mode: 'focus' or 'open'.
+function attachStarters(starters, box, mode) {
+  const doc = box.ownerDocument;
+  const area = box.closest('.zone-ballot') || box.parentElement; // the speaker's comment area
+  const inside = (t) => Boolean(t && t.nodeType === 1 && area.contains(t));
+  let reason = starters.open ? 'hand' : null; // why it is open: 'hand' (by hand or the setting), 'focus' or 'walk'
+  let byHand = false, pressing = false, resting = false; // resting: closed by hand, so the box does not reopen it
+  let leaveTimer = null;
+  const more = starters.querySelector('[data-kit-act="more"]');
+  function showMore(on) {
+    for (const el of starters.querySelectorAll('[data-kit-more]')) el.hidden = !on;
+    if (more) more.hidden = on;
+  }
+  const open = (why) => { reason = why; if (!starters.open) starters.open = true; };
+  const close = () => { reason = null; if (starters.open) starters.open = false; showMore(false); };
+  // The focus left the area. A fold opened by the box closes; so does one the walk opened once the walk no longer
+  // shows it (Skip tips, Got it). A hand-close rests only until the judge leaves.
+  const leave = () => {
+    clearTimeout(leaveTimer); leaveTimer = null;
+    if (!starters.isConnected || inside(doc.activeElement)) return;
+    resting = false;
+    if (reason === 'focus' || (reason === 'walk' && !walkWantsStarters(doc))) close();
+  };
+
+  starters.addEventListener('click', (ev) => {
+    if (ev.target.closest('summary')) byHand = true;
+    if (ev.target.closest('[data-kit-act="more"]')) {
+      showMore(true);
+      const first = starters.querySelector('.kit-chip[data-kit-more]');
+      if (first) first.focus();
+    }
+  });
+  starters.addEventListener('toggle', () => {
+    if (!starters.open) showMore(false);
+    if (!byHand) return;
+    byHand = false;
+    if (mode === 'open') handClosed = !starters.open; else { handOpen = starters.open; resting = !starters.open; }
+    reason = starters.open ? 'hand' : null;
+  });
+  box.addEventListener('focus', () => {
+    clearTimeout(leaveTimer); leaveTimer = null;
+    if (mode !== 'focus') return;
+    if (!starters.open) { if (!resting) open('focus'); }
+    else if (reason === 'walk') reason = 'focus';
+  });
+
+  // Leaving the area: a key (Tab) moves the focus out, or a tap or click lands outside. After a tap the fold waits
+  // (BLUR_WAIT) and closes only if the focus is still outside, so nothing moves under the judge's finger and a text
+  // selection dragged out of the box keeps it open. Scrolling a phone closes nothing.
+  const listeners = {
+    pointerdown: () => { pressing = true; },
+    pointerup: () => { setTimeout(() => { pressing = false; }, 0); },
+    pointercancel: () => { pressing = false; },
+    focusin: (ev) => { if (inside(ev.target)) { clearTimeout(leaveTimer); leaveTimer = null; } else if (!pressing) leave(); },
+    click: (ev) => { pressing = false; if (!inside(ev.target)) { clearTimeout(leaveTimer); leaveTimer = setTimeout(leave, BLUR_WAIT); } },
+  };
+  const off = () => { for (const [t, fn] of Object.entries(listeners)) doc.removeEventListener(t, fn, true); };
+  for (const [t, fn] of Object.entries(listeners)) {
+    doc.addEventListener(t, (listeners[t] = (ev) => { if (!starters.isConnected) { off(); return; } fn(ev); }), true);
+  }
+  if (starterFold) starterFold.off();
+  starterFold = { open, close, off, reason: () => reason, starters };
+  if (!starters.open && walkWantsStarters(doc)) open('walk');
+}
+
+// The first-room walk (help/help-view.js) calls this after each step: the step that talks about the comment box
+// (help.js, data-opens="starters") opens the starters once to show them, and the next step closes them again unless
+// the judge used them. root: any element on the page.
+export function syncWalkStarters(root) {
+  const f = starterFold;
+  if (!root || !f || !f.starters.isConnected) return;
+  if (walkWantsStarters(root.ownerDocument || root)) { if (!f.starters.open) f.open('walk'); }
+  else if (f.reason() === 'walk') f.close();
+}
+
+// The comment sheet (comment-view.js). sheet: the #sheet element; def: the room's event file; entryId: the speaker;
+// settings: the device settings (the "Sentence starters" choice, settings.js startersModeOf).
+export function mountCommentKit(sheet, def, entryId, settings) {
   if (!sheet) return;
   const box = sheet.querySelector('#notes');
   if (!box) return;
-  const update = attach(box, def, 'notes:' + (entryId || ''), sheet.querySelector('label[for="notes"]'), sheetStartersHtml(def, startersOpen));
+  const mode = startersModeOf(settings);
+  const update = attach(box, def, 'notes:' + (entryId || ''), 'after', sheetStartersHtml(def, mode === 'open' ? !handClosed : handOpen));
+  const fold = box.dataset.kit && box.closest('.zone-ballot, #sheet')?.querySelector('details.kit-starters');
+  if (update && fold) attachStarters(fold, box, mode);
   // A Strengths or To work on chip writes a sentence into the box without an input event (comments.js tapChip). This
   // listener runs after the sheet's own click handler, so the note and the count follow the new text.
   if (update) sheet.addEventListener('click', (ev) => { if (ev.target.closest('[data-cact="chip"]')) update(true); });

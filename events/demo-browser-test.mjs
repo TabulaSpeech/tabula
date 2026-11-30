@@ -144,7 +144,9 @@ for(const width of [390,820,1280]) for(const theme of ['light','dark']) {
   await page.locator('#notes').fill('Keyboard feedback');await page.locator('#notes').press('Tab');
   assert.equal(await page.locator('#notes').inputValue(),'Keyboard feedback');
   assert.equal(await page.evaluate(()=>document.activeElement.tagName),'SUMMARY');
-  assert.equal(await page.evaluate(()=>Boolean(document.activeElement.closest('.chk-group'))),true);
+  // Updated on purpose: the sentence starters fold now sits under the comment box, so Tab reaches its summary next
+  // (before the Rule checks fold).
+  assert.equal(await page.evaluate(()=>Boolean(document.activeElement.closest('details.kit-starters'))),true);
  },width,theme));
 }
 
