@@ -16,13 +16,13 @@ The star identifies an AI feature or action. The mark never grants access or cha
 - Suggestions stay in review. Use this is required before a comment changes. Keep mine and Undo remain available.
 - The existing private-note lock keeps its Just for you / never on the ballot label. It does not mean AI permission.
 
-## Programs review
+## Team settings review
 
 Reviewed the school console in the tabula-sites repository: `shared/console.js`, `shared/console-students.js`, and `sites/my/pages/schools.html`.
 
-Programs currently controls AI policy rather than offering an AI drafting action. Its settings use role checks, explicit choices, and Save. Student settings may remain unpicked, and read-only roles do not get editing controls.
+The team settings control AI policy rather than offering an AI drafting action. They use role checks, explicit choices, and Save. Student settings may remain unpicked, and read-only roles do not get editing controls.
 
-No new AI action or field-protection switch is added to Programs. A future AI action may use a shared star, but it must retain the existing role checks, student policy, and explicit review. The icon must never enable access or send student data by itself.
+No new AI action or field-protection switch is added to the team settings. A future AI action may use a shared star, but it must retain the existing role checks, student policy, and explicit review. The icon must never enable access or send student data by itself.
 
 ## Shared implementation
 
@@ -52,12 +52,12 @@ Speech Events Settings holds the default edit operation, an optional saved custo
 
 Known names, codes, titles and authors are scrubbed from selected text, custom requests and saved style. Other private details cannot be reliably removed. Settings explains this and asks users to keep names and private details out of preferences.
 
-Preferences use the existing app settings storage and backup/restore paths. They contain no AI keys. Speech Events continues to use its existing own-key path; this change adds no hosted access. Programs has no new drafting feature or student-data access.
+Preferences use the existing app settings storage and backup/restore paths. They contain no AI keys. Speech Events continues to use its existing own-key path; this change adds no hosted access. The team settings have no new drafting feature or student-data access.
 # Speech Events room review (2026-11-25)
 
 Review has one compact green-star **Compare the room** action. It opens an in-flow review, with **Suggest an order** inside. There is no insertion, acceptance, copy-to-ballot or rank-writing action. The judge changes final ranks on Rank. Closing or leaving discards the review.
 
-This is a separate task from feedback editing. It uses the `analysis` gate and the existing own-key setup gate at the UI and request boundaries. It adds no hosted task, new provider path, Programs access or student edition access. General feedback editing still cannot judge or rank.
+This is a separate task from feedback editing. It uses the `analysis` gate and the existing own-key setup gate at the UI and request boundaries. It adds no hosted task, new provider path, team settings access or student edition access. General feedback editing still cannot judge or rank.
 
 The request contains only finished speakers' original public notes (a human public comment is a fallback), neutral speaker tags, event prompts/rubric labels, saved judging priorities and response style. AI-rewritten comments are never fresh evidence. Existing ranks, ratings, private notes, rule allegations, names/codes/titles/authors and room identifiers are not sent. Known identity values are swapped with the existing scrubber. Unknown personal details in public notes or priorities can still reach the provider; Settings and the review help disclose this.
 

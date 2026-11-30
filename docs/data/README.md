@@ -21,7 +21,8 @@ there is no automatic cleanup, that does not change a policy period or a duty to
 
 The lists also identify stored records for gated features. A source-code path or database field does not mean the
 feature is active. The checked release keeps guest checkout, purchase sending, parent-consent cleanup, passkeys,
-new Programs team-data storage and usage archival off. Sign-in bot enforcement is on in staging and off in production.
+separate team storage and usage archival off. Separate team storage exists on the server but is not enabled for the
+public apps; its full data list is published when that feature is public. Sign-in bot enforcement is on in staging and off in production.
 Those release settings must be checked again when the features are enabled.
 
 Checked against app source `afb7d14`, server source `41afb26`, and the published-policy source `370952c` on

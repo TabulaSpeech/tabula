@@ -831,7 +831,7 @@ a.brand { flex: none; min-width: 44px; min-height: 44px; }
   .speaker-view { border-color: CanvasText; }
 }
 /* Focused practice reuses setup, field, preview and button primitives. Long feedback wraps on phones. */
-.program-practice { overflow-wrap: anywhere; }
+.practice-feedback { overflow-wrap: anywhere; }
 
 /* Work state is a small mark and text. Event categories and time-limit warnings retain their own styles. */
 .row-pick > .pill, .stage-head > .pill, .md-pills > .pill:first-child, .md-card-top > .pill:last-child { border: 0; border-radius: 0; background: transparent; padding: 0; }

@@ -23,7 +23,7 @@ for(const action of ['edit','cancel']) {
   });
   const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));
   try{
-   await page.goto(server.url+'/events/#/practice-programs?program=program_1234&student=student_1234');
+   await page.goto(server.url+'/events/#/practice-feedback?team=program_1234&student=student_1234');
    await page.getByLabel('What worked',{exact:true}).fill('Original opening.');
    await page.getByLabel('One thing to improve',{exact:true}).fill('Explain the warrant.');
    await page.getByLabel('Next practice task',{exact:true}).fill('Repeat the opening.');
