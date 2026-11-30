@@ -162,7 +162,7 @@ test('Settings says plainly whether this browser keeps the rounds', () => {
   // Settings pages: the line is the help under Back up now on Your rounds; Clear this device is a row under "Careful".
   const html = settingsHtml({ page: 'rounds', settings: { theme: 'system', drawGapMin: 7 }, ai: null, offline: null, kept: keptText('kept') });
   assert.match(html, /<span id="set-kept" role="status">This browser keeps your rounds\.<\/span>/);
-  assert.match(html, /<button class="set-act" type="button" id="set-clear" aria-haspopup="dialog"><span class="set-label">Clear this device…<\/span>/);
+  assert.match(html, /<button class="set-act" type="button" id="set-clear" aria-haspopup="dialog"[^>]*><span class="set-label" id="set-clear-l">Clear this device…<\/span>/);
 });
 
 // ---------- the end-of-day backup reminder ----------

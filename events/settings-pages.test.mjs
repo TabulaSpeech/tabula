@@ -92,8 +92,8 @@ test('Your rounds: Back up now is the one primary; Wrap up and Clear come last u
   assert.ok(careful > 0);
   for (const id of ['set-backup-now', 'set-restore-btn', 'set-auto', 'set-season-open', 'set-offline']) assert.ok(html.indexOf('id="' + id + '"') < careful, id + ' comes before Careful');
   assert.ok(html.indexOf('id="set-wrap"') > careful && html.indexOf('id="set-clear"') > html.indexOf('id="set-wrap"'));
-  assert.match(html, /id="set-wrap" aria-haspopup="dialog"><span class="set-label">Wrap up the season…<\/span>/);
-  assert.match(html, /id="set-clear" aria-haspopup="dialog"><span class="set-label">Clear this device…<\/span>/);
+  assert.match(html, /id="set-wrap" aria-haspopup="dialog" aria-labelledby="set-wrap-l" aria-describedby="set-wrap-help"><span class="set-label" id="set-wrap-l">Wrap up the season…<\/span>/);
+  assert.match(html, /id="set-clear" aria-haspopup="dialog" aria-labelledby="set-clear-l" aria-describedby="set-clear-help"><span class="set-label" id="set-clear-l">Clear this device…<\/span>/);
   assert.doesNotMatch(html, /class="[^"]*danger/, 'the rows that open a danger confirm are body colour');
   assert.match(CSS, /\.set-act \{[^}]*color: var\(--text\);/);
   assert.match(html, /id="set-offline-check" hidden>Check again/, 'Check again only while it is not ready');
@@ -103,7 +103,7 @@ test('Your rounds: Back up now is the one primary; Wrap up and Clear come last u
 
 test('the shared switch: role="switch" on a labelled row, one style in app.css', () => {
   const html = switchHtml('x-1', true, 'A & B', 'Help');
-  assert.match(html, /<label class="set-line switch-row" for="x-1"><span class="set-label">A &amp; B<\/span><input type="checkbox" class="switch" role="switch" id="x-1" checked><\/label><p class="field-help">Help<\/p>/);
+  assert.match(html, /<label class="set-line switch-row" for="x-1"><span class="set-label">A &amp; B<\/span><input type="checkbox" class="switch" role="switch" id="x-1" checked aria-describedby="x-1-help"><\/label><p class="field-help" id="x-1-help">Help<\/p>/);
   assert.match(CSS, /\.switch \{ appearance: none;/);
   assert.match(CSS, /\.switch:focus-visible \{ outline: 2px solid var\(--ring\)/);
   assert.doesNotMatch(readFileSync(new URL('./js/timer-cue-view.js', import.meta.url), 'utf8'), /cue-switch|role="switch"/, 'timer-cue-view.js uses the shared switch');
@@ -149,4 +149,19 @@ test('the screen: a page from the address, the root for anything else, and focus
   r.screen.show('bogus');
   assert.match(r.html, /tabindex="-1">Settings<\/h1>/);
   r.screen.hide();
+});
+
+test('the screen: after another screen, the root focuses its title, not the row from an earlier visit', async () => {
+  const r = rig();
+  r.screen.show('rounds');
+  r.screen.hide();
+  await Promise.resolve(); // another screen shows in between (the route ends before Settings opens again)
+  r.screen.show(null);
+  assert.equal(r.focused, '#screen-title');
+  r.screen.hide();
+});
+
+test('About and help: the release line has a small Copy, and aboutHtml itself is unchanged', () => {
+  const html = settingsHtml(base('about'));
+  assert.match(html, /Release: <span id="set-release">1a2b3c4 2026-11-30<\/span> <button class="b small quiet" type="button" id="set-copy-release">Copy<\/button><\/p>/);
 });

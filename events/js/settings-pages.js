@@ -20,7 +20,7 @@ export const settingsPage = (id) => SETTINGS_PAGES.find((p) => p.id === id) || n
 
 // The shared switch: a checkbox with role="switch", so a screen reader says "on" or "off". The whole row is the
 // label, so a tap anywhere on it flips the switch. help: one grey line under the label line (optional).
-export const switchHtml = (id, on, label, help) => `<div class="set-item"><label class="set-line switch-row" for="${esc(id)}"><span class="set-label">${esc(label)}</span><input type="checkbox" class="switch" role="switch" id="${esc(id)}"${on ? ' checked' : ''}></label>${help ? `<p class="field-help">${esc(help)}</p>` : ''}</div>`;
+export const switchHtml = (id, on, label, help) => `<div class="set-item"><label class="set-line switch-row" for="${esc(id)}"><span class="set-label">${esc(label)}</span><input type="checkbox" class="switch" role="switch" id="${esc(id)}"${on ? ' checked' : ''}${help ? ` aria-describedby="${esc(id)}-help"` : ''}></label>${help ? `<p class="field-help" id="${esc(id)}-help">${esc(help)}</p>` : ''}</div>`;
 
 // A segmented choice (solid selected cell): radios inside .seg. list: [{ id, label }].
 export const segHtml = (name, list, picked) => `<span class="seg">${list.map((x) => `<label class="seg-opt"><input type="radio" name="${esc(name)}" value="${esc(x.id)}"${x.id === picked ? ' checked' : ''}><span>${esc(x.label)}</span></label>`).join('')}</span>`;

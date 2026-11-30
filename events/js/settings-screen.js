@@ -135,14 +135,14 @@ export const AUTO_DELETE_CHOICES = Object.freeze([{ id: '0', label: 'Off' }].con
 // { rows (lifetime.js backupSummaryRows), here (what this device holds now, in words) }.
 export function checkHtml(check) {
   if (!check) return '';
-  if (check.pending) return `<div class="problems" id="set-check" role="region" aria-labelledby="set-check-h"><h3 id="set-check-h" tabindex="-1">Reading backup…</h3><button class="b" type="button" id="set-check-close">Cancel</button></div>`;
+  if (check.pending) return `<div class="problems" id="set-check" role="region" aria-labelledby="set-check-h"><h2 id="set-check-h" class="set-check-h" tabindex="-1">Reading backup…</h2><button class="b" type="button" id="set-check-close">Cancel</button></div>`;
   if (check.error) {
-    return `<div class="problems" id="set-check" role="region" aria-labelledby="set-check-h"><h3 id="set-check-h" tabindex="-1">${statusPillHtml('err', 'Not restored', 'circle-alert')} This file cannot be restored</h3>
+    return `<div class="problems" id="set-check" role="region" aria-labelledby="set-check-h"><h2 id="set-check-h" class="set-check-h" tabindex="-1">${statusPillHtml('err', 'Not restored', 'circle-alert')} This file cannot be restored</h2>
       <p>${esc(check.error)}</p><p class="field-help">Nothing on this device changed.</p>
       <div class="set-row"><button class="b" type="button" id="set-check-close">Close</button></div></div>`;
   }
   const rows = check.rows.map((r) => `<div class="ks-row"><dt>${esc(r.label)}</dt><dd>${esc(r.value)}</dd></div>`).join('');
-  return `<div class="problems" id="set-check" role="region" aria-labelledby="set-check-h"><h3 id="set-check-h" tabindex="-1">This backup holds</h3>
+  return `<div class="problems" id="set-check" role="region" aria-labelledby="set-check-h"><h2 id="set-check-h" class="set-check-h" tabindex="-1">This backup holds</h2>
     <dl class="ks-list">${rows}</dl>
     <p class="field-help">Nothing changes until you tap Restore. Restore replaces every round and setting on this device${check.here ? ' (now: ' + esc(check.here) + ')' : ''}.</p>
     <div class="set-row"><button class="b" type="button" id="set-check-restore">Restore</button><button class="b" type="button" id="set-check-close">Close</button></div></div>`;
@@ -185,8 +185,8 @@ function roundsPageHtml(v) {
   </div>
   <h2 class="set-careful" id="set-careful-h">Careful</h2>
   <div class="set-list" role="group" aria-labelledby="set-careful-h">
-    <button class="set-act" type="button" id="set-wrap" aria-haspopup="dialog"><span class="set-label">Wrap up the season…</span><span class="field-help">Saves a backup, then starts a fresh year.</span></button>
-    <button class="set-act" type="button" id="set-clear" aria-haspopup="dialog"><span class="set-label">Clear this device…</span><span class="field-help">Shared computer? Clear it when you are done, so the next person cannot see your rounds.</span></button>
+    <button class="set-act" type="button" id="set-wrap" aria-haspopup="dialog" aria-labelledby="set-wrap-l" aria-describedby="set-wrap-help"><span class="set-label" id="set-wrap-l">Wrap up the season…</span><span class="field-help" id="set-wrap-help">Saves a backup, then starts a fresh year.</span></button>
+    <button class="set-act" type="button" id="set-clear" aria-haspopup="dialog" aria-labelledby="set-clear-l" aria-describedby="set-clear-help"><span class="set-label" id="set-clear-l">Clear this device…</span><span class="field-help" id="set-clear-help">Shared computer? Clear it when you are done, so the next person cannot see your rounds.</span></button>
   </div>`;
 }
 
@@ -227,6 +227,7 @@ export function createSettingsScreen(env) {
   let checked = null; // Check a backup: pending, error, or { rows, here, backup } while the result shows
   let page = 'root'; // the page that shows: 'root' or a settings-pages.js id
   let from = null; // the page the judge came back from, so the root puts focus on its row
+  let leaving = null; // the page hide() just left, while the same route() may show another Settings page
   let sheet = null; // the open sheet (backup, season file or keyboard), core/sheet.js
 
   // The tab-only AI key lives in sessionStorage under the same prefix (page-ai.js), so Clear this device clears it too.
@@ -286,7 +287,10 @@ export function createSettingsScreen(env) {
     if ($('#set-feedback')) $('#set-feedback').href = feedbackMailto({ release: rel, ua: globalThis.navigator && globalThis.navigator.userAgent });
   }
 
-  const backup = () => downloadBackup(env, $('#set-backup-keys') && $('#set-backup-keys').checked);
+  // keys: put the AI key in the file. Left out: the "Include my AI key" box in the backup sheet decides (off when the
+  // sheet is closed).
+  const backup = (keys) => downloadBackup(env, keys === undefined ? Boolean($('#set-backup-keys') && $('#set-backup-keys').checked) : keys);
+  let wrapKeys = false; // Wrap up the season: the judge chose to put the AI key in the backup
 
   // A partial read is not a safe original snapshot. Stop before writing or removing any data.
   function readBeforeChange() {
@@ -369,7 +373,7 @@ export function createSettingsScreen(env) {
       cancelValue: null,
     });
     if (blockPendingRecovery()) return;
-    if (pick === 'backup') { backup(); return; }
+    if (pick === 'backup') { backupNow(); return; } // with a saved AI key, the backup sheet asks about the key
     if (pick !== 'clear') return;
     const prior = readBeforeChange();
     if (!prior) return;
@@ -409,21 +413,27 @@ export function createSettingsScreen(env) {
   // backup step is done or the judge skips it on purpose; Cancel at any step changes nothing.
   async function wrapUp() {
     if (blockPendingRecovery()) return;
+    // With a saved AI key, the first step also asks whether the key goes in the file (off by default, as in the
+    // backup sheet).
+    const withKey = env.ai.own.hasKey();
     const first = await env.ui.ask({
       title: 'Wrap up the season',
       body: ['First, save a backup. It holds every round, comment and setting, so you can restore them later.', 'Then you can clear this device.'],
       buttons: [{ label: 'Cancel', value: null }, { label: 'Skip the backup', value: 'skip' }, { label: 'Download backup', value: 'backup', kind: 'primary' }],
+      radios: withKey ? { legend: 'Your AI key', name: 'set-wrap-keys', value: 'out', options: [{ value: 'out', label: 'Leave my AI key out' }, { value: 'in', label: 'Include my AI key' }] } : undefined,
       cancelValue: null,
     });
     if (blockPendingRecovery()) return;
-    if (first === 'skip') return clearDevice('skipped');
-    if (first !== 'backup') return;
+    const step = first && typeof first === 'object' ? first.value : first;
+    wrapKeys = Boolean(first && typeof first === 'object' && first.choice === 'in');
+    if (step === 'skip') return clearDevice('skipped');
+    if (step !== 'backup') return;
     for (;;) {
-      if (backup() === false) return;
+      if (backup(wrapKeys) === false) return;
       const saved = await env.ui.ask({
         title: 'Did the backup save?',
         body: ['Look in your downloads for ' + backupName(new Date(env.now()).toISOString()) + '.',
-          $('#set-backup-keys') && $('#set-backup-keys').checked ? 'Your AI key is in the file. Keep the file private.' : 'Your AI key is not in the file. Clearing this device removes it.',
+          wrapKeys ? 'Your AI key is in the file. Keep the file private.' : 'Your AI key is not in the file. Clearing this device removes it.',
           'Move the file off this device (email it to yourself or copy it to a drive) before you clear.'],
         buttons: [{ label: 'Cancel', value: null }, { label: 'Download again', value: 'again' }, { label: 'Yes, it saved', value: 'saved', kind: 'primary' }],
         cancelValue: null,
@@ -508,9 +518,14 @@ export function createSettingsScreen(env) {
   }
 
   // A sheet (core/sheet.js) with the screen's own click handler, so its buttons run like the screen's.
-  function openPanel(title, html, focus) {
+  // readOnly: the sheet holds only text (the shortcut list), so its scrolling body takes focus itself and the arrow
+  // keys can scroll it.
+  function openPanel(title, html, focus, readOnly) {
     sheet = openSheet({ title, className: 'set-sheet', escLayer: env.ui.escLayer, focus,
-      render(el) { el.innerHTML = html; el.addEventListener('click', onClick); },
+      render(el) {
+        el.innerHTML = html; el.addEventListener('click', onClick);
+        if (readOnly) { el.tabIndex = 0; el.setAttribute('role', 'region'); el.setAttribute('aria-label', title); }
+      },
       onClose() { sheet = null; } });
   }
   const closePanel = () => { if (sheet && sheet.isOpen()) sheet.close(); sheet = null; };
@@ -539,7 +554,7 @@ export function createSettingsScreen(env) {
     if (id === 'set-backup-now') return backupNow();
     if (id === 'set-backup') { const r = backup(); closePanel(); return r; }
     if (id === 'set-season-open') return openPanel('Save my season file', seasonSaveHtml().replace(/<h3>[^<]*<\/h3>\s*/, ''), '#set-season');
-    if (id === 'set-keys-open') return openPanel('Keyboard shortcuts', keySheetHtml(sheetKeymap.shortcutRows(mac(), true)));
+    if (id === 'set-keys-open') return openPanel('Keyboard shortcuts', keySheetHtml(sheetKeymap.shortcutRows(mac(), true)), null, true);
     if (id === 'set-copy-release') return copyRelease();
     if (id === 'set-restore-btn') return $('#set-restore').click();
     if (id === 'set-clear') return clearDevice();
@@ -608,7 +623,8 @@ export function createSettingsScreen(env) {
     // id: the page from the address (#/settings/<id>); anything else, or AI where the gate allows no setup, is the root.
     show(id) {
       shown = true;
-      const prev = page;
+      const prev = leaving || 'root';
+      leaving = null;
       page = settingsPage(id) && (id !== 'ai' || aiView().allowed) ? id : 'root';
       from = page === 'root' && prev !== 'root' ? prev : null;
       env.el.addEventListener('click', onClick);
@@ -623,6 +639,9 @@ export function createSettingsScreen(env) {
     hide() {
       shown = false; checkNo++; checked = null;
       closePanel();
+      // A Settings page shows next only in this same route() call; any other screen means the judge left Settings.
+      leaving = page;
+      queueMicrotask(() => { if (!shown) { leaving = null; page = 'root'; } });
       env.el.removeEventListener('click', onClick);
       env.el.removeEventListener('change', onChange);
       env.el.removeEventListener('input', onInput);

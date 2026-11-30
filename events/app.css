@@ -735,6 +735,7 @@ main:has(.set-root), main:has(#set-back) { max-width: calc(640px + 2 * var(--s4)
 .set-item > .field-help, .set-offline-line { margin: 0 0 var(--s1); }
 .set-offline-line { font-size: var(--fs-2); }
 .set-item > .problems { margin: var(--s2) 0; }
+.set-check-h { font-size: var(--fs-3); margin: 0 0 var(--s2); }
 .set-item > details.fold { margin: var(--s1) 0; }
 .set-due { display: inline-flex; align-items: center; gap: var(--s1); }
 .set-line select, .set-line input[type="number"] { font: inherit; font-size: var(--fs-3); min-height: var(--h-lg); max-width: 100%; padding: 0 var(--s2); border: 1px solid var(--border-ctl); border-radius: var(--r-md); background: var(--panel); color: var(--text); }
@@ -930,6 +931,7 @@ a.md-ev::after { content: ""; position: absolute; left: 50%; top: 50%; width: ma
 @media (max-width: 820px), (pointer: coarse) {
   .set-theme .seg-opt, .set-list .switch-row, .set-list .fold-row, .set-sheet .tick, .set-part .tick, .set-part .fold-row { min-height: 44px; min-width: 44px; }
   .set-line select, .set-line input[type="number"], .set-line .seg-opt { min-height: 44px; }
+  [aria-labelledby="set-about-h"] a { display: inline-flex; align-items: center; min-height: 44px; }
 }
 
 /* ---------- Safe area (index.html has viewport-fit=cover) ----------

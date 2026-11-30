@@ -316,8 +316,8 @@ test('Settings: a Timer part with the switches (role="switch"); Vibrate is hidde
   const html = timerCueSettingsHtml(s, true);
   // Settings pages: the switches are flat rows on Timer and signals (the page's H1 names it), in the shared switch style.
   assert.match(html, /<label class="set-line switch-row" for="set-vibrate"><span class="set-label">Vibrate at signals<\/span><input type="checkbox" class="switch"/);
-  assert.match(html, /role="switch" id="set-vibrate" checked>/);
-  assert.match(html, /role="switch" id="set-big">/);
+  assert.match(html, /role="switch" id="set-vibrate" checked aria-describedby="set-vibrate-help">/);
+  assert.match(html, /role="switch" id="set-big" aria-describedby="set-big-help">/);
   const none = timerCueSettingsHtml(s, false);
   assert.doesNotMatch(none, /set-vibrate|buzz/);
   assert.match(none, /id="set-big"/);
