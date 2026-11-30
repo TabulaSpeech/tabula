@@ -3,8 +3,8 @@
 // session-screen.js draws them and wires the buttons. House design: black, white and gray; no stripes; plain words.
 import { escapeHtml as esc } from '../../core/sheets.js';
 import { icon } from '../js/icons.js';
-import { legislatorOf, codeOf, itemOf, houseWord, statusIn } from './chamber.js';
-import { TYPES, TYPE_WORDS, SIDES, SIDE_WORDS, PENALTY_WORDS, legislatorLines, openCount, precedenceOrder, timerView, clockText, isOver, minSec, needsReason, countedPoints } from './speech.js';
+import { codeOf, itemOf, houseWord, statusIn } from './chamber.js';
+import { legislatorLines, openCount, precedenceOrder, timerView, clockText, isOver } from './speech.js';
 import { hoursDue, openTerm, ordinal, fullHours, poLockLine } from './po.js';
 import { rankModel } from './rank.js';
 import { reviewBlocks, rankProblems, unscoredSpeeches, unscoredLine } from './review.js';
@@ -73,60 +73,47 @@ export function pickerHtml(chamber, session, query) {
   </div>`;
 }
 
-// The timer face for the live speech (or nothing).
+// The stage of a live timer face: over time, the last 30 seconds, or speaking (the room timer's names, app.css).
+const stageOf = (t) => (isOver(t.leftMs) ? 'stage-over' : t.leftMs <= 30000 ? 'stage-last' : 'stage-speaking');
+export const timerSub = (t) => (t.phase === 'questions' ? `Question block ${Math.min(t.block, t.blocks)} of ${t.blocks} · ${clockText(t.blockLeftMs)} left in this block` : 'Speech · 3:00');
+
+// The one main timer action, always in the same spot: "Start questions" in the speech, then "End speech".
+// key: the data-key, so the focus stays on the spot when the phase changes.
+const goButton = (t, cls, key, keys) => (t.phase === 'speech'
+  ? `<button class="${cls}" type="button" data-cact="questions" data-key="${key}"${keys ? ' aria-keyshortcuts="Q"' : ''}>Start questions</button>`
+  : `<button class="${cls}" type="button" data-cact="end" data-key="${key}"${keys ? ' aria-keyshortcuts="E"' : ''}>End speech</button>`);
+
+// The timer face for the live speech (or nothing), with its one main button.
 export function timerHtml(session, now, blockMs) {
   const t = timerView(session, now, blockMs);
   if (!t) return '';
-  const stageCls = isOver(t.leftMs) ? 'stage-over' : t.leftMs <= 30000 ? 'stage-last' : 'stage-speaking';
-  const sub = t.phase === 'questions' ? `Question block ${Math.min(t.block, t.blocks)} of ${t.blocks} · ${clockText(t.blockLeftMs)} left in this block` : 'Speech · 3:00';
-  return `<div class="timer-card cg-timer ${stageCls}" id="cg-timer">
+  // The plain markup of the two buttons, so the keyboard sheet test finds the labels with their keys:
+  //   aria-keyshortcuts="Q">Start questions</button>   aria-keyshortcuts="E">End speech</button>
+  return `<div class="timer-card cg-timer ${stageOf(t)}" id="cg-timer">
     <p class="timer-word">${t.phase === 'questions' ? 'Questions' : 'Speaking'}</p>
     <p class="timer-digits" id="cg-digits">${clockText(t.leftMs)}</p>
-    <p class="timer-sub" id="cg-timer-sub">${esc(sub)}</p>
-    <div class="timer-btns">${t.phase === 'speech'
-      ? '<button class="b primary timer-go" type="button" data-cact="questions" data-key="questions" aria-keyshortcuts="Q">Start questions</button>'
-      : ''}<button class="b timer-go" type="button" data-cact="end" data-key="end" aria-keyshortcuts="E">End speech</button></div>
+    <p class="timer-sub" id="cg-timer-sub">${esc(timerSub(t))}</p>
+    <div class="timer-btns">${goButton(t, 'b primary timer-go', 'go', true)}</div>
   </div>`;
 }
 
-const seg = (name, value, opts, words) => `<div class="cg-seg" role="group" aria-label="${esc(name)}">${opts.map((o) => `<button class="chip${o === value ? ' on' : ''}" type="button" aria-pressed="${o === value}" data-cact="set" data-field="${esc(name.toLowerCase())}" data-value="${esc(o)}" data-key="${esc(name.toLowerCase())}-${esc(o)}">${esc(words[o])}</button>`).join('')}</div>`;
+// While a speech is live and its sheet is closed, the "Next speech" spot opens it: "Open A12 · 2:41".
+export function openLiveHtml(chamber, session, now) {
+  const t = timerView(session, now, chamber.profile.questionBlockMs);
+  if (!t) return '';
+  const sp = session.speeches.find((x) => x.id === t.speechId);
+  return `<div class="cg-next"><button class="b primary cg-next-btn" type="button" data-cact="open" data-key="open">Open ${esc(codeOf(chamber, sp.legislatorId))} · <span id="cg-open-time">${clockText(t.leftMs)}</span></button></div>`;
+}
 
-// The speech card: the selected speech's item, side, type, timer, points, penalties and comment.
-export function speechCardHtml(chamber, session, speechId, now) {
-  const sp = session.speeches.find((s) => s.id === speechId);
-  if (!sp) return '';
-  const p = chamber.profile;
-  const noPts = ranksOnly(p);
-  const l = legislatorOf(chamber, sp.legislatorId);
-  const nth = session.speeches.filter((s) => s.legislatorId === sp.legislatorId).findIndex((s) => s.id === sp.id) + 1;
-  const counted = countedPoints(sp, p, nth);
-  const capped = p.scoredSpeechCap && nth > p.scoredSpeechCap;
-  const items = chamber.docket.map((d) => `<option value="${esc(d.id)}"${d.id === sp.itemId ? ' selected' : ''}>${esc(d.title)}${d.debatedInSession && d.debatedInSession !== session.number ? ' (done in session ' + esc(d.debatedInSession) + ')' : ''}</option>`).join('');
-  const live = session.live && session.live.speechId === sp.id;
-  const pointsRow = noPts ? '' : range(p.scale).map((n) => `<button class="chip cg-pt${sp.points === n ? ' on' : ''}" type="button" aria-pressed="${sp.points === n}" data-cact="points" data-value="${n}" data-key="pt-${n}">${n}</button>`).join('');
-  const note = [];
-  if (sp.penalty === 'wrongSide') note.push(p.wrongSideMax != null ? `Wrong side: no more than ${p.wrongSideMax} points. It still counts for precedence.` : `Wrong side: ${p.wrongSideOff} points off (at least). It still counts for precedence.`);
-  if (sp.penalty === 'offFloor') note.push('Not on the floor: 0 points. It still counts for precedence.');
-  if (capped) note.push(`Only the first ${p.scoredSpeechCap} speeches of each legislator get points under ${p.name}.`);
-  return `<section class="stage cg-card" aria-labelledby="cg-card-title">
-    <div class="stage-head"><h2 class="stage-code" id="cg-card-title">${esc(l ? l.code : '?')}</h2><span class="muted">${esc(l && l.name ? l.name : '')} · speech ${nth}</span>
-      ${!live && sp.speakMs ? statusPillHtml('outline', minSec(sp.speakMs)) : ''}</div>
-    ${live ? timerHtml(session, now, p.questionBlockMs) : ''}
-    <div class="cg-fields">
-      <label class="field"><span>Item</span><select id="cg-item" data-cfield="itemId" data-key="item">${items || '<option value="">No docket items</option>'}</select></label>
-      <div class="field"><span>Side</span>${seg('Side', sp.side, SIDES, SIDE_WORDS)}</div>
-      <label class="field"><span>Type</span><select id="cg-type" data-cfield="type" data-key="type">${TYPES.map((t) => `<option value="${t}"${t === sp.type ? ' selected' : ''}>${esc(TYPE_WORDS[t])}</option>`).join('')}</select></label>
-    </div>
-    ${noPts ? `<p class="field-help">${esc(p.name)} gives no points. Write the comment, then rank at the end.</p>` : `<div class="field"><span>Points <span class="muted">(${esc(scaleText(p.scale))})</span></span>
-      <div class="cg-points" role="group" aria-label="Points">${pointsRow}<button class="chip quiet" type="button" data-cact="points" data-value="" data-key="pt-none">Clear</button></div>
-      ${counted != null && counted !== sp.points ? `<p class="field-help">Counts as ${esc(counted)}.</p>` : ''}</div>
-    <div class="chks" role="group" aria-label="Penalties">${Object.keys(PENALTY_WORDS).map((k) => `<button class="chk${sp.penalty === k ? ' flag' : ''}" type="button" aria-pressed="${sp.penalty === k}" data-cact="penalty" data-value="${k}" data-key="pen-${k}">${sp.penalty === k ? '✓ ' : ''}${esc(PENALTY_WORDS[k])}</button>`).join('')}</div>`}
-    ${note.length ? `<p class="field-help">${note.map(esc).join(' ')}</p>` : ''}
-    <label class="field cg-comment"><span>Comment</span><textarea id="cg-comment" data-cfield="comment" data-key="comment" rows="5" placeholder="What worked, what to fix. Name a moment.">${esc(sp.comment)}</textarea></label>
-    <p class="cg-reason" id="cg-reason" role="status">${needsReason(sp, p) ? esc(`Below ${p.reasonBelow}: write a specific reason. You can still save.`) : ''}</p>
-    <div class="stage-foot"><button class="b quiet small" type="button" data-cact="remove" data-key="remove">Remove this speech</button>
-      <button class="b small" type="button" data-cact="close" data-key="close">Done</button></div>
-  </section>`;
+// The sticky timer bar for phones (app.css .timer-mini): the word, the digits and the main timer action. It shows
+// only while the Open button is scrolled out of view (session-screen.js watches it); the CSS hides it on wide screens.
+export function liveBarHtml(session, now, blockMs) {
+  const t = timerView(session, now, blockMs);
+  if (!t) return '';
+  return `<div class="timer-mini cg-mini ${stageOf(t)}" id="timer-mini" role="group" aria-label="Timer">
+    <span class="tm-word" id="tm-word">${t.phase === 'questions' ? 'Questions' : 'Speaking'}</span>
+    <span class="tm-digits" id="tm-digits" aria-hidden="true">${clockText(t.leftMs)}</span>
+    ${goButton(t, 'b small primary', 'bar-go', false)}</div>`;
 }
 
 // Where the keyboard focus goes after a PO hour score changes, so a keyboard judge keeps their place: after a score,
@@ -153,6 +140,12 @@ export function poCardHtml(chamber, session, now, choosing) {
     ? `<p><span class="code">${esc(codeOf(chamber, term.legislatorId))}</span> presides · ${fullHours(term, now)} full ${fullHours(term, now) === 1 ? 'hour' : 'hours'} so far</p>
        <div class="cg-row"><button class="b small" type="button" data-cact="po-end" data-key="po-end">End term</button><button class="b small quiet" type="button" data-cact="po-choose" data-key="po-choose">New PO</button></div>`
     : `<p class="muted">No PO term is open.</p><button class="b small" type="button" data-cact="po-choose" data-key="po-choose">Start a PO term</button>`;
+  // Before the first term the card is one line: the title, the button and, where the rules give the PO no points, a
+  // short reason to log the term anyway. The full notes show once a term exists.
+  if (!session.poTerms.length) {
+    return `<section class="stage cg-po cg-po-line" aria-labelledby="cg-po-title"><h2 id="cg-po-title" class="cg-h">Presiding officer</h2>
+    <button class="b small" type="button" data-cact="po-choose" data-key="po-choose">Start a PO term</button>${PO_NOTE[p.poRule] ? '<span class="muted">Log it so speech counts stay right.</span>' : ''}${pick}</section>`;
+  }
   return `<section class="stage cg-po" aria-labelledby="cg-po-title"><h2 id="cg-po-title" class="cg-h">Presiding officer</h2>
     ${PO_NOTE[p.poRule] ? `<p class="muted">Under ${esc(p.name)} ${PO_NOTE[p.poRule]} Log the term so the speech counts stay right.</p>` : ''}
     ${scale && p.unverified && p.unverified.includes('poScale') && p.poRule === 'fullHourOnly' ? `<p class="muted">PO points: ${esc(scaleText(scale))} for each full hour (set at setup). ${CHECK_RULE}</p>` : ''}
@@ -190,12 +183,14 @@ export function docketHtml(chamber, session) {
     ${chamber.docket.length ? '<button class="b small" type="button" data-cact="next-item" data-key="next-item">Next item</button>' : ''}</div>`;
 }
 
-// The Log stage body. view: { selectedId, picking, query, choosingPO }.
+// The Log stage body. view: { selectedId, picking, query, choosingPO }. The open speech shows in the speech sheet
+// (speech-sheet.js), never here. While a speech is live the "Next speech" spot opens it, and phones get the sticky bar.
 export function logHtml(chamber, session, view, now) {
   const top = view.picking ? pickerHtml(chamber, session, view.query)
-    : view.selectedId ? speechCardHtml(chamber, session, view.selectedId, now)
+    : session.live ? openLiveHtml(chamber, session, now)
     : `<div class="cg-next"><button class="b primary cg-next-btn" type="button" data-cact="next" data-key="next" aria-keyshortcuts="N">Next speech</button></div>`;
-  return `${docketHtml(chamber, session)}<div class="cg-log"><div class="cg-main">${top}</div>${poCardHtml(chamber, session, now, view.choosingPO)}</div>${gridHtml(chamber, session, view.selectedId)}`;
+  return `${docketHtml(chamber, session)}<div class="cg-log"><div class="cg-main">${top}</div>${poCardHtml(chamber, session, now, view.choosingPO)}</div>${gridHtml(chamber, session, view.selectedId)}`
+    + (session.live ? liveBarHtml(session, now, chamber.profile.questionBlockMs) : '');
 }
 
 // "A, B and C".
@@ -249,4 +244,4 @@ export function reviewHtml(chamber, session, now) {
       <div class="stage-foot"><button class="b${session.submittedAt ? '' : ' primary'}" type="button" data-cact="submitted" data-key="submitted" aria-pressed="${Boolean(session.submittedAt)}">${session.submittedAt ? '✓ Submitted' : 'Mark submitted'}</button></div></section>`;
 }
 
-(globalThis.TabulaEvents = globalThis.TabulaEvents || {}).congressViews = Object.freeze({ BETA_TAG, BETA_LINE, statsText, pickerMatches, enterPick, poFocusKey, sessionClock, barHtml, pickerHtml, timerHtml, speechCardHtml, poCardHtml, gridHtml, docketHtml, logHtml, rankHtml, reviewHtml });
+(globalThis.TabulaEvents = globalThis.TabulaEvents || {}).congressViews = Object.freeze({ BETA_TAG, BETA_LINE, statsText, pickerMatches, enterPick, poFocusKey, sessionClock, barHtml, pickerHtml, timerHtml, timerSub, openLiveHtml, liveBarHtml, poCardHtml, gridHtml, docketHtml, logHtml, rankHtml, reviewHtml });

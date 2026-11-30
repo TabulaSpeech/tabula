@@ -21,8 +21,27 @@ const MIN = 60000;
 
 // ---------- the PO hour prompt while the judge types ----------
 
-// A fake page around mountSession: enough of the DOM for the Log stage, the comment box that keeps the focus, and the
-// PO card the tick may redraw.
+// A fake shared sheet (core/sheet.js openSheet) for the speech sheet: its panel holds the comment box.
+function fakeSheet(comment) {
+  const made = [];
+  const open = (o) => {
+    let items = o.items.slice(), at = o.index || 0, isOpen = true;
+    const body = { html: '', set innerHTML(v) { this.html = v; }, get innerHTML() { return this.html; } };
+    const panel = { listeners: {}, addEventListener(t, f) { this.listeners[t] = f; }, removeEventListener(t) { delete this.listeners[t]; },
+      contains: (x) => x === comment || x === panel,
+      querySelector: (sel) => ((sel === '#cg-comment' || sel === '[data-key="comment"]') && body.html.includes('id="cg-comment"') ? comment : null) };
+    const paint = () => o.render(body, items[at], at);
+    paint();
+    const sheet = { el: panel, body, item: () => items[at], index: () => at, setItems(l, i) { items = l.slice(); at = i == null ? at : i; paint(); }, refresh: paint,
+      close() { if (!isOpen) return; isOpen = false; o.onClose({ index: at, reason: 'api' }); }, isOpen: () => isOpen };
+    made.push(sheet);
+    return sheet;
+  };
+  return { open, made };
+}
+
+// A fake page around mountSession: enough of the DOM for the Log stage, the speech sheet with the comment box that
+// keeps the focus, and the PO card the tick may redraw.
 function rig(chamber, session, now0) {
   const data = {};
   const store = { get: (k, d) => (k in data ? data[k] : d), set: (k, v) => { data[k] = v; } };
@@ -42,10 +61,9 @@ function rig(chamber, session, now0) {
     querySelector(sel) {
       if (sel === '.cg-po') return po;
       if (sel === '#screen-title') return title;
-      if (sel === '#cg-comment' || sel === '[data-key="comment"]') return this.html.includes('id="cg-comment"') ? comment : null;
       return null;
     },
-    contains: (x) => x === comment || x === title || Boolean(x && x.inside),
+    contains: (x) => x === title || Boolean(x && x.inside),
     addEventListener(t, f) { listeners[t] = f; },
     removeEventListener(t) { delete listeners[t]; },
   };
@@ -56,11 +74,13 @@ function rig(chamber, session, now0) {
   globalThis.CSS = { escape: (s) => s };
   globalThis.setInterval = (f) => { tick = f; return 1; };
   globalThis.clearInterval = () => {};
-  const env = { store, now: () => now, ui: { toast() {}, announce() {} } };
+  const sheets = fakeSheet(comment);
+  const env = { store, now: () => now, ui: { toast() {}, announce() {} }, openSheet: sheets.open };
   const unmount = mountSession(el, env, session.id, 'log');
   const restore = () => { unmount(); Object.assign(globalThis, saved); };
   const fire = (type, target) => listeners[type]({ target });
-  return { el, doc, comment, po, io, tick: () => tick(), at: (t) => { now = t; }, fire, restore };
+  const fireSheet = (type, target) => sheets.made[sheets.made.length - 1].el.listeners[type]({ target });
+  return { el, doc, comment, po, io, sheets, tick: () => tick(), at: (t) => { now = t; }, fire, fireSheet, restore };
 }
 
 // Why: the session redraw for a new PO hour was skipped while the comment box had focus, so a judge typing a comment as
@@ -84,13 +104,20 @@ test('in screen order: typing a comment as a PO hour passes shows the prompt now
     const drawsAtOpen = r.el.fullDraws;
     assert.doesNotMatch(r.el.html, /1st hour as PO/, 'no PO hour is due yet');
 
-    // 2. The judge taps 1002's speech box: the comment box opens with the focus in it.
+    // 2. The judge taps 1002's speech box: the speech sheet opens on it, and the judge taps its comment box.
+    // CHANGED 2026-11-30: the speech opens in the speech sheet, whose panel is outside the screen, and a tap on a cell
+    // no longer puts the focus in the comment box (on a phone that would raise the keyboard over the points). Old lines:
+    //   r.fire('click', { closest: () => ({ dataset: { cact: 'select', id: speechId }, disabled: false, inside: true }) });
+    //   assert.equal(r.doc.activeElement, r.comment, 'the focus is in the comment box');
     r.fire('click', { closest: () => ({ dataset: { cact: 'select', id: speechId }, disabled: false, inside: true }) });
+    assert.equal(r.sheets.made.length, 1, 'the speech sheet opened');
+    assert.equal(r.sheets.made[0].item(), speechId, 'on that speech');
+    r.comment.focus();
     assert.equal(r.doc.activeElement, r.comment, 'the focus is in the comment box');
 
-    // 3. The judge types.
+    // 3. The judge types (the sheet's panel has the same handlers as the screen).
     r.comment.value = 'Strong refutation of the cost claim';
-    r.fire('input', r.comment);
+    r.fireSheet('input', r.comment);
     const drawsWhileTyping = r.el.fullDraws;
     assert.ok(drawsWhileTyping > drawsAtOpen);
 
@@ -110,7 +137,7 @@ test('in screen order: typing a comment as a PO hour passes shows the prompt now
     assert.equal(r.po.writes.length, 1);
 
     // 6. The judge leaves the box: the comment is saved.
-    r.fire('focusout', r.comment);
+    r.fireSheet('focusout', r.comment);
     const saved = r.io.read().sessions[0].speeches.find((x) => x.id === speechId);
     assert.equal(saved.comment, 'Strong refutation of the cost claim');
   } finally {

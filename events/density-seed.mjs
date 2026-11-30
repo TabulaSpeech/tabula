@@ -101,6 +101,7 @@ export function densitySeed(DATA, now) {
       // Measured for later rows; no budget yet.
       { name: 'room-pcc', hash: '#/round/' + twoRun.id + '/judge', ready: '#runs', speakers: twoRun.entries.length },
       { name: 'congress', hash: '#/round/' + session.id + '/log', ready: '.cg-screen', speakers: chamber.legislators.length },
+      { name: 'congress-setup', hash: '#/chamber/new', ready: '#cg-setup' },
     ],
   };
 }
@@ -118,6 +119,7 @@ export const BUDGETS = Object.freeze({
   room: Object.freeze({ base: 15, perSpeaker: 1 }), rate: 12, review: Object.freeze({ base: 6, perSpeaker: 2 }), settings: 8, setup: 8,
   'settings-timer': 8, 'settings-rounds': 8, 'settings-ai': 8, 'settings-about': 8,
   myday: Object.freeze({ base: 10, perExtraRound: 2 }),
+  'congress-setup': 9, // Congress setup: the back link plus 8 form controls (the rules sit in one closed fold).
 });
 // screen: a seed screen ({ name, speakers? }); rounds: the rounds on the day (My day).
 export function budgetFor(screen, rounds) {

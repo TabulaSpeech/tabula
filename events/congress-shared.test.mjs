@@ -41,7 +41,25 @@ function chamberWithSession() {
   return { c: made.chamber, s: made.session, makeId };
 }
 
-// A fake page around mountSession: the document (visibility, keydown, focus), the screen element and the navigator.
+// A fake shared sheet (core/sheet.js openSheet) for the speech sheet: it renders its body and closes on request.
+function fakeSheet() {
+  const made = [];
+  const open = (o) => {
+    let items = o.items.slice(), at = o.index || 0, isOpen = true;
+    const body = { html: '', set innerHTML(v) { this.html = v; }, get innerHTML() { return this.html; } };
+    const panel = { listeners: {}, addEventListener(t, f) { this.listeners[t] = f; }, removeEventListener(t) { delete this.listeners[t]; }, contains: (x) => x === panel, querySelector: () => null };
+    const paint = () => o.render(body, items[at], at);
+    paint();
+    const sheet = { el: panel, body, item: () => items[at], setItems(l, i) { items = l.slice(); at = i == null ? at : i; paint(); }, refresh: paint,
+      close() { if (!isOpen) return; isOpen = false; o.onClose({ index: at, reason: 'api' }); }, isOpen: () => isOpen };
+    made.push(sheet);
+    return sheet;
+  };
+  return { open, made };
+}
+
+// A fake page around mountSession: the document (visibility, keydown, focus), the screen element, the speech sheet and
+// the navigator.
 function rig(chamber, session, stage = 'log', now = 2 * MIN) {
   const data = {};
   const store = { get: (k, d) => (k in data ? data[k] : d), set: (k, v) => { data[k] = v; } };
@@ -77,7 +95,8 @@ function rig(chamber, session, stage = 'log', now = 2 * MIN) {
   globalThis.CSS = { escape: (x) => x };
   globalThis.setInterval = () => 1;
   globalThis.clearInterval = () => {};
-  const env = { store, now: () => now, ui: { toast() {}, announce() {}, askIsOpen: () => false } };
+  const sheets = fakeSheet();
+  const env = { store, now: () => now, ui: { toast() {}, announce() {}, askIsOpen: () => false }, openSheet: sheets.open };
   const unmount = mountSession(el, env, session.id, stage);
   let down = false;
   const restore = () => {
@@ -93,7 +112,7 @@ function rig(chamber, session, stage = 'log', now = 2 * MIN) {
     return ev;
   };
   const tap = (cact) => el.listeners.click({ target: { closest: () => ({ dataset: { cact }, disabled: false }) } });
-  return { el, doc, io, w, docListeners, setVisible, press, tap, unmount: () => { down = true; unmount(); }, restore };
+  return { el, doc, io, w, sheets, docListeners, setVisible, press, tap, unmount: () => { down = true; unmount(); }, restore };
 }
 
 // ---------- wake lock ----------
@@ -192,7 +211,12 @@ test('on the Log, N opens the speaker picker, Q starts questions and E ends the 
     const e = r.press('e');
     assert.equal(e.defaultPrevented, true);
     assert.equal(r.io.read().sessions[0].live, null, 'the speech ended');
-    // The ended speech's card stays open for its comment, so "Next speech" is not on the screen and N does nothing.
+    // CHANGED 2026-11-30: the ended speech shows in the speech sheet (not a card on the Log). Old comment:
+    //   The ended speech's card stays open for its comment, so "Next speech" is not on the screen and N does nothing.
+    // The ended speech's sheet opens for its comment, and N acts only with the sheet closed, so N does nothing.
+    assert.equal(r.sheets.made.length, 1, 'E opened the speech sheet');
+    assert.equal(r.sheets.made[0].item(), s.live.speechId, 'on the ended speech');
+    assert.match(r.sheets.made[0].body.html, /id="cg-comment"/);
     assert.equal(r.press('n').defaultPrevented, false);
   } finally { r.restore(); }
   const fresh = chamberWithSession();
