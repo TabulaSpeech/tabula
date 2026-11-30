@@ -22,11 +22,13 @@ const WIDTHS = [390, 1280];
 const HEIGHT = 844;
 const NARROW = 320;
 
-// Control budgets per screen on first paint, counted over the whole page (header and swipe-away controls included).
+// Control budgets per screen on first paint. A budget compares to the `screen` column: every control on the page
+// (swipe-away controls included) minus the shared app header, which is the same on every screen and judged on its own.
 // REPORT-ONLY until the cleanup lands: the test prints them beside the measured counts and never fails on them.
 // The owner turns them into a gate later.
 //   Room (prepared event, mid-round) 15 or fewer; Rate 12; Review 12; Settings 8; Setup 8;
-//   My day 10, plus 2 for each round after the first on the day. History and the picker have no budget yet.
+//   My day 10, plus 2 for each round after the first on the day (the seed has 4 rounds, one not started: 10 + 2 x 3
+//   = 16). History and the picker have no budget yet.
 export const BUDGETS = Object.freeze({ room: 15, rate: 12, review: 12, settings: 8, setup: 8, myday: Object.freeze({ base: 10, perExtraRound: 2 }) });
 const budgetFor = (name, rounds) => (name === 'myday' ? BUDGETS.myday.base + BUDGETS.myday.perExtraRound * Math.max(0, rounds - 1) : BUDGETS[name] ?? null);
 
@@ -201,7 +203,8 @@ test('Speech Events screen density: controls on first paint, page height, no sid
       for (const c of list) if (c.html !== undefined) unnamed.push(`${screen.name} @${width}: "${c.name}" ${c.html}`);
       const height = await page.evaluate(() => document.documentElement.scrollHeight);
       const budget = budgetFor(screen.name, seed.rounds);
-      rows.push({ screen: screen.name, width, controls, swipe, inView: fold, header, height, budget, overBudget: budget != null && controls > budget, list });
+      const own = controls - header;
+      rows.push({ screen: screen.name, width, controls, header, own, swipe, inView: fold, height, budget, overBudget: budget != null && own > budget, list });
       if (evidence) {
         await page.addStyleTag({ content: '[data-density-i]{outline:2px solid #d0021b!important;outline-offset:-1px}' });
         await page.screenshot({ path: join(evidence, `${screen.name}-${width}.png`), fullPage: true });
@@ -213,8 +216,8 @@ test('Speech Events screen density: controls on first paint, page height, no sid
   }
 
   const cols = (...v) => v[0].padEnd(10) + v.slice(1).map((x) => String(x).padStart(9)).join('');
-  t.diagnostic(cols('screen', 'width', 'controls', 'swipe', 'in view', 'header', 'budget', 'height') + '   (budgets are report-only)');
-  for (const r of rows) t.diagnostic(cols(r.screen, r.width, r.controls, r.swipe, r.inView, r.header, r.budget ?? '-', r.height) + (r.overBudget ? '   over' : ''));
+  t.diagnostic(cols('screen', 'width', 'controls', 'header', 'screen', 'swipe', 'in view', 'budget', 'height') + '   (budgets are report-only)');
+  for (const r of rows) t.diagnostic(cols(r.screen, r.width, r.controls, r.header, r.own, r.swipe, r.inView, r.budget ?? '-', r.height) + (r.overBudget ? '   over' : ''));
   const report = JSON.stringify({ measuredAt: new Date().toISOString(), budgetsReportOnly: true, budgets: BUDGETS, rounds: seed.rounds, rows }, null, 2);
   const file = join(temp, 'density.json');
   writeFileSync(file, report);
