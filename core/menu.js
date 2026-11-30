@@ -91,19 +91,30 @@ export function menuGroups(items) {
 //          the app's state). An item is { label, value, run, hint, disabled, danger, group }:
 //          label   the visible text (also its accessible name); hint: a short second line (for example why it is off);
 //          run     called with the item when it is chosen; value: passed to onSelect;
-//          disabled  shown but not choosable, and the arrow keys skip it; danger: sits last, set apart;
+//          disabled  shown (with its hint) but not choosable, and the arrow keys skip it; danger: sits last, set apart;
 //          group   items with the same group sit together, with a line between groups.
-//   onSelect(value, item)  called after run(), when an item is chosen.
+//   onSelect(value, item)  called after run(), when an item is chosen (also when run() throws).
+//   onDisabled(item)  called when a disabled item is clicked or tapped (for example to show why in a toast); the menu
+//              stays open.
+//   onClose()  called each time the menu closes, for any reason.
 //   label      the menu's accessible name (default: the trigger's aria-label or text).
-//   escLayer   the escLayer function of the page's createUI() (core/ui.js). With it, Esc goes through the one Esc stack,
-//              so Esc closes only the top layer (a menu inside a dialog closes before the dialog). Without it, the menu
-//              handles Esc itself.
+//   escLayer   the escLayer function of the page's createUI() (core/ui.js). Required on any page that calls createUI():
+//              Esc then goes through the one Esc stack, so it closes only the top layer (a menu inside a dialog closes
+//              before the dialog). Only on a page with no createUI() does the menu handle Esc itself.
 //   align      'start' (default) or 'end': which edge of the trigger the menu lines up with.
 //   className  extra class names for the menu (for a screen's own width rules).
 // }
-// Returns { open(at), close(returnFocus), toggle(), isOpen(), destroy() }. open(at): at is 'first' (default) or 'last'.
+// Returns { open(at, point), close(returnFocus), toggle(), isOpen(), destroy() }.
+//   open(at, point): at is 'first' (default) or 'last'; point { x, y } (viewport px) opens the menu at that point
+//   instead of next to the trigger (a right-click or long press). An empty item list opens nothing.
+//   close(returnFocus): true puts focus back on the trigger; false never moves focus; left out, focus goes back only
+//   when it was inside the menu.
 // When an item is chosen the menu closes and focus goes back to the trigger first, so a dialog that run() opens gets
 // the trigger as its opener and gives focus back to it.
+// Where the menu lives: at the end of <body>, or, when the trigger is inside a modal dialog ([aria-modal="true"]),
+// at the end of that dialog. So the menu shows above the dialog, and the dialog's own Tab trap still holds when Tab
+// closes the menu. A dialog must not use transform or filter on the menu's ancestors (the menu is position: fixed).
+// The app owns the trigger: remove a trigger only after close() or destroy(), or focus has nowhere to go back to.
 export const MENU_ESC_RANK = 88; // above a modalDialog (85) and the debate context menu (82), below ask() (90)
 
 let current = null;   // the open menu's controller: one menu at a time on a page
@@ -133,6 +144,7 @@ export function createMenu(trigger, opts) {
     const raw = typeof o.items === 'function' ? o.items() : o.items;
     const groups = menuGroups(raw);
     list = groups.flat();
+    if (!list.length) return false;
     node = doc.createElement('div');
     node.id = id;
     node.className = 'menu' + (o.className ? ' ' + o.className : '');
@@ -160,10 +172,11 @@ export function createMenu(trigger, opts) {
         node.append(b); els.push(b);
       }
     });
+    return true;
   }
 
-  function place() {
-    const r = trigger.getBoundingClientRect();
+  function place(point) {
+    const r = point ? { left: point.x, top: point.y, right: point.x, bottom: point.y } : trigger.getBoundingClientRect();
     node.style.maxHeight = '';
     const p = menuPlace({ left: r.left, top: r.top, right: r.right, bottom: r.bottom },
       { width: node.offsetWidth, height: node.offsetHeight },
@@ -177,13 +190,13 @@ export function createMenu(trigger, opts) {
   const focusAt = (i) => { if (i >= 0 && els[i]) els[i].focus(); };
   const focused = () => els.indexOf(doc.activeElement);
 
-  function open(at) {
+  function open(at, point) {
     if (isOpen()) { focusAt(menuMove(list, -1, at === 'last' ? 'End' : 'Home')); return; }
     if (current) current.close(false);
-    build();
+    if (!build()) return;
     node.style.visibility = 'hidden';
-    doc.body.append(node);
-    place();
+    (trigger.closest('[aria-modal="true"]') || doc.body).append(node);
+    place(point && Number.isFinite(point.x) && Number.isFinite(point.y) ? point : null);
     node.style.visibility = '';
     current = self;
     trigger.setAttribute('aria-expanded', 'true');
@@ -193,7 +206,7 @@ export function createMenu(trigger, opts) {
     listen(node, 'focusout', onFocusOut);
     listen(doc, 'pointerdown', onOutside, true);
     listen(doc, 'scroll', onScroll, true);
-    listen(win, 'resize', () => close(false));
+    listen(win, 'resize', () => close());
     const first = menuMove(list, -1, at === 'last' ? 'End' : 'Home');
     // A menu with only disabled items still takes focus, so Esc and Tab work and focus is not lost.
     if (first >= 0) focusAt(first); else { node.tabIndex = -1; node.focus(); }
@@ -208,7 +221,8 @@ export function createMenu(trigger, opts) {
     trigger.removeAttribute('aria-controls');
     const hadFocus = n.contains(doc.activeElement);
     n.remove();
-    if ((returnFocus || hadFocus) && trigger.isConnected) trigger.focus();
+    if ((returnFocus === true || (returnFocus === undefined && hadFocus)) && trigger.isConnected) trigger.focus();
+    if (typeof o.onClose === 'function') o.onClose();
   }
 
   function toggle() { if (isOpen()) close(true); else open('first'); }
@@ -220,10 +234,11 @@ export function createMenu(trigger, opts) {
 
   function choose(i) {
     const it = list[i];
-    if (!it || it.disabled) return;
+    if (!it) return;
+    if (it.disabled) { if (typeof o.onDisabled === 'function') o.onDisabled(it); return; }
     close(true);
-    if (typeof it.run === 'function') it.run(it);
-    if (typeof o.onSelect === 'function') o.onSelect(it.value, it);
+    try { if (typeof it.run === 'function') it.run(it); }
+    finally { if (typeof o.onSelect === 'function') o.onSelect(it.value, it); }
   }
 
   function onClick(e) {
@@ -235,8 +250,8 @@ export function createMenu(trigger, opts) {
   function onKey(e) {
     if (e.isComposing) return;
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(true); return; }
-    // Tab closes the menu and puts focus back on the trigger without stopping the key, so the browser then moves on
-    // from the trigger (Tab: the next control, Shift+Tab: the one before).
+    // Tab closes the menu and puts focus back on the trigger without stopping the key, so the browser (or the Tab trap
+    // of the dialog the menu sits in) then moves on from the trigger (Tab: the next control, Shift+Tab: the one before).
     if (e.key === 'Tab') { close(true); return; }
     if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) {
       e.preventDefault(); e.stopPropagation();
@@ -255,13 +270,14 @@ export function createMenu(trigger, opts) {
     if (to && node && !node.contains(to) && !trigger.contains(to)) close(false);
   }
 
+  // A press outside closes the menu without moving focus: the press itself decides where focus goes.
   function onOutside(e) {
     if (!node || node.contains(e.target) || trigger.contains(e.target)) return;
     close(false);
   }
 
   function onScroll(e) {
-    if (node && !node.contains(e.target)) close(false);
+    if (node && !node.contains(e.target)) close();
   }
 
   const onTriggerClick = () => toggle();

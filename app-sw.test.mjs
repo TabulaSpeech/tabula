@@ -109,7 +109,7 @@ test('the deploy runs every *.test file; only the browser test is left to the fu
   // Files plain `node --test` runs that the deploy pattern does not: the *-test.*js files at the root.
   const rootOnly = readdirSync(new URL('./', import.meta.url)).filter((f) => /-test\.[cm]?js$/.test(f));
   // Why: both approved UI and Flow browser suites must remain covered by CI.
-  assert.deepEqual(rootOnly.sort(), ['demo-journey.browser-test.mjs', 'disclosure.browser-test.mjs', 'family-header.browser-test.mjs', 'flow-source.browser-test.mjs', 'mobile-flow.browser-test.mjs', 'offline-open.browser-test.mjs', 'practice-feedback.browser-test.mjs']);
+  assert.deepEqual(rootOnly.sort(), ['demo-journey.browser-test.mjs', 'disclosure.browser-test.mjs', 'family-header.browser-test.mjs', 'flow-source.browser-test.mjs', 'menu.browser-test.mjs', 'mobile-flow.browser-test.mjs', 'offline-open.browser-test.mjs', 'practice-feedback.browser-test.mjs']);
   for (const file of rootOnly) assert.ok(!/\.test\.[cm]?js$/.test(file), 'the deploy pattern does not list browser tests: ' + file);
 });
 

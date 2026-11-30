@@ -1,17 +1,18 @@
 // Why: the menu's promises (keys, focus return, outside click, one open, edge flip, Esc order, 44 px touch rows) only hold in a real browser; if one breaks, a keyboard or phone user loses the actions moved into a "⋯" menu.
 // Browser test for core/menu.js createMenu() on a small demo page that only this test builds. No app screen uses the
 // menu yet. Set MENU_SHOTS=<folder> to also save screenshots of the demo (390 and 1280 px, light and dark).
-// Run with: node --test core/menu.browser-test.mjs   (needs Playwright, like the other *-test.mjs browser suites)
+// Run with: node --test menu.browser-test.mjs   (needs Playwright, like the other *-test.mjs browser suites). It sits at
+// the repo root, not in core/, so the app builds never ship it (they ship core/ but only listed root files).
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { serve } from '../events/tools/serve.mjs';
+import { serve } from './events/tools/serve.mjs';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
-const ROOT = fileURLToPath(new URL('..', import.meta.url));
+const ROOT = fileURLToPath(new URL('.', import.meta.url));
 
 // The demo: one trigger with groups, a disabled item, a hint and a danger item; a second trigger; a trigger in the
 // bottom-right corner; and a modal dialog (core/ui.js modalDialog) with a menu inside it, for the Esc order.
@@ -28,6 +29,8 @@ main { padding: var(--s4); display: flex; gap: var(--s2); align-items: center; f
   <button type="button" class="b" id="two">More</button>
   <button type="button" class="b" id="open-dialog">Open dialog</button>
   <p id="plain">Plain text</p>
+  <button type="button" class="b" id="plain-trigger">Hooks</button>
+  <button type="button" class="b" id="empty">Empty</button>
   <button type="button" class="b" id="corner" aria-label="Corner options">⋯</button>
 </main>
 <div class="overlay" id="dlg" hidden><div class="overlay-card" id="dlg-card" role="dialog" aria-modal="true" aria-label="Demo dialog">
@@ -51,6 +54,9 @@ window.menus = {
   two: createMenu(document.getElementById('two'), { items: [{ label: 'Print', value: 'print' }, { label: 'Share', run: () => window.log.push('share-run') }], escLayer: ui.escLayer }),
   corner: createMenu(document.getElementById('corner'), { items, onSelect, escLayer: ui.escLayer }),
   dialog: createMenu(document.getElementById('in-dialog'), { items, onSelect, escLayer: ui.escLayer }),
+  plain: createMenu(document.getElementById('plain-trigger'), { items, onSelect, escLayer: ui.escLayer,
+    onDisabled: (it) => window.log.push('disabled:' + it.value), onClose: () => window.log.push('closed') }),
+  empty: createMenu(document.getElementById('empty'), { items: () => [], escLayer: ui.escLayer }),
 };
 const dlg = ui.modalDialog(document.getElementById('dlg'), document.getElementById('dlg-card'), {});
 window.dlg = dlg;
@@ -206,6 +212,8 @@ test('Esc goes through the one Esc stack: a menu inside a dialog closes first, t
   await page.locator('#open-dialog').click();
   await page.locator('#in-dialog').click();
   assert.equal(await openMenus(page), 1);
+  // The menu shows above the dialog: the point under its first item is the item itself.
+  assert.equal(await menuItems(page).first().evaluate((b) => { const r = b.getBoundingClientRect(); return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('.menu-item') === b; }), true);
   await page.keyboard.press('Escape');
   assert.equal(await openMenus(page), 0, 'the menu closed');
   assert.equal(await page.evaluate(() => window.dlg.isOpen()), true, 'the dialog is still open');
@@ -241,4 +249,46 @@ test('screenshots of the demo when MENU_SHOTS is set (390 and 1280 px, light and
     await page.screenshot({ path: join(process.env.MENU_SHOTS, 'core-menu-' + width + '-' + theme + '.jpg'), type: 'jpeg', quality: 80 });
     await context.close();
   }
+});
+
+test('inside a dialog a mouse click chooses an item, and Tab or Shift+Tab from the menu stays inside the dialog', async () => {
+  const { page, context, errors } = await demo();
+  await page.locator('#open-dialog').click();
+  await page.locator('#in-dialog').click();
+  await page.mouse.click(...await menuItems(page).nth(1).boundingBox().then((b) => [b.x + b.width / 2, b.y + b.height / 2]));
+  assert.deepEqual(await page.evaluate(() => window.log), ['copy']);
+  assert.equal(await active(page), 'in-dialog');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Shift+Tab');
+  assert.equal(await openMenus(page), 0);
+  assert.equal(await page.evaluate(() => Boolean(document.activeElement.closest('#dlg-card'))), true, 'Shift+Tab stays in the dialog');
+  await page.locator('#in-dialog').focus(); await page.keyboard.press('Enter');
+  await page.keyboard.press('Tab');
+  assert.equal(await active(page), 'dlg-close', 'Tab goes to the next control in the dialog');
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('a press outside never moves focus back to the old trigger', async () => {
+  const { page, context } = await demo();
+  await page.locator('#two').click();
+  await page.evaluate(() => { window.seen = []; document.addEventListener('focusin', (e) => window.seen.push(e.target.id || e.target.textContent.trim())); });
+  await page.locator('#corner').click();
+  assert.deepEqual(await page.evaluate(() => window.seen), ['corner', 'Rename']);
+  await context.close();
+});
+
+test('open at a point (right-click or long press), onDisabled on a disabled item, onClose, and no box for an empty list', async () => {
+  const { page, context } = await demo({ reducedMotion: 'reduce' }); // no open animation, so the box is measured at rest
+  await page.evaluate(() => window.menus.plain.open('first', { x: 300, y: 200 }));
+  const m = await page.locator('[role="menu"]').boundingBox();
+  assert.ok(Math.abs(m.x - 300) < 1 && Math.abs(m.y - 204) < 1, JSON.stringify(m));
+  await menuItems(page).nth(2).click({ force: true });
+  assert.equal(await openMenus(page), 1, 'a disabled item keeps the menu open');
+  await page.keyboard.press('Escape');
+  assert.deepEqual(await page.evaluate(() => window.log), ['disabled:up', 'closed']);
+  await page.locator('#empty').click();
+  assert.equal(await openMenus(page), 0);
+  assert.equal(await page.locator('#empty').getAttribute('aria-expanded'), 'false');
+  await context.close();
 });

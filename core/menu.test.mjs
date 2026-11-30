@@ -1,5 +1,5 @@
 // Why: the shared options menu decides where it opens, which item the keys reach and where Delete sits; a slip here hides actions off screen, traps keyboard users or puts a danger action under the thumb in both apps.
-// Tests for the pure rules of core/menu.js. The page behaviour (keys, focus, outside click) is in menu.browser-test.mjs.
+// Tests for the pure rules of core/menu.js. The page behaviour (keys, focus, outside click) is in ../menu.browser-test.mjs.
 // Run with: node --test
 import test from 'node:test';
 import assert from 'node:assert/strict';
