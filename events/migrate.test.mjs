@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { migrateRoom, migrateRooms, migrateSettings, ROUND_DEFAULTS, SETTINGS_DEFAULTS } from './js/migrate.js';
+import { migrateRoom, migrateRooms, migrateSettings, ROUND_DEFAULTS, SETTINGS_DEFAULTS, STARTERS_DEFAULT } from './js/migrate.js';
 import { readBackup, restoreItems } from './js/settings.js';
 import { ROOMS_KEY, SETTINGS_KEY } from './js/store.js';
 import { KEYS_KEY } from './js/ai-key.js';
@@ -96,4 +96,18 @@ test('an old backup restores every round and setting with no change to what it h
   assert.equal(items[KEYS_KEY], '{"openai":"sk-local"}', 'a backup with no key keeps the key this device has');
   assert.equal(items[ROOMS_KEY], b.storage[ROOMS_KEY]);
   assert.deepEqual(readBackup(JSON.stringify(Object.assign({}, file, { storage: b.storage }))).storage, b.storage, 'restoring a restored backup changes nothing more');
+});
+
+// Why: a device saved before the "Sentence starters" choice must read the new default (closed until the judge types)
+// and never lose a choice a judge already made.
+test('old settings with no "Sentence starters" choice read "focus"; a saved choice is kept', () => {
+  const old = { mode: 'judge', theme: 'dark', ranksDueMin: 12 };
+  const s = migrateSettings(old);
+  assert.equal(s.commentStarters, 'focus');
+  assert.equal(STARTERS_DEFAULT, 'focus');
+  assert.equal(s.theme, 'dark');
+  assert.equal(s.ranksDueMin, 12);
+  assert.equal(old.commentStarters, undefined, 'the stored record itself is not changed');
+  assert.equal(migrateSettings({ commentStarters: 'open' }).commentStarters, 'open');
+  assert.deepEqual(migrateSettings(s), s);
 });
