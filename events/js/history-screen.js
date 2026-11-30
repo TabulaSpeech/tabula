@@ -14,10 +14,9 @@ import { ROOM_WORDS, saysCommentsOpen } from './state-words.js';
 const option = (value, label, picked) => `<option value="${esc(value)}"${value === picked ? ' selected' : ''}>${esc(label)}</option>`;
 
 // The state as the same kind of pill My day uses (design review §2.11), with "Comments open" as a second pill only
-// when it is true. A word always goes with the look.
+// when it is true and the state word does not already say it. A word always goes with the look.
 // Top 10 #4, D2-A: in-progress states are a quiet tint, a fully copied round is green with a check; never solid.
 // The look is set per state id; the row carries the word from state-words.js, so the map is keyed by that word.
-// "Comments open" is not added when the state word already says it (no double message).
 const PILL_OF = { judging: ['live', 'circle-dashed'], ranking: ['live', 'list-ordered'], review: ['live', 'copy'], done: ['ok', 'circle-check'] };
 const STATE_PILL = Object.freeze(Object.fromEntries(Object.entries(PILL_OF).map(([id, look]) => [ROOM_WORDS[id], look])));
 const stateHtml = (row) => { const [tone, ic] = STATE_PILL[row.state] || ['', '']; return statusPillHtml(tone, row.state, ic) + (row.commentsOpen && !saysCommentsOpen(row.state) ? ' ' + statusPillHtml('caution', 'Comments open') : ''); };
