@@ -11,6 +11,9 @@
 // wideOnly: off in the narrow layout. esc: listed for the sheet and the clash tests, but run by the Esc stack.
 // action: what the key does. Two keys can run the same action. label and group: the shortcut sheet row.
 // feature: an AI gate key; the sheet leaves the row out when can(feature) is false.
+// local: a row the app runs in its own handler (for example inside one widget). matchKey skips it; the sheet lists it.
+// A modifier combo may name Shift ('Meta+Shift+Enter'). Then Shift must be down; a combo without Shift still refuses it.
+// 'Comma' and 'Period' name the physical key (ev.code), because Shift turns ',' into '<' on most layouts.
 
 export function parseCombo(combo) {
   const parts = String(combo).split('+');
@@ -39,6 +42,7 @@ export function isReservedCombo(combo, platform) {
 //   'none'    nothing (the page body)
 //   'text'    a box you type in (Space and single keys must type there)
 //   'control' a button, checkbox, link or similar (Space does its native job there)
+//   'grid'    a cell cursor the app marks with keyGrid (no typing there, so no-focus keys may run)
 const NOT_TEXT_INPUTS = ['checkbox', 'radio', 'button', 'submit', 'reset', 'range', 'color', 'file', 'image'];
 export function focusKind(el) {
   if (!el || !el.tagName) return 'none';
@@ -47,9 +51,11 @@ export function focusKind(el) {
   if (el.isContentEditable) return 'text';
   if (tag === 'TEXTAREA' || tag === 'SELECT') return 'text';
   if (tag === 'INPUT') return NOT_TEXT_INPUTS.includes(String(el.type || 'text').toLowerCase()) ? 'control' : 'text';
-  return 'control';
+  return el.keyGrid === true ? 'grid' : 'control';
 }
 
+// Keys named by their physical place (ev.code), and the character they show on the sheet.
+const CODE_KEYS = { Comma: ',', Period: '.' };
 // Does the pressed key match this shortcut's key? ev: { code, key, meta, ctrl, alt, shift, altGraph }.
 export function keyMatches(shortcut, ev) {
   const { mods, key } = parseCombo(shortcut.keys.other);
@@ -64,7 +70,9 @@ export function keyMatches(shortcut, ev) {
     return ev.key === key;
   }
   // A modifier key: ⌘ on Mac, Ctrl elsewhere. Either one is accepted, so a judge never has to think about it.
-  if (!(ev.meta || ev.ctrl) || ev.alt || ev.shift) return false;
+  // Shift must be down exactly when the combo names it.
+  if (!(ev.meta || ev.ctrl) || ev.alt || Boolean(ev.shift) !== mods.includes('Shift')) return false;
+  if (CODE_KEYS[key]) return ev.code === key;
   return String(ev.key).toLowerCase() === key.toLowerCase();
 }
 
@@ -75,7 +83,7 @@ export function allowed(shortcut, ctx) {
   if (shortcut.wideOnly && ctx.narrow) return false;
   if (shortcut.scope && shortcut.scope !== 'global' && !(ctx.scopes || []).includes(shortcut.scope)) return false;
   if (shortcut.single && ctx.singleKeysOn === false) return false;
-  if (shortcut.noFocus && ctx.focus !== 'none') return false;
+  if (shortcut.noFocus && ctx.focus !== 'none' && ctx.focus !== 'grid') return false;
   if (!shortcut.typing && ctx.focus === 'text') return false;
   return true;
 }
@@ -84,9 +92,10 @@ export const isMacPlatform = (platform) => /Mac|iPhone|iPad|iPod/i.test(String(p
 
 // ---------- key names for people (the shortcut sheet, the palette and a help menu) ----------
 // 'Meta+Enter' -> '⌘ Enter' on Mac and 'Ctrl+Enter' elsewhere; 'Meta+k' -> '⌘K' / 'Ctrl+K'; 'Escape' -> 'Esc'.
+const ARROWS = { ArrowLeft: ['←', 'Left'], ArrowRight: ['→', 'Right'], ArrowUp: ['↑', 'Up'], ArrowDown: ['↓', 'Down'] };
 export function formatKeys(combo, mac) {
   const { mods, key } = parseCombo(combo);
-  const name = key === 'Escape' ? 'Esc' : key.length === 1 ? key.toUpperCase() : key;
+  const name = key === 'Escape' ? 'Esc' : CODE_KEYS[key] || (ARROWS[key] ? ARROWS[key][mac ? 0 : 1] : key.length === 1 ? key.toUpperCase() : key);
   if (!mods.length) return name;
   if (mac) {
     const sym = mods.map((m) => ({ Meta: '⌘', Control: '⌃', Alt: '⌥', Shift: '⇧' }[m] || m)).join('');
@@ -105,7 +114,7 @@ export function createKeymap(registry) {
     if (!ev || ev.repeat || ev.composing) return null;
     const c = ctx || {};
     for (const shortcut of registry) {
-      if (shortcut.esc) continue;
+      if (shortcut.esc || shortcut.local) continue;
       if (keyMatches(shortcut, ev) && allowed(shortcut, c)) return shortcut.id;
     }
     return null;
