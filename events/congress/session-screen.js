@@ -27,8 +27,10 @@ export function mountSession(el, env, sessionId, stage) {
 
   const state = () => io.read();
   const parts = () => { const st = state(); const s = findSession(st, sessionId); return { st, s, c: s ? findChamber(st, s.chamberId) : null }; };
+  // Every save stamps updatedAt, so a session started one day and handed in the next counts for the day of the hand-in
+  // everywhere My day and the backup reminder look (store.js sessionTimes reads it too).
   function save(session, chamber) {
-    let st = withSession(state(), session);
+    let st = withSession(state(), Object.assign({}, session, { updatedAt: env.now() }));
     if (chamber) st = withChamber(st, chamber);
     io.write(st);
   }

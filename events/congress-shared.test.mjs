@@ -14,6 +14,7 @@ import { mountSession } from './congress/session-screen.js';
 import { CONGRESS_SHORTCUTS, CONGRESS_SCOPE, congressKeymap } from './congress/keys.js';
 import { SHORTCUTS } from './js/keys.js';
 import { shortcutProblems } from '../core/keys.js';
+import { congressDay, backupReminderDue, lastChangeAt } from './js/settings.js';
 
 const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
 const tickOnce = () => new Promise((r) => setImmediate(r));
@@ -40,7 +41,7 @@ function chamberWithSession() {
 }
 
 // A fake page around mountSession: the document (visibility, keydown, focus), the screen element and the navigator.
-function rig(chamber, session, stage = 'log') {
+function rig(chamber, session, stage = 'log', now = 2 * MIN) {
   const data = {};
   const store = { get: (k, d) => (k in data ? data[k] : d), set: (k, v) => { data[k] = v; } };
   const io = congressIO(store);
@@ -62,8 +63,9 @@ function rig(chamber, session, stage = 'log') {
       if (m && this.html.includes(`data-cact="${m[1]}"`)) return { tagName: 'BUTTON', disabled: false, dataset: { cact: m[1], key: m[1] }, focus() { doc.activeElement = this; } };
       return null;
     },
+    listeners: {},
     contains: (x) => Boolean(x && x !== body),
-    addEventListener() {}, removeEventListener() {},
+    addEventListener(t, f) { this.listeners[t] = f; }, removeEventListener(t) { delete this.listeners[t]; },
   };
   const w = fakeWake();
   const saved = { document: globalThis.document, window: globalThis.window, CSS: globalThis.CSS, setInterval: globalThis.setInterval, clearInterval: globalThis.clearInterval };
@@ -74,7 +76,7 @@ function rig(chamber, session, stage = 'log') {
   globalThis.CSS = { escape: (x) => x };
   globalThis.setInterval = () => 1;
   globalThis.clearInterval = () => {};
-  const env = { store, now: () => 2 * MIN, ui: { toast() {}, announce() {}, askIsOpen: () => false } };
+  const env = { store, now: () => now, ui: { toast() {}, announce() {}, askIsOpen: () => false } };
   const unmount = mountSession(el, env, session.id, stage);
   let down = false;
   const restore = () => {
@@ -89,7 +91,8 @@ function rig(chamber, session, stage = 'log') {
     for (const f of docListeners.keydown || []) f(ev);
     return ev;
   };
-  return { el, doc, io, w, docListeners, setVisible, press, unmount: () => { down = true; unmount(); }, restore };
+  const tap = (cact) => el.listeners.click({ target: { closest: () => ({ dataset: { cact }, disabled: false }) } });
+  return { el, doc, io, w, docListeners, setVisible, press, tap, unmount: () => { down = true; unmount(); }, restore };
 }
 
 // ---------- wake lock ----------
@@ -230,6 +233,46 @@ test('a session started yesterday and handed in today counts for today', () => {
     const list = congressToday({ chambers, sessions: [Object.assign({}, base, extra)] }, today);
     assert.deepEqual(list.map((x) => x.id), ['ch1'], JSON.stringify(extra));
   }
+});
+
+// Why: a judge who only scored Congress today, on a session started yesterday, must still be offered a backup once the
+// ballot is handed in; without it a lost or cleared phone loses the whole chamber.
+test('handing in yesterday\'s session today ends the Congress-only day and offers a backup', () => {
+  const today = new Date(2026, 10, 24, 15).getTime();
+  const { c, s: s0 } = chamberWithSession();
+  const yesterday = new Date(2026, 10, 23, 16).getTime();
+  const s = Object.assign({}, s0, { startedAt: yesterday });
+  const chamber = Object.assign({}, c, { createdAt: yesterday });
+  const r = rig(chamber, s, 'review', today);
+  try {
+    const before = r.io.read();
+    assert.deepEqual(congressDay(before, today), [], 'nothing done today yet');
+    r.tap('submitted');
+    const after = r.io.read();
+    assert.equal(after.sessions[0].submittedAt, today, 'the ballot is marked submitted today');
+    assert.deepEqual(congressDay(after, today).map((x) => [x.id, x.open]), [[chamber.id, false]], 'the chamber is listed for today and done');
+    assert.equal(backupReminderDue({ model: null, chambers: congressDay(after, today), lastChange: lastChangeAt([], [], after), lastBackupAt: null, dismissedAt: null }), true);
+  } finally { r.restore(); }
+});
+
+// Why: a session started yesterday and still open today must keep the day open, or the reminder would say "the day is
+// over" while the judge is still scoring.
+test('saving work today on yesterday\'s open session keeps today open', () => {
+  const today = new Date(2026, 10, 24, 15).getTime();
+  const { c, s: s0 } = chamberWithSession();
+  const yesterday = new Date(2026, 10, 23, 16).getTime();
+  const r = rig(Object.assign({}, c, { createdAt: yesterday }), Object.assign({}, s0, { startedAt: yesterday }), 'log', today);
+  try {
+    r.tap('next');
+    r.tap('cancel-pick');
+    assert.equal(r.io.read().sessions[0].updatedAt, undefined, 'opening the picker saves nothing');
+    // A real save: start a speech for the second legislator.
+    r.el.listeners.click({ target: { closest: () => ({ dataset: { cact: 'pick', id: c.legislators[1].id }, disabled: false }) } });
+    const after = r.io.read();
+    assert.equal(after.sessions[0].updatedAt, today, 'a save stamps the time');
+    assert.deepEqual(congressDay(after, today).map((x) => x.open), [true]);
+    assert.equal(backupReminderDue({ model: null, chambers: congressDay(after, today), lastChange: lastChangeAt([], [], after), lastBackupAt: null, dismissedAt: null }), false);
+  } finally { r.restore(); }
 });
 
 // Why: a damaged or partial session record must never break My day or the backup reminder.
