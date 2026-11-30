@@ -26,15 +26,19 @@ class El {
   focus() { this.doc.activeElement = this; }
 }
 
-// Loads judging.js with the switch as given, a signed-in profile (or none) and a fetch that answers from `replies`.
-function load({ on = false, profile = PROFILE, programId = 'prog_north', replies = [], ballot, names } = {}) {
+// The test build's host (switch on) and the production host (switch off).
+const TEST_HOST = 'debate.tabulaspeech.dev', PROD_HOST = 'debate.tabulaspeech.com';
+// Loads judging.js on a host (on: the test build's host; else production; host: null for no location at all), a
+// signed-in profile (or none) and a fetch that answers from `replies`.
+function load({ on = false, host = on ? TEST_HOST : PROD_HOST, profile = PROFILE, programId = 'prog_north', replies = [], ballot, names } = {}) {
   const doc = { ids: {}, listeners: {}, addEventListener(t, fn) { (this.listeners[t] ||= []).push(fn); }, querySelectorAll: () => [],
     getElementById(id) { return this.ids[id] || null; }, createElement(tag) { return new El(this, tag); } };
   doc.body = new El(doc, 'body');
   const save = new El(doc, 'button'); save.id = 'b-save';
   const calls = [], dlg = { opened: 0, closed: 0 };
   const ctx = {
-    document: doc, acctProfile: profile, console, AbortSignal,
+    document: doc, acctProfile: profile, console, AbortSignal, URL,
+    location: host === null ? undefined : { hostname: host, href: host ? 'https://' + host + '/' : 'about:blank' },
     R: { programId, ballot: ballot || { winner: 'aff', rfd: 'Aff won the case debate.', affFb: 'Good case.', negFb: 'Slow down.', pts: {} },
       aff: { d1: '', d2: '', ...(names || {}).aff }, neg: { d1: '', d2: '', ...(names || {}).neg } },
     L: { judgingFor: (v) => v, judgingLocked: () => false, judgingOptions: () => [], speakerName: (r, sp) => String(((r || {})[sp.side] || {})[sp.slot] || '') },
@@ -44,22 +48,34 @@ function load({ on = false, profile = PROFILE, programId = 'prog_north', replies
     modalDialog: () => ({ open() { dlg.opened++; }, close() { dlg.closed++; }, isOpen: () => dlg.opened > dlg.closed }),
     fetch: async (url, init) => { calls.push({ url, init, body: JSON.parse(init.body) }); const r = replies.shift() || { status: 500, body: null }; return { status: r.status, json: async () => r.body }; },
   };
-  const src = (on ? SRC.replace('const PRACTICE_SLOT_ON = false;', 'const PRACTICE_SLOT_ON = true;') : SRC)
-    + '\nglobalThis.T = { get slot() { return slot; }, renderPracticeSlot, openSlotSheet, slotOpenRound, slotSend, slotNotNow, slotToggleTheme, slotPickTheme, slotBallot, slotSheetHtml };';
+  const src = SRC
+    + '\nglobalThis.T = { get on() { return PRACTICE_SLOT_ON; }, get slot() { return slot; }, slotBallotCount, renderPracticeSlot, openSlotSheet, slotOpenRound, slotSend, slotNotNow, slotToggleTheme, slotPickTheme, slotBallot, slotSheetHtml };';
   vm.runInNewContext(src, ctx);
   const card = () => doc.ids['slot-card'].innerHTML;
   return { T: ctx.T, doc, calls, dlg, card };
 }
 
-// Why: if the switch were on by default, every judge would see a send button and could post ballots before the server is open.
-test('hidden by default: the switch is off, no button is drawn, the sheet does not open, nothing is called', () => {
-  assert.match(SRC, /^const PRACTICE_SLOT_ON = false;$/m);
+// Why: if the switch were on in production, every judge would see a send button and could post ballots before the server is open.
+test('hidden by default: on production the switch is off, no button is drawn, the sheet does not open, nothing is called', () => {
   assert.equal((SRC.match(/PRACTICE_SLOT_ON/g) || []).length, 2, 'one switch, read in one place');
   const { T, doc, calls, dlg } = load();
+  assert.equal(T.on, false);
   T.renderPracticeSlot(); T.openSlotSheet();
   assert.equal(doc.getElementById('slot-btn'), null);
   assert.equal(doc.getElementById('slot-sheet'), null);
   assert.equal(dlg.opened, 0); assert.equal(calls.length, 0);
+});
+
+// Why: the switch must be on only for the test build's host; production, a look-alike or an unknown host must stay off.
+test('the switch is on for the test build host only: production, unknown and no host are off', () => {
+  assert.equal(load({ host: TEST_HOST }).T.on, true, 'test build');
+  assert.equal(load({ host: 'DEBATE.TABULASPEECH.DEV' }).T.on, true, 'case does not matter');
+  for (const host of [PROD_HOST, 'tabulaspeech.com', 'localhost', 'localhost:8765', '127.0.0.1', '', 'evil-tabulaspeech.dev', 'tabulaspeech.dev.example.com', 'debate.tabulaspeech.com.dev']) {
+    assert.equal(load({ host }).T.on, false, host || '(empty)');
+  }
+  assert.equal(load({ host: null }).T.on, false, 'no location: off');
+  const prod = load({ host: PROD_HOST }); prod.T.renderPracticeSlot();
+  assert.equal(prod.doc.getElementById('slot-btn'), null, 'no button on production');
 });
 
 // Why: with the switch on, the button must still stay away from judges who are signed out or judging for no team.
@@ -85,7 +101,7 @@ test('code entry calls open for the team and shows both teams by name', async ()
   assert.equal(calls[0].init.method, 'POST');
   assert.deepEqual(calls[0].body, { programId: 'prog_north', code: 'KQXWMRTZ' });
   for (const n of ['Ana Aff', 'Ben Aff', 'Cy Neg', 'Di Neg']) assert.match(card(), new RegExp(n));
-  assert.match(card(), /Ben Aff<\/strong> <span class="muted">\(no practice ballot\)/);
+  assert.doesNotMatch(card(), /no practice ballot/);
   assert.match(card(), />Send to both teams</); assert.match(card(), />Not now</);
   assert.match(card(), /data-slot-code [^>]*readonly>/, 'the opened code is the one the ballot sends');
 });
@@ -109,8 +125,7 @@ test('name hidden unless toggled; the ballot body holds only the contract fields
   assert.equal(sent.url, '/api/v1/practice/slots/round_a/ballot');
   assert.deepEqual(Object.keys(sent.body).sort(), ['code', 'comments', 'points', 'programId', 'rfd', 'showName', 'themes', 'winner']);
   assert.deepEqual(sent.body, { programId: 'prog_north', code: 'KQXWMRTZ', winner: 'aff', points: { stu_ana: 28.5 }, rfd: 'Aff won the case debate.', comments: { aff: 'Good case.', neg: 'Slow down.' }, themes: {}, showName: false });
-  assert.match(card(), /Sent to: Ana Aff, Cy Neg, Di Neg\./);
-  assert.match(card(), /Not sent to: Ben Aff\. They do not get practice ballots\./);
+  assert.match(card(), /Sent to 3 of 4\./);
   const t = load({ on: true, replies: [{ status: 200, body: ROUND }] });
   t.T.openSlotSheet(); t.T.slot.code = 'KQXWMRTZ'; await t.T.slotOpenRound();
   t.T.slot.showName = true;
@@ -218,4 +233,44 @@ test('no points are guessed for a speaker whose typed name matches no student', 
   assert.equal(T.slot.pts.stu_ana, '28', 'the name match still fills');
   assert.equal(T.slot.pts.stu_ben, undefined, '1A has a typed name that is not Ben');
   assert.match(card(), /data-slot-pts="stu_ben" value="">/);
+});
+
+// Why: the judge must not learn which debaters get the ballot; a count tells them enough to know it goes out.
+test('before sending the sheet shows "Ballot goes to N of M" and marks no debater as getting or not getting the ballot', async () => {
+  const { T, card } = load({ on: true, replies: [{ status: 200, body: ROUND }] });
+  T.openSlotSheet(); T.slot.code = 'KQXWMRTZ'; await T.slotOpenRound();
+  assert.match(card(), /<p data-slot-count>Ballot goes to 3 of 4\.<\/p>/);
+  for (const n of ['Ana Aff', 'Ben Aff', 'Cy Neg', 'Di Neg']) assert.match(card(), new RegExp(`<strong>${n}</strong>\\s*<label class="row">Points `), n + ' has a mark after the name');
+  assert.doesNotMatch(card(), /practice ballot/i);
+  // Ben (no ballot) and Ana (ballot) are drawn the same way, apart from id and name.
+  const strip = (id, name) => card().slice(card().indexOf(`data-slot-student="${id}"`)).split('</fieldset>')[0].split('<div class="mt-2"')[0]
+    .replaceAll(id, 'X').replaceAll(name, 'N').replace(/slot-th-\d+-/g, 'slot-th-#-');
+  assert.equal(strip('stu_ben', 'Ben Aff'), strip('stu_ana', 'Ana Aff'));
+  assert.ok(!JSON.stringify(T.slot.round).includes('getsBallot'), 'the sheet does not keep per-debater ballot status');
+});
+
+// Why: after sending, naming who was left out would tell the judge which debaters do not get practice ballots.
+test('after sending the result is a count only, with no left-out names', async () => {
+  const { T, card } = load({ on: true, replies: [{ status: 200, body: ROUND }, { status: 200, body: { ok: true, sentTo: ['stu_ana', 'stu_cy', 'stu_di'], leftOut: ['stu_ben'] } }] });
+  T.openSlotSheet(); T.slot.code = 'KQXWMRTZ'; await T.slotOpenRound(); await T.slotSend();
+  assert.match(card(), /<p role="status">Sent to 3 of 4\.<\/p>/);
+  for (const n of ['Ana Aff', 'Ben Aff', 'Cy Neg', 'Di Neg', 'stu_ben']) assert.doesNotMatch(card(), new RegExp(n), n);
+  assert.doesNotMatch(card(), /Not sent|left out/i);
+  assert.ok(!JSON.stringify(T.slot.sent).includes('stu_'), 'no ids are kept after sending');
+});
+
+// Why: the server may stop sending getsBallot per debater and send a count instead; the sheet must keep working either way.
+test('ballotCount and debaterCount are used when present; else getsBallot is counted', async () => {
+  assert.deepEqual(plain(load().T.slotBallotCount(ROUND)), { n: 3, of: 4 }, 'fallback: counts getsBallot');
+  const bare = (l) => l.map(({ id, name }) => ({ id, name }));
+  const counted = { id: 'round_a', aff: bare(ROUND.aff), neg: bare(ROUND.neg), ballotCount: 2, debaterCount: 4 };
+  assert.deepEqual(plain(load().T.slotBallotCount(counted)), { n: 2, of: 4 });
+  assert.deepEqual(plain(load().T.slotBallotCount({ ...ROUND, ballotCount: 1 })), { n: 1, of: 4 }, 'the count wins over getsBallot; of falls back to the list');
+  assert.deepEqual(plain(load().T.slotBallotCount({ ...ROUND, ballotCount: '2', debaterCount: -1 })), { n: 3, of: 4 }, 'non-numbers are ignored');
+  const { T, card } = load({ on: true, replies: [{ status: 200, body: counted }, { status: 200, body: { ok: true, sentTo: ['stu_ana', 'stu_cy'] } }] });
+  T.openSlotSheet(); T.slot.code = 'KQXWMRTZ'; await T.slotOpenRound();
+  assert.match(card(), /Ballot goes to 2 of 4\./);
+  for (const n of ['Ana Aff', 'Ben Aff', 'Cy Neg', 'Di Neg']) assert.match(card(), new RegExp(n), 'names still shown to score');
+  await T.slotSend();
+  assert.match(card(), /Sent to 2 of 4\./);
 });
