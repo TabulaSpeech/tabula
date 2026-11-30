@@ -1,0 +1,143 @@
+// Recorded and online rounds: the judge types each speaker's time. Pure: no DOM, no storage, no clock (the caller
+// passes `now`).
+//
+// Some rounds are a recorded video, or online with lag. The judge cannot run a live timer there, so the round's
+// delivery is 'recorded' and each speaker gets a "Type the time" field in place of Start and Stop.
+//   round.delivery  'live' | 'recorded'. A round with no delivery (every round saved before this file) reads as live:
+//                   deliveryOf fills nothing in, so the read-time migration (migrate.js) and old backups stay as they are.
+// A typed time is written to the same fields a stopped timer writes (entry.timing.usedMs and the over-limit and
+// over-grace flags, timer.js), so the roster's time track, the rank rules, Review and the print sheet read it exactly
+// as they read a timed run. A typed time never has a running clock (timing.run stays null), so the timer cues
+// (timer-cue.js: the buzz and the spoken signal) never fire for it.
+// Two runs (F4, PCC, runs.js): one field per run; the clock's time is their sum and entry.runs keeps the split.
+// Prep events (F3, prep.js): the field is the speech time only. Prep is not tracked in a recorded round.
+import { clockText, maxUsed, flagsFor } from './timer.js';
+
+export const DELIVERIES = Object.freeze(['live', 'recorded']);
+export const DELIVERY_DEFAULT = 'live';
+
+// The round's delivery: 'recorded' only when the round says so; anything else (missing, damaged) is live.
+export const deliveryOf = (room) => (room && room.delivery === 'recorded' ? 'recorded' : DELIVERY_DEFAULT);
+export const isRecorded = (room) => deliveryOf(room) === 'recorded';
+
+// The delivery in words, for the fold's closed row.
+export const deliveryLabel = (d) => (d === 'recorded' ? 'Type the time' : 'Live timer');
+
+// The example the messages use.
+const EXAMPLE = 'for example 5:40';
+
+// A time the judge types. The shapes it accepts, each read as minutes and seconds:
+//   "5:40"   "05:40"   ":40"      a colon (the usual way)
+//   "5.40"   "5,40"               a dot or a comma: a phone's number pad has no colon
+//   "5 40"                         a space
+//   "540"    "1030"               3 or 4 digits with no mark: the last two are the seconds
+//   "5"      "12"                 1 or 2 digits: whole minutes
+//   "5m40s"  "5m"  "40s"  "40 sec"  minutes and seconds in words
+// The seconds after a mark are always two digits ("5:4" is refused, so it is never read as 5:04 or 5:40 by mistake).
+// opts.max: the most seconds it may be (the limit plus 9:59, timer.js maxUsed). opts.limit: the limit, for the words.
+// Returns { ok: true, sec } (sec null when the text is empty: no time) or { ok: false, error } with a plain sentence.
+export function parseTypedTime(text, opts) {
+  const o = opts || {};
+  const s = String(text == null ? '' : text).trim().toLowerCase();
+  if (!s) return { ok: true, sec: null };
+  if (/^[-−–]/.test(s)) return { ok: false, error: 'A time cannot be below 0:00. Type the time used, ' + EXAMPLE + '.' };
+  let min = null;
+  let sec = null;
+  let m;
+  if ((m = /^(\d{0,3})\s*[:.,\s]\s*(\d+)$/.exec(s))) {
+    if (m[2].length !== 2) return { ok: false, error: 'Type two digits for the seconds, ' + EXAMPLE + ' or 5:04.' };
+    min = m[1] === '' ? 0 : Number(m[1]); sec = Number(m[2]);
+  } else if ((m = /^(\d{1,2})$/.exec(s))) {
+    min = Number(m[1]); sec = 0;
+  } else if ((m = /^(\d{1,2})(\d{2})$/.exec(s))) {
+    min = Number(m[1]); sec = Number(m[2]);
+  } else if ((m = /^(?:(\d{1,3})\s*m(?:in(?:utes?)?)?)?\s*(?:(\d{1,3})\s*s(?:ec(?:onds?)?)?)?$/.exec(s)) && (m[1] || m[2])) {
+    min = m[1] ? Number(m[1]) : 0; sec = m[2] ? Number(m[2]) : 0;
+    if (m[1] && sec > 59) return { ok: false, error: 'Seconds go up to 59. Type the time as minutes and seconds, ' + EXAMPLE + '.' };
+  } else if (/\d:\d{1,2}:\d/.test(s)) {
+    return { ok: false, error: 'Type minutes and seconds only, ' + EXAMPLE + '. A speech is not hours long.' };
+  } else {
+    return { ok: false, error: 'Type the time as minutes and seconds, ' + EXAMPLE + '.' };
+  }
+  if (sec > 59 && !/s/.test(s)) return { ok: false, error: 'Seconds go up to 59. Type ' + clockText(min * 60 + sec) + ' for that time.' };
+  const total = min * 60 + sec;
+  if (total === 0) return { ok: false, error: 'Type a time above 0:00, or leave the field empty for no time.' };
+  if (Number.isFinite(o.max) && total > o.max) {
+    const lim = Number.isFinite(o.limit) ? ' the ' + clockText(o.limit) + ' limit' : ' the limit';
+    return { ok: false, error: clockText(total) + ' is more than 9:59 over' + lim + '. Check the time.' };
+  }
+  return { ok: true, sec: total };
+}
+
+// The timing for a typed time of `sec` seconds (null or 0: no time). The typed time is the whole speech, so it
+// replaces the time and the flags (a retyped, shorter time takes a wrong flag away); the flags are worked out as a
+// stopped timer works them out (timer.js flagsFor). No clock runs. Each typed time is one finished speech record, so
+// the timing keeps the same shape a stopped clock leaves. limit: the speech's own limit (on a prep event, the limit
+// left after prep, prep.js speechLimit). Returns a new timing; the one given is not changed.
+export function typedTiming(timing, sec, limit, grace, now) {
+  const t = timing || {};
+  const used = Math.min(maxUsed(limit), Math.max(0, Math.round(Number(sec) || 0)));
+  const flags = flagsFor({}, used, limit, grace);
+  const runs = used > 0 ? [{ kind: 'speech', startedAt: now, stoppedAt: now, typed: true }] : [];
+  return Object.assign({}, t, { run: null, usedMs: used * 1000, runs: (t.runs || []).filter((r) => r && r.kind === 'prep').concat(runs) }, flags);
+}
+
+// The status that goes with a typed time: done once it has time, else waiting. A no show or a cross-entered entry
+// keeps its status until it has time.
+export function typedStatus(entry, used) {
+  if (used > 0) return 'done';
+  return entry && (entry.status === 'noShow' || entry.status === 'crossEntered') ? entry.status : 'waiting';
+}
+
+// One entry with a typed time. Returns a new entry.
+export function withTypedTime(entry, sec, limit, grace, now) {
+  const timing = typedTiming(entry.timing, sec, limit, grace, now);
+  return Object.assign({}, entry, { timing, status: typedStatus(entry, timing.usedMs / 1000) });
+}
+
+// Two runs (PCC): one typed time per run. sides: the event's runs [{ side, label }] in order. secs: { side: seconds
+// or null }. The clock's time is the sum, against the one limit (runs.js); entry.runs keeps each run's own time, in
+// the event's order, up to the last run that has a time (an earlier run with no time is 0:00, so the split stays in
+// order). Returns { entry, error }: error is '' or a plain sentence (the entry is then unchanged).
+export function withTypedRuns(entry, sides, secs, limit, grace, now) {
+  const list = Array.isArray(sides) ? sides : [];
+  const got = list.map((s) => Math.max(0, Math.round(Number(secs && secs[s.side]) || 0)));
+  const total = got.reduce((a, b) => a + b, 0);
+  if (total > maxUsed(limit)) return { entry, error: 'The runs add up to ' + clockText(total) + ', more than 9:59 over the ' + clockText(limit) + ' limit. Check the times.' };
+  let last = -1;
+  got.forEach((v, i) => { if (v > 0) last = i; });
+  const runs = list.slice(0, last + 1).map((s, i) => ({ side: s.side, startedAt: null, ms: got[i] * 1000, typed: true }));
+  const next = withTypedTime(entry, total, limit, grace, now);
+  return { entry: Object.assign(next, { runs }), error: '' };
+}
+
+// The typed time of each run as it stands, for the fields: { side: seconds } (0 when a run has none).
+export function typedRunSecs(entry, sides) {
+  const stored = Array.isArray(entry && entry.runs) ? entry.runs : [];
+  const out = {};
+  for (const s of sides || []) {
+    const r = stored.find((x) => x && x.side === s.side);
+    out[s.side] = r ? Math.floor(Math.max(0, Number(r.ms) || 0) / 1000) : 0;
+  }
+  return out;
+}
+
+// The text a field starts with: the time it holds ("5:40"), or '' for none.
+export const fieldText = (sec) => (sec > 0 ? clockText(sec) : '');
+
+// Is a clock running anywhere in the room (a speech or a prep run)?
+export const clockRunning = (room) => ((room && room.entries) || []).some((e) => e && e.timing && (e.timing.run || e.timing.prepRun));
+
+// Change the round's delivery. Refused while a clock runs: the judge stops it first, so no running time is lost.
+// The typed or timed times stay as they are either way (both live in the same fields). Returns { room, refused }.
+export function setDelivery(room, delivery, now) {
+  if (!DELIVERIES.includes(delivery)) return { room, refused: 'Pick live timer or type the time.' };
+  if (deliveryOf(room) === delivery) return { room, refused: '' };
+  if (delivery === 'recorded' && clockRunning(room)) return { room, refused: 'Stop the clock first, then switch to typed times.' };
+  return { room: Object.assign({}, room, { delivery, updatedAt: now }), refused: '' };
+}
+
+(globalThis.TabulaEvents = globalThis.TabulaEvents || {}).typedTime = Object.freeze({
+  DELIVERIES, DELIVERY_DEFAULT, deliveryOf, isRecorded, deliveryLabel, parseTypedTime, typedTiming, typedStatus, withTypedTime,
+  withTypedRuns, typedRunSecs, fieldText, clockRunning, setDelivery,
+});
