@@ -78,10 +78,24 @@ test('Congress: the setup fold, the speech sheet with one menu, the sticky bar, 
     assert.equal(await sheet.locator('.sheet-pos').textContent(), '4 of 4', 'the footer says where this speech is');
     assert.match(await sheet.locator('.sheet-title').textContent(), /^\d{4} · speech \d$/);
     assert.equal(await sheet.locator('.timer-go').textContent(), 'Start questions');
-    // The body: the main button, 8 cells, Comment, ⋯ and Done (12 against the budget) plus the 3 chips (openers).
-    // An Adjust button under the timer comes in a later change (13 + 3 = 16).
-    assert.equal(await controls(page, '.sheet-body'), 15, `@${width}: the sheet body's controls`);
-    assert.equal(await controls(page, '.sheet'), 18, `@${width}: plus Close, Previous and Next`);
+    // The body: the main button, Adjust, 8 cells, Comment, ⋯ and Done (13 against the budget) plus the 3 chips.
+    assert.equal(await controls(page, '.sheet-body'), 16, `@${width}: the sheet body's controls`);
+    assert.equal(await controls(page, '.sheet'), 19, `@${width}: plus Close, Previous and Next`);
+
+    // Adjust swaps the body in the same sheet: +10 s adds time used, Back comes back, the main button stays.
+    await sheet.locator('.cg-adjust').click();
+    await sheet.locator('[data-adjust="plus"]').waitFor();
+    assert.equal(await page.locator('.sheet[role="dialog"]').count(), 1, 'Adjust keeps one dialog');
+    assert.equal(await sheet.locator('.timer-go').textContent(), 'Start questions');
+    const before = await sheet.locator('[data-adjust="digits"]').textContent();
+    await sheet.locator('[data-adjust="plus"]').click();
+    const after = await sheet.locator('[data-adjust="digits"]').textContent();
+    const sec = (x) => { const [m, s] = x.split(':').map(Number); return m * 60 + s; };
+    assert.ok(sec(after) - sec(before) >= 10 && sec(after) - sec(before) <= 11, `+10 s: ${before} -> ${after}`);
+    await sheet.locator('[data-cact="adjust-back"]').click();
+    await sheet.locator('.cg-adjust').waitFor();
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.key), 'adjust', 'Back puts the focus on Adjust');
+    assert.equal(await controls(page, '.sheet-body'), 16);
     assert.equal(await sheet.locator('.cg-chip').count(), 3);
 
     // The cells: two rows on a phone, one on a desktop dialog; each at least 44 px.

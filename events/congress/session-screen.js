@@ -5,7 +5,7 @@
 // On the Log, one speech at a time opens in the speech sheet (speech-sheet.js): a pick, a grid cell or "Open" opens it,
 // never the mount. Its panel lives outside el, so the same handlers are bound on it too.
 import { congressIO, findSession, findChamber, withSession, withChamber, chamberSessions } from './store.js';
-import { startSpeech, updateSpeech, removeSpeech, startQuestions, endSpeech, timerView, clockText, refusesAction } from './speech.js';
+import { startSpeech, updateSpeech, removeSpeech, startQuestions, endSpeech, adjustLive, timerView, clockText, refusesAction } from './speech.js';
 import { startTerm, endTerm, reopenTerm, setHourScore } from './po.js';
 import { toggleRank } from './rank.js';
 import { reviewBlocks, rankProblems } from './review.js';
@@ -108,6 +108,31 @@ export function mountSession(el, env, sessionId, stage) {
     view.selectedId = null; closeKey = null; openedFrom = null;
     if (!gone) draw(back);
   }
+  // The Adjust step's options (events/js/adjust-time.js mountAdjustBody). Times there are in seconds; +10 = 10 s more
+  // time used (speech.js adjustLive). Each fix saves and repaints the page behind; the Adjust digits paint in place.
+  const liveUsedMs = (now) => { const { s, c } = parts(); const t = s && c ? timerView(s, now, c.profile.questionBlockMs) : null; return t ? t.elapsedMs : 0; };
+  function fixLive(deltaMs) { const { s } = parts(); if (s && s.live) { save(adjustLive(s, deltaMs, env.now())); draw(); } }
+  const adjustOpts = () => {
+    const { s, c } = parts();
+    const t = s && c ? timerView(s, env.now(), c.profile.questionBlockMs) : null;
+    return {
+      title: 'Adjust time', setLabel: 'Type the time used', limit: t ? Math.round(t.limitMs / 1000) : 0, nudge: false,
+      used: (target, now) => liveUsedMs(now == null ? env.now() : now) / 1000,
+      onAdjust: (sec) => fixLive(sec * 1000),
+      onSet: (sec) => fixLive(sec * 1000 - liveUsedMs(env.now())),
+      onReset: () => {
+        const before = parts().s;
+        const at = before && before.live ? before.live.at : null;
+        fixLive(-liveUsedMs(env.now()));
+        if (at == null) return;
+        env.ui.toast('Time reset.', { key: 'cg-undo', action: { label: 'Undo', name: 'Undo: reset time', run: () => {
+          const cur = parts().s;
+          if (cur && cur.live && cur.live.speechId === before.live.speechId) { save(Object.assign({}, cur, { live: Object.assign({}, cur.live, { at }) })); draw(); if (speechSheet) speechSheet.paint(env.now()); }
+        } } });
+      },
+      onError: (msg) => env.ui.toast(msg, { kind: 'error', key: 'cg-adjust' }),
+    };
+  };
   const openerEl = () => { const { s } = parts(); return el.querySelector(`[data-key="${CSS.escape(view.selectedId ? 'cell-' + view.selectedId : '')}"]`) || el.querySelector(s && s.live ? '[data-key="open"]' : '[data-key="next"]'); };
 
   // The tick: only the timer digits and the session clock change, so a draw never steals the comment box's focus.
@@ -137,6 +162,7 @@ export function mountSession(el, env, sessionId, stage) {
       if (mini && md) { md.textContent = clockText(t.leftMs); stageCls(mini); }
       const open = el.querySelector('#cg-open-time');
       if (open) open.textContent = clockText(t.leftMs);
+      if (speechSheet) speechSheet.paint(now);
     }
     const hourKey = s.poTerms.map((x) => Math.floor(((x.endedAt != null ? x.endedAt : now) - x.startedAt) / 3600000)).join(',');
     if (hourKey !== lastHourKey) {
@@ -214,6 +240,9 @@ export function mountSession(el, env, sessionId, stage) {
         return after(b.dataset.key);
       }
       case 'select': return openSpeech(b.dataset.id, null);
+      // Adjust: the sheet's body swaps to the shared Adjust controls for the live speech; Back swaps it back.
+      case 'adjust': return speechSheet && s.live ? speechSheet.adjust(true) : undefined;
+      case 'adjust-back': return speechSheet ? speechSheet.adjust(false) : undefined;
       case 'close':
         if (speechSheet && speechSheet.isOpen()) return speechSheet.close();
         view.selectedId = null; return draw('next');
@@ -368,6 +397,7 @@ export function mountSession(el, env, sessionId, stage) {
       opener: openerEl,
       moved: (id) => { flushComment(); view.selectedId = id; draw(); },
       closed: sheetClosed,
+      adjustOpts,
     });
   }
   draw();

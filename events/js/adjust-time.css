@@ -1,0 +1,39 @@
+/* The Adjust control (adjust-time.js): one quiet "Adjust" under the timer card's one primary, the "Clock off? Adjust"
+   nudge, and the sheet with the time fixes. Neutral chrome and tokens only; the primary in the footer is the shared
+   .b.primary. Linked from events/index.html after app.css. */
+
+/* ---- on the card ---- */
+.timer-phase { margin: 0; font-size: var(--fs-2); color: var(--text-2); }
+.timer-more { display: flex; margin-top: var(--s2); }
+.timer-adjust { color: var(--text-2); }
+.timer-nudge:empty { display: none; }
+.timer-nudge { display: flex; justify-content: center; margin-top: var(--s2); }
+
+/* ---- the sheet ---- */
+.adjust-body { display: grid; gap: var(--s4); }
+.adjust-seg { border: 0; margin: 0; padding: 0; justify-self: center; }
+.adjust-time { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: var(--s3); }
+.adjust-read { display: grid; justify-items: center; margin: 0; }
+.adjust-digits { font-family: var(--font-display); font-size: var(--fs-clock-bar); line-height: 1.1; font-variant-numeric: tabular-nums; }
+.adjust-sub { font-size: var(--fs-1); }
+.adjust-nudge-btn { min-width: 5rem; min-height: var(--h-lg); font-variant-numeric: tabular-nums; }
+.adjust-set { display: grid; gap: var(--s1); }
+.adjust-set-label { font-size: var(--fs-2); font-weight: var(--fw-4); }
+.adjust-set-row { display: flex; gap: var(--s2); }
+.adjust-set-input { flex: 1 1 auto; min-width: 0; min-height: var(--h-lg); font-variant-numeric: tabular-nums; }
+.adjust-set-error { margin: 0; color: var(--error); font-size: var(--fs-2); }
+.adjust-reset { justify-self: start; }
+.adjust-foot { display: flex; }
+.adjust-foot .adjust-primary { flex: 1 1 auto; min-height: var(--h-lg); }
+
+@media (max-width: 820px) {
+  .timer-more .b, .timer-nudge .b, .adjust-nudge-btn, .adjust-set-input, .adjust-set-row .b, .adjust-reset, .adjust-seg .seg-opt { min-height: 44px; }
+  .adjust-foot .adjust-primary { min-height: 48px; }
+}
+
+/* ---- speaker chips (the phone strip, room-screen.js chipHtml) ---- */
+.strip-glyph { display: inline-flex; color: var(--text-2); }
+.strip-glyph.is-done { color: var(--ok); }
+@media (max-width: 820px) {
+  .strip-pill { min-width: 44px; }
+}

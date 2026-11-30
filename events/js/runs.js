@@ -123,9 +123,10 @@ export function runsBarModel(entry, event, now, limit) {
   const { index } = runsPhase(entry, event, now, limit);
   const phases = sides.map((s, i) => ({ id: s.side, label: s.label, time: runs[i] ? clockText(Math.floor(runs[i].ms / 1000)) : '' }));
   let next;
-  if (index < 0) next = 'Next: ' + sides[0].label + '. Start the clock when the ' + sides[0].label + ' speech begins.';
-  else if (index < sides.length - 1) next = 'Next: ' + sides[index + 1].label + '. Tap ' + sides[index + 1].label + ' started when it begins.';
-  else if (index === sides.length - 1) next = 'Next: stop the clock when the ' + sides[index].label + ' speech ends.';
+  // Short, to match the card's one primary (2026-11-30): its label says what to tap ("Pro done · start Con").
+  if (index < 0) next = 'Next: ' + sides[0].label + '.';
+  else if (index < sides.length - 1) next = 'Next: ' + sides[index + 1].label + '.';
+  else if (index === sides.length - 1) next = 'Next: stop the clock.';
   else next = sides.map((s) => s.label).join(' and ') + ' are done.';
   return { label: sides.map((s) => s.label).join(', then '), phases, current: index, next };
 }

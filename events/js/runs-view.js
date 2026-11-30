@@ -4,12 +4,12 @@
 //   timer view   the shipped timer card (timer-view.js), with the run split kept in step with the clock (runs.js);
 //                its signal track has two pieces (Pro, Con) and the phase row (phase-bar.js) with the "Next: ..." line
 //                under it (design build, review §2.7: one control in place of the pills, the line and the cards)
-//   cards view   one run card per run (its time, and Done, Now or Not started) and the "Con started" button
+//   cards view   one run card per run (its time, and Done, Now or Not started); "Pro done · start Con" is the
+//                timer card's one primary (2026-11-30)
 // The student's topic is the quote line at the top of the card (quote-view.js, review §2.7 and §2.6).
 // The rules are in runs.js. There is no minimum time for a run: a card shows the time and never a warning.
 // The builders at the top are pure (Node tests call them); createRunsParts does the DOM.
 import { escapeHtml as esc } from '../../core/sheets.js';
-import { icon } from './icons.js';
 import { clockText, limitOf } from './timer.js';
 import { entryOf, updateEntry, roomEvent } from './room.js';
 import { createTimerView } from './timer-view.js';
@@ -34,20 +34,25 @@ export function runCardsHtml(entry, event, now, limit) {
       <span class="run-time" data-run-time="${esc(s.side)}">${r ? clockText(Math.floor(r.ms / 1000)) : 'of ' + clockText(limit)}</span>
       <span class="${cls}" data-run-word="${esc(s.side)}">${esc(word)}</span></li>`;
   }).join('');
-  const nextSide = index >= 0 && index < sides.length - 1 ? sides[index + 1] : null;
-  // Design build (top 10 #1): while a next run waits, this button is the room's one primary ("Pro done · start Con");
-  // the timer's big button and the header step down (the cards part's holdsPrimary, read through ctx.primary).
-  const btn = nextSide ? `<button class="b primary" type="button" data-ract="next" data-key="run-next">${esc(sides[index].label)} done · start ${esc(nextSide.label)}${icon('arrow-right', 20)}</button>` : '';
+  // 2026-11-30: "Pro done · start Con" moved into the timer card's one primary slot (timer-view.js primaryFor), so the
+  // cards only show the runs.
   return `<div class="runs" id="runs"><ol class="run-cards" aria-label="Runs">${cards}</ol>
-    <p class="field-help">One limit covers every run. Each run shows its own time, with no minimum.</p>
-    ${btn ? `<div class="run-btns">${btn}</div>` : ''}</div>`;
+    <p class="field-help">One limit covers every run. Each run shows its own time, with no minimum.</p></div>`;
 }
 
-// A next run waits (its button shows): that button is the room's primary (top 10 #1).
+// A next run waits: the card's primary is "Pro done · start Con", so the header's Rank button stays secondary.
 export function nextRunWaits(entry, event, now, limit) {
   if (!entry || entry.status === 'noShow') return false;
   const { index } = runsPhase(entry, event, now, limit);
   return index >= 0 && index < eventRuns(event).length - 1;
+}
+
+// The state the card's one primary needs for a split entry (adjust-time.js primaryLabel): the run labels, where the
+// entry is (runs.js runsPhase), and the part on now above the digits ("Pro speech").
+export function runsGoState(entry, event, now, limit) {
+  const labels = eventRuns(event).map((s) => s.label);
+  const { index } = runsPhase(entry, event, now, limit);
+  return { runs: labels, runIndex: index, phaseText: labels.length ? labels[Math.max(0, Math.min(index, labels.length - 1))] + ' speech' : '' };
 }
 
 // The time of each run on a roster row ('' with no time yet).
@@ -72,6 +77,10 @@ export function createRunsParts() {
     resetFields: () => resetRunFields(),
     phasesFor: (e, ev, now, lim) => runsBarModel(e, ev, now, lim),
     startWord: (e, ev, now, lim) => (runsPhase(e, ev, now, lim).index === -1 ? 'Start ' + eventRuns(ev)[0].label : ''),
+    // The card's one primary follows the runs ("Start Pro", "Pro done · start Con", Stop), and the part on now shows
+    // above the digits ("Pro speech").
+    primaryFor: runsGoState,
+    onPrimary: (go) => { if (go.attr !== 'ract') return false; startNext(); return true; },
   });
 
   // While the clock runs, the run times and the roster line follow it (the timer card paints itself, its track and
@@ -102,7 +111,8 @@ export function createRunsParts() {
     const side = res.entry.runs[res.entry.runs.length - 1];
     const label = labelOf(event(), side.side);
     if (!e.timing.run) timer.run('startStop'); else ctx.draw();
-    const b = $('[data-tact="startstop"]'); if (b) b.focus();
+    // The focus goes to the button that stops the clock (Space stops it; it never marks another run).
+    const b = $('#timer-box [data-key="startstop"]'); if (b && !b.closest('[inert]')) b.focus({ preventScroll: true });
     const msg = label + ' started for ' + e.code + '.';
     env().ui.toast(msg, { action: { label: 'Undo', name: 'Undo: ' + msg, run: () => {
       const cur = room();
@@ -123,7 +133,8 @@ export function createRunsParts() {
     holdsPrimary: (r, e) => nextRunWaits(e, roomEvent(env().data.events, r), env().now(), limit()),
     rowExtra: (r, e) => runsRowHtml(e, roomEvent(env().data.events, r), env().now(), limit()),
     stageHtml: (r, e) => runCardsHtml(e, roomEvent(env().data.events, r), env().now(), limit()),
-    mounted() { const box = $('#runs'); if (box) box.addEventListener('click', onClick); },
+    // The "Pro done · start Con" button sits in the timer card (and its sticky bar) now.
+    mounted() { const box = $('#timer-box'); if (box) box.addEventListener('click', onClick); },
     // After the timer view has brought back a saved clock (a reload), the stored runs follow it.
     show(c) {
       ctx = c;

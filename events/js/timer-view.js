@@ -14,9 +14,10 @@
 // The speaker view (speaker-view.js) is off until the judge taps "Speaker view" under the card. It is a third render of
 // the same face, fed from the same tick (paint), and its Start / Stop calls the same main action: no second clock.
 // The screen wake lock is the shared helper in wake-lock.js.
-import { roomPrimary, nextTopHtml } from './room-primary.js';
+import { roomPrimary } from './room-primary.js';
+import { primaryLabel, openAdjustSheet } from './adjust-time.js';
 import { trackParts, trackHtml, miniTrackHtml, rowTrackHtml } from './time-track.js';
-import { overGraceHtml, cardFace, cardTrack, timerHtml, rosterTimeHtml, rowTrackLine } from './timer-card-html.js';
+import { overGraceHtml, cardFace, cardTrack, timerHtml, rosterTimeHtml, rowTrackLine, cardNudge, nudgeHtml, roomGo } from './timer-card-html.js';
 import { createWakeLock } from './wake-lock.js';
 import { createSpeakerView, speakerModel, showSpeakerButton, speakerButtonHtml } from './speaker-view.js';
 import { createDriver } from '../../core/clock.js';
@@ -25,7 +26,7 @@ import {
   limitOf, graceOf, clockText, parseClock, usedAt, timerFace, startLeft, stoppedTiming, adjustTiming, setUsedTiming,
   clearedTiming, resetTiming, restoreRoom, signalPoints, crossedSignal,
 } from './timer.js';
-import { entryOf, updateEntry, roomEvent } from './room.js';
+import { entryOf, updateEntry, roomEvent, nextWaiting } from './room.js';
 import {
   hasSharedPrep, prepUsedAt, speechLimit, totalUsedAt, prepPhase, prepStartLeft, stoppedPrep, adjustPrep, resetAll, sharedFace,
   restoreSharedRoom,
@@ -73,7 +74,11 @@ export function patchTrack(tr, parts) {
 //   syncEntry(entry, event, now, limit) -> entry   runs after every change this view makes to an entry, so data kept
 //                                                 beside the clock (the runs of a PCC entry) follows the clock
 //   resetFields(entry) -> { field: value }         more fields that "Reset time" sets (its Undo puts the old ones back)
-//   startWord(entry, event, now, limit) -> string  the main button's word before any time ("Start Pro")
+//   startWord(entry, event, now, limit) -> string  the speaker view's word before any time ("Start Pro")
+//   primaryFor(entry, event, now, limit) -> { runs, runIndex, phaseText }  more state for the card's one primary
+//                                                 (adjust-time.js primaryLabel; F4: the run labels and where the entry is)
+//   onPrimary(go, entry) -> true                    runs a primary this view does not own (F4: "Pro done · start Con")
+//   nudge                                           false turns the "Clock off? Adjust" line off (default on)
 export function createTimerView(opts) {
   const o = opts || {};
   let ctx = null;
@@ -199,6 +204,12 @@ export function createTimerView(opts) {
     // The flag line changes in place: a redraw of the main pane would take the cursor out of the notes box.
     const flagBox = $('#timer-flagbox');
     if (flagBox && face.overGrace !== Boolean(flagBox.firstElementChild)) flagBox.innerHTML = overGraceHtml(face);
+    // The "Clock off? Adjust" line comes and goes in place too (a speech that runs past the limit).
+    const nudgeBox = $('#timer-nudge');
+    const due = cardNudge(e, face, lim(e, now), o.nudge);
+    if (nudgeBox && due !== Boolean(nudgeBox.firstElementChild)) nudgeBox.innerHTML = nudgeHtml(due);
+    // The open Adjust sheet follows the same tick: its digits and its footer label, in place.
+    if (adj) adj.paint(now);
     // Screen readers hear each signal point once from cueTick (timer-cue-view.js), not every second.
   }
 
@@ -269,10 +280,12 @@ export function createTimerView(opts) {
   // After a start or stop the focus goes to the main button. A tap in the sticky bar keeps the focus in the bar, so
   // the page does not jump back up to the big card while the judge writes.
   let fromBar = false;
-  // Design build (top 10 #1): after a stop with speakers left, the focus goes to "Next speaker", the room's primary.
+  // 2026-11-30: the focus goes to the one button that starts, stops or resumes (data-key="startstop"), never to "Next
+  // speaker", so a second Space resumes a stop made by mistake and never moves the room on.
   const focusGo = () => {
     if (speakerOpen()) { speaker.focusMain(); return; }
-    const b = fromBar ? $('#timer-mini [data-tact]') : ($('.timer-btns .next-top') || $('[data-tact="startstop"]'));
+    // From the bar: its start / stop button, else the card's (no scroll). Never the bar's "Next speaker".
+    const b = fromBar ? ($('#timer-mini [data-tact="startstop"]') || $('#timer-box [data-key="startstop"]')) : $('#timer-box [data-key="startstop"]');
     if (b) b.focus({ preventScroll: fromBar });
   };
 
@@ -303,28 +316,129 @@ export function createTimerView(opts) {
     paint(env().now());
   }
 
-  // The card's buttons, one handler each. e: the entry on screen.
-  const correct = (e, delta, t) => {
-    // Before the speech on a prep event, the correction is to the prep time.
-    const toPrep = shared() && prepPhase(e.timing) !== 'speech';
+  // The time fixes, all from the Adjust sheet (adjust-time.js). target: 'prep' or 'speech' (the sheet's Prep / Speech
+  // choice on a prep event; it replaces the old guess from the phase). +10 means 10 s more time used.
+  // A fix to the speech while prep runs stops prep first (the speech's time would else start with prep's clock
+  // still going, hidden behind a stopped speech card).
+  const stopPrepFor = (e) => { if (prepId === e.id) prepDriver.stop(); };
+  const correct = (e, delta, target) => {
+    const toPrep = shared() && target === 'prep';
+    if (!toPrep) stopPrepFor(e);
     change(e.id, (x) => Object.assign({}, x, { timing: toPrep ? adjustPrep(x.timing, delta, env().now(), limit()) : adjustTiming(x.timing, delta, env().now(), lim(x), grace()) }));
     prevLeft = null; // a correction is not a signal moment
-    ctx.drawStage(); restoreFocus(t);
+    ctx.drawStage();
   };
+  // "Set": always the speech time used (prep.js has no set for prep).
+  const setTime = (e, sec) => {
+    stopPrepFor(e);
+    change(e.id, (x) => Object.assign({}, x, { timing: setUsedTiming(x.timing, sec, env().now(), lim(x), grace()) }));
+    prevLeft = null;
+    ctx.drawStage();
+  };
+  // "Reset time", with Undo. A clock that runs stops first. On a prep event, Reset aimed at the speech keeps the prep;
+  // aimed at prep it clears both (the speech's limit comes from what prep left).
+  const resetTime = (e, target) => {
+    const all = shared() && target === 'prep';
+    if (runId === e.id) driver.stop();
+    if (prepId === e.id && (all || !shared())) prepDriver.stop(); // a speech reset leaves a running prep alone
+    const cur = entryOf(room(), e.id);
+    if (!cur) return;
+    const extra = o.resetFields ? o.resetFields(cur) : {};
+    const before = Object.assign({ timing: cur.timing, status: cur.status }, Object.fromEntries(Object.keys(extra).map((k) => [k, cur[k]])));
+    change(cur.id, (x) => {
+      const timing = !shared() || all ? (shared() ? resetAll(x.timing) : resetTiming(x.timing)) : resetTiming(x.timing);
+      return Object.assign({}, x, { status: (Number(timing.prepMs) || 0) > 0 || timing.prepRun ? 'speaking' : 'waiting', timing }, extra);
+    });
+    const undoCues = resetSpeechCues(room(), cur);
+    ctx.draw();
+    env().ui.toast('Time reset for ' + cur.code + '.', { action: { label: 'Undo', name: 'Undo: reset time for ' + cur.code, run: () => { change(cur.id, (x) => Object.assign({}, x, before)); undoCues(); ctx.draw(); } } });
+  };
+
+  // The sheet's default target: prep before the speech on a prep event, else the speech (the by-name fixes use it).
+  const guess = (e) => (shared() && prepPhase(e.timing) !== 'speech' ? 'prep' : 'speech');
+
+  // The card's one primary for an entry now (adjust-time.js primaryLabel), from its face and the room.
+  // One answer for the card, its sticky bar and the sheet's footer (timer-card-html.js roomGo applies the room's step).
+  function goOf(r, e, now) {
+    const face = faceOf(e, now);
+    const extra = o.primaryFor ? o.primaryFor(e, event(), now, limit()) || {} : {};
+    const p = ctx.primary ? ctx.primary(r) : roomPrimary(r, e);
+    const nx = nextWaiting(r);
+    return roomGo(primaryLabel(Object.assign({ running: face.running, used: face.used, phase: face.phase, next: Boolean(nx && nx.id !== e.id), up: p === 'timer' }, extra)), face, p);
+  }
+  // The part on now, above the digits ("Pro speech", "Prep"); '' for an event with one part.
+  function phaseText(e, now) {
+    const extra = o.primaryFor ? o.primaryFor(e, event(), now, limit()) || {} : {};
+    if (extra.phaseText) return extra.phaseText;
+    if (!shared()) return '';
+    return prepPhase(e.timing) === 'speech' ? 'Speech' : 'Prep';
+  }
+
+  // The Adjust sheet (adjust-time.js openAdjustSheet). The clock keeps running while it is open; its footer holds the
+  // card's live primary with the same label. One at a time; it closes when the screen hides.
+  let adj = null;
+  function openAdjust(e) {
+    const id = e.id;
+    const cur = () => { const r = room(); return r && entryOf(r, id); };
+    const usedNow = (target) => {
+      const x = cur();
+      if (!x) return 0;
+      const now = env().now();
+      return shared() && target === 'prep' ? prepUsedAt(x.timing, now, limit()) : usedAt(x.timing, now, lim(x, now));
+    };
+    adj = openAdjustSheet({
+      title: 'Adjust time for ' + e.code,
+      limit: lim(e),
+      // A getter: when the speech starts while the sheet is open, the Prep / Speech choice moves to Speech.
+      phase: shared() ? () => { const x = cur(); return x && prepPhase(x.timing) === 'speech' ? 'speech' : 'prep'; } : undefined,
+      used: usedNow,
+      nudge: o.nudge,
+      onAdjust: (d, target) => { const x = cur(); if (x) correct(x, d, target); },
+      onSet: (sec) => { const x = cur(); if (x) setTime(x, sec); },
+      onReset: (target) => { const x = cur(); if (x) resetTime(x, target); },
+      onError: (msg) => env().ui.toast(msg, { kind: 'error', key: 'settime' }),
+      primary: {
+        label: () => { const r = room(); const x = cur(); if (!r || !x || r.current !== id) return ''; const g = goOf(r, x, env().now()); return g ? g.label : ''; },
+        run: () => runGo(id),
+      },
+      escLayer: env().ui && env().ui.escLayer,
+      opener: () => $('#timer-adjust'),
+      onClose: () => { adj = null; },
+    });
+  }
+  // The footer primary: the same action as the card's button with that label.
+  function runGo(id) {
+    const r = room();
+    const e = r && entryOf(r, id);
+    if (!e) return;
+    const g = goOf(r, e, env().now());
+    if (!g) return;
+    fromBar = false;
+    if (g.attr === 'tact' && handlers[g.value]) { handlers[g.value](e); return; }
+    if (o.onPrimary && o.onPrimary(g, e)) return;
+    // "Next speaker" moves the room on: the sheet (named for this speaker) closes first, then the room's own button.
+    if (adj) adj.close(false);
+    const b = $(`#timer-box [data-${g.attr}="${CSS.escape(g.value)}"]`);
+    if (b) b.click();
+  }
+
+  // The card's buttons, one handler each. e: the entry on screen.
   const handlers = {
     startstop: (e) => startStop(e.id),
     speech: (e) => startStop(e.id),
     prep: (e) => prepStartStop(e.id),
-    minus: (e) => correct(e, -10, 'minus'),
-    plus: (e) => correct(e, 10, 'plus'),
+    adjust: (e) => openAdjust(e),
+    // The same fixes by name, with no sheet (no card button sends these now; the cue tests drive them): the sheet and
+    // these share one code path, so a fix by either keeps the spoken cue history the same way.
+    minus: (e) => correct(e, -10, guess(e)),
+    plus: (e) => correct(e, 10, guess(e)),
+    reset: (e) => resetTime(e, 'prep'),
     async set(e) {
-      const txt = await env().ui.ask({ title: 'Set the time used', body: 'Type the time ' + e.code + ' has used so far' + (shared() ? ' in the speech (not prep)' : '') + ', for example 4:30.', input: { label: 'Time used (m:ss)', value: clockText(usedAt(e.timing, env().now(), lim(e))), required: true, emptyError: 'Type a time, for example 4:30.' }, buttons: [{ label: 'Cancel', value: null }, { label: 'Set time', value: 'set', kind: 'primary' }] });
+      const txt = await env().ui.ask({ title: 'Set the time used', body: 'Type the time ' + e.code + ' has used so far, for example 4:30.', input: { label: 'Time used (m:ss)', value: clockText(usedAt(e.timing, env().now(), lim(e))), required: true, emptyError: 'Type a time, for example 4:30.' }, buttons: [{ label: 'Cancel', value: null }, { label: 'Set time', value: 'set', kind: 'primary' }] });
       if (txt == null) return;
       const sec = parseClock(txt);
       if (sec == null) { env().ui.toast('Type the time as minutes and seconds, for example 4:30.', { kind: 'error', key: 'settime' }); return; }
-      change(e.id, (x) => Object.assign({}, x, { timing: setUsedTiming(x.timing, sec, env().now(), lim(x), grace()) }));
-      prevLeft = null;
-      ctx.drawStage();
+      setTime(e, sec);
     },
     // Clearing is refused while the clock still shows the speech past grace (the dialog says so): the safe reading of
     // DESIGN.md §4.2, so a flag only goes when the time was really wrong.
@@ -336,14 +450,6 @@ export function createTimerView(opts) {
       env().ui.toast(still ? e.code + ' is still past grace on the clock, so the flag stays.' : 'Over grace cleared for ' + e.code + '.', { key: 'clear' });
       ctx.draw();
     },
-    reset(e) {
-      const extra = o.resetFields ? o.resetFields(e) : {};
-      const before = Object.assign({ timing: e.timing, status: e.status }, Object.fromEntries(Object.keys(extra).map((k) => [k, e[k]])));
-      change(e.id, (x) => Object.assign({}, x, { status: 'waiting', timing: shared() ? resetAll(x.timing) : resetTiming(x.timing) }, extra));
-      const undoCues = resetSpeechCues(room(), e);
-      ctx.draw();
-      env().ui.toast('Time reset for ' + e.code + '.', { action: { label: 'Undo', name: 'Undo: reset time for ' + e.code, run: () => { change(e.id, (x) => Object.assign({}, x, before)); undoCues(); ctx.draw(); } } });
-    },
   };
   function onClick(ev) {
     const b = ev.target.closest('[data-tact]');
@@ -352,7 +458,6 @@ export function createTimerView(opts) {
     const e = r && entryOf(r, r.current);
     if (b && e && handlers[b.dataset.tact]) handlers[b.dataset.tact](e);
   }
-  const restoreFocus = (t) => { const b = $(`[data-tact="${t}"]`); if (b) b.focus(); };
 
   return {
     clock: true, // a recorded round draws the typed-time card in place of this one (typed-time-view.js)
@@ -364,8 +469,8 @@ export function createTimerView(opts) {
       const face = faceOf(e, now);
       // Top 10 #1: the room's one primary, from the room screen (a family part may hold it: F4's next-run button).
       const primary = ctx.primary ? ctx.primary(r) : roomPrimary(r, e);
-      const startWord = o.startWord ? o.startWord(e, event(), now, limit()) : '';
-      return timerHtml(e, face, limit(), grace(), cardTrack(e, event(), face, limit(), grace(), now, o.phasesFor), { primary, nextHtml: nextTopHtml(r), startWord })
+      const go = goOf(r, e, now);
+      return timerHtml(e, face, limit(), grace(), cardTrack(e, event(), face, limit(), grace(), now, o.phasesFor), { primary, go, phaseText: phaseText(e, now), nudge: cardNudge(e, face, lim(e, now), o.nudge) })
         + (showSpeakerButton(e, face) ? speakerButtonHtml() : '');
     },
     mounted() {
@@ -389,7 +494,7 @@ export function createTimerView(opts) {
       if (runId || prepId) wake(true);
     },
     // Leave the screen: the tick stops (get() reads nothing while not active); the run stays saved and keeps time.
-    hide() { active = false; if (speaker) speaker.close(); driver.follow(); prepDriver.follow(); wake(false); unwatch(); barOn = false; },
+    hide() { active = false; if (adj) adj.close(false); if (speaker) speaker.close(); driver.follow(); prepDriver.follow(); wake(false); unwatch(); barOn = false; },
     stopFor(id) { if (runId === id) driver.stop(); if (prepId === id) prepDriver.stop(); },
     run(action) { if (action !== 'startStop') return false; fromBar = false; const r = room(); if (r && r.current) mainAction(r.current); return true; },
   };

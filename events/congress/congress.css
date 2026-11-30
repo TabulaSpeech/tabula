@@ -87,3 +87,6 @@ main:has(.cg-screen) { max-width: 1120px; }
 .cg-pt-grid .cg-cell { min-width: 44px; min-height: 44px; font-size: var(--fs-3); }
 .cg-notes { margin: 0; }
 .cg-sheet-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); }
+/* The quiet "Adjust" under the live timer (icon and word), and the Adjust step that takes the body's place. */
+.cg-adjust { justify-self: center; color: var(--text-2); }
+.cg-adjust-step { gap: var(--s4); }

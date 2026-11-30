@@ -15,7 +15,7 @@ import { markNextRun, syncRuns, runsBarModel } from './js/runs.js';
 import { trackModel, trackHtml, miniTrackHtml, piecesFor, tickLabel, zoneAt, trackLabel } from './js/time-track.js';
 // CHANGED (Speech Events cleanup 2026-11-25: the pure card builders moved to timer-card-html.js; same functions). Old line:
 // import { timerHtml, cardTrack, mainButton, stickyBarHtml, rosterTimeHtml, rowTrackLine } from './js/timer-view.js';
-import { timerHtml, cardTrack, mainButton, stickyBarHtml, rosterTimeHtml, rowTrackLine } from './js/timer-card-html.js';
+import { timerHtml, cardTrack, mainButton, stickyBarHtml, rosterTimeHtml, rowTrackLine, goFor } from './js/timer-card-html.js';
 import { rosterRowHtml } from './js/room-screen.js';
 import { boardHtml } from './js/rank-screen.js';
 import { quoteKind, quoteHtml, rowQuoteHtml, ROW_QUOTE_MAX } from './js/quote-view.js';
@@ -131,8 +131,12 @@ test('the card has the track and at most one phase row: none for HI, Prep then S
 test('sticky bar: its button sends the same action as the big button for F1, IMP (prep, then speech) and PCC', () => {
   // CHANGED 2026-11-24 because the owner approved EVENTS-COLOR-ICON-REVIEW.md (§5.3: the main timer button has a play or pause icon before its word). Old line:
   //   const big = (html) => /class="b primary timer-go" type="button" data-tact="([a-z]+)"[^>]*>([^<]+)</.exec(html).slice(1);
-  const big = (html) => /class="b primary timer-go" type="button" data-tact="([a-z]+)"[^>]*>(?:<svg class="i i-20"[^>]*><use href="#i-(?:play|pause)"\/><\/svg>)([^<]+)</.exec(html).slice(1);
-  const bar = (html) => /id="timer-mini"[\s\S]*?data-tact="([a-z]+)">([^<]+)</.exec(html).slice(1);
+  // CHANGED 2026-11-30 because the card has one changing primary (adjust-time.js primaryLabel): after a stop it is "Next
+  // speaker" (data-act), so the bar and the card are read by any data attribute. Old lines:
+  //   const big = (html) => /class="b primary timer-go" type="button" data-tact="([a-z]+)"[^>]*>(?:<svg class="i i-20"[^>]*><use href="#i-(?:play|pause)"\/><\/svg>)([^<]+)</.exec(html).slice(1);
+  //   const bar = (html) => /id="timer-mini"[\s\S]*?data-tact="([a-z]+)">([^<]+)</.exec(html).slice(1);
+  const big = (html) => /class="b primary timer-go" type="button" data-[a-z]+="([a-z-]+)"[^>]*>(?:<svg class="i i-20"[^>]*><use href="#i-(?:play|pause|arrow-right)"\/><\/svg>)([^<]+)</.exec(html).slice(1);
+  const bar = (html) => /id="timer-mini"[\s\S]*?data-[a-z]+="([a-z-]+)">([^<]+)</.exec(html).slice(1);
   const cases = [];
   const hi = ev('hi');
   const he = room('hi').entries[0];
@@ -151,10 +155,15 @@ test('sticky bar: its button sends the same action as the big button for F1, IMP
   for (const [e, face, event, lim] of cases) {
     const html = timerHtml(e, face, lim, 30, cardTrack(e, event, face, lim, 30, T));
     assert.deepEqual(bar(html), big(html), face.word);
-    assert.deepEqual(bar(html), [mainButton(face).tact, mainButton(face).label]);
-    seen.add(mainButton(face).tact);
+    // CHANGED 2026-11-30 because the card's primary is goFor (one changing primary), not mainButton. Old lines:
+    //   assert.deepEqual(bar(html), [mainButton(face).tact, mainButton(face).label]);
+    //   seen.add(mainButton(face).tact);
+    assert.deepEqual(bar(html), [goFor(face).value, goFor(face).label]);
+    seen.add(goFor(face).value);
   }
-  assert.deepEqual([...seen].sort(), ['prep', 'speech', 'startstop'], 'every phase of the button was checked');
+  // CHANGED 2026-11-30 because after a stop the primary is "Next speaker" (data-act="next"). Old line:
+  //   assert.deepEqual([...seen].sort(), ['prep', 'speech', 'startstop'], 'every phase of the button was checked');
+  assert.deepEqual([...seen].sort(), ['next', 'prep', 'speech', 'startstop'], 'every phase of the button was checked');
 });
 
 // Why: the bar must add no clock and no key: a second driver, tick or Space binding would let two clocks run or a

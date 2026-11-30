@@ -79,7 +79,7 @@ export const timerSub = (t) => (t.phase === 'questions' ? `Question block ${Math
 
 // The one main timer action, always in the same spot: "Start questions" in the speech, then "End speech".
 // key: the data-key, so the focus stays on the spot when the phase changes.
-const goButton = (t, cls, key, keys) => (t.phase === 'speech'
+export const goButton = (t, cls, key, keys) => (t.phase === 'speech'
   ? `<button class="${cls}" type="button" data-cact="questions" data-key="${key}"${keys ? ' aria-keyshortcuts="Q"' : ''}>Start questions</button>`
   : `<button class="${cls}" type="button" data-cact="end" data-key="${key}"${keys ? ' aria-keyshortcuts="E"' : ''}>End speech</button>`);
 

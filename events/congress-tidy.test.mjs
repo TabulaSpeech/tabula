@@ -7,7 +7,7 @@ import { CONGRESS_PROFILES, congressProfile, SCALE_CHOICES } from './congress/pr
 import { createChamber, newSession } from './congress/chamber.js';
 import { startSpeech, startQuestions, endSpeech, adjustLive, timerView } from './congress/speech.js';
 import { poCardHtml, logHtml } from './congress/views.js';
-import { pointColumns, speechMenuItems, speechSheetHtml, speechTitle, chipItems } from './congress/speech-sheet.js';
+import { pointColumns, speechMenuItems, speechSheetHtml, speechTitle, chipItems, adjustStepHtml } from './congress/speech-sheet.js';
 import { rulesSummary, setupHtml } from './congress/chamber-screen.js';
 import { startTerm } from './congress/po.js';
 import { congressIO, withChamber, withSession } from './congress/store.js';
@@ -202,7 +202,7 @@ function rig(chamber, session, now) {
   const comment = { tagName: 'TEXTAREA', id: 'cg-comment', value: '', dataset: { key: 'comment', cfield: 'comment' }, focus() { doc.activeElement = comment; } };
   const openSheet = (o) => {
     let items = o.items.slice(), at = o.index, open = true;
-    const sb = { html: '', set innerHTML(v) { this.html = v; } };
+    const sb = { html: '', set innerHTML(v) { this.html = v; }, querySelector: (sel) => (sel === '.cg-adjust-mount' && sb.html.includes('cg-adjust-mount') ? { slot: true } : null) };
     const panel = { listeners: {}, addEventListener(t, f) { this.listeners[t] = f; }, removeEventListener(t) { delete this.listeners[t]; }, contains: (x) => x === panel || x === comment || Boolean(x && x.inSheet),
       querySelector: (sel) => (sel === '[data-key="comment"]' && sb.html.includes('id="cg-comment"') ? comment : null) };
     const paint = () => o.render(sb, items[at], at);
@@ -219,7 +219,9 @@ function rig(chamber, session, now) {
   globalThis.setInterval = () => 1;
   globalThis.clearInterval = () => {};
   const toasts = [];
-  const unmount = mountSession(el, { store, now: () => now, ui: { toast: (msg, o) => toasts.push(Object.assign({ msg }, o)), announce() {}, askIsOpen: () => false }, openSheet }, session.id, 'log');
+  const mounts = [];
+  const mountAdjustBody = (slot, opts) => { mounts.push(opts); return { paint() {}, destroy() {} }; };
+  const unmount = mountSession(el, { store, now: () => now, ui: { toast: (msg, o) => toasts.push(Object.assign({ msg }, o)), announce() {}, askIsOpen: () => false }, openSheet, mountAdjustBody }, session.id, 'log');
   const press = (key) => {
     const ev = { key, code: 'Key' + key.toUpperCase(), metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, repeat: false, isComposing: false, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
     for (const f of keyListeners.slice()) f(ev);
@@ -228,7 +230,7 @@ function rig(chamber, session, now) {
   const sheetTap = (dataset) => sheets.at(-1).el.listeners.click({ target: { closest: () => ({ dataset, disabled: false, inSheet: true }) } });
   let down = false;
   const leave = () => { if (!down) { down = true; unmount(); } };
-  return { io, el, doc, sheets, comment, press, toasts, sheetTap, leave, restore: () => { leave(); Object.assign(globalThis, saved); } };
+  return { io, el, doc, sheets, comment, press, toasts, mounts, sheetTap, leave, restore: () => { leave(); Object.assign(globalThis, saved); } };
 }
 
 test('E in the speech phase ends the speech; the sheet shows the ended speech with the focus in its comment', () => {
@@ -323,5 +325,47 @@ test('Previous / Next moves the chosen grid cell, and a comment saves to the spe
     const saved = r.io.read().sessions[0].speeches;
     assert.equal(saved.find((x) => x.id === b).comment, 'On the second speech');
     assert.equal(saved.find((x) => x.id === a).comment, '');
+  } finally { r.restore(); }
+});
+
+test('Adjust: the quiet button shows only on the live speech; its step has Back and the same main button', () => {
+  const { chamber, session } = chamberOf('nsda-district');
+  const s = startSpeech(session, chamber.legislators[0].id, { now: 0, makeId });
+  const id = s.live.speechId;
+  assert.match(speechSheetHtml(chamber, s, id, 1000), /class="b quiet cg-adjust" type="button" data-cact="adjust" data-key="adjust">.*Adjust<\/button>/);
+  assert.doesNotMatch(speechSheetHtml(chamber, endSpeech(s, 2000), id, 3000), /cg-adjust/, 'an ended speech has no Adjust');
+  const step = adjustStepHtml(s, 1000, chamber.profile.questionBlockMs);
+  assert.match(step, /class="cg-adjust-mount"/);
+  assert.match(step, /data-cact="adjust-back" data-key="adjust-back">Back<\/button><button class="b primary timer-go" type="button" data-cact="questions" data-key="go">Start questions<\/button>/);
+  assert.equal((step.match(/class="b primary/g) || []).length, 1);
+  assert.equal(adjustStepHtml(endSpeech(s, 2000), 3000), '', 'no live speech: no step');
+});
+
+test('Adjust in the sheet: +10 s, a typed time and Reset (with Undo) change the time used of the live speech', () => {
+  const { chamber, session } = chamberOf('nsda-district');
+  const s = startSpeech(session, chamber.legislators[0].id, { now: 0, makeId });
+  const r = rig(chamber, s, 30000); // 0:30 used
+  const used = () => 30000 - r.io.read().sessions[0].live.at;
+  try {
+    r.el.listeners.click({ target: { closest: () => ({ dataset: { cact: 'open' }, disabled: false, inEl: true }) } });
+    r.sheetTap({ cact: 'adjust' });
+    assert.equal(r.mounts.length, 1, 'the Adjust controls mount in the same sheet');
+    assert.equal(r.sheets.length, 1, 'no second sheet');
+    assert.match(r.sheets[0].body.html, /cg-adjust-step/);
+    const o = r.mounts[0];
+    assert.equal(o.setLabel, 'Type the time used');
+    assert.equal(o.used(), 30);
+    o.onAdjust(10);
+    assert.equal(used(), 40000, '+10 s: 10 s more used');
+    o.onAdjust(-10);
+    assert.equal(used(), 30000);
+    o.onSet(95);
+    assert.equal(used(), 95000, 'the typed time is the time used');
+    o.onReset();
+    assert.equal(used(), 0, 'reset: no time used');
+    r.toasts.at(-1).action.run();
+    assert.equal(used(), 95000, 'Undo puts the time back');
+    r.sheetTap({ cact: 'adjust-back' });
+    assert.match(r.sheets[0].body.html, /data-cact="adjust"/, 'Back shows the speech again');
   } finally { r.restore(); }
 });

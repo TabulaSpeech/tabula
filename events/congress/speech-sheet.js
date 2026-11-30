@@ -8,11 +8,12 @@ import { escapeHtml as esc } from '../../core/sheets.js';
 import { pointsRange } from '../../core/points.js';
 import { openSheet } from '../../core/sheet.js';
 import { createMenu } from '../../core/menu.js';
+import { mountAdjustBody } from '../js/adjust-time.js';
 import { icon, iconButton } from '../js/icons.js';
 import { legislatorOf } from './chamber.js';
-import { TYPES, TYPE_WORDS, SIDES, SIDE_WORDS, PENALTY_WORDS, minSec, needsReason, countedPoints } from './speech.js';
+import { TYPES, TYPE_WORDS, SIDES, SIDE_WORDS, PENALTY_WORDS, minSec, needsReason, countedPoints, timerView } from './speech.js';
 import { scaleText, ranksOnly } from './profiles.js';
-import { timerHtml } from './views.js';
+import { timerHtml, goButton } from './views.js';
 
 // ---------- pure rules ----------
 export const CELL_PX = 44; // the smallest tap target a judge can hit fast on a phone (device check)
@@ -69,6 +70,20 @@ export function speechMenuItems(chamber, session, speechId) {
 // One chip: its name and its value, with a menu behind it.
 const chipHtml = (field, name, value) => `<button class="chip cg-chip" type="button" data-cact="chip" data-field="${field}" data-key="chip-${field}" aria-haspopup="menu" aria-label="${esc(name)}: ${esc(value)}"><span class="cg-chip-k">${esc(name)}</span> <span class="cg-chip-v">${esc(value)}</span>${icon('chevron-down', 16)}</button>`;
 
+// The quiet "Adjust" under the live timer (icon and word): it swaps the body to the Adjust step.
+export const ADJUST_BUTTON = `<button class="b quiet cg-adjust" type="button" data-cact="adjust" data-key="adjust">${icon('sliders-horizontal')}Adjust</button>`;
+
+// The Adjust step for the live speech as HTML text: a slot for the shared Adjust controls (events/js/adjust-time.js
+// mountAdjustBody fills it), then "Back" and the same main timer button in its fixed spot. '' with no live speech.
+export function adjustStepHtml(session, now, blockMs) {
+  const t = timerView(session, now, blockMs);
+  if (!t) return '';
+  return `<div class="cg-sheet-body cg-adjust-step">
+    <div class="cg-adjust-mount"></div>
+    <div class="cg-sheet-foot"><button class="b" type="button" data-cact="adjust-back" data-key="adjust-back">Back</button>${goButton(t, 'b primary timer-go', 'go', false)}</div>
+  </div>`;
+}
+
 // The sheet body for one speech as HTML text.
 export function speechSheetHtml(chamber, session, speechId, now) {
   const sp = speechOf(session, speechId);
@@ -96,7 +111,7 @@ export function speechSheetHtml(chamber, session, speechId, now) {
   if (sp.penalty === 'wrongSide') note.push(p.wrongSideMax != null ? `Wrong side: no more than ${p.wrongSideMax} points. It still counts for precedence.` : `Wrong side: ${p.wrongSideOff} points off (at least). It still counts for precedence.`);
   if (sp.penalty === 'offFloor') note.push('Not on the floor: 0 points. It still counts for precedence.');
   return `<div class="cg-sheet-body">
-    ${isLive(session, sp) ? timerHtml(session, now, p.questionBlockMs) : ''}
+    ${isLive(session, sp) ? timerHtml(session, now, p.questionBlockMs) + ADJUST_BUTTON : ''}
     <div class="cg-chips" role="group" aria-label="Item, side and type">${chips}</div>
     ${points}
     ${note.length ? `<p class="field-help cg-notes">${note.map(esc).join(' ')}</p>` : ''}
@@ -118,13 +133,18 @@ export function speechSheetHtml(chamber, session, speechId, now) {
 //   choose(field, value)  a chip menu choice; menu(item)  a "⋯" menu choice.
 //   opener()   where the focus goes back to when the sheet closes; moved(id)  after Previous / Next;
 //   closed()   after the sheet has closed.
+//   adjustOpts()  the options for mountAdjustBody on the live speech (used, limit, onAdjust, onSet, onReset, ...).
 // }
-// Returns { show(id, focusKey), refresh(focusKey), close(), isOpen(), item(), contains(node), find(selector) }.
+// Returns { show(id, focusKey), refresh(focusKey), close(), isOpen(), item(), contains(node), find(selector),
+//           adjust(on), adjusting(), paint(now), destroy() }. adjust(true) swaps the body to the Adjust step (only
+//   on the live speech; it goes back by itself when the speech ends or another speech shows).
 export function createSpeechSheet(deps) {
   const env = deps.env;
   let sheet = null;
   let menus = [];
-  const drop = () => { menus.forEach((m) => m.destroy()); menus = []; };
+  let adjusting = false;
+  let adj = null; // the mounted Adjust controls, while the Adjust step shows
+  const drop = () => { menus.forEach((m) => m.destroy()); menus = []; if (adj) { adj.destroy(); adj = null; } };
 
   // The points cells: one row when all fit at 44 px, else two (pointColumns), from the body's measured width.
   function fit() {
@@ -154,6 +174,13 @@ export function createSpeechSheet(deps) {
   function render(body, id) {
     drop();
     const { s, c } = deps.parts();
+    if (adjusting && !(s && s.live && s.live.speechId === id)) adjusting = false;
+    if (adjusting) {
+      body.innerHTML = adjustStepHtml(s, deps.now(), c.profile.questionBlockMs);
+      const slot = typeof body.querySelector === 'function' ? body.querySelector('.cg-adjust-mount') : null;
+      if (slot) adj = (env.mountAdjustBody || mountAdjustBody)(slot, deps.adjustOpts());
+      return;
+    }
     body.innerHTML = s && c ? speechSheetHtml(c, s, id, deps.now()) : '';
     if (typeof body.querySelectorAll === 'function') menusFor(body, id);
     fit();
@@ -170,7 +197,7 @@ export function createSpeechSheet(deps) {
     const list = s.speeches.map((x) => x.id);
     const at = list.indexOf(id);
     if (at < 0) return;
-    if (sheet) { sheet.setItems(list, at); focusIn(focusKey); return; }
+    if (sheet) { if (sheet.item() !== id) adjusting = false; sheet.setItems(list, at); focusIn(focusKey); return; }
     const open = env.openSheet || openSheet;
     sheet = open({
       items: list, index: at,
@@ -178,8 +205,8 @@ export function createSpeechSheet(deps) {
       render,
       opener: () => deps.opener(),
       escLayer: env.ui.escLayer, behind: 'header, main', className: 'cg-sheet',
-      onChange: (i, sid) => deps.moved(sid),
-      onClose: () => { const el = sheet && sheet.el; drop(); sheet = null; if (el) unbind(el); unfit(); deps.closed(); },
+      onChange: (i, sid) => { adjusting = false; deps.moved(sid); },
+      onClose: () => { const el = sheet && sheet.el; adjusting = false; drop(); sheet = null; if (el) unbind(el); unfit(); deps.closed(); },
     });
     bind(sheet.el);
     // A turn of the phone or a resize changes the body width: measure the cells again.
@@ -203,8 +230,18 @@ export function createSpeechSheet(deps) {
     focusIn(focusKey);
   }
 
+  // Swap the body to the Adjust step (on) or back (off), and put the focus on its first control.
+  function adjust(on) {
+    if (!sheet) return;
+    adjusting = Boolean(on);
+    sheet.refresh();
+    if (adjusting) { const first = sheet.el.querySelector('[data-adjust="minus"]'); if (first) first.focus(); } else focusIn('adjust');
+  }
+
   return {
-    show, refresh,
+    show, refresh, adjust,
+    adjusting: () => Boolean(sheet && adjusting),
+    paint: (now) => { if (adj) adj.paint(now); },
     close: () => { if (sheet) sheet.close(); },
     isOpen: () => Boolean(sheet),
     item: () => (sheet ? sheet.item() : null),
