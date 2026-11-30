@@ -33,7 +33,7 @@ async function pageFor(fn,{width=390,theme='light',mode='ready'}={}) {
   });
   try{await page.goto(server.url);await page.locator('#start-flow').click();await page.evaluate(()=>showTab('ballot'));await fn(page,{posts,requests,changeAccount:()=>{currentAccount='coach_999999';},loseReply:()=>{dropReply=true;}});assert.deepEqual(errors,[]);}finally{await context.close();}
 }
-async function open(page){await page.locator('#pp-open').click();await page.locator('#pp-program').waitFor();await page.locator('#pp-purpose').check();await page.locator('#pp-program').selectOption(program);await page.locator('#pp-student').selectOption(student);assert.equal(await page.locator('#pp-worked').count(),1,JSON.stringify(await page.evaluate(()=>({state:pp.getState(),context:{round:R.id,event:FMT().id},panel:document.querySelector('#programs-practice-panel').innerText}))));}
+async function open(page){await page.locator('#pp-open').click();await page.locator('#pp-program').waitFor();await page.locator('#pp-purpose').check();await page.locator('#pp-program').selectOption(program);await page.locator('#pp-student').selectOption(student);assert.equal(await page.locator('#pp-worked').count(),1,JSON.stringify(await page.evaluate(()=>({state:pp.getState(),context:{round:R.id,event:FMT().id},panel:document.querySelector('#practice-feedback-panel').innerText}))));}
 async function fill(page){await page.locator('#pp-worked').fill('You made the claim clear.\nKeep that pace.');await page.locator('#pp-improve').fill('Explain how the evidence supports your claim.');await page.locator('#pp-nextTask').fill('Repeat the opening with one clear warrant.');}
 // Why: every Debate format must preserve manual review and remain usable at phone, tablet and desktop widths.
 for(const width of [390,768,1440])for(const theme of ['light','dark'])test(`feedback review and frozen retry at ${width} ${theme}`,()=>pageFor(async(page,fixture)=>{
@@ -60,9 +60,9 @@ for(const mode of ['signedout','role','refused','noseason','policy','optout'])te
   await page.locator('#pp-open').click();
   if(['signedout','role'].includes(mode)){await page.locator('#pp-open').waitFor();}
   else{await page.locator('#pp-program').waitFor();await page.locator('#pp-purpose').check();await page.locator('#pp-program').selectOption(program);if(mode!=='refused')await page.locator('#pp-student').selectOption(student);}
-  const expected=mode==='signedout'?'Sign in':mode==='role'?'no current coach':mode==='refused'?'authorized coach':mode==='noseason'?'season':mode==='policy'?'approved data':'not opted in';
+  const expected=mode==='signedout'?'Sign in':mode==='role'?'no current coach':mode==='refused'?'authorized coach':mode==='noseason'?'season':mode==='policy'?'approved data':'practice ballots are off';
   await page.waitForFunction(expected=>document.querySelector('#pp-status').textContent.includes(expected),expected);
-  await page.locator('#programs-practice-panel').screenshot({path:join(scratch,'evidence',`${mode}.png`)});
+  await page.locator('#practice-feedback-panel').screenshot({path:join(scratch,'evidence',`${mode}.png`)});
   assert.ok((await page.locator('#pp-status').innerText()).includes(expected));
 },{mode}));
 // Why: an account change between preview and release must not send the earlier coach's copy.
@@ -70,7 +70,7 @@ test('account change after preview has no POST',()=>pageFor(async(page,f)=>{awai
 // Why: demos must not expose real school data or persist feedback attempts.
 test('demo panel stays hidden and inactive',async()=>{
   const context=await browser.newContext(),page=await context.newPage(),calls=[];await page.route('**/api/v1/**',async route=>{calls.push(route.request().url());await route.abort();});
-  try{await page.goto(server.url+'/?demo=ld');await page.waitForFunction(()=>typeof demoOn!=='undefined'&&demoOn);await page.evaluate(()=>showTab('ballot'));assert.equal(await page.locator('#programs-practice-panel').isVisible(),false);assert.deepEqual(await page.evaluate(()=>Object.keys(localStorage).filter(k=>k.startsWith('tabula.programPractice.debate.'))),[]);assert.deepEqual(calls,[]);}finally{await context.close();}
+  try{await page.goto(server.url+'/?demo=ld');await page.waitForFunction(()=>typeof demoOn!=='undefined'&&demoOn);await page.evaluate(()=>showTab('ballot'));assert.equal(await page.locator('#practice-feedback-panel').isVisible(),false);assert.deepEqual(await page.evaluate(()=>Object.keys(localStorage).filter(k=>k.startsWith('tabula.programPractice.debate.'))),[]);assert.deepEqual(calls,[]);}finally{await context.close();}
 });
 
 // Why: keyboard users need the same visible controls and explicit release path as pointer users.
