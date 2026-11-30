@@ -32,6 +32,11 @@ async function sample(page, format='policy-hs', firstSide='aff') {
     return {source:source.id,second:second.id,reply:reply.id,imported:imported.id,speeches,group:g.id};
   },{format,firstSide});
 }
+async function openReuse(page, id) {
+  const card=page.locator(`[data-entry="${id}"]`);
+  if(!await card.locator('.item-meta [data-item-action="reuse"]').isVisible()) await card.locator('[data-item-action="menu"]').click();
+  await card.locator('[data-item-action="reuse"]:visible').click();
+}
 // Why: dense rounds must remain scannable while individual details stay readable and leave alignment unchanged.
 test('compact cards open independent detail in light and dark at phone and desktop widths',async()=>{
   for (const width of [390,1440]) for (const colorScheme of ['light','dark']) await pageFor(async page=>{
@@ -148,7 +153,7 @@ test('reuse panel adds a live reference, opens its source, and supports independ
     const fixture=await sample(page);
     const destination=await page.evaluate(()=>R.itemFlow.sheets[1].groups[0].id);
     const count=await page.evaluate(()=>L.atomicFlow.live(R.itemFlow).length);
-    await page.locator(`[data-entry="${fixture.source}"] [data-item-action="reuse"]`).click();
+    await openReuse(page,fixture.source);
     await page.getByLabel('Use this argument',{exact:true}).selectOption('reference');
     await page.getByLabel('Destination',{exact:true}).selectOption(destination);
     await page.getByRole('button',{name:'Cross-apply to T',exact:true}).click();
@@ -179,7 +184,7 @@ test('reuse panel adds a live reference, opens its source, and supports independ
 // Why: the primary reuse action must preserve the original and create a distinct later occurrence with its own notes.
 test('reuse panel extends into a later speech while keeping the original',()=>pageFor(async page=>{
   const fixture=await sample(page);
-  await page.locator(`[data-entry="${fixture.source}"] [data-item-action="reuse"]`).click();
+  await openReuse(page,fixture.source);
   await page.locator('#flow-use-speech').selectOption('2AC');
   await page.getByRole('button',{name:'Extend to 2AC',exact:true}).click();
   const state=await page.evaluate(id=>({original:R.itemFlow.items.find(e=>e.id===id),extension:R.itemFlow.items.find(e=>e.from===id)}),fixture.source);
@@ -486,4 +491,76 @@ test('detail controls share one footer row and the level picker stays out of the
     const colors=await panel.locator('[data-read-status]').evaluateAll(ns=>ns.map(n=>getComputedStyle(n).color));assert.equal(new Set(colors).size,3);
     assert.equal(await panel.locator('[data-read-status] span').first().evaluate(n=>getComputedStyle(n).fontSize),'14px');
   },{width,height:1000});
+});
+
+// Why: crowded headers must not wrap or clip actions, and hidden actions must remain usable in options.
+test('card headers stay on one row and narrow cards retain Extend in options',async()=>{
+  for(const width of [320,390,820,1440])await pageFor(async page=>{
+    const fixture=await sample(page);
+    await page.evaluate(id=>{const e=R.itemFlow.items.find(e=>e.id===id);e.notation='A999';e.from='prior';e.links=[R.itemFlow.items[1].id];L.atomicFlow.setStatus(e,'unread');renderFlow();},fixture.source);
+    if(width<820)await page.locator('#mobile-compare').click();
+    const card=page.locator(`[data-entry="${fixture.source}"]`).first();
+    const facts=await card.evaluate(el=>{
+      const header=el.querySelector('.item-meta'),r=header.getBoundingClientRect();
+      const nodes=[...header.querySelectorAll('button')].filter(n=>n.getClientRects().length);
+      return {width:el.clientWidth,headerWidth:header.clientWidth,scroll:header.scrollWidth,buttons:nodes.map(n=>{const b=n.getBoundingClientRect();return{x:b.x-r.x,y:b.y-r.y,right:b.right-r.x,height:b.height};})};
+    });
+    assert.ok(facts.scroll<=facts.headerWidth+1,JSON.stringify({width,...facts}));
+    if(width===1440){
+      for(const cardWidth of [136,200,260,264,320]){
+        await card.evaluate((el,w)=>el.style.width=w+'px',cardWidth);
+        const layout=await card.evaluate(el=>{const h=el.querySelector('.item-meta');return{scroll:h.scrollWidth,width:h.clientWidth};});
+        assert.ok(layout.scroll<=layout.width+1,JSON.stringify({cardWidth,...layout}));
+      }
+      await card.evaluate(el=>el.style.removeProperty('width'));
+    }
+    for(const b of facts.buttons){assert.ok(b.x>=-1 && b.right<=facts.headerWidth+1);assert.ok(Math.abs((b.y+b.height/2)-(facts.buttons[0].y+facts.buttons[0].height/2))<1);}
+    if(facts.width<=260){
+      assert.equal(await card.locator('.item-meta [data-item-action="reuse"]').isVisible(),false);
+      // Comparison keeps actions behind details; inspect its speech in focus to use options.
+      if(width<820)await page.getByRole('button',{name:'Back to speech',exact:true}).click();
+      await openReuse(page,fixture.source);
+      assert.equal(await page.getByRole('dialog',{name:'Extend or cross-apply',exact:true}).isVisible(),true);
+    }
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),width);
+  },{width,height:1000});
+});
+
+// Why: moving focus from a note to Save must not shift the button before a pointer release, or the reply is lost.
+test('a pressed Save remains stable and stores the linked response',()=>pageFor(async page=>{
+  const fixture=await sample(page);
+  await page.locator(`[data-entry="${fixture.source}"] [data-item-action="menu"]`).click();
+  await page.locator(`[data-entry="${fixture.source}"] [data-item-action="related"]`).click();
+  await page.getByRole('button',{name:'Respond in a later speech',exact:true}).click();
+  await page.locator('#ask').getByRole('button',{name:'Continue',exact:true}).click();
+  await page.getByRole('textbox',{name:'Title',exact:true}).fill('Reply saved on release');
+  const save=page.locator('.item-editor button[type=submit]');
+  await save.scrollIntoViewIfNeeded();const before=await save.boundingBox();
+  await page.mouse.move(before.x+before.width/2,before.y+before.height/2);await page.mouse.down();
+  // Allow the existing focusout timer and browser layout to run during a real held press.
+  await page.waitForTimeout(100);
+  const held=await save.boundingBox();assert.ok(Math.abs(before.y-held.y)<1);
+  await page.mouse.up();
+  assert.deepEqual(await page.evaluate(()=>L.atomicFlow.live(R.itemFlow).find(e=>e.title==='Reply saved on release')?.links),[fixture.source]);
+  assert.equal(await page.locator('.item-editor').count(),0);
+  assert.equal(await page.locator('body').evaluate(el=>el.classList.contains('mobile-typing')),false);
+}));
+
+// Why: Linux CI fonts are wider than macOS fonts, so a phone row that only just fits on a Mac pushed a 320px page sideways
+// (347px) and hid content off screen. Wider letter spacing stands in for those fonts on every OS.
+test('the speech action row and round bar keep a 320px page from scrolling sideways with wider fonts',async()=>{
+  await pageFor(async page=>{
+    await page.addStyleTag({content:'*{letter-spacing:0.12em !important}'});
+    const fixture=await sample(page);
+    await page.locator('#mobile-compare').click();
+    await page.getByRole('button',{name:'Back to speech',exact:true}).click();
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),320);
+    for(const id of ['mobile-compose-toggle','mobile-compare','mobile-check','mobile-tools','t-start','mobile-clock']){
+      const box=await page.locator('#'+id).boundingBox();
+      assert.ok(box && box.x>=0 && box.x+box.width<=320+1,id+' '+JSON.stringify(box));
+      assert.ok(box.height>=44,id+' keeps a 44px touch target');
+    }
+    await openReuse(page,fixture.source);
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),320);
+  },{width:320,height:1000});
 });
