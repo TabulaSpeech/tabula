@@ -84,8 +84,8 @@ export function timerHtml(session, now, blockMs) {
     <p class="timer-digits" id="cg-digits">${clockText(t.leftMs)}</p>
     <p class="timer-sub" id="cg-timer-sub">${esc(sub)}</p>
     <div class="timer-btns">${t.phase === 'speech'
-      ? '<button class="b primary timer-go" type="button" data-cact="questions" data-key="questions">Start questions</button>'
-      : ''}<button class="b timer-go" type="button" data-cact="end" data-key="end">End speech</button></div>
+      ? '<button class="b primary timer-go" type="button" data-cact="questions" data-key="questions" aria-keyshortcuts="Q">Start questions</button>'
+      : ''}<button class="b timer-go" type="button" data-cact="end" data-key="end" aria-keyshortcuts="E">End speech</button></div>
   </div>`;
 }
 
@@ -194,7 +194,7 @@ export function docketHtml(chamber, session) {
 export function logHtml(chamber, session, view, now) {
   const top = view.picking ? pickerHtml(chamber, session, view.query)
     : view.selectedId ? speechCardHtml(chamber, session, view.selectedId, now)
-    : `<div class="cg-next"><button class="b primary cg-next-btn" type="button" data-cact="next" data-key="next">Next speech</button></div>`;
+    : `<div class="cg-next"><button class="b primary cg-next-btn" type="button" data-cact="next" data-key="next" aria-keyshortcuts="N">Next speech</button></div>`;
   return `${docketHtml(chamber, session)}<div class="cg-log"><div class="cg-main">${top}</div>${poCardHtml(chamber, session, now, view.choosingPO)}</div>${gridHtml(chamber, session, view.selectedId)}`;
 }
 

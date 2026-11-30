@@ -9,7 +9,10 @@ import { toggleRank } from './rank.js';
 import { reviewBlocks, rankProblems } from './review.js';
 import { markDebated, firstOpenItem, reopenItem, setSubmitted, closeSession } from './chamber.js';
 import { barHtml, logHtml, rankHtml, reviewHtml, sessionClock, enterPick, pickerMatches, poFocusKey, poCardHtml } from './views.js';
-import { keepAwake } from './wake.js';
+import { congressKeymap, buttonFor, CONGRESS_SCOPE } from './keys.js';
+import { createWakeLock } from '../js/wake-lock.js';
+import { keyOf } from '../js/keys.js';
+import { focusKind } from '../../core/keys.js';
 import { copyText } from '../js/review-screen.js';
 import { newId } from '../js/room.js';
 
@@ -24,8 +27,10 @@ export function mountSession(el, env, sessionId, stage) {
 
   const state = () => io.read();
   const parts = () => { const st = state(); const s = findSession(st, sessionId); return { st, s, c: s ? findChamber(st, s.chamberId) : null }; };
+  // Every save stamps updatedAt, so a session started one day and handed in the next counts for the day of the hand-in
+  // everywhere My day and the backup reminder look (store.js sessionTimes reads it too).
   function save(session, chamber) {
-    let st = withSession(state(), session);
+    let st = withSession(state(), Object.assign({}, session, { updatedAt: env.now() }));
     if (chamber) st = withChamber(st, chamber);
     io.write(st);
   }
@@ -241,6 +246,22 @@ export function mountSession(el, env, sessionId, stage) {
       else env.ui.announce(pickerMatches(c, s, q).length ? 'More than one code matches. Type the full code, or tap a name.' : 'No present legislator matches.');
     }
   };
+  // Page keys on the Log (keys.js): N Next speech, Q Start questions, E End speech. Each one presses the button with
+  // that job when the button is on the screen. Off while a text box, a dialog or the palette has focus.
+  // The page unmounts this screen when another tab takes over or the data is blocked, so those cases need no check here.
+  const keys = stage === 'log' ? congressKeymap() : null;
+  const onPageKey = (ev) => {
+    if (!keys || ev.defaultPrevented || (env.el && env.el.inert)) return; // the sample tour holds the page
+    const a = document.activeElement;
+    if (a && a !== document.body && !el.contains(a)) return; // the palette or a dialog has the focus
+    const action = keys.keymap.keyAction(keyOf(ev), { scopes: ['global', CONGRESS_SCOPE], focus: focusKind(a),
+      modal: Boolean(env.ui.askIsOpen && env.ui.askIsOpen()) || Boolean(document.querySelector && document.querySelector('.overlay:not([hidden])')) });
+    const cact = buttonFor(action);
+    const btn = cact ? el.querySelector(`[data-cact="${cact}"]`) : null;
+    if (!btn || btn.disabled) return;
+    ev.preventDefault();
+    act(btn);
+  };
   const onBlur = (ev) => { if (ev.target.id === 'cg-comment') flushComment(); };
   const onHide = () => flushComment();
 
@@ -250,11 +271,15 @@ export function mountSession(el, env, sessionId, stage) {
   el.addEventListener('keydown', onKey);
   el.addEventListener('focusout', onBlur);
   window.addEventListener('pagehide', onHide);
+  if (keys) document.addEventListener('keydown', onPageKey);
   draw();
-  // A chamber can run three hours: keep the screen awake while this session is open.
-  const releaseWake = keepAwake();
+  // A chamber can run three hours: keep the screen awake while this session is open (the shared helper the room timer
+  // uses; it lets go when the tab is hidden and asks again when the tab is shown).
+  const wake = createWakeLock();
+  wake.request();
   return function unmount() {
-    releaseWake();
+    wake.dispose();
+    if (keys) { document.removeEventListener('keydown', onPageKey); keys.remove(); }
     flushComment();
     clearInterval(tick);
     el.removeEventListener('click', onClick);

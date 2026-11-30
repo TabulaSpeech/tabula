@@ -211,13 +211,26 @@
     if (!Number.isFinite(saved) || !Number.isFinite(t) || saved <= 0) return false;
     return t - saved >= BACKUP_QUIET_MS || new Date(t).toDateString() !== new Date(saved).toDateString();
   }
-  // backupDue: the day is over, something changed since the last backup, and the judge has not said "Not now" to it.
-  function backupDue(v) {
-    const o = v || {};
-    const changed = Number(o.lastChange);
-    if (!o.dayOver || !Number.isFinite(changed) || changed <= 0) return false;
-    if (o.dismissedAt === changed) return false;
-    return !(Number.isFinite(o.lastBackupAt) && o.lastBackupAt >= changed);
+  // backupDue: the shared rule (core/keep-data.js): the day is over, something changed since the last backup, and the
+  // judge has not said "Not now" to it. Debate supplies its own dayOver (backupDayOver).
+  const CORE_KEEP = typeof module !== 'undefined' && module.exports ? require('../core/keep-data.js') : root.TabulaCore['keep-data'];
+  const backupDue = CORE_KEEP.backupDue;
+  // What Settings says about keeping the saved data. state: core/keep-data.js storageKept ('kept', 'may-clear',
+  // 'unknown'); hintKind: the kind of core/install-hint.js hint this browser has ('ios-safari', 'android-chrome',
+  // 'desktop'), or null when it cannot add or install Tabula.
+  const INSTALL_WORDS = { 'ios-safari': 'add Tabula to your Home Screen', 'android-chrome': 'add Tabula to your Home Screen', desktop: 'install Tabula' };
+  function keepStateText(state, hintKind) {
+    if (state === 'kept') return 'This browser keeps your saved rounds and ballots.';
+    const install = INSTALL_WORDS[hintKind];
+    const how = ' Download a backup after each tournament day' + (install ? ', or ' + install + '.' : '.');
+    if (state === 'may-clear') return 'This browser may delete your saved rounds and ballots, for example when the device is low on space or Tabula is not used for a while.' + how;
+    return 'This browser does not say whether it keeps your saved data.' + how;
+  }
+  // Offer the Home Screen sheet by itself only on iPhone and iPad Safari (where an unused site's data may be deleted),
+  // only once, and never after "Don't show again". o: { hint (installHint), never, offered }.
+  function offerInstallSheet(o) {
+    const v = o || {};
+    return Boolean(v.hint && v.hint.kind === 'ios-safari' && !v.never && !v.offered);
   }
   // A restored backup was itself a backup: its settings (raw JSON) get lastBackupAt = the file's export time when that is
   // later, so the reminder does not ask for a backup of what was just restored. Bad JSON comes back unchanged.
@@ -292,7 +305,7 @@
 
   const api = { parseSpeechDropCode, speechDropFiles, guessSpeech, speechSide, anonymize, deanonymize, isRoundEmpty, orderInUse,
     buildRoundFile, parseRoundFile, roundFileName, KEYS_ENTRY, OLD_KEY_ENTRIES, buildBackup, parseBackup,
-    backupSummary, backupDayOver, backupDue, backupReminderDue, stampRestoredBackup, DOC_SIDES, DOC_NOTE, ITEM_DOC_NOTE, docSpeech, docsForSpeech, DOC_FLOW_NOTE, docTitle, buildDocBlocks,
+    backupSummary, backupDayOver, backupDue, backupReminderDue, stampRestoredBackup, keepStateText, offerInstallSheet, DOC_SIDES, DOC_NOTE, ITEM_DOC_NOTE, docSpeech, docsForSpeech, DOC_FLOW_NOTE, docTitle, buildDocBlocks,
     buildUserContent };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else (root.PolicyLogicParts = root.PolicyLogicParts || {}).files = api;

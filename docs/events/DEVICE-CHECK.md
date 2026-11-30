@@ -149,6 +149,19 @@ Note for iPhone and iPad: Safari can clear a site's saved data when the site has
 the site was added to the home screen. A full test of this needs 8 days without opening the app. If you can, keep a
 second device with the app open only in a Safari tab (not installed) and check it after 8 days too.
 
+**N. iPhone and iPad: Safari and the Home Screen app keep separate rounds**
+
+On iPhone and iPad, the Home Screen app has its own storage, apart from Safari. Rounds saved in one do not show in the
+other. Skip this section on other devices.
+
+40. Open the staging URL in a Safari tab (not the Home Screen icon). Set up a short room with codes `301` to `303` and
+    rank it.
+41. Open the app from the Home Screen icon. Check History and My day: the `301` room must **not** be there. If it is,
+    write that down.
+42. Back in the Safari tab: Settings > Download backup.
+43. In the Home Screen app: Settings > restore from the backup file you just saved. The `301` room now shows in History.
+    Write down any step that was hard to find (for example, finding the file in the Files app).
+
 ### Result table
 
 Fill one row for each device. Use one row for each section letter that failed, with the step number in Notes.

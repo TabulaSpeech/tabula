@@ -35,11 +35,12 @@ optional and uses the judge's own key.
   it.
 - **Backup reminder.** When the judging day is over and something changed since the last backup, My day offers to
   download one. A Congress-only day counts too: the day is over once every session today has its ranks copied or is
-  marked submitted.
+  marked submitted. A Congress session started one day and handed in the next counts for the day it was handed in.
 - **Add to Home Screen (iPhone and iPad).** In Safari, My day shows three short steps to add the app to the Home
   Screen, because Safari can delete a site's data after about 7 days without a visit. It shows at most once a day and
   has a "Don't show again" choice. A judge with rounds already saved is told to download a backup and restore it in
-  the Home Screen app, which keeps its own copy.
+  the Home Screen app, which keeps its own copy. A judge with no rounds yet is told to add the app before the first
+  round, because rounds saved in Safari do not move to the Home Screen app by themselves.
 - **May delete warning.** When the browser says it may delete the saved data, My day shows one line with "Download a
   backup" and, where it helps, "How to keep it". "Not today" hides it until the next day.
 - **Save as PDF.** The Review screen ends with "Save a copy". Once the ranks and comments are copied, "Save as PDF" is
@@ -53,7 +54,11 @@ optional and uses the judge's own key.
   season** saves a backup, asks whether it saved, then offers Clear this device.
 - **Clear this device.** Settings removes every Speech Events value on a shared computer, with an Undo while the tab
   is open. Tabula Debate data is not touched.
-- **Congress (beta).** Chambers and sessions for Student Congress, marked as beta.
+- **Congress (beta).** Chambers and sessions for Student Congress, marked as beta. The screen stays awake while a
+  session is open (Log, Rank or Review), where the browser allows it. On the Log, a keyboard judge can press N for
+  Next speech, Q for Start questions and E for End speech; the keys do nothing while you type in a box.
+- **Speaker view.** From the room timer, the judge can open a full-screen clock to turn toward the speaker. It is off
+  unless the judge opens it.
 - **Security headers.** The host sends a strict Content-Security-Policy and other safety headers, so only this site's
   scripts run next to a judge's saved AI key.
 - **Source code.** Settings, About links to the source code (AGPL).
