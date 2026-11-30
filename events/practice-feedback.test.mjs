@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { practiceParams, practiceHash, feedbackPayload, feedbackReady, practiceCall, practiceRetention, PRACTICE_BASE } from './js/practice-feedback.js';
+import { practiceParams, practiceHash, takePracticeLink, createPracticeFeedbackLink, feedbackPayload, feedbackReady, practiceCall, practiceRetention, PRACTICE_BASE } from './js/practice-feedback.js';
 import { parseRoute } from './js/routes.js';
 
 const p = { program: 'program_1234', student: 'student_1234', task: null, attempt: null };
@@ -30,7 +30,7 @@ test('approved retention preview names both service deadlines', () => {
 // Why: an account must be identified by a validated ID, not a speaker name or a forwarded display label.
 test('practice launch keeps only validated opaque context', () => {
   assert.deepEqual(practiceParams(practiceHash(p)), p);
-  assert.equal(parseRoute(practiceHash(p)).screen, 'practice-feedback');
+  assert.equal(parseRoute(practiceHash(p), { accountOn: true }).screen, 'practice-feedback');
   assert.equal(practiceParams('#/practice-feedback?team=bad&student=bad'), null);
   assert.equal(practiceParams(practiceHash({ ...p, task: '../private' })), null);
 });
@@ -73,4 +73,42 @@ test('demo refuses practice transport and screen before any data access', async 
     if (original) Object.defineProperty(globalThis, 'TabulaDemo', original);
     else delete globalThis.TabulaDemo;
   }
+});
+
+// Why: a team or student id in the address stays in browser history and shared links, so a coach could leak a student's identity by sharing a screen link.
+test('the practice address never carries a team or student id', () => {
+  const hash = practiceHash({ ...p, task: 'task_123456', attempt: 'practice_1234' });
+  assert.equal(hash, '#/practice-feedback');
+  assert.equal(hash.includes('?'), false);
+  for (const id of [p.program, p.student, 'task_123456', 'practice_1234']) assert.equal(hash.includes(id), false);
+  assert.deepEqual(practiceParams(hash), { ...p, task: 'task_123456', attempt: 'practice_1234' });
+  // An old link is read once into this tab; the selection then opens from the plain address.
+  assert.deepEqual(practiceParams('#/practice-feedback?team=program_5678&student=student_5678'), { program: 'program_5678', student: 'student_5678', task: null, attempt: null });
+  assert.deepEqual(practiceParams('#/practice-feedback'), { program: 'program_5678', student: 'student_5678', task: null, attempt: null });
+});
+
+// Why: if an old practice link's ids stayed in the address, a coach who reloads or copies the address would expose a student's id.
+test('an old practice link moves its ids into the tab and out of the address', () => {
+  const loc = { hash: '#/practice-feedback?team=program_9012&student=student_9012', pathname: '/', search: '?ai=off' };
+  const moves = [];
+  assert.equal(takePracticeLink(loc, { replaceState: (...args) => moves.push(args[2]) }), true);
+  assert.deepEqual(moves, ['/?ai=off#/practice-feedback']);
+  assert.deepEqual(practiceParams('#/practice-feedback'), { program: 'program_9012', student: 'student_9012', task: null, attempt: null });
+  assert.equal(takePracticeLink({ hash: '#/practice-feedback', pathname: '/', search: '' }, { replaceState: () => assert.fail('no move') }), false);
+  assert.equal(takePracticeLink({ hash: '#/history', pathname: '/', search: '' }, { replaceState: () => assert.fail('no move') }), false);
+});
+
+// Why: if just showing a practice room stored its student id, a coach could open the wrong student's feedback from a room they only looked at.
+test('the room link carries no ids and remembers its selection only when used', () => {
+  practiceHash(p);
+  const link = createPracticeFeedbackLink();
+  const other = { program: 'program_3456', student: 'student_3456', task: null, attempt: null };
+  const html = link.footHtml({ practiceFeedback: other });
+  assert.match(html, /href="#\/practice-feedback"/);
+  assert.equal(html.includes('3456'), false);
+  assert.deepEqual(practiceParams('#/practice-feedback'), p);
+  let click;
+  link.footMounted({ room: () => ({ practiceFeedback: other }), env: { el: { querySelector: () => ({ addEventListener: (type, fn) => { assert.equal(type, 'click'); click = fn; } }) } } });
+  click();
+  assert.deepEqual(practiceParams('#/practice-feedback'), other);
 });

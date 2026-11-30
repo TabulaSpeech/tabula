@@ -8,17 +8,46 @@ const BASE = '/api/v1';
 // Server path for this feature; switches to a neutral alias later.
 export const PRACTICE_BASE = '/programs/';
 const ID = /^[A-Za-z0-9_-]{8,64}$/;
-// The team id travels as team=.
-export function practiceParams(hash) {
-  const q = new URLSearchParams(String(hash).split('?')[1] || '');
-  const program = q.get('team'), student = q.get('student'), task = q.get('task'), attempt = q.get('attempt');
-  return ID.test(program || '') && ID.test(student || '') && (!task || ID.test(task)) && (!attempt || ID.test(attempt)) ? { program, student, task, attempt } : null;
+// The screen address is always #/practice-feedback: the team and student ids never sit in a query string, where they
+// would stay in history, bookmarks and shared links. The selection lives in this tab only, in sessionStorage so a
+// reload keeps it and Settings, Clear this device removes it; memory holds it only when sessionStorage fails.
+// An old link with ?team=&student= is taken at page start (takePracticeLink) before anything draws or calls out.
+export const PRACTICE_HASH = '#/practice-feedback';
+export const SELECTION_KEY = 'tabulaEvents.practiceSelection.v1';
+const OLD_LINK = /^#\/practice-feedback\?/;
+let fallback = null;
+function tabStore() { try { return globalThis.sessionStorage || null; } catch { return null; } }
+function remember(p) {
+  const value = { program: p.program ?? null, student: p.student ?? null, task: p.task || null, attempt: p.attempt || null };
+  try { tabStore().setItem(SELECTION_KEY, JSON.stringify(value)); fallback = null; } catch { fallback = value; }
 }
+function recalled() {
+  if (fallback) return fallback;
+  try { const raw = tabStore().getItem(SELECTION_KEY); return raw ? JSON.parse(raw) : null; } catch { return null; }
+}
+const valid = (p) => Boolean(p) && ID.test(p.program || '') && ID.test(p.student || '') && (!p.task || ID.test(p.task)) && (!p.attempt || ID.test(p.attempt));
+// The selection for the screen: from an old query link (remembered, so the address can drop it), else from this tab.
+export function practiceParams(hash) {
+  const query = String(hash || '').split('?')[1];
+  if (query !== undefined) {
+    const q = new URLSearchParams(query);
+    remember({ program: q.get('team'), student: q.get('student'), task: q.get('task'), attempt: q.get('attempt') });
+  }
+  const p = recalled();
+  return valid(p) ? { program: p.program, student: p.student, task: p.task || null, attempt: p.attempt || null } : null;
+}
+// Remembers the selection in this tab and returns the screen address, which carries no ids.
 export function practiceHash(p) {
-  const q = new URLSearchParams({ team: p.program, student: p.student });
-  if (p.task) q.set('task', p.task);
-  if (p.attempt) q.set('attempt', p.attempt);
-  return '#/practice-feedback?' + q;
+  remember(p);
+  return PRACTICE_HASH;
+}
+// At page start, and only while school accounts are on: an old link's ids move into this tab and leave the address
+// and its history entry, before the first render, the sign-in link or any request. True when it took a link.
+export function takePracticeLink(loc = globalThis.location, hist = globalThis.history) {
+  if (!OLD_LINK.test(loc.hash)) return false;
+  practiceParams(loc.hash);
+  hist.replaceState(null, '', loc.pathname + loc.search + PRACTICE_HASH);
+  return true;
 }
 export function feedbackPayload(draft, p, retention) {
   const out = { clientEventId: draft.eventId, studentId: p.student, sourceRoundId: draft.roomId, event: 'oo', purpose: 'practice',
@@ -72,9 +101,13 @@ export async function practiceCall(path, body, fetcher = globalThis.fetch, accou
 
 // A small existing Room-screen extension adds the return path beside the real timer and notes.
 export function createPracticeFeedbackLink() {
+  // The selection is remembered when the link is used, not when the room draws.
   return { footHtml(room) {
     const p = !globalThis.TabulaDemo && room && room.practiceFeedback;
-    return p ? `<p><a class="b primary" href="${esc(practiceHash(p))}">Review practice feedback</a></p><p class="muted">Original Oratory practice. Room notes stay on this device. Only the three feedback fields you approve are sent.</p>` : '';
+    return p ? `<p><a class="b primary" id="practice-feedback-link" href="${esc(PRACTICE_HASH)}">Review practice feedback</a></p><p class="muted">Original Oratory practice. Room notes stay on this device. Only the three feedback fields you approve are sent.</p>` : '';
+  }, footMounted(ctx) {
+    const a = ctx.env.el.querySelector('#practice-feedback-link');
+    if (a) a.addEventListener('click', () => { const p = ctx.room()?.practiceFeedback; if (p) practiceHash(p); });
   } };
 }
 
@@ -125,7 +158,8 @@ export function createPracticeFeedbackScreen(env) {
     if ($('#practice-new')) $('#practice-new').onclick = () => {
       const next = { eventId: newId('practice'), roomId: newId('practice'), worked: '', improve: '', nextTask: '' };
       if (!env.store.set(baseKey + '.' + next.eventId, next) || !env.store.set(baseKey + '.current', next.eventId)) { message('The new practice could not be saved. Try again.', true); return; }
-      location.hash = practiceHash({ ...params, attempt: next.eventId });
+      const target = practiceHash({ ...params, attempt: next.eventId });
+      if (location.hash === target) show(); else location.hash = target;
     };
     if ($('#practice-room')) $('#practice-room').onclick = openRoom;
     const form = $('#practice-form');
@@ -193,6 +227,8 @@ export function createPracticeFeedbackScreen(env) {
     active = true; const n = ++generation;
     if (globalThis.TabulaDemo) { fail('Practice feedback is not available in the sample. Exit the sample to open a real practice.'); return; }
     params = practiceParams(location.hash);
+    // Drop an old query from the address (and its history entry) once its selection is held in this tab.
+    if (OLD_LINK.test(location.hash)) globalThis.history?.replaceState?.(null, '', location.pathname + location.search + PRACTICE_HASH);
     if (!params) { fail('Open this practice from the student page with a valid student selection.'); return; }
     env.el.innerHTML = '<h1 id="screen-title" tabindex="-1">Original Oratory practice</h1><p role="status">Checking your program and student…</p>';
     const unverified = (r) => fail(ERROR[r.data?.error] || (r.status === 401 ? 'Sign in to open this practice from the student page.' : 'We could not verify this practice. Check your connection and try again.'));

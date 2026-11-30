@@ -10,6 +10,8 @@ for(const action of ['edit','cancel']) {
   const server=await serve(root),browser=await chromium.launch();
   const context=await browser.newContext({serviceWorkers:'block'});const errors=[],posts=[];
   let release,blockedResolve,reads=0;const blocked=new Promise(r=>blockedResolve=r);
+  // Test seam: the school-account switch served as on, so this screen runs in the real page.
+  await context.route('**/events/js/account-flags.js', (route) => route.fulfill({ contentType: 'text/javascript', body: 'export const SCHOOL_ACCOUNT_ON = true;\n' }));
   await context.route('**/api/v1/**',async route=>{
    const req=route.request(),path=new URL(req.url()).pathname;let data={};
    if(req.method()==='POST'){posts.push(path);return route.fulfill({status:403,json:{error:'unexpected_send'}});}

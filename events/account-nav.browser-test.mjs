@@ -14,7 +14,8 @@ const HOST = 'https://events.tabulaspeech.dev';
 const MIME = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.json': 'application/json', '.woff2': 'font/woff2', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
 const DATA = await loadEventData(async (p) => JSON.parse(readFileSync(new URL(p, import.meta.url))));
 
-async function fixture(t, options = {}) {
+// Test seam: accountOn serves the school-account switch as on, so the account menu tests run against the real page.
+async function fixture(t, { accountOn = false, ...options } = {}) {
   const temp = mkdtempSync(join(tmpdir(), 'events-navigation-'));
   const out = build(join(temp, 'build'));
   const browser = await chromium.launch();
@@ -28,6 +29,7 @@ async function fixture(t, options = {}) {
       if (url.pathname === '/signin/') return route.fulfill({ contentType: 'text/html', body: '<a href="' + url.searchParams.get('return') + '">Return to Events</a>' });
       return route.fulfill({ contentType: 'text/html', body: '<h1>Account destination fixture</h1>' });
     }
+    if (accountOn && url.pathname === '/js/account-flags.js') return route.fulfill({ contentType: 'text/javascript', body: 'export const SCHOOL_ACCOUNT_ON = true;\n' });
     const file = join(out, url.pathname === '/' ? 'index.html' : url.pathname);
     if (!existsSync(file)) return route.fulfill({ status: 404, body: '' });
     return route.fulfill({ contentType: MIME[extname(file)] || 'application/octet-stream', body: readFileSync(file) });
@@ -54,7 +56,7 @@ async function prepareMenu(page, id) {
 async function clickMenu(page, id) { await prepareMenu(page, id); await page.locator('#' + id + ' > summary').click(); }
 // Why: users on phones and keyboards need every exit to be visible, reachable and dismissible.
 test('Apps and Account menus fit desktop and small phones in both themes', { timeout: 90000 }, async (t) => {
-  const { page, errors } = await fixture(t);
+  const { page, errors } = await fixture(t, { accountOn: true });
   await ready(page);
   for (const [width, height] of [[1440, 900], [390, 740], [320, 320]]) for (const theme of ['light', 'dark']) {
     await page.setViewportSize({ width, height });
@@ -92,7 +94,7 @@ test('Apps and Account menus fit desktop and small phones in both themes', { tim
 
 // Why: changing apps must not lose an unsaved setup draft or send its contents to another service.
 test('account and app exits retain the setup draft without session or network writes', { timeout: 60000 }, async (t) => {
-  const { context, page, requests } = await fixture(t);
+  const { context, page, requests } = await fixture(t, { accountOn: true });
   for (const exit of [{ menu: 'apps-menu', label: 'Tabula home', path: '/' }, { menu: 'account-menu', label: 'Profile', path: '/profile/' }, { menu: 'account-menu', label: 'School access', path: '/teams/' }]) {
     await ready(page, '#/new/hi');
     await page.locator('#setup-paste').fill('A12\tExample speaker\tExample title');
@@ -120,7 +122,7 @@ test('account and app exits retain the setup draft without session or network wr
 
 // Why: returning from sign-in must keep the room stage, comments and running clock without two writers.
 test('sign-in returns to the exact room and the existing single-writer guard protects it', { timeout: 60000 }, async (t) => {
-  const { context, page, requests } = await fixture(t);
+  const { context, page, requests } = await fixture(t, { accountOn: true });
   let n = 0;
   const room = createRoom({ event: DATA.events.get('hi'), profile: DATA.profiles.get('nsda-district'), entries: [{ code: 'A12' }], round: 'Round 1', now: Date.now(), makeId: (prefix) => prefix + (++n) });
   await ready(page);
@@ -149,7 +151,7 @@ test('sign-in returns to the exact room and the existing single-writer guard pro
 
 // Why: sample work is page-local, so account navigation must keep the original sample instead of reloading it.
 test('sample account exit keeps the exact practice screen and edits open', { timeout: 60000 }, async (t) => {
-  const { context, page } = await fixture(t);
+  const { context, page } = await fixture(t, { accountOn: true });
   await page.goto(HOST + '/?demo=events');
   await page.locator('[data-chapters]').selectOption('2');
   await page.locator('[data-demo="try"]').click();
@@ -170,7 +172,7 @@ test('sample account exit keeps the exact practice screen and edits open', { tim
 
 // Why: judges must recognise Events and reach its home even when the phone header has both family menus.
 test('the product mark remains visible beside family controls and above phone task navigation', { timeout: 60000 }, async (t) => {
-  const { page } = await fixture(t);
+  const { page } = await fixture(t, { accountOn: true });
   await ready(page);
   for (const [width, height] of [[1440, 900], [1024, 768], [820, 740], [560, 740], [390, 740], [320, 320]]) {
     await page.setViewportSize({ width, height });
@@ -197,7 +199,7 @@ test('the product mark remains visible beside family controls and above phone ta
 
 // Why: compact family controls must still have names and usable touch targets without visible text or chevrons.
 test('family icon controls expose accessible names without account marketing copy', { timeout: 60000 }, async (t) => {
-  const { page } = await fixture(t);
+  const { page } = await fixture(t, { accountOn: true });
   await ready(page);
   const accessibility = await page.context().newCDPSession(page);
   for (const width of [1440, 390]) {
@@ -231,7 +233,7 @@ test('family icon controls expose accessible names without account marketing cop
 
 // Why: a phone header should reserve its space for My day and History while keeping account utilities reachable.
 test('Events mobile keeps one row and nests its app and local settings controls', { timeout: 60000 }, async t => {
-  const { page } = await fixture(t); await ready(page);
+  const { page } = await fixture(t, { accountOn: true }); await ready(page);
   for (const width of [320, 390]) {
     await page.setViewportSize({ width, height: 740 });
     const bar = await page.locator('header.bar').boundingBox(); assert.ok(bar.height <= 60, JSON.stringify(bar));
@@ -244,4 +246,102 @@ test('Events mobile keeps one row and nests its app and local settings controls'
     await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
     await shot(page, `events-compact-${width}`);
   }
+});
+
+// Why: with school accounts off, a judge must still reach Help by keyboard and screen reader, and the phone header must keep its utilities, with no sign-in or account page offered.
+test('with the switch off there is no account menu and Help is reachable from Apps', { timeout: 90000 }, async t => {
+  const { page, errors, requests } = await fixture(t);
+  await ready(page);
+  const accessibility = await page.context().newCDPSession(page);
+  for (const [width, height] of [[1440, 900], [390, 740], [320, 320]]) {
+    await page.setViewportSize({ width, height });
+    assert.equal(await page.locator('#account-menu').count(), 0);
+    assert.equal(await page.locator('#account-navigation details').count(), 1);
+    for (const label of ['Sign in', 'School access', 'Your data', 'Profile', 'Sign-in settings']) assert.equal(await page.getByRole('link', { name: label, exact: false }).count(), 0, label);
+    assert.equal(await page.getByText('Sign in from Tabula home').count(), 0);
+    const summary = page.locator('#apps-menu > summary');
+    await summary.focus(); await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.getElementById('apps-menu').open);
+    let reached = false;
+    for (let i = 0; i < 12 && !reached; i++) {
+      await page.keyboard.press('Tab');
+      reached = await page.evaluate(() => document.activeElement?.textContent.startsWith('Help') && Boolean(document.activeElement.closest('nav[aria-label="Tabula apps"]')));
+    }
+    assert.ok(reached, 'Tab reaches Help inside the labelled Apps navigation at ' + width);
+    const help = page.locator('#apps-menu nav[aria-label="Tabula apps"] a', { hasText: 'Help' });
+    assert.equal(await help.getAttribute('href'), 'https://tabulaspeech.dev/learn/');
+    const box = await page.locator('#apps-menu > nav').boundingBox();
+    assert.ok(box.x >= 0 && box.y >= 0 && box.x + box.width <= width && box.y + box.height <= height, JSON.stringify({ width, height, box }));
+    const target = await help.boundingBox();
+    assert.ok(target.height >= 44 && target.x >= 0 && target.x + target.width <= width);
+    const tree = (await accessibility.send('Accessibility.getFullAXTree')).nodes;
+    assert.ok(tree.some(n => n.role?.value === 'link' && /^Help/.test(n.name?.value || '')), 'Help is a named link for a screen reader');
+    if (width <= 560) assert.equal(await page.locator('#apps-menu #nav-settings').isVisible(), true, 'Settings stays reachable on a phone');
+    await shot(page, `apps-only-${width}`);
+    await page.keyboard.press('Escape');
+    assert.equal(await summary.evaluate(el => el === document.activeElement), true);
+    assert.equal(await page.locator('#apps-menu').evaluate(el => el.open), false);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  }
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 740 });
+    const bar = await page.locator('header.bar').boundingBox(); assert.ok(bar.height <= 60, JSON.stringify(bar));
+  }
+  assert.deepEqual(requests.filter(r => r.url.includes('/api/')), []);
+  assert.deepEqual(errors, []);
+});
+
+// Why: with school accounts off, a judge on a phone must still reach Settings, the mode menu and the offline notice, which now live inside the Apps menu.
+test('with the switch off a phone keeps Settings, the mode menu and the offline chip in Apps, reachable by keyboard', { timeout: 60000 }, async t => {
+  const { context, page, errors } = await fixture(t);
+  await ready(page);
+  await page.evaluate(() => localStorage.setItem('tabulaEvents.settings.v1', JSON.stringify({ mode: 'coach' })));
+  await page.reload(); await page.locator('html[data-ready="true"]').waitFor();
+  await context.setOffline(true);
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 740 });
+    await page.waitForFunction(() => Boolean(document.querySelector('#apps-menu > nav #offline-chip')));
+    for (const selector of ['#offline-chip', '#nav-settings', '#mode-menu']) assert.equal(await page.locator('#apps-menu > nav ' + selector).count(), 1, selector + ' is inside Apps');
+    const summary = page.locator('#apps-menu > summary');
+    await summary.focus(); await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.getElementById('apps-menu').open);
+    for (const selector of ['#offline-chip', '#nav-settings', '#mode-select']) assert.equal(await page.locator(selector).isVisible(), true, selector + ' shows at ' + width);
+    const reached = new Set();
+    for (let i = 0; i < 15; i++) {
+      await page.keyboard.press('Tab');
+      const id = await page.evaluate(() => document.activeElement?.id);
+      if (id) reached.add(id);
+    }
+    for (const id of ['nav-settings', 'mode-select']) assert.ok(reached.has(id), id + ' is reachable by Tab at ' + width + ': ' + [...reached]);
+    // Tabbing past the end leaves Apps, which closes it; reopen, then Escape from inside closes it and returns focus.
+    await summary.focus(); if (!(await page.locator('#apps-menu').evaluate(el => el.open))) await page.keyboard.press('Enter');
+    await page.locator('#nav-settings').focus();
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('#apps-menu').evaluate(el => el.open), false, 'Escape closes Apps');
+    assert.equal(await summary.evaluate(el => el === document.activeElement), true, 'focus returns to Apps');
+  }
+  await context.setOffline(false);
+  assert.deepEqual(errors, []);
+});
+
+// Why: with school accounts off by default, every phone judge would otherwise see Settings and the sample link as boxed buttons with smaller targets inside Apps.
+test('phone utilities in Apps look the same as in the account menu', { timeout: 90000 }, async t => {
+  const styles = async (accountOn) => {
+    const { page } = await fixture(t, { accountOn, viewport: { width: 390, height: 740 } });
+    await ready(page);
+    const menu = accountOn ? '#account-menu' : '#apps-menu';
+    await page.waitForFunction((menu) => Boolean(document.querySelector(menu + ' > nav #nav-settings')), menu);
+    await page.locator(menu + ' > summary').click();
+    return page.evaluate((menu) => ['#nav-settings', 'a[href="?demo=events"]'].map((selector) => {
+      const a = document.querySelector(menu + ' > nav > ' + selector), css = getComputedStyle(a);
+      return { selector, display: css.display, minHeight: css.minHeight, justify: css.justifyContent, border: css.borderTopWidth, background: css.backgroundColor, height: a.getBoundingClientRect().height };
+    }), menu);
+  };
+  const on = await styles(true), off = await styles(false);
+  for (const s of off) {
+    assert.equal(s.display, 'flex', s.selector);
+    assert.equal(s.minHeight, '44px', s.selector);
+    assert.ok(s.height >= 44, s.selector);
+  }
+  assert.deepEqual(off, on);
 });

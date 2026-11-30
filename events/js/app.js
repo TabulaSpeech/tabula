@@ -39,7 +39,8 @@ import { createRankScreen } from './rank-screen.js';
 import { createRateScreen } from './rate-screen.js';
 import { createCrossExView } from './cross-ex-view.js';
 import { createReviewScreen } from './review-screen.js';
-import { createPracticeFeedbackScreen, createPracticeFeedbackLink } from './practice-feedback.js';
+import { createPracticeFeedbackScreen, createPracticeFeedbackLink, takePracticeLink } from './practice-feedback.js';
+import { SCHOOL_ACCOUNT_ON } from './account-flags.js';
 import { createHistoryScreen } from './history-screen.js';
 import { createSettingsScreen } from './settings-screen.js';
 import { createSeasonScreen } from '../season/season-screen.js';
@@ -70,6 +71,13 @@ const writer = isDemo ? createSampleWriter() : realWriter;
 let stopDemo = null;
 const $ = (s) => document.querySelector(s);
 const ui = createUI({ behind: 'header, main' });
+// An old practice link holds a team and student id. Before anything draws (the sign-in link reads the address) or
+// calls out, the ids leave the address: into this tab while school accounts are on, or dropped (My day) while off.
+const OLD_PRACTICE_LINK = /^#\/practice-feedback(\?|$)/;
+function dropOldPracticeLink() {
+  if (OLD_PRACTICE_LINK.test(location.hash)) history.replaceState(null, '', location.pathname + location.search + '#/');
+}
+if (SCHOOL_ACCOUNT_ON) takePracticeLink(); else dropOldPracticeLink();
 mountAccountNavigation({ el: $('#account-navigation') });
 mountSprite(document); // the Lucide sprite (icons.js): every icon on every screen points into it
 const store = isDemo ? createEventsStore(ui, undefined, { writer }) : createEventsStore(ui);
@@ -217,12 +225,13 @@ function boot(data) {
   const screens = { rooms: createMydayScreen(env), setup: createSetupScreen(env), history: createHistoryScreen(env), settings: createSettingsScreen(env),
     pick: createPickerScreen(env), type: createTypeScreen(env), chamber: createChamberScreen(env) };
   resumeSettingsRecovery = (result) => screens.settings.finishRecovery(result);
-  screens['practice-feedback'] = createPracticeFeedbackScreen(env);
+  // School-account screen: not registered while the switch is off, so its address shows My day and it never calls the team service.
+  if (SCHOOL_ACCOUNT_ON) screens['practice-feedback'] = createPracticeFeedbackScreen(env);
   screens.season = createSeasonScreen(env); // My season (#/season), reached from History
   screens.start = { scope: 'setup', show: (cardId) => screens.setup.show(null, { cardId }) }; // #/start/<cardId>: setup filled from the card
   // The room workspace's stages are the shipped screens, made once here (only app.js makes screens).
   // Step S4: the F2 cross-ex part under the timer, and the Rate screen for a profile with ranks off (room-workspace.js).
-  env.roomScreens = { judge: createRoomScreen(env, [createQuoteView(), createTimerView(), createPieceView(), createCrossExView(), createCommentView(), createPracticeFeedbackLink()]), rank: createRankScreen(env), rate: createRateScreen(env), review: createReviewScreen(env) };
+  env.roomScreens = { judge: createRoomScreen(env, [createQuoteView(), createTimerView(), createPieceView(), createCrossExView(), createCommentView(), ...(SCHOOL_ACCOUNT_ON ? [createPracticeFeedbackLink()] : [])]), rank: createRankScreen(env), rate: createRateScreen(env), review: createReviewScreen(env) };
   // Step S5: the F4 workspace's judge stage (PCC), a Room screen with the run parts (runs-view.js).
   env.runsScreens = { judge: createRoomScreen(env, [createQuoteView(), ...createRunsParts(), createCommentView()]) };
   // The showing screen: { scope, run(action), hide() }. A round's comes from its workspace (keys and mount).
@@ -256,6 +265,8 @@ function boot(data) {
 
   route = function () {
     const no = ++routeNo;
+    // The same for an old link opened while the page is already open.
+    if (SCHOOL_ACCOUNT_ON) takePracticeLink(); else dropOldPracticeLink();
     const r = parseRoute(location.hash);
     if (current && current.hide) current.hide();
     current = null;

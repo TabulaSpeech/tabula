@@ -755,9 +755,11 @@ a.brand { flex: none; min-width: 44px; min-height: 44px; }
   #account-menu #apps-menu { position: static; }
   #account-menu #apps-menu > summary { width: 100%; justify-content: flex-start; gap: var(--s2); padding: var(--s2) var(--s3); }
   #account-menu #apps-menu > nav { position: static; width: auto; max-height: none; box-shadow: none; border: 0; padding-left: var(--s4); }
-  #account-menu > nav > a.b { border: 0; background: transparent; justify-content: flex-start; min-height: 44px; }
-  #account-menu #mode-menu { display: flex; }
-  #account-menu #mode-menu[hidden] { display: none; }
+  /* .utility-panel: the menu panel that holds the header's utilities on a phone (account-nav.js sets it on the account
+     menu, or on Apps when school accounts are off). */
+  #account-navigation .utility-panel > a.b { border: 0; background: transparent; justify-content: flex-start; min-height: 44px; }
+  #account-navigation .utility-panel #mode-menu { display: flex; }
+  #account-navigation .utility-panel #mode-menu[hidden] { display: none; }
   #offline-chip { order: 1; max-width: 100%; margin-bottom: var(--s1); }
 }
 .screen-head > .back { order: -2; flex-basis: 100%; justify-content: flex-start; min-height: 44px; padding-left: 0; }
