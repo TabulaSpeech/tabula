@@ -182,6 +182,7 @@ test('setup: sticky Start on a phone, Ctrl+Enter starts, the event chip, the eli
     await page.fill('#setup-round', 'Final');
     assert.equal(await page.locator('#setup-level').inputValue(), 'elim');
     assert.equal(await page.locator('#setup-more-value').textContent(), 'NSDA district rules · Elim · Only me');
+    assert.equal(await page.locator('#setup-more').evaluate((d) => d.open), false, 'a typed round sets the stage but does not open the fold');
     // A prelim summary is not bold.
     await open('#/new/hi');
     assert.equal(await page.locator('#setup-more-value').evaluate((el) => getComputedStyle(el).fontWeight), '500');

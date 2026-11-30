@@ -157,7 +157,7 @@ export function createSetupScreen(env) {
     // The pasted text may name the event; use it unless the judge already picked one.
     if (!eventTouched && parsed.event && parsed.event.id && ENABLED_EVENTS.includes(parsed.event.id)) $('#setup-event').value = parsed.event.id;
     if (parsed.round && !$('#setup-round').value) $('#setup-round').value = parsed.round;
-    if (isElimRound(parsed.round)) elimRound();
+    if (isElimRound(parsed.round)) elimRound(true);
     $('#setup-preview').innerHTML = previewHtml(parsed);
     $('#setup-err').textContent = '';
   }
@@ -173,11 +173,12 @@ export function createSetupScreen(env) {
     value.textContent = roundDetailsSummary(profile ? profile.name : '', level, panel, $('#setup-flight').value);
     value.classList.toggle('is-set', detailsOpenFor({ level, round: $('#setup-round').value, profileId: $('#setup-profile').value }) || String(panel) !== '1');
   }
-  // The card or the paste names an elim round: the stage follows (unless the judge set it) and the fold opens once,
-  // so the summary never says "Prelim" under a paste that says "Semifinal".
-  function elimRound() {
+  // An elim round name: the stage follows (unless the judge set it), so the summary never says "Prelim" under
+  // "Semifinal". open: the paste named it, so the fold opens once (an elim card opens it in show()); a round name typed
+  // in Round or carried on a card only sets the stage.
+  function elimRound(open) {
     if (!levelTouched && $('#setup-level').value !== 'elim') { $('#setup-level').value = 'elim'; showSummary(); }
-    if (!autoOpened) { autoOpened = true; $('#setup-more').open = true; }
+    if (open && !autoOpened) { autoOpened = true; $('#setup-more').open = true; }
   }
 
   function start(e) {
