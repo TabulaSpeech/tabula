@@ -86,12 +86,12 @@ async function oneFamily(page, base, fam, problems, notes) {
   await settle(page);
   if (!(await tabTo(page, '.pk-pick'))) bad('picker: Tab never reached an event');
   await page.keyboard.press('Enter');
-  await page.waitForSelector('#confirm:not([hidden])');
+  await page.waitForSelector('.cf-sheet');
   say('confirm sheet opens with focus on ' + await activeName(page));
   await page.keyboard.press('Escape'); await settle(page);
-  if (await page.locator('#confirm:not([hidden])').count()) bad('confirm sheet: Esc did not close it');
+  if (await page.locator('.cf-sheet').count()) bad('confirm sheet: Esc did not close it');
   else say('Esc closes the confirm sheet; focus back on ' + await activeName(page));
-  await page.keyboard.press('Enter'); await page.waitForSelector('#confirm:not([hidden])');
+  await page.keyboard.press('Enter'); await page.waitForSelector('.cf-sheet');
   await page.keyboard.type('204');
   if (!(await tabTo(page, '[data-cf="start"]', 30))) bad('confirm sheet: Tab never reached Paste the room');
   await page.keyboard.press('Enter');

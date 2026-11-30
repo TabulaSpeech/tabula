@@ -369,17 +369,23 @@ a.md-ev:hover { background: var(--sunk); }
 .pk-sec { margin-top: var(--s4); }
 .pk-sec h3 { font-size: var(--fs-2); color: var(--text-3); margin: 0 0 var(--s2); }
 .pk-all { margin-top: var(--s5); }
+/* Picker rows: each event is one button (name, muted code, time chip on the right). Search results add the plain
+   line and the rule chips under the name, in the same button. */
 .pk-row { display: flex; align-items: stretch; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--panel); }
-.pk-pick { flex: 1; min-width: 0; display: grid; gap: var(--s1); padding: var(--s3) var(--s4); border: 0; background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; border-radius: var(--r-lg) 0 0 var(--r-lg); }
+.pk-pick { flex: 1; min-width: 0; min-height: 44px; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: var(--s2); row-gap: 2px; padding: var(--s2) var(--s4); border: 0; background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; border-radius: var(--r-lg); }
 .pk-pick:hover { background: var(--sunk); }
+.pk-pick > * { grid-column: 1; }
+.pk-pick > .pk-time { grid-column: 2; grid-row: 1; justify-self: end; font-variant-numeric: tabular-nums; }
 a.pk-pick { text-decoration: none; } /* the Congress row is a link (step S6) */
 .pk-name { font-weight: var(--fw-3); }
+.pk-code { font-weight: var(--fw-2); }
 .pk-line { font-size: var(--fs-2); color: var(--text-2); }
-.cf-card h2 { font-size: var(--fs-4); padding-right: var(--s6); }
 .cf-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s3); }
 .cf-fields .wide { grid-column: 1 / -1; }
+.cf-fields > * { min-width: 0; }
+.cf-fields .field input { width: 100%; min-width: 0; box-sizing: border-box; }
 .cf-radios legend { font-size: var(--fs-2); font-weight: var(--fw-3); padding: 0; margin-bottom: var(--s1); }
-.cf-card .ask-btns { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: var(--s2); }
+.cf-sheet .ask-btns { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: var(--s2); }
 .set-due input { max-width: 8em; }
 .ty-list { margin: 0 0 var(--s2); }
 .ty-row { display: grid; grid-template-columns: 8em 1fr; gap: var(--s3); padding: var(--s1) 0; border-top: 1px solid var(--border); }
@@ -519,11 +525,9 @@ main:has(#setup-form) { max-width: 1040px; }
 .hist-menu { display: inline-flex; margin-left: var(--s1); }
 .hist-menu[hidden] { display: none; }
 .hist-table td[data-col="state"] .pill + .pill { margin-left: var(--s1); }
-/* Picker (design review §2.2): chips are grey pills in normal case; "Guide" is a text button; rows are shorter and
-   each family heading stays in view while its group scrolls. */
-.pk-pick { padding: var(--s2) var(--s4); gap: 2px; }
+/* Picker (design review §2.2): chips are grey pills in normal case; each family heading stays in view while its
+   group scrolls. */
 .pk-chips { display: flex; flex-wrap: wrap; gap: var(--s1); margin-top: var(--s1); }
-a.b.pk-guide { align-self: center; margin-right: var(--s2); }
 .pk-sec h3 { position: sticky; top: 0; z-index: 1; background: var(--canvas); padding: var(--s1) 0; margin-bottom: var(--s1); }
 /* A two-option segmented control on real radios (Congress House or Senate; design review §2.15). The radio is
    hidden from sight only; the option it is on is filled, and its word says which. */
@@ -771,10 +775,6 @@ a.brand { flex: none; min-width: 44px; min-height: 44px; }
 }
 .screen-head > .back { order: -2; flex-basis: 100%; justify-content: flex-start; min-height: 44px; padding-left: 0; }
 .screen-head > .back:hover { background: transparent; text-decoration: underline; }
-/* Picker (color review §6): a trailing chevron on each card, so it reads as something to tap. */
-.pk-pick { grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--s2); }
-.pk-pick > :not(svg) { grid-column: 1; }
-.pk-pick > svg.i { grid-column: 2; grid-row: 1 / span 3; align-self: center; color: var(--text-3); }
 /* Chamber overview (color review §6): the before-a-session note sits under the primary; session rows have a pill. */
 .cg-before { display: flex; align-items: center; gap: var(--s1); margin: calc(-1 * var(--s2)) 0 var(--s3); font-size: var(--fs-2); color: var(--text-2); }
 .room-link .pill { margin-left: auto; }
