@@ -55,7 +55,7 @@ test('room toast and My day lines are one short line each, with no vendor name',
 });
 
 // Why: a setting that does nothing, with a help line that says so, wastes a judge's attention; if it came back, the
-// header menu it turns on would again have a switch that changes nothing a judge can use (E46).
+// header menu it turns on would again have a switch that changes nothing a judge can use.
 test('Settings has no Mode part until Coach and Student screens ship', () => {
   const view = settingsHtml({ settings: {}, ai: null, keys: '', offline: null });
   assert.doesNotMatch(view, /id="set-mode-h"|later version/);
