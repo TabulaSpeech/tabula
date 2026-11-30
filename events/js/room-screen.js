@@ -1,5 +1,5 @@
 // Speech Events step E4: the Room screen (ARCHITECTURE.md §5 screen 3) with the roster (DESIGN.md §4.1, primitive N7).
-// Laptop and iPad: the roster is a left pane; the selected entry fills the main pane. Phone: a row of code pills across
+// Laptop and iPad: the roster is a left pane; the selected entry fills the main pane. Phone: a row of speaker chips across
 // the top (it scrolls sideways) and a "Roster" button that opens the full rows.
 // Each roster row has a menu: Move up, Move down, Move to end (late arrivals), Mark no show and Remove, each with Undo.
 // Number keys 1–8 pick an entry; a room over 8 types the number, then Enter (step S4, number-pick.js).
@@ -73,7 +73,7 @@ export function rosterRowHtml(room, e, place, _menuOpen, extra, sub) {
       <span class="row-num" aria-hidden="true">${place}</span>
       <span class="row-main"><span class="code">${esc(e.code)}</span>${e.name ? `<span class="row-name">${esc(e.name)}</span>` : ''}${sub ? sub(e) : ''}</span>
       ${extra ? extra(e) : ''}${statusPill(e)}${cur ? `<span class="row-now">${statusPillHtml('', 'Now', '', 'data-now')}</span>` : ''}</button>
-    ${iconButton('ellipsis', 'Change ' + e.code, 'iconbtn row-more', `data-row-menu="${e.id}" data-place="${place}" data-key="menu-${e.id}"`)}</li>`;
+    ${iconButton('ellipsis', 'Change ' + e.code, 'iconbtn row-more', `data-row-menu="${e.id}" data-key="menu-${e.id}"`)}</li>`;
 }
 
 // The speaker chips (the phone strip, 2026-11-30): the current chip shows its code and its word ("A12 Speaking"); each
@@ -83,8 +83,9 @@ const CHIP_GLYPH = Object.freeze({ speaking: 'circle-play', done: 'circle-check'
 export function chipHtml(room, e) {
   const cur = room.current === e.id;
   const word = STATUS_LABEL[e.status] || '';
-  const glyph = CHIP_GLYPH[e.status] || 'circle-dashed';
-  const look = cur ? `<span class="strip-status">${esc(word)}</span>` : `<span class="strip-glyph${e.status === 'done' ? ' is-done' : ''}">${icon(glyph)}</span>`;
+  const glyph = CHIP_GLYPH[e.status];
+  // No show and Cross-entered are rare and have no glyph of their own: they keep the word.
+  const look = cur || !CHIP_GLYPH[e.status] ? `<span class="strip-status">${esc(word)}</span>` : `<span class="strip-glyph${e.status === 'done' ? ' is-done' : ''}">${icon(glyph)}</span>`;
   return `<button class="strip-pill${cur ? ' is-current' : ''}" type="button" data-act="pick" data-id="${e.id}" aria-label="${esc(e.code + ', ' + word)}"${cur ? ' aria-current="true"' : ''}><span class="code">${esc(e.code)}</span> ${look}</button>`;
 }
 

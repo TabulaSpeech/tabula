@@ -462,7 +462,7 @@ test('stopped card: final time used, a result pill in words, the tint stays, and
 // Why: 4 or 5 controls of the same weight sat next to the primary, so rare fixes looked like the next step. The ±10 s
 // fixes share one quiet track, Reset is quiet with an icon, and Set time stays in view (DESIGN.md's fix for a late start).
 // 2026-11-30: the fixes moved into the Adjust sheet (adjust-time.js); the card keeps one quiet Adjust button.
-test('timer tools: ±10 s in one quiet track, Reset time quiet with an icon, Set time in view', () => {
+test('timer tools: ±10 s, Set time and a quiet Reset time with an icon sit in the Adjust sheet; the card keeps one quiet Adjust', () => {
   const e = doneE(room('hi').entries[0], 300);
   const html = timerHtml(e, timerFace(e, 600, 30, T), 600, 30);
   // CHANGED 2026-11-30 because the tools are now in the Adjust sheet (adjust-time.js adjustBodyHtml). Old lines:

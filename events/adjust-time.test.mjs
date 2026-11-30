@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { adjustModel, adjustBodyHtml, adjustSheetHtml, primaryLabel, nudgeDue } from './js/adjust-time.js';
-import { timerHtml, cardNudge, goFor } from './js/timer-card-html.js';
+import { timerHtml, cardNudge, goFor, roomGo } from './js/timer-card-html.js';
 import { timerFace, adjustTiming, setUsedTiming, usedAt, stoppedTiming } from './js/timer.js';
 import { adjustPrep, prepUsedAt } from './js/prep.js';
 import { rowMenuItems, chipHtml } from './js/room-screen.js';
@@ -106,6 +106,8 @@ test('nudge: a stop within 5 s of the start, or a time past the limit; off with 
   const face = timerFace(e, 600, 30, T + 4000);
   assert.equal(cardNudge(e, face, 600, true), true);
   assert.equal(cardNudge(e, face, 600, false), false, 'the nudge option turns it off');
+  const fixed = entry(setUsedTiming(short, 270, T + 5000, 600, 30), 'done');
+  assert.equal(cardNudge(fixed, timerFace(fixed, 600, 30, T + 6000), 600, true), false, 'a fix (Set 4:30) ends the nudge');
   assert.match(timerHtml(e, face, 600, 30, null, { nudge: true }), /<button class="b quiet small adjust-nudge" type="button" data-tact="adjust">Clock off\? Adjust<\/button>/);
   assert.doesNotMatch(timerHtml(e, face, 600, 30, null, { nudge: false }), /Clock off/);
   assert.match(read('./js/timer-view.js'), /nudge: cardNudge\(e, face, lim\(e, now\), o\.nudge\)/);
@@ -133,6 +135,16 @@ test('primary: the label sequences for HI, PCC, IMP and all done, each with its 
   assert.deepEqual(key({ runs, runIndex: 0, running: true }), ['ract', 'next', 'run-next']);
   assert.deepEqual(key({ phase: 'ready' }), ['tact', 'prep', 'startstop']);
   assert.deepEqual(key({ phase: 'prep' }), ['tact', 'speech', 'startstop']);
+});
+
+test('primary: one answer for the card, the bar and the footer (roomGo); a speaker still up with time says Resume', () => {
+  assert.equal(primaryLabel({ used: 270, up: true, next: true }).label, 'Resume', 'a Set on a speaker who never started');
+  const waitFace = { running: false, used: 0, phase: undefined };
+  assert.equal(roomGo(primaryLabel({}), waitFace, 'next').label, 'Next speaker', 'a cross-entered speaker while others wait');
+  assert.equal(roomGo(primaryLabel({}), waitFace, 'rank'), null, 'all done: nothing solid');
+  assert.equal(roomGo(primaryLabel({ phase: 'ready' }), { running: false, used: 0, phase: 'ready' }, 'next').label, 'Next speaker', 'a prep event too');
+  assert.equal(roomGo(primaryLabel({}), waitFace, 'timer').label, 'Start', 'the speaker up keeps Start');
+  assert.match(read('./js/timer-view.js'), /return roomGo\(primaryLabel\(/, 'the footer uses the same answer');
 });
 
 test('primary on the card: one startstop key, Resume quiet after a stop, a quiet Stop while Pro runs, no solid when all done', () => {
@@ -164,7 +176,7 @@ test('primary on the card: one startstop key, Resume quiet after a stop, a quiet
 test('Space: it only starts, stops or resumes; the focus after a start or a stop goes to the startstop button', () => {
   const src = read('./js/timer-view.js');
   assert.match(src, /run\(action\) \{ if \(action !== 'startStop'\) return false;[^\n]*mainAction\(r\.current\)/, 'the key runs the main action only');
-  assert.match(src, /const b = fromBar \? \$\('#timer-mini button'\) : \$\('#timer-box \[data-key="startstop"\]'\);/, 'the focus goes to the startstop button, never Next speaker');
+  assert.match(src, /const b = fromBar \? \(\$\('#timer-mini \[data-tact="startstop"\]'\) \|\| \$\('#timer-box \[data-key="startstop"\]'\)\) : \$\('#timer-box \[data-key="startstop"\]'\);/, 'the focus goes to a startstop button, never Next speaker (the browser test presses Space)');
   assert.doesNotMatch(src, /next-top/);
   // mainAction never moves the room on: it starts prep or starts / stops the clock.
   const main = /function mainAction\(id\) \{[\s\S]*?\n {2}\}/.exec(src)[0];

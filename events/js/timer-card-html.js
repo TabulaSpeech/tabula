@@ -91,6 +91,14 @@ export function goFor(face, primary, startWord) {
   return g && startWord && g.label === 'Start' ? Object.assign({}, g, { label: startWord }) : g;
 }
 
+// The room's step over a clock button (pure): a speaker who is not up (cross-entered, or done) while another waits
+// or all are done gets "Next speaker" or nothing, so the card, its bar and the sheet's footer agree. g: primaryLabel.
+export function roomGo(g, face, p) {
+  const ready = !face.phase || face.phase === 'ready';
+  if (g && g.key === 'startstop' && !face.running && ready && (p === 'next' || p === 'rank')) return p === 'next' ? primaryLabel({ used: 1, next: true }) : null;
+  return g;
+}
+
 // The quiet secondaries for a state, as HTML text. face: the card's face; g: the primary (null: nothing solid).
 function quietButtons(face, g) {
   if (face.phase === 'ready') return quietHtml('speech', 'Start speech');
@@ -117,7 +125,8 @@ export function lastRun(entry) {
 export function cardNudge(entry, face, limit, on) {
   if (!face) return false;
   const inSpeech = !face.phase || face.phase === 'speech';
-  const r = !face.running && inSpeech ? lastRun(entry) : null;
+  // The short-run check only while the time is still that short: a fix (Set 4:30) ends the nudge.
+  const r = !face.running && inSpeech && face.used <= 5 ? lastRun(entry) : null;
   return nudgeDue({ nudge: on, startedAt: r && r.startedAt, stoppedAt: r && r.stoppedAt, used: inSpeech ? face.used : 0, limit });
 }
 
@@ -158,9 +167,7 @@ export function timerHtml(entry, face, limit, grace, track, opts) {
   const shown = cardFace(face);
   const res = stoppedResult(face, grace);
   const result = resultPill(res);
-  let go = o.go === undefined ? goFor(face, p, o.startWord) : o.go;
-  // A speaker who is not up (cross-entered) while another waits or all are done: the room's step holds the fill.
-  if (go && go.key === 'startstop' && !face.running && (p === 'next' || p === 'rank') && !shared) go = p === 'next' ? primaryLabel({ used: 1, next: true }) : null;
+  const go = roomGo(o.go === undefined ? goFor(face, p, o.startWord) : o.go, face, p);
   const btns = `${go ? goHtml(go, p !== 'rank') : ''}${quietButtons(face, go)}`;
   return `<div class="timer-box" id="timer-box">
     <div class="timer-card stage-${face.stage}" id="timer-card"${res ? ` data-result="${res.kind}"` : ''}>

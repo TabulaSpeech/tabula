@@ -129,7 +129,7 @@ test('Adjust: the sheet has at most 7 controls for PCC and 9 for a prep event; t
       const sheet = page.locator(sheetPanel);
       await sheet.waitFor();
       assert.ok(await controls(page, sheetPanel) <= max, `${name} @${width}: at most ${max} controls (${await controls(page, sheetPanel)})`);
-      assert.equal(await sheet.locator('input[type="radio"][name="adjust-target"]').count(), radios, `${name}: ${radios} radios`);
+      assert.equal(await sheet.locator('input[type="radio"][data-adjust-target]').count(), radios, `${name}: ${radios} radios`);
       await page.keyboard.press('Escape');
       await sheet.waitFor({ state: 'detached' });
     }
@@ -144,5 +144,74 @@ test('Adjust: the sheet has at most 7 controls for PCC and 9 for a prep event; t
     });
     assert.ok(n >= CHIPS_BEFORE[name], `${name}: ${n} chips in view (main: ${CHIPS_BEFORE[name]})`);
   }
+  assert.deepEqual(f.errors, []);
+});
+
+test('Adjust: the footer follows every fix; a speech fix stops a running prep; the choice follows the speech; Space from the sticky bar never moves on', { timeout: 120000 }, async (t) => {
+  const f = await fixture(t);
+  const { page } = f;
+  const sheet = page.locator(sheetPanel);
+  const primary = sheet.locator('[data-adjust="primary"]');
+  const card = page.locator('#timer-box .timer-btns .timer-go');
+  const openAdjust = async () => { await page.locator('#timer-adjust').click(); await sheet.waitFor(); };
+  const closeAdjust = async () => { await page.keyboard.press('Escape'); await sheet.waitFor({ state: 'detached' }); };
+
+  // Set on a speaker who has not started: the footer and the card agree (no stale "Start"), and a bad time says why once.
+  await openRoom(f, 'room', 1280);
+  const code = await page.locator('#stage-code').innerText();
+  await openAdjust();
+  assert.equal(await primary.innerText(), 'Start');
+  await sheet.locator('[data-adjust="input"]').fill('nine');
+  await sheet.locator('[data-adjust="set"]').click();
+  assert.equal(await sheet.locator('[data-adjust="digits"]').innerText(), '0:00', 'a time that does not read changes nothing');
+  await sheet.locator('[data-adjust="input"]').fill('4:30');
+  await sheet.locator('[data-adjust="input"]').press('Enter');
+  assert.equal(await sheet.locator('[data-adjust="digits"]').innerText(), '4:30');
+  assert.equal(await primary.innerText(), await card.innerText(), 'the footer says what the card says after Set');
+  await sheet.locator('[data-adjust="plus"]').click();
+  assert.equal(await sheet.locator('[data-adjust="digits"]').innerText(), '4:40', '+10 s = 10 s more used');
+  assert.equal(await primary.innerText(), await card.innerText(), 'and after +10 s');
+  // Reset while the clock runs: the clock stops and the footer says Start again.
+  await primary.click(); // Resume
+  await page.clock.runFor(2000);
+  assert.equal(await primary.innerText(), 'Stop');
+  await sheet.locator('[data-adjust="reset"]').click();
+  assert.equal(await primary.innerText(), 'Start', 'after Reset the footer is not a stale Stop');
+  assert.equal(await sheet.locator('[data-adjust="digits"]').innerText(), '0:00');
+  await closeAdjust();
+  assert.equal(await page.locator('#stage-code').innerText(), code);
+
+  // A prep event: Set while prep runs stops prep; the choice follows the speech once it starts.
+  await openRoom(f, 'room-imp', 1280);
+  await page.locator('#timer-box [data-tact="prep"]').click(); // Resume prep
+  await page.clock.runFor(2000);
+  await openAdjust();
+  assert.equal(await sheet.locator('[data-adjust-target][value="prep"]').isChecked(), true, 'prep runs: the choice is Prep');
+  assert.equal(await primary.innerText(), 'Speech started');
+  await primary.click();
+  assert.equal(await sheet.locator('[data-adjust-target][value="speech"]').isChecked(), true, 'the speech started: the choice moved to Speech');
+  assert.equal(await primary.innerText(), 'Stop');
+  await closeAdjust();
+  await openRoom(f, 'room-imp', 1280);
+  await page.locator('#timer-box [data-tact="prep"]').click(); // Resume prep again (a fresh load of the seed)
+  await openAdjust();
+  await sheet.locator('[data-adjust="input"]').fill('1:00');
+  await sheet.locator('[data-adjust="set"]').click();
+  await closeAdjust();
+  const prepWord = await page.locator('#timer-word').innerText();
+  await page.clock.runFor(3000);
+  assert.equal(await page.locator('#timer-box [data-tact="prep"]').count(), 0, 'no prep button: prep is closed once the speech has time');
+  assert.equal(await page.locator('#timer-word').innerText(), prepWord, 'nothing ticks: the prep clock stopped');
+
+  // The sticky bar at 390 px: Stop in the bar, then Space, stays on the same speaker.
+  await openRoom(f, 'room', 390);
+  await card.click(); // Start
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  const bar = page.locator('#timer-mini.is-on');
+  await bar.waitFor();
+  await bar.locator('[data-tact="startstop"]').click(); // Stop in the bar
+  assert.notEqual(await page.evaluate(() => document.activeElement && document.activeElement.dataset.act), 'next', 'the focus is not on Next speaker');
+  await page.keyboard.press('Space');
+  assert.equal(await page.locator('#stage-code').innerText(), code, 'Space after a stop in the bar did not move on');
   assert.deepEqual(f.errors, []);
 });

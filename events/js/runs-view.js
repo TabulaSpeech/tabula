@@ -112,7 +112,7 @@ export function createRunsParts() {
     const label = labelOf(event(), side.side);
     if (!e.timing.run) timer.run('startStop'); else ctx.draw();
     // The focus goes to the button that stops the clock (Space stops it; it never marks another run).
-    const b = $('#timer-box [data-key="startstop"]'); if (b && !b.closest('[inert]')) b.focus();
+    const b = $('#timer-box [data-key="startstop"]'); if (b && !b.closest('[inert]')) b.focus({ preventScroll: true });
     const msg = label + ' started for ' + e.code + '.';
     env().ui.toast(msg, { action: { label: 'Undo', name: 'Undo: ' + msg, run: () => {
       const cur = room();

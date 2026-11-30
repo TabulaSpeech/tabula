@@ -196,6 +196,7 @@ test('the roster shows each status in words, the current row, and the row menu',
   const labels = (i) => rowMenuItems(r, r.entries[i], i + 1).map((it) => it.label);
   for (const w of ['Move up', 'Move down', 'Move to end', 'Mark no show', 'Remove']) assert.ok(labels(2).includes(w), w);
   assert.ok(labels(1).includes('Undo no show'));
+  assert.match(html, /class="iconbtn row-more" type="button" data-row-menu="[^"]+" data-key="menu-[^"]+" aria-label="Change [^"]+"/, 'the ⋯ on each row opens its menu');
   assert.equal(roomTitle(r, DATA.events.get('exp')), 'Expository · Round 2');
   assert.ok(!rosterHtml(Object.assign({}, r, { entries: [Object.assign({}, r.entries[0], { name: '<b>x</b>' })] })).includes('<b>x</b>'), 'names are escaped');
 });

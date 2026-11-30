@@ -17,7 +17,7 @@
 import { roomPrimary } from './room-primary.js';
 import { primaryLabel, openAdjustSheet } from './adjust-time.js';
 import { trackParts, trackHtml, miniTrackHtml, rowTrackHtml } from './time-track.js';
-import { overGraceHtml, cardFace, cardTrack, timerHtml, rosterTimeHtml, rowTrackLine, cardNudge, nudgeHtml } from './timer-card-html.js';
+import { overGraceHtml, cardFace, cardTrack, timerHtml, rosterTimeHtml, rowTrackLine, cardNudge, nudgeHtml, roomGo } from './timer-card-html.js';
 import { createWakeLock } from './wake-lock.js';
 import { createSpeakerView, speakerModel, showSpeakerButton, speakerButtonHtml } from './speaker-view.js';
 import { createDriver } from '../../core/clock.js';
@@ -284,7 +284,8 @@ export function createTimerView(opts) {
   // speaker", so a second Space resumes a stop made by mistake and never moves the room on.
   const focusGo = () => {
     if (speakerOpen()) { speaker.focusMain(); return; }
-    const b = fromBar ? $('#timer-mini button') : $('#timer-box [data-key="startstop"]');
+    // From the bar: its start / stop button, else the card's (no scroll). Never the bar's "Next speaker".
+    const b = fromBar ? ($('#timer-mini [data-tact="startstop"]') || $('#timer-box [data-key="startstop"]')) : $('#timer-box [data-key="startstop"]');
     if (b) b.focus({ preventScroll: fromBar });
   };
 
@@ -317,14 +318,19 @@ export function createTimerView(opts) {
 
   // The time fixes, all from the Adjust sheet (adjust-time.js). target: 'prep' or 'speech' (the sheet's Prep / Speech
   // choice on a prep event; it replaces the old guess from the phase). +10 means 10 s more time used.
+  // A fix to the speech while prep runs stops prep first (the speech's time would else start with prep's clock
+  // still going, hidden behind a stopped speech card).
+  const stopPrepFor = (e) => { if (prepId === e.id) prepDriver.stop(); };
   const correct = (e, delta, target) => {
     const toPrep = shared() && target === 'prep';
+    if (!toPrep) stopPrepFor(e);
     change(e.id, (x) => Object.assign({}, x, { timing: toPrep ? adjustPrep(x.timing, delta, env().now(), limit()) : adjustTiming(x.timing, delta, env().now(), lim(x), grace()) }));
     prevLeft = null; // a correction is not a signal moment
     ctx.drawStage();
   };
   // "Set": always the speech time used (prep.js has no set for prep).
   const setTime = (e, sec) => {
+    stopPrepFor(e);
     change(e.id, (x) => Object.assign({}, x, { timing: setUsedTiming(x.timing, sec, env().now(), lim(x), grace()) }));
     prevLeft = null;
     ctx.drawStage();
@@ -332,27 +338,33 @@ export function createTimerView(opts) {
   // "Reset time", with Undo. A clock that runs stops first. On a prep event, Reset aimed at the speech keeps the prep;
   // aimed at prep it clears both (the speech's limit comes from what prep left).
   const resetTime = (e, target) => {
+    const all = shared() && target === 'prep';
     if (runId === e.id) driver.stop();
-    if (prepId === e.id) prepDriver.stop();
+    if (prepId === e.id && (all || !shared())) prepDriver.stop(); // a speech reset leaves a running prep alone
     const cur = entryOf(room(), e.id);
     if (!cur) return;
     const extra = o.resetFields ? o.resetFields(cur) : {};
     const before = Object.assign({ timing: cur.timing, status: cur.status }, Object.fromEntries(Object.keys(extra).map((k) => [k, cur[k]])));
-    const all = shared() && target === 'prep';
     change(cur.id, (x) => {
       const timing = !shared() || all ? (shared() ? resetAll(x.timing) : resetTiming(x.timing)) : resetTiming(x.timing);
-      return Object.assign({}, x, { status: (Number(timing.prepMs) || 0) > 0 ? 'speaking' : 'waiting', timing }, extra);
+      return Object.assign({}, x, { status: (Number(timing.prepMs) || 0) > 0 || timing.prepRun ? 'speaking' : 'waiting', timing }, extra);
     });
     const undoCues = resetSpeechCues(room(), cur);
     ctx.draw();
     env().ui.toast('Time reset for ' + cur.code + '.', { action: { label: 'Undo', name: 'Undo: reset time for ' + cur.code, run: () => { change(cur.id, (x) => Object.assign({}, x, before)); undoCues(); ctx.draw(); } } });
   };
 
+  // The sheet's default target: prep before the speech on a prep event, else the speech (the by-name fixes use it).
+  const guess = (e) => (shared() && prepPhase(e.timing) !== 'speech' ? 'prep' : 'speech');
+
   // The card's one primary for an entry now (adjust-time.js primaryLabel), from its face and the room.
+  // One answer for the card, its sticky bar and the sheet's footer (timer-card-html.js roomGo applies the room's step).
   function goOf(r, e, now) {
     const face = faceOf(e, now);
     const extra = o.primaryFor ? o.primaryFor(e, event(), now, limit()) || {} : {};
-    return primaryLabel(Object.assign({ running: face.running, used: face.used, phase: face.phase, next: Boolean(nextWaiting(r)) }, extra));
+    const p = ctx.primary ? ctx.primary(r) : roomPrimary(r, e);
+    const nx = nextWaiting(r);
+    return roomGo(primaryLabel(Object.assign({ running: face.running, used: face.used, phase: face.phase, next: Boolean(nx && nx.id !== e.id), up: p === 'timer' }, extra)), face, p);
   }
   // The part on now, above the digits ("Pro speech", "Prep"); '' for an event with one part.
   function phaseText(e, now) {
@@ -377,7 +389,8 @@ export function createTimerView(opts) {
     adj = openAdjustSheet({
       title: 'Adjust time for ' + e.code,
       limit: lim(e),
-      phase: shared() ? (prepPhase(e.timing) === 'speech' ? 'speech' : 'prep') : undefined,
+      // A getter: when the speech starts while the sheet is open, the Prep / Speech choice moves to Speech.
+      phase: shared() ? () => { const x = cur(); return x && prepPhase(x.timing) === 'speech' ? 'speech' : 'prep'; } : undefined,
       used: usedNow,
       nudge: o.nudge,
       onAdjust: (d, target) => { const x = cur(); if (x) correct(x, d, target); },
@@ -417,8 +430,8 @@ export function createTimerView(opts) {
     adjust: (e) => openAdjust(e),
     // The same fixes by name, with no sheet (no card button sends these now; the cue tests drive them): the sheet and
     // these share one code path, so a fix by either keeps the spoken cue history the same way.
-    minus: (e) => correct(e, -10, 'speech'),
-    plus: (e) => correct(e, 10, 'speech'),
+    minus: (e) => correct(e, -10, guess(e)),
+    plus: (e) => correct(e, 10, guess(e)),
     reset: (e) => resetTime(e, 'prep'),
     async set(e) {
       const txt = await env().ui.ask({ title: 'Set the time used', body: 'Type the time ' + e.code + ' has used so far, for example 4:30.', input: { label: 'Time used (m:ss)', value: clockText(usedAt(e.timing, env().now(), lim(e))), required: true, emptyError: 'Type a time, for example 4:30.' }, buttons: [{ label: 'Cancel', value: null }, { label: 'Set time', value: 'set', kind: 'primary' }] });
