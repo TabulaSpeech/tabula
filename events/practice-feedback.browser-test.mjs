@@ -5,7 +5,7 @@ import { mkdirSync } from 'node:fs';
 import { serve } from './tools/serve.mjs';
 const require = createRequire(import.meta.url);
 const ROOT = new URL('../', import.meta.url).pathname;
-const hash = '#/practice-programs?program=program_1234&student=student_1234';
+const hash = '#/practice-feedback?team=program_1234&student=student_1234';
 
 async function harness(browser, opts = {}) {
   const context = await browser.newContext({ viewport: { width: opts.width || 1440, height: 1000 }, serviceWorkers: 'block' });
@@ -57,14 +57,14 @@ test('coach opens real timer, previews, cancels, retries exact saved feedback an
       assert.equal(await page.locator('#practice-preview').isVisible(), false, 'editing invalidates the old preview');
       await page.getByRole('button', { name: 'Review before sending' }).click();
       if (process.env.PRACTICE_SCREENSHOTS) { mkdirSync(process.env.PRACTICE_SCREENSHOTS, { recursive: true }); await page.screenshot({ path: process.env.PRACTICE_SCREENSHOTS + '/practice-preview-' + width + '.png', fullPage: true }); }
-      await page.getByRole('button', { name: 'Send to Programs', exact: true }).click();
+      await page.getByRole('button', { name: 'Send to your team', exact: true }).click();
       assert.equal(await page.locator('#practice-worked').isDisabled(), true, 'in-flight feedback cannot change');
       await page.getByText('Delivery was not confirmed.', { exact: false }).waitFor();
       await page.reload();
       await page.getByRole('button', { name: 'Review and retry' }).click();
       assert.equal(await page.locator('#practice-worked').isDisabled(), true);
-      await page.getByRole('button', { name: 'Send to Programs', exact: true }).click();
-      await page.getByText('Sent to Programs. Feedback and the next task are saved.', { exact: true }).waitFor();
+      await page.getByRole('button', { name: 'Send to your team', exact: true }).click();
+      await page.getByText('Sent. This student and the team’s coaches can see the feedback and the next task.', { exact: true }).waitFor();
       assert.deepEqual(sent[0], sent[1]);
       assert.equal(sent[0].worked, 'The opening was clear and direct.');
       assert.equal(Object.keys(sent[0]).includes('notes'), false);
@@ -74,7 +74,7 @@ test('coach opens real timer, previews, cancels, retries exact saved feedback an
       assert.equal(await page.getByLabel('What worked', { exact: true }).inputValue(), '');
       await page.goto(oldTimerUrl);
       await page.getByRole('link', { name: 'Review practice feedback' }).click();
-      await page.getByText('Sent to Programs. Feedback and the next task are saved.', { exact: true }).waitFor();
+      await page.getByText('Sent. This student and the team’s coaches can see the feedback and the next task.', { exact: true }).waitFor();
       assert.equal(await page.locator('#practice-worked').inputValue(), 'The opening was clear and direct.');
       assert.deepEqual(errors, []);
       await context.close();
@@ -89,7 +89,7 @@ test('permission and consent errors remain explicit and cannot send', { timeout:
       const { context, page, sent } = await harness(browser, opts);
       await page.goto(server.url + '/events/' + hash);
       await page.locator(opts.refused ? '#screen [role=alert]' : '#practice-status').waitFor();
-      assert.match(await page.locator(opts.refused ? '#screen [role=alert]' : '#practice-status').textContent(), opts.refused ? /Only an authorized coach/ : opts.noSeason ? /current season/ : opts.noRetention ? /retention schedule could not be loaded/ : /not opted in/);
+      assert.match(await page.locator(opts.refused ? '#screen [role=alert]' : '#practice-status').textContent(), opts.refused ? /Only an authorized coach/ : opts.noSeason ? /current season/ : opts.noRetention ? /retention schedule could not be loaded/ : /practice ballots are off/);
       if (!opts.refused) assert.equal(await page.getByRole('button', { name: 'Review before sending' }).isDisabled(), true);
       assert.equal(sent.length, 0); await context.close();
     }

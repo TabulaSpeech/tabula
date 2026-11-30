@@ -68,6 +68,13 @@ export function pageBusy(page) {
 
 // ---------- the browser part ----------
 export const NOTICE_TEXT = 'Update ready. It starts when you reload.';
+// Settings, About shows this under the release id while a newer release waits, so the judge knows the id names the
+// release that runs now (events/js/release.js), not the one that waits.
+export const WAITING_TEXT = 'A newer release is ready. It starts when you reload.';
+let waitingNow = () => false; // watchUpdates replaces it with a live read of the worker registration
+
+/** True when a newer release is installed and waits for a reload. Read live, so a screen drawn at any moment is right. */
+export const updateWaiting = () => waitingNow();
 export const START_MESSAGE = 'start-update'; // the message events/sw.js waits for
 const CHANNEL = 'tabula-events-update'; // other tabs of this app on this device; nothing leaves the browser
 const ASK_MS = 300; // how long to wait for another tab to say it is busy
@@ -109,9 +116,11 @@ export function watchUpdates(regPromise, busy, deps = {}) {
     win.setTimeout(() => { const answer = busyReplies.has(id); busyReplies.delete(id); resolve(answer); }, ASK_MS);
   });
 
+  const waiting = () => Boolean((reg && reg.waiting && sw.controller) || replaced);
+  waitingNow = waiting;
   const state = (otherBusy) => Object.assign({}, local(), {
     firstInstall: false, // the worker starts a first install itself; this page runs under a release already
-    waiting: Boolean((reg && reg.waiting && sw.controller) || replaced),
+    waiting: waiting(),
     otherBusy: Boolean(otherBusy),
     offline: nav.onLine === false,
   });
