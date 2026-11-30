@@ -32,10 +32,9 @@ Related files:
 
 ### 1.1 Modes
 
-- There are three modes: **Judge** (the default), **Coach** and **Student**. A mode is a device setting (`settings.mode`). It is not an account.
-- The app asks no first-run question **[AF][fix]**. It opens in Judge mode. The mode switch is in Settings.
-- The header shows a mode menu only when a saved mode is Coach or Student. So a parent who judges once never sees it. Settings has no Mode part until the Coach and Student screens ship (copy trim E46, 2026-11-24); the menu then lets a judge left in Coach or Student go back to Judge.
-- **Header (all screens):** brand (a link to the home of the current mode), mode menu (hidden by default), History, Settings, and an offline chip. No underline tabs (house rule, [DESIGN.md](DESIGN.md) §1).
+- There is no mode setting. Every device opens as a judge. Practice is a kind of round (round field `mode: 'practice'`), not a device mode. Old saved Coach or Student values read as judge (read-time migration, 2026-11-30).
+- The app asks no first-run question **[AF][fix]**.
+- **Header (all screens):** brand (a link to home), History, Settings, and an offline chip. No underline tabs (house rule, [DESIGN.md](DESIGN.md) §1).
 - **Round bar (inside a round):** event pill ("HI"), round, flight, room, the stage stepper, and a back arrow. A tap on the event pill opens the console page for that type **[ET]**.
 
 ### 1.2 Homes
