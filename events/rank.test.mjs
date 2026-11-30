@@ -7,6 +7,7 @@ import { stickyOver } from '../core/clock.js';
 import {
   overtimeEffect, overtimeRow, noFirstMessage, startRanks, orderOf, moveTo, moveUp, moveDown, tapRank, nextRank,
   ratingScale, customRangeError, ratingValue, ratingError, ratingTies, rankRatingConflicts, ratingFix, checkBoard,
+  graceLineText,
   FLAG_ONLY_NOTE, OVER_GRACE_PILL, POINTS_FALLBACK,
 } from './js/rank.js';
 
@@ -124,6 +125,47 @@ test('noFirst: an over-grace entry already at rank 1 can move down, other moves 
   assert.ok(checkBoard({ ranks: start }, ctx).includes(noFirstMessage('A12')));
   const fixed = moveDown(start, 'a', ctx).ranks;
   assert.deepEqual(checkBoard({ ranks: fixed }, ctx), []);
+});
+
+// Why: owner decision 2026-11-30: the line under rank 1 shows only when the speaker ranked 1st is over grace; shown for
+// any over-grace speaker, lay judges read it as a fault of the speaker ranked 1st.
+const GRACE_LINE = 'Rank 1 needs a speaker inside grace.';
+test('noFirst: the grace line shows when the speaker ranked 1st is over grace', () => {
+  const ctx = ctxFor(DISTRICT, { overGrace: { a: true } });
+  assert.equal(graceLineText(ctx, startRanks(ctx)), GRACE_LINE);
+});
+
+// Why: a speaker over grace lower on the board must not put a note under an in-time speaker at rank 1.
+test('noFirst: no grace line when another speaker is over grace and the speaker ranked 1st is in time', () => {
+  const ctx = ctxFor(DISTRICT, { overGrace: { c: true } });
+  assert.equal(graceLineText(ctx, startRanks(ctx)), '');
+  assert.equal(graceLineText(ctx, {}), '', 'no rank 1 yet: no line');
+  assert.equal(graceLineText(ctx), '', 'no board: no line');
+});
+
+// Why: the line must follow the board: it shows when the over-grace speaker is at rank 1 and goes when they move out.
+test('noFirst: the grace line shows when the over-grace speaker is moved into rank 1 and goes when moved out', () => {
+  const inTime = ctxFor(DISTRICT);
+  const ctx = ctxFor(DISTRICT, { overGrace: { c: true } });
+  const start = startRanks(ctx);
+  assert.equal(graceLineText(ctx, start), '');
+  // Under noFirst the board refuses to move an over-grace speaker into rank 1, so C7 moves there while in time
+  // and the timer flags it after; the board draws again with the flag.
+  const moved = moveTo(start, 'c', 1, inTime).ranks;
+  assert.equal(moved.c, '1');
+  assert.equal(graceLineText(inTime, moved), '', 'in time at rank 1: no line');
+  assert.equal(graceLineText(ctx, moved), GRACE_LINE);
+  assert.equal(moveTo(moved, 'c', 2, ctx).refused, undefined, 'the rule still lets it move down');
+  assert.equal(graceLineText(ctx, moveTo(moved, 'c', 2, ctx).ranks), '');
+  assert.equal(tapRank(start, 'c', '1', ctx).refused, 'over-grace-first', 'the rule effect does not change');
+});
+
+// Why: the line belongs to the noFirst rule only; under flagOnly or none the judge may rank an over-grace speaker 1st.
+test('flagOnly and none: no grace line, even with the speaker ranked 1st over grace', () => {
+  for (const p of [FLAG_ONLY, withRules(DISTRICT, { overtime: { grace: 30, effect: 'none' } })]) {
+    const ctx = ctxFor(p, { overGrace: { a: true } });
+    assert.equal(graceLineText(ctx, startRanks(ctx)), '');
+  }
 });
 
 // Why: under flagOnly the tab room applies the penalty, so the rank must be allowed and the note must show.
