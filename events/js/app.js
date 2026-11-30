@@ -222,7 +222,7 @@ function boot(data) {
   // School-account screen: not registered while the switch is off, so its address shows My day and it never calls the team service.
   if (SCHOOL_ACCOUNT_ON) screens['practice-feedback'] = createPracticeFeedbackScreen(env);
   screens.season = createSeasonScreen(env); // My season (#/season), reached from History
-  screens.start = { scope: 'setup', show: (cardId) => screens.setup.show(null, { cardId }) }; // #/start/<cardId>: setup filled from the card
+  screens.start = { scope: 'setup', show: (cardId) => screens.setup.show(null, { cardId }), run: (a) => screens.setup.run(a) }; // #/start/<cardId>: setup filled from the card
   // The room workspace's stages are the shipped screens, made once here (only app.js makes screens).
   // Step S4: the F2 cross-ex part under the timer, and the Rate screen for a profile with ranks off (room-workspace.js).
   env.roomScreens = { judge: createRoomScreen(env, [createQuoteView(), createTimerView(), createPieceView(), createCrossExView(), createCommentView(), ...(SCHOOL_ACCOUNT_ON ? [createPracticeFeedbackLink()] : [])]), rank: createRankScreen(env), rate: createRateScreen(env), review: createReviewScreen(env) };

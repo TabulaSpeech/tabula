@@ -141,7 +141,7 @@ test('the shortcut sheet: "?" and Settings open it, the search filters, Esc give
   const sheet = page.locator('.sheet.ks-sheet');
   await sheet.waitFor();
   assert.equal(await page.getByRole('dialog', { name: 'Keyboard shortcuts' }).count(), 1);
-  assert.deepEqual(await sheet.locator('h3').allTextContents(), ['Timer', 'Room', 'Rate', 'Congress', 'Anywhere']);
+  assert.deepEqual(await sheet.locator('h3').allTextContents(), ['Timer', 'Room', 'Rate', 'Congress', 'Setup', 'Anywhere']);
   const w = (await sheet.boundingBox()).width;
   assert.ok(w > 500 && w <= 570, 'about 560 px wide: ' + w);
   await page.locator('#ks-search').fill('speaker');

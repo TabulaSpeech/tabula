@@ -194,7 +194,7 @@ async function bigRoomKeys(page, base, problems, notes) {
   const make = async (n, profile) => {
     await page.goto(base + '/events/#/new/oo'); await ready(page);
     await page.waitForSelector('#setup-paste');
-    if (profile) await page.selectOption('#setup-profile', profile);
+    if (profile) { await page.evaluate(() => { document.querySelector('#setup-more').open = true; }); await page.selectOption('#setup-profile', profile); }
     await page.fill('#setup-paste', codes.slice(0, n).map((c, i) => (i + 1) + '. ' + c).join('\n'));
     await page.click('#setup-start'); await page.waitForSelector('#stage'); await settle(page);
   };

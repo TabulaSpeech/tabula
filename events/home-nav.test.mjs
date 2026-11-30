@@ -164,7 +164,9 @@ test('setup: Level, Judges in the room and Panel note sit in a closed "Elim or p
   const more = html.slice(html.indexOf('<details class="setup-more fold" id="setup-more">'), html.indexOf('</details>'));
   // CHANGED 2026-11-24 because the owner approved EVENTS-COLOR-ICON-REVIEW.md (§5.4: a chevron row with the current value). Old line:
   //   assert.match(more, /<summary>Elim or panel\?<\/summary>/);
-  assert.match(more, /<summary class="fold-row"><span class="fold-label">Elim or panel\?<\/span><span class="fold-value muted" id="setup-more-value">Prelim · Only me<\/span><svg class="i i-20" aria-hidden="true" focusable="false"><use href="#i-plus"\/><\/svg><svg class="i i-20" aria-hidden="true" focusable="false"><use href="#i-minus"\/><\/svg><\/summary>/);
+  // CHANGED 2026-11-30 because the setup fold now holds Rules and Flight too: it is "Round details", and its value names the rules first. Old line:
+  //   assert.match(more, /<summary class="fold-row"><span class="fold-label">Elim or panel\?<\/span><span class="fold-value muted" id="setup-more-value">Prelim · Only me<\/span><svg class="i i-20" aria-hidden="true" focusable="false"><use href="#i-plus"\/><\/svg><svg class="i i-20" aria-hidden="true" focusable="false"><use href="#i-minus"\/><\/svg><\/summary>/);
+  assert.match(more, /<summary class="fold-row"><span class="fold-label">Round details<\/span><span class="fold-value muted" id="setup-more-value">NSDA district rules · Prelim · Only me<\/span><svg class="i i-20" aria-hidden="true" focusable="false"><use href="#i-plus"\/><\/svg><svg class="i i-20" aria-hidden="true" focusable="false"><use href="#i-minus"\/><\/svg><\/summary>/);
   for (const id of ['setup-level', 'setup-panel', 'setup-panel-note']) assert.match(more, new RegExp('id="' + id + '"'), id + ' is in the disclosure');
   assert.doesNotMatch(more, /<details[^>]* open/, 'closed for a prelim');
   assert.match(html, /<div class="setup-paste-area">\s*<div class="setup-paste-col">[\s\S]*id="setup-paste"[\s\S]*<\/div>\s*<div class="preview" id="setup-preview"/);

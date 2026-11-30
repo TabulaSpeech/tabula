@@ -44,6 +44,7 @@ export const SHORTCUTS = Object.freeze([
   // combo, so it never types a character). ⌘K on Mac, Ctrl+K elsewhere; core/keys.js accepts either.
   { id: 'palette', keys: { mac: 'Meta+k', other: 'Meta+k' }, typing: true, scope: 'global', action: 'palette', label: 'Search and commands', group: 'Anywhere' },
   ...TAG_SHORTCUTS,
+  { id: 'setupStart', keys: { mac: 'Meta+Enter', other: 'Meta+Enter' }, typing: true, scope: 'setup', action: 'setupStart', label: 'Start the room', group: 'Setup' },
 ]);
 
 export const keymap = createKeymap(SHORTCUTS);
