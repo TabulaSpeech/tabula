@@ -103,7 +103,10 @@ test('every Congress screen shows the Beta tag, and setup, the list and Review s
 test('the picker\'s Congress row carries the Beta tag', async () => {
   const data = await loadEventData(async (p) => JSON.parse(read('./' + p)));
   const html = pickerListHtml(pickerSections(pickerRows(data), [], ''));
-  assert.match(html, /<span class="pk-name">Congressional Debate <span class="muted">Congress<\/span> <span class="pill outline">Beta<\/span><\/span>/);
+  // CHANGED 2026-11-30: each picker row is one line now (name and code, then the chip on the right), so the Beta tag
+  // is the row's right-hand chip. Old line:
+  //   assert.match(html, /<span class="pk-name">Congressional Debate <span class="muted">Congress<\/span> <span class="pill outline">Beta<\/span><\/span>/);
+  assert.match(html, /<span class="pk-name">Congressional Debate <span class="muted pk-code">Congress<\/span><\/span>\s*<span class="pill outline pk-chip pk-time">Beta<\/span>/);
   assert.equal((html.match(/>Beta</g) || []).length, 1, 'only the Congress row');
 });
 

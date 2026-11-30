@@ -267,9 +267,15 @@ test('the picker shows Recent first, groups by family, hides empty groups, and s
   assert.deepEqual(pickerSections(rows, [], '').map((s) => s.id)[0], 'interp', 'no empty Recent');
   assert.deepEqual(pickerSections(rows, [], 'humor')[0].rows.map((r) => r.id), ['hi']);
   const html = pickerListHtml(secs);
-  assert.match(html, /href="#\/type\/hi"/, 'each row has its "i" link');
+  // CHANGED 2026-11-30: the per-row Guide link is gone on purpose (one target per row; the Guide stays on the type page
+  // and in the room's Room options menu). Old line:
+  //   assert.match(html, /href="#\/type\/hi"/, 'each row has its "i" link');
+  assert.doesNotMatch(html, /href="#\/type\//, 'no second target on a row');
   assert.ok(html.indexOf('All events') > html.indexOf('Recent'));
-  assert.match(sheetHtml({ name: '<b>', round: 'Round 2', tournament: '"x"' }), /&lt;b&gt;.*value="Round 2"/s);
+  // CHANGED 2026-11-30: the event name is now the shared sheet's title (set as text by core/sheet.js), not part of the
+  // form. Old line:
+  //   assert.match(sheetHtml({ name: '<b>', round: 'Round 2', tournament: '"x"' }), /&lt;b&gt;.*value="Round 2"/s);
+  assert.match(sheetHtml({ round: 'Round 2', tournament: '"x"' }), /value="Round 2".*value="&quot;x&quot;"/s);
 });
 
 // ---------- guide and type page ----------
