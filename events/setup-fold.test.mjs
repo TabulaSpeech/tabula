@@ -81,17 +81,22 @@ test('detailsOpenFor: an elim level, an elim round name, or rules that are not t
   assert.equal(detailsOpenFor({ level: 'prelim', round: 'Round 3', profileId: 'rate-only' }), true);
   assert.equal(detailsOpenFor(), false);
   assert.equal(isElimRound('Finalists meeting? no: Round 2'), false, 'a word that only starts with "final" is not a round');
+  // The elim words are a copy of parse.js ROUND_ELIM (that file is not this screen's to change); keep the two the same.
+  const parseSrc = /const ROUND_ELIM = (\/.*\/i);/.exec(read('./js/parse.js'));
+  const ourSrc = /const ELIM_ROUND = (\/.*\/i);/.exec(read('./js/setup-screen.js'));
+  assert.ok(parseSrc && ourSrc, 'both regexes are found');
+  assert.equal(ourSrc[1], parseSrc[1], 'the setup screen reads elim rounds with the same words as the parser');
 });
 
 test('event chip: a known event shows "short · name" and a Change button; Custom says so; an event not enabled keeps the select', () => {
   const hi = eventFieldHtml(DATA, 'hi');
-  assert.match(hi, /<span class="setup-chip">HI · Humorous Interpretation<\/span><button class="b quiet small" type="button" id="setup-event-change" aria-label="Change event">Change<\/button>/);
+  assert.match(hi, /<span class="setup-chip" id="setup-event-now">HI · Humorous Interpretation<\/span><button class="b quiet small" type="button" id="setup-event-change" aria-label="Change event" aria-describedby="setup-event-now">Change<\/button>/);
   assert.match(hi, /<span id="setup-event-label">Event<\/span>/, 'the row keeps its visible Event label');
   assert.match(hi, /<select id="setup-event" aria-labelledby="setup-event-label" hidden>/, 'the select waits hidden, labelled by the row');
   assert.match(hi, /<option value="hi" selected>/, 'the hidden select already holds the event');
   assert.doesNotMatch(hi, /green|brand/i);
   const custom = eventFieldHtml(DATA, 'custom');
-  assert.match(custom, /<span class="setup-chip">Custom event<\/span>/);
+  assert.match(custom, /<span class="setup-chip" id="setup-event-now">Custom event<\/span>/);
   assert.match(custom, /<option value="custom" selected>Custom event<\/option>/);
   for (const id of ['not-an-event', '', undefined]) {
     const html = eventFieldHtml(DATA, id);

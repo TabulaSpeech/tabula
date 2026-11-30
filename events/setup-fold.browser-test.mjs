@@ -127,6 +127,7 @@ test('setup: sticky Start on a phone, Ctrl+Enter starts, the event chip, the eli
     assert.equal(await inView(page), true, 'Start shows at the bottom of the page');
     assert.equal(await page.locator('#setup-form .setup-btns').evaluate((el) => getComputedStyle(el).position), 'sticky');
     assert.equal(await page.locator('#setup-err').evaluate((el) => el.closest('.setup-btns') !== null), true, 'the status line is in the bar');
+    assert.notEqual(await page.locator('#setup-err').evaluate((el) => getComputedStyle(el).display), 'none', 'the empty status line stays rendered for screen readers');
     await page.setViewportSize({ width: 1280, height: HEIGHT });
     assert.equal(await page.locator('#setup-form .setup-btns').evaluate((el) => getComputedStyle(el).position), 'static');
   });
@@ -172,6 +173,11 @@ test('setup: sticky Start on a phone, Ctrl+Enter starts, the event chip, the eli
     await page.keyboard.press('End');
     await page.keyboard.type('4');
     assert.equal(await page.locator('#setup-more').evaluate((d) => d.open), false, 'it stays closed on the next keystroke');
+    assert.equal(await page.locator('#setup-more-value').textContent(), 'NSDA district rules · Elim · Only me');
+    // Typing an elim round by hand does the same: the summary never says "Prelim" under "Final".
+    await open('#/new/hi');
+    await page.fill('#setup-round', 'Final');
+    assert.equal(await page.locator('#setup-level').inputValue(), 'elim');
     assert.equal(await page.locator('#setup-more-value').textContent(), 'NSDA district rules · Elim · Only me');
     // A prelim summary is not bold.
     await open('#/new/hi');

@@ -21,7 +21,10 @@
 @media (max-width: 820px) {
   #setup-form .setup-btns { position: sticky; bottom: 0; z-index: var(--z-sticky); margin: 0 calc(-1 * var(--s1)); padding: var(--s2) var(--s3); padding-bottom: max(var(--s2), env(safe-area-inset-bottom)); background: var(--panel); border: 1px solid var(--border-ctl); border-radius: var(--r-lg); box-shadow: var(--shadow-2); }
   #setup-form .setup-btns .b.primary { flex: 1 0 auto; min-height: 48px; font-size: var(--fs-3); }
-  #setup-form .setup-btns .form-err:empty { display: none; }
+  /* An empty status line takes no room but stays rendered, so a screen reader still hears a message written into it. */
+  #setup-form .setup-btns .form-err:empty { flex: 0 0 0; width: 0; min-height: 0; height: 0; overflow: hidden; }
+  /* A field tabbed to, or the caret in the paste box, never hides under the bar. */
+  html:has(#setup-form) { scroll-padding-bottom: 96px; }
   /* A phone has room to wrap the summary, so it is never cut off there. */
   .setup-more > .fold-row .fold-value { white-space: normal; text-align: start; }
 }

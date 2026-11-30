@@ -98,7 +98,7 @@ export function eventFieldHtml(data, eventId) {
   if (!custom && !ev) return `<label class="field wide"><span>Event</span>${select('')}</label>`;
   const text = custom ? 'Custom event' : (ev.short ? ev.short + ' · ' : '') + ev.name;
   return `<div class="field wide setup-event-field"><span id="setup-event-label">Event</span>
-        <div class="setup-event-chip" id="setup-event-chip"><span class="setup-chip">${esc(text)}</span><button class="b quiet small" type="button" id="setup-event-change" aria-label="Change event">Change</button></div>
+        <div class="setup-event-chip" id="setup-event-chip"><span class="setup-chip" id="setup-event-now">${esc(text)}</span><button class="b quiet small" type="button" id="setup-event-change" aria-label="Change event" aria-describedby="setup-event-now">Change</button></div>
         ${select(' aria-labelledby="setup-event-label" hidden')}</div>`;
 }
 
@@ -136,7 +136,7 @@ export function setupHtml(data, opts) {
         ${levelFieldsHtml()}</div></details>
     <p class="field-help setup-round-help">Check your ballot or room posting for the round stage and judges. Not sure? Ask tournament staff.</p>
     <!-- Phone: a sticky bar at the bottom of the view keeps Start in reach. Laptop: inline, and Ctrl/⌘+Enter starts. -->
-    <div class="setup-btns"><p class="form-err" id="setup-err" role="status"></p><span class="setup-key muted" id="setup-key" hidden></span><button class="b primary" type="submit" id="setup-start">Start room</button></div>
+    <div class="setup-btns"><p class="form-err" id="setup-err" role="status"></p><span class="setup-key muted" id="setup-key" hidden></span><button class="b primary" type="submit" id="setup-start" aria-keyshortcuts="Control+Enter Meta+Enter">Start room</button></div>
   </form>`;
 }
 
@@ -276,7 +276,7 @@ export function createSetupScreen(env) {
       $('#setup-panel').addEventListener('change', () => { $('#setup-panel-note-box').hidden = $('#setup-panel').value === '1'; showSummary(); });
       $('#setup-level').addEventListener('change', () => { levelTouched = true; showSummary(); });
       $('#setup-flight').addEventListener('input', showSummary);
-      $('#setup-round').addEventListener('input', showSummary);
+      $('#setup-round').addEventListener('input', () => { if (isElimRound($('#setup-round').value)) elimRound(); showSummary(); });
       $('#setup-form').addEventListener('submit', start);
       $('#setup-preview').addEventListener('click', onClick);
       $('#setup-preview').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.metaKey && !e.ctrlKey && e.target.classList.contains('chk-code')) { e.preventDefault(); e.target.parentElement.querySelector('[data-act="use"]').click(); } });
