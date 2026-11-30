@@ -73,7 +73,14 @@ textarea { width: 100%; padding: var(--s3); line-height: var(--lh-read); resize:
 /* ---------- Room screen and roster (step E4; DESIGN.md §4.1, §5) ---------- */
 main:has(.room-grid) { max-width: 1120px; }
 .room-grid { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: var(--s4); align-items: start; }
-#roster-toggle { display: none; }
+/* Readability pass: the header's "Room options" menu (core/menu.js; core/menu.css draws the menu). The timer card's own
+   Speaker view button is pressed from that menu, so it does not show on the card. */
+.room-head .room-more { flex: none; }
+.stage .speaker-open { display: none; }
+/* The "Speaker details" fold: the piece fields and the "Just for you" part, closed by default (fold.js row). */
+.speaker-details { margin: var(--s3) 0 0; }
+.speaker-details-body { display: grid; gap: var(--s3); padding-top: var(--s2); }
+.speaker-details-body > .piece, .speaker-details-body > .zone { margin: 0; }
 .strip { display: none; }
 .roster-title { font-size: var(--fs-3); display: flex; justify-content: space-between; gap: var(--s2); align-items: baseline; }
 .roster-title .muted { font-size: var(--fs-2); font-family: var(--font-sans); font-weight: var(--fw-2); }
@@ -105,7 +112,6 @@ main:has(.room-grid) { max-width: 1120px; }
   main { padding: var(--s4) var(--s3); }
   .setup-fields, .piece-fields { grid-template-columns: minmax(0, 1fr); }
   .room-grid { grid-template-columns: minmax(0, 1fr); gap: var(--s3); }
-  #roster-toggle { display: inline-flex; align-items: center; }
   .room-head h1 { flex-basis: 100%; order: -1; font-size: var(--fs-4); }
   .strip { display: flex; gap: var(--s2); overflow-x: auto; padding-bottom: var(--s1); }
   .strip-pill { flex: none; display: inline-flex; gap: var(--s1); align-items: center; min-height: 44px; padding: 0 var(--s3); border: 1px solid var(--border-ctl); border-radius: var(--r-pill); background: var(--panel); color: var(--text); font: inherit; font-size: var(--fs-2); cursor: pointer; }

@@ -88,6 +88,7 @@ export const DRIVERS = {
   async 'room-speech'(page) { await newRoom(page, 'oo'); },
   async 'room-interp'(page) {
     await newRoom(page, 'poi', PASTE_INTERP);
+    await page.click('#speaker-details > summary'); // the piece fields sit in the closed "Speaker details" fold
     await page.fill('#piece-title', 'The Raven');
     await page.fill('#piece-author', 'Edgar Allan Poe');
   },
