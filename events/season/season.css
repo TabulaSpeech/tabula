@@ -20,7 +20,7 @@
 .sea-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s2); overflow-wrap: anywhere; }
 .sea-line > span:first-child { flex: 1 1 14rem; min-width: 0; }
 .sea-ranks { margin-top: 0; }
-.sea-ranks > summary { display: flex; align-items: center; width: fit-content; color: var(--text-2); font-size: var(--fs-2); }
+.sea-ranks > summary { display: flex; align-items: center; min-height: 44px; width: fit-content; color: var(--text-2); font-size: var(--fs-2); }
 .sea-ranks ol { margin: 0 0 var(--s1); padding-left: var(--s5); }
 .sea-save .set-row { margin-top: 0; }
 .sea-save .field-help, .sea-counts .sea-count-grid { margin-bottom: var(--s2); }

@@ -45,7 +45,7 @@ export function seasonHeadHtml(counts, opened, error) {
   const apps = counts.apps.length > 1 ? `<p class="muted sea-apps">${counts.apps.map((a) => esc(a.label + ' ' + a.n)).join(' · ')}</p>` : '';
   const err = error ? `<p class="sea-error" role="alert">${statusPillHtml('err', 'Not opened', 'circle-alert')} ${esc(error)}</p>` : '';
   return `<div class="sea-head">
-    <p class="sea-sum" id="sea-sum" role="status">${sum}</p>${apps}
+    <p class="sea-sum" id="sea-sum" tabindex="-1">${sum}</p>${apps}
     <div class="set-row"><button class="b" type="button" id="sea-open">Open a season file</button>
       <input type="file" id="sea-file" accept=".json,application/json" hidden></div>
     <p class="field-help">Rounds on this device, plus season files you open. Opened files stay on this page only.</p>
@@ -67,7 +67,7 @@ const countList = (title, rows) => `<div class="sea-count"><h3>${esc(title)}</h3
 
 // Counts per event and per tournament, folded.
 export const countsHtml = (counts) => (counts.rounds
-  ? `<details class="fold sea-counts">${foldSummaryHtml('Counts')}<div class="sea-count-grid">${countList('By event', counts.byEvent)}${countList('By tournament', counts.byTournament)}</div></details>`
+  ? `<details class="fold sea-counts">${foldSummaryHtml('<h2>Counts</h2>')}<div class="sea-count-grid">${countList('By event', counts.byEvent)}${countList('By tournament', counts.byTournament)}</div></details>`
   : '');
 
 // One round row. mixed: the page holds rounds from both apps, so each row says which app it came from.
@@ -91,7 +91,7 @@ export function groupsHtml(groups, mixed) {
 export function combinedHtml(rounds, opened) {
   if (!rounds) return '';
   const canComments = (opened || []).every((f) => f.includesComments);
-  return `<details class="fold sea-save">${foldSummaryHtml('Save a combined file')}
+  return `<details class="fold sea-save">${foldSummaryHtml('<h2>Save a combined file</h2>')}
     <div class="set-row"><button class="b" type="button" id="sea-save">Save combined file</button>
       ${canComments ? '<label class="tick"><input type="checkbox" id="sea-save-comments"> Include names and comments</label>' : ''}</div>
     <p class="field-help">${canComments ? 'Codes only, unless you tick the box.' : 'Codes only. An opened file has no names or comments.'}</p></details>`;

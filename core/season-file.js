@@ -105,7 +105,7 @@ export function parse(input) {
   let j;
   try { j = JSON.parse(input); } catch { throw new SeasonFileError('This is not a season file. It could not be read.'); }
   if (!j || typeof j !== 'object' || Array.isArray(j)) throw new SeasonFileError('This is not a season file.');
-  if (j.kind === 'backup') throw new SeasonFileError('This is a backup file, not a season file. Open it in Settings, Data, Check a backup.');
+  if (j.kind === 'backup') throw new SeasonFileError('This is a backup file, not a season file.');
   if (j.kind !== SEASON_KIND) throw new SeasonFileError('This is not a season file.');
   if (!Number.isInteger(j.version) || j.version < 1) throw new SeasonFileError('This season file is damaged: it has no version.');
   if (j.version > SEASON_VERSION) throw new SeasonFileError('This season file is from a newer version of Tabula. Update the app, then open it again.');
