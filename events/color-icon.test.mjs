@@ -17,7 +17,7 @@ import { makeDay, makeCard, mydayModel } from './js/cards.js';
 import { mydayHtml, roundPill } from './js/myday-screen.js';
 import { historyRows, historyColumns } from './js/history.js';
 import { historyTableHtml } from './js/history-screen.js';
-import { ranksStageHtml, commentsStageHtml, nextCopy } from './js/review-screen.js';
+import { ranksStageHtml, commentsStageHtml, nextCopy, menuItems } from './js/review-screen.js';
 import { rosterRowHtml, statusPill } from './js/room-screen.js';
 import { problemsHtml } from './js/rank-screen.js';
 import { problemTarget, rateRowPill, ballotProgress, ballotFootHtml } from './js/ballot-status.js';
@@ -222,14 +222,20 @@ test('Review: only the next copy step is solid, and copied steps go quiet with "
   assert.equal(step(r), idOf(r, 'A12'));
   assert.equal(primaries(view(r)), 1);
   assert.match(view(r), /id="ranks-state"><svg[^>]*><use href="#i-circle-check"\/><\/svg>Copied<\/span>/);
-  assert.match(view(r), new RegExp('class="b primary" type="button" data-vact="copy" data-what="' + idOf(r, 'A12') + '"'));
+  // CHANGED 2026-11-30 because the owner approved the Review simplification (compact rows, detail sheet, page "⋯" menu): the row's Copy button is small and names its speaker. Old line:
+  //   assert.match(view(r), new RegExp('class="b primary" type="button" data-vact="copy" data-what="' + idOf(r, 'A12') + '"'));
+  assert.match(view(r), new RegExp('class="b primary small" type="button" data-vact="copy" data-what="' + idOf(r, 'A12') + '"'));
   r = markCopied(markCopied(r, idOf(r, 'A12'), NOW), idOf(r, 'B07'), NOW);
   assert.equal(step(r), 'reason');
-  assert.match(view(r), /class="b quiet" type="button" data-vact="copy" data-what="[^"]+" data-key="copy-[^"]+"><svg[^>]*><use href="#i-check"\/><\/svg>Copied</);
+  // CHANGED 2026-11-30 because the owner approved the Review simplification (compact rows, detail sheet, page "⋯" menu): the row's Copy button is small and names its speaker. Old line:
+  //   assert.match(view(r), /class="b quiet" type="button" data-vact="copy" data-what="[^"]+" data-key="copy-[^"]+"><svg[^>]*><use href="#i-check"\/><\/svg>Copied</);
+  assert.match(view(r), /class="b quiet small" type="button" data-vact="copy" data-what="[^"]+" data-key="copy-[^"]+" aria-label="Copied: comment for [^"]+"><svg[^>]*><use href="#i-check"\/><\/svg>Copied</);
   r = markCopied(r, 'reason', NOW);
   assert.equal(step(r), '');
   assert.equal(primaries(view(r)), 0, 'all copied: nothing left to press');
-  assert.match(commentsStageHtml(r, { order: 'speaking', editing: null }), /class="order-toggle seg-track"/);
+  // CHANGED 2026-11-30 because the owner approved the Review simplification (compact rows, detail sheet, page "⋯" menu): the order choice is in the page's "⋯" menu. Old line:
+  //   assert.match(commentsStageHtml(r, { order: 'speaking', editing: null }), /class="order-toggle seg-track"/);
+  assert.match(menuItems(r, 'speaking').map((i) => i.label).join('|'), /Show rank order/);
 });
 
 // Why: on Review OO the blocker sat under the table as a plain card with an outlined button, so judges tried to copy
@@ -682,17 +688,22 @@ test('header: one row on a phone, and every back link is on its own line above t
 
 // ---------- §6 Picker ----------
 
-// Why: a judge with three HI flights wants today's event at the top in one tap, apart from older recent picks; and a
-// "Rank" chip on every card said nothing, so the chips that matter (Title, Prep in room) were harder to see.
-test('picker: a "Judged today" group first, Recent keeps the rest, no Rank chip, a trailing chevron on each card', () => {
+// Why: a judge with three HI flights wants today's event at the top in one tap; and a "Rank" chip on every card said
+// nothing, so the chips that matter (Title, Prep in room) were harder to see.
+// CHANGED 2026-11-30: "Judged today" and Recent are one Recent list now (today first, at most 3 rows), and each row is
+// one button with the time chip on the right instead of a trailing chevron, so each row is quicker to scan. Old title and lines:
+//   'picker: a "Judged today" group first, Recent keeps the rest, no Rank chip, a trailing chevron on each card'
+//   assert.deepEqual(secs.slice(0, 2).map((s) => [s.title, s.rows.map((r) => r.id)]), [['Judged today', ['hi', 'oo']], ['Recent', ['di']]]);
+//   assert.match(html, /<span class="pill outline pk-chip">10:00<\/span><\/span><svg class="i i-16"[^>]*><use href="#i-chevron-right"\/><\/svg>\s*<\/button>/);
+test('picker: Recent puts today first, no Rank chip, the time chip ends each row', () => {
   const rows = pickerRows(DATA);
   const secs = pickerSections(rows, ['hi', 'oo', 'di'], '', ['hi', 'oo', 'hi']);
-  assert.deepEqual(secs.slice(0, 2).map((s) => [s.title, s.rows.map((r) => r.id)]), [['Judged today', ['hi', 'oo']], ['Recent', ['di']]]);
-  assert.equal(pickerSections(rows, ['di'], '').find((s) => s.id === 'today'), undefined, 'nothing judged today: no empty group');
+  assert.deepEqual([secs[0].title, secs[0].rows.map((r) => r.id)], ['Recent', ['hi', 'oo', 'di']]);
+  assert.equal(secs.find((s) => s.id === 'today'), undefined, 'no separate today group');
   const html = pickerListHtml(secs);
-  assert.ok(html.indexOf('Judged today') < html.indexOf('All events'), 'above All events');
+  assert.ok(html.indexOf('Recent') < html.indexOf('All events'), 'above All events');
   assert.doesNotMatch(html, /pk-chip">Rank</);
-  assert.match(html, /<span class="pill outline pk-chip">10:00<\/span><\/span><svg class="i i-16"[^>]*><use href="#i-chevron-right"\/><\/svg>\s*<\/button>/);
+  assert.match(html, /<span class="pill outline pk-chip pk-time">10:00<\/span>\s*<\/button>/);
 });
 
 // ---------- §6 PCC: the run cards ----------

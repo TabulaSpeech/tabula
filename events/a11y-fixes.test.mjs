@@ -59,10 +59,16 @@ test('layout: a fold row keeps room for its label; a long value wraps inside its
 
 // Why: a form may not take role="dialog"; some screen readers then announce a form, not a dialog, when the confirm
 // sheet opens, and the judge does not know the rest of the page is behind it.
+// CHANGED 2026-11-30: the confirm sheet is the shared detail sheet now (core/sheet.js makes a div with role="dialog"
+// and puts the form inside its body). Old line:
+//   assert.match(src, /<div class="overlay-card cf-card" id="cf-card" role="dialog" aria-modal="true" aria-labelledby="cf-title"><form id="cf-form" novalidate>/);
 test('a11y: the confirm sheet is a dialog div with the form inside it', () => {
   const src = read('./js/picker-screen.js');
   assert.doesNotMatch(src, /<form[^>]*role="dialog"/);
-  assert.match(src, /<div class="overlay-card cf-card" id="cf-card" role="dialog" aria-modal="true" aria-labelledby="cf-title"><form id="cf-form" novalidate>/);
+  assert.doesNotMatch(src, /role="dialog"/, 'the dialog comes from core/sheet.js');
+  assert.match(src, /import \{ openSheet \} from '\.\.\/\.\.\/core\/sheet\.js';/);
+  assert.match(src, /openSheet\(\{[\s\S]*?title: row\.name,[\s\S]*?el\.innerHTML = sheetHtml\(v\);/);
+  assert.match(src, /^export function sheetHtml[\s\S]*?return `<form id="cf-form" novalidate>/m);
 });
 
 // Why: a toast with Undo outside every landmark is skipped by a screen-reader user moving by landmark, so they never

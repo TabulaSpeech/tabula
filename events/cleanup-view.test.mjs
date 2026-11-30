@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import '../core/policy.js';
 import { cleanupButtonHtml, cleanupPanelHtml, diffHtml, createCleanup } from './js/cleanup-view.js';
@@ -186,7 +187,9 @@ test('Review updates only the editor layer and removes selection listeners on ex
     Object.assign(globalThis, { window: { scrollY: 0, getSelection: () => null, addEventListener: (n, f) => winHandlers.set(n, f), removeEventListener: (n) => winHandlers.delete(n) }, document: { activeElement: null, getElementById: () => null, body: { classList: { remove() {} } }, addEventListener: (n, f) => docHandlers.set(n, f), removeEventListener: (n) => docHandlers.delete(n) }, CSS: { escape: (s) => s }, innerWidth: 390, innerHeight: 844 });
     const p = page({ hasKey: false }), screen = createReviewScreen({ ...p.env, el: root, data: { events: new Map() } });
     screen.show('r1'); const count = node('#review-comments').writes;
-    assert.equal(typeof stageHandlers.get('#review-comments:focusin'), 'function', 'Review keeps the comment-kit focus hook after AI controls are integrated');
+    // CHANGED 2026-11-30 because the owner approved the Review simplification (compact rows, detail sheet, page "⋯" menu): the edit boxes, and so the comment-kit focus hook, live in the detail sheet. Old line:
+    //   assert.equal(typeof stageHandlers.get('#review-comments:focusin'), 'function', 'Review keeps the comment-kit focus hook after AI controls are integrated');
+    assert.match(readFileSync(new URL('./js/review-screen.js', import.meta.url), 'utf8'), /mountReviewKit\(sheet\.body, roomId\)/, 'Review keeps the comment-kit focus hook after AI controls are integrated');
     await handlers.get('click')({ target: { closest: () => ({ dataset: { vact: 'clean-more', id: 'e1' } }) } });
     assert.equal(node('#review-comments').writes, count, 'opening AI options preserves the actual text nodes');
     assert.match(node('#review-ai-layer').value, /Quick edits/);
