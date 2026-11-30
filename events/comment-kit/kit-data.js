@@ -97,6 +97,37 @@ export const STARTERS = {
         "This was a close room, and"
       ]
     },
+    "impromptu": {
+      "label": "Impromptu",
+      "strength": [
+        "You read the prompt in a fresh way by",
+        "Your main idea was clear when you said",
+        "Your points tied back to the prompt when",
+        "Your points were easy to follow because",
+        "Your example about",
+        "You used your prep time well by",
+        "You sounded sure when",
+        "Your ending came back to the prompt by"
+      ],
+      "toWork": [
+        "Tell me early how you read the prompt, like",
+        "Try to say your main idea in one line, such as",
+        "Tie each point back to the prompt by",
+        "Try a quick preview of your points, like",
+        "A real-life example would help when",
+        "Try using your prep time to plan",
+        "Watch your time near",
+        "One thing to try next time is"
+      ],
+      "reason": [
+        "I ranked you here because",
+        "Your take on the prompt",
+        "The speakers above you",
+        "Your rank came down to",
+        "To move up next time, try",
+        "This was a close room, and"
+      ]
+    },
     "twoRuns": {
       "label": "Two runs",
       "strength": [
