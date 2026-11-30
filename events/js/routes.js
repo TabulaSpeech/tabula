@@ -13,13 +13,13 @@
 // keep working. roundTarget gives the one round-and-stage shape for all four.
 // Every events/js file is an ES module with named exports; only app.js boots the page.
 
-export const SCREENS = Object.freeze(['rooms', 'setup', 'room', 'rank', 'review', 'round', 'history', 'settings', 'pick', 'start', 'type', 'chamber', 'practice-programs']);
+export const SCREENS = Object.freeze(['rooms', 'setup', 'room', 'rank', 'review', 'round', 'history', 'settings', 'pick', 'start', 'type', 'chamber', 'practice-programs', 'season']);
 const WITH_ID = ['room', 'rank', 'review'];
 const ID_RE = /^[A-Za-z0-9_-]{1,40}$/;
 const STAGE_RE = /^[a-z]{1,20}$/;
 const EVENT_RE = /^[a-z0-9-]{1,20}$/;
 // Screens with no id: their hash is their name.
-const PLAIN = ['history', 'settings', 'pick'];
+const PLAIN = ['history', 'settings', 'pick', 'season'];
 // The stage each old route names.
 const ALIAS_STAGE = Object.freeze({ room: 'judge', rank: 'rank', review: 'review' });
 

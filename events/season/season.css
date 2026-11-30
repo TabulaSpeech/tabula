@@ -1,0 +1,32 @@
+/* My season (#/season): gray chrome, no stripes. A block is a bordered box; folds use the shared .fold row. */
+.sea-head { border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--panel); padding: var(--s3) var(--s4); margin-bottom: var(--s4); }
+.sea-head p { margin: 0 0 var(--s1); }
+.sea-sum { font-size: var(--fs-3); }
+.sea-error { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin-top: var(--s2); }
+.sea-files { list-style: none; margin: var(--s2) 0 0; padding: 0; }
+.sea-files li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2); min-height: 44px; border-top: 1px solid var(--border); font-size: var(--fs-2); }
+.sea-files li:first-child { border-top: 0; }
+.sea-files-fold { margin-top: var(--s2); }
+.sea-counts, .sea-save, .sea-group { margin-bottom: var(--s2); }
+.sea-count-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s3); padding: 0 var(--s1); }
+.sea-count h3 { margin: 0 0 var(--s1); font-size: var(--fs-2); color: var(--text-2); }
+.sea-count ul { list-style: none; margin: 0; padding: 0; }
+.sea-count li { display: flex; justify-content: space-between; gap: var(--s3); padding: var(--s1) 0; border-top: 1px solid var(--border); font-size: var(--fs-2); overflow-wrap: anywhere; }
+.sea-count li:first-child { border-top: 0; }
+.sea-h { font-size: var(--fs-3); margin: var(--s4) 0 var(--s2); }
+.sea-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--panel); }
+.sea-round { padding: var(--s2) var(--s3); border-top: 1px solid var(--border); font-size: var(--fs-2); }
+.sea-round:first-child { border-top: 0; }
+.sea-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s2); overflow-wrap: anywhere; }
+.sea-line > span:first-child { flex: 1 1 14rem; min-width: 0; }
+.sea-ranks { margin-top: 0; }
+.sea-ranks > summary { display: flex; align-items: center; width: fit-content; color: var(--text-2); font-size: var(--fs-2); }
+.sea-ranks ol { margin: 0 0 var(--s1); padding-left: var(--s5); }
+.sea-save .set-row { margin-top: 0; }
+.sea-save .field-help, .sea-counts .sea-count-grid { margin-bottom: var(--s2); }
+@media (max-width: 560px) {
+  .sea-count-grid { grid-template-columns: 1fr; }
+}
+/* The quiet link to My season on History. */
+.hist-season { margin: var(--s2) 0; }
+.hist-season a { display: inline-flex; align-items: center; gap: var(--s1); min-height: 44px; color: var(--text); font-size: var(--fs-2); }
