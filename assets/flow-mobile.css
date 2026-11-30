@@ -41,7 +41,7 @@
   body.mobile-flow-enabled .mobile-panel-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2); margin-bottom: var(--s3); }
   body.mobile-flow-enabled .mobile-panel-head h2 { margin: 0; font-size: var(--fs-4); }
   body.mobile-flow-enabled .mobile-related h3 { margin: var(--s3) 0 var(--s1); font-size: var(--fs-3); }
-  body.mobile-flow-enabled .mobile-compare-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s2); padding: var(--s2) 0; border-bottom: 1px solid var(--border); }
+  body.mobile-flow-enabled .mobile-compare-row { display: grid; grid-template-columns: repeat(2, minmax(136px, 1fr)); overflow-x: auto; gap: var(--s2); padding: var(--s2) 0; border-bottom: 1px solid var(--border); }
   body.mobile-flow-enabled .mobile-compare-row > div { min-width: 0; }
   body.mobile-flow-enabled .mobile-compare-row .item-text { font-size: var(--fs-2); padding: var(--s2); }
   body.mobile-flow-enabled .mobile-compare-row .item-meta { padding-left: var(--s1); }
