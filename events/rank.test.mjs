@@ -133,6 +133,7 @@ const GRACE_LINE = 'Rank 1 needs a speaker inside grace.';
 test('noFirst: the grace line shows when the speaker ranked 1st is over grace', () => {
   const ctx = ctxFor(DISTRICT, { overGrace: { a: true } });
   assert.equal(graceLineText(ctx, startRanks(ctx)), GRACE_LINE);
+  assert.equal(graceLineText(ctx, { a: '01', b: '2', c: '3', d: '4' }), GRACE_LINE, 'rank read as a number, as orderOf reads it');
 });
 
 // Why: a speaker over grace lower on the board must not put a note under an in-time speaker at rank 1.

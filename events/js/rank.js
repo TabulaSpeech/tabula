@@ -60,9 +60,8 @@ export const noFirstMessage = (label) => label + " went over grace, so it can't 
 // (moveTo, tapRank, checkBoard) does not change.
 export function graceLineText(ctx, ranks) {
   if (overtimeEffect(ctx && ctx.profile) !== 'noFirst') return '';
-  const r = ranks || {};
-  const first = idsOf(ctx).find((id) => asText(r[id]) === '1');
-  return first && isOver(ctx, first) ? 'Rank 1 needs a speaker inside grace.' : '';
+  const first = orderOf(ranks, ctx)[0]; // the row the screen draws first, where the line sits
+  return first && toNum((ranks || {})[first]) === 1 && isOver(ctx, first) ? 'Rank 1 needs a speaker inside grace.' : '';
 }
 
 // What the row shows for one entry: { pill: 'Over grace' or '', note: text or '' }.
