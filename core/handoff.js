@@ -1,7 +1,7 @@
 // The hand-off card: a quiet link from one Tabula app to the other, for a judge who judges both kinds of rounds at one
 // tournament and opened the wrong app. The same words, icon and shape in both apps; each app gives only its own list
 // of the other app's events (events/js/handoff.js, js/formatsetup.js).
-// The link carries no data: a fixed address with no query and no hash, and no referrer. Nothing is fetched here.
+// The link carries no data: a fixed address (live, or test on a test host) with no query and no hash, and no referrer. Nothing is fetched here.
 // Generic words only (core-words.test.mjs). Styles: core/handoff.css.
 import { escapeHtml as esc } from './sheets.js';
 
@@ -10,6 +10,22 @@ export const HANDOFF_APPS = Object.freeze({
   debate: Object.freeze({ name: 'Tabula Debate', href: 'https://debate.tabulaspeech.com/', kind: 'debate events', one: 'debate event' }),
   events: Object.freeze({ name: 'Speech Events', href: 'https://events.tabulaspeech.com/', kind: 'speech events', one: 'speech event' }),
 });
+
+// The test hosts: a judge on one test host stays on the other app's test host, because the live host may not have the
+// change yet. Every other host (live, localhost, unknown) gets the live address of HANDOFF_APPS.
+export const HANDOFF_TEST_HOSTS = Object.freeze({
+  'events.tabulaspeech.dev': Object.freeze({ debate: 'https://debate.tabulaspeech.dev/' }),
+  'debate.tabulaspeech.dev': Object.freeze({ events: 'https://events.tabulaspeech.dev/' }),
+});
+
+// The address a card links to, from the host the page runs on (location.hostname). A fixed map, never built from the
+// host text, so it carries no data.
+export function handoffHref(app, host) {
+  const a = HANDOFF_APPS[app];
+  if (!a) throw new Error('Unknown hand-off app');
+  const test = Object.prototype.hasOwnProperty.call(HANDOFF_TEST_HOSTS, host) ? HANDOFF_TEST_HOSTS[host] : null;
+  return (test && test[app]) || a.href;
+}
 
 // The most names the card's line shows. A longer list shows the first few, then "and other <kind>".
 export const HANDOFF_NAMES_MAX = 5;
@@ -42,20 +58,21 @@ const ARROW = '<svg class="handoff-icon" viewBox="0 0 24 24" width="16" height="
 
 // The card as HTML text. One link: the title, one line of event names, and the icon. It opens in a new tab, so the
 // round open in this app stays as it is; noreferrer sends no address along.
-// opts.quiet: one small line of text with the same link words and icon, and no card box, for a place on an app's main
+// opts.host: the host the page runs on (handoffHref). opts.quiet: one small line of text with the same link words and icon, and no card box, for a place on an app's main
 // path where a card would add clutter.
 export function handoffHtml(app, names, opts = {}) {
   const a = HANDOFF_APPS[app];
   if (!a) throw new Error('Unknown hand-off app');
+  const href = handoffHref(app, opts.host);
   if (opts.quiet) {
     return `<p class="handoff-quiet">${esc(handoffAsk(app, names))} `
-      + `<a href="${esc(a.href)}" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">Judge this round in ${esc(a.name)}${ARROW}`
+      + `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">Judge this round in ${esc(a.name)}${ARROW}`
       + '<span class="sr-only"> (opens a new tab)</span></a></p>';
   }
-  return `<a class="handoff" href="${esc(a.href)}" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">`
+  return `<a class="handoff" href="${esc(href)}" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">`
     + `<span class="handoff-text"><span class="handoff-title">Judge this round in ${esc(a.name)}</span>`
     + `<span class="handoff-line">${esc(handoffLine(app, names))}</span></span>${ARROW}`
     + '<span class="sr-only"> (opens a new tab)</span></a>';
 }
 
-(globalThis.TabulaCore = globalThis.TabulaCore || {}).handoff = Object.freeze({ HANDOFF_APPS, HANDOFF_NAMES_MAX, handoffLine, handoffAsk, handoffHtml });
+(globalThis.TabulaCore = globalThis.TabulaCore || {}).handoff = Object.freeze({ HANDOFF_APPS, HANDOFF_TEST_HOSTS, HANDOFF_NAMES_MAX, handoffHref, handoffLine, handoffAsk, handoffHtml });

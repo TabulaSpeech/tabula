@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { HANDOFF_APPS, HANDOFF_NAMES_MAX, handoffLine, handoffAsk, handoffHtml } from './handoff.js';
+import { HANDOFF_APPS, HANDOFF_TEST_HOSTS, HANDOFF_NAMES_MAX, handoffHref, handoffLine, handoffAsk, handoffHtml } from './handoff.js';
 
 const { parseHtml, walk } = createRequire(import.meta.url)('../test-html.js');
 const nodes = (html) => [...walk(parseHtml(html))];
@@ -69,4 +69,29 @@ test('the quiet form is one line of text with the same link words, icon and safe
     assert.match(html, /opens a new tab/);
     assert.doesNotMatch(html, /class="handoff"/);
   }
+});
+
+test('the address follows a fixed host map: test host to test host, every other host to the live address', () => {
+  const rows = [
+    ['events.tabulaspeech.dev', 'debate', 'https://debate.tabulaspeech.dev/'],
+    ['debate.tabulaspeech.dev', 'events', 'https://events.tabulaspeech.dev/'],
+    ['events.tabulaspeech.com', 'debate', 'https://debate.tabulaspeech.com/'],
+    ['debate.tabulaspeech.com', 'events', 'https://events.tabulaspeech.com/'],
+    ['localhost', 'debate', 'https://debate.tabulaspeech.com/'],
+    ['127.0.0.1', 'events', 'https://events.tabulaspeech.com/'],
+    ['example.org', 'debate', 'https://debate.tabulaspeech.com/'],
+    ['', 'events', 'https://events.tabulaspeech.com/'],
+    [undefined, 'debate', 'https://debate.tabulaspeech.com/'],
+    ['__proto__', 'debate', 'https://debate.tabulaspeech.com/'],
+    ['constructor', 'events', 'https://events.tabulaspeech.com/'],
+    ['x.events.tabulaspeech.dev', 'debate', 'https://debate.tabulaspeech.com/'],
+  ];
+  for (const [host, app, want] of rows) assert.equal(handoffHref(app, host), want, host + ' -> ' + app);
+  for (const to of Object.values(HANDOFF_TEST_HOSTS)) for (const href of Object.values(to)) {
+    const u = new URL(href);
+    assert.equal(u.search + u.hash + u.pathname, '/');
+  }
+  assert.match(handoffHtml('debate', [], { host: 'events.tabulaspeech.dev' }), /href="https:\/\/debate\.tabulaspeech\.dev\/"/);
+  assert.match(handoffHtml('events', [], { host: 'debate.tabulaspeech.dev', quiet: true }), /href="https:\/\/events\.tabulaspeech\.dev\/"/);
+  assert.throws(() => handoffHref('nope', 'localhost'));
 });

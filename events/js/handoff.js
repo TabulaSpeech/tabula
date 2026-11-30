@@ -41,12 +41,12 @@ const ALIASES = Object.freeze([...DEBATE_EVENTS.flatMap((e) => e.also), 'debate'
 // True when the search names a debate event.
 export const debateHandoffShows = (query) => searchMatch(query, NAMES, ALIASES);
 
-// The card as HTML text.
-export const debateHandoffHtml = () => handoffHtml('debate', DEBATE_EVENTS.map((e) => e.name));
+// The card as HTML text. host: the host the page runs on (core/handoff.js handoffHref).
+export const debateHandoffHtml = (host) => handoffHtml('debate', DEBATE_EVENTS.map((e) => e.name), { host });
 
 // Adds the card to the picker list (el) for this search. Call it each time the list is drawn.
-export function mountDebateHandoff(el, query) {
-  if (el && debateHandoffShows(query)) el.insertAdjacentHTML('afterbegin', debateHandoffHtml());
+export function mountDebateHandoff(el, query, host = globalThis.location && globalThis.location.hostname) {
+  if (el && debateHandoffShows(query)) el.insertAdjacentHTML('afterbegin', debateHandoffHtml(host));
 }
 
 (globalThis.TabulaEvents = globalThis.TabulaEvents || {}).handoff = Object.freeze({ searchText, searchMatch, DEBATE_EVENTS, debateHandoffShows, debateHandoffHtml, mountDebateHandoff });

@@ -38,7 +38,7 @@ $('#format-cards').addEventListener('change', (e) => { if (e.target.name === 'fo
 // Speech events and Congress are judged in Speech Events: [event file id, plain name]. One quiet line under the
 // format pick points there (core/handoff.js); it carries no data. format-handoff.test.mjs keeps this list in step with events/defs.
 const SPEECH_EVENTS = Object.freeze([['oo', 'Oratory'], ['di', 'Interp'], ['hi', 'Interp'], ['duo', 'Interp'], ['poi', 'Interp'], ['ix', 'Extemp'], ['usx', 'Extemp'], ['mx', 'Extemp'], ['imp', 'Impromptu'], ['inf', 'Informative'], ['pro', 'Prose'], ['poe', 'Poetry'], ['sto', 'Storytelling'], ['dec', 'Declamation'], ['exp', 'Expository'], ['osw', 'Spoken Word'], ['com', 'Commentary'], ['pcc', 'Pro Con Challenge'], ['congress', 'Congress']]);
-$('#format-pick').insertAdjacentHTML('afterend', TabulaCore.handoff.handoffHtml('events', SPEECH_EVENTS.map((e) => e[1]), { quiet: true }));
+$('#format-pick').insertAdjacentHTML('afterend', TabulaCore.handoff.handoffHtml('events', SPEECH_EVENTS.map((e) => e[1]), { quiet: true, host: location.hostname }));
 // The format chip in the header and the "Change" line on the start panel open Round setup at the format pick. Neither
 // changes the format itself.
 function openFormatPick() {

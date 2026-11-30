@@ -80,6 +80,9 @@ test('mount puts the card on top of the list for a debate search, and nothing fo
   mountDebateHandoff(null, 'ld');
   assert.deepEqual(calls.map((c) => c[0]), ['afterbegin']);
   assert.ok(calls.every((c) => c[1] === debateHandoffHtml()));
+  const test = [];
+  mountDebateHandoff({ insertAdjacentHTML: (w, html) => test.push(html) }, 'ld', 'events.tabulaspeech.dev');
+  assert.match(test[0], /href="https:\/\/debate\.tabulaspeech\.dev\/"/, 'a test host links to the test host');
 });
 
 test('the picker draws the card each time it draws the list, and the page links the card styles', () => {
