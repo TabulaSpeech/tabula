@@ -18,7 +18,7 @@ import { hasSharedPrep, speechLimit } from './prep.js';
 import { eventRuns, hasRuns } from './runs.js';
 import { entryOf, updateEntry, roomEvent } from './room.js';
 import {
-  deliveryOf, isRecorded, deliveryLabel, parseTypedTime, withTypedTime, withTypedRuns, typedRunSecs, fieldText, setDelivery,
+  deliveryOf, isRecorded, deliveryLabel, parseTypedTime, withTypedTime, withTypedRuns, typedRunSecs, fieldText, setDelivery, typedBefore, restoreTyped,
 } from './typed-time.js';
 
 // The result pill under the fields (the same words and tints as the timer card after a stop).
@@ -124,7 +124,7 @@ export function createTypedTimeView() {
       next = withTypedTime(e, res.sec || 0, lim, grace, now);
     }
     if (JSON.stringify(next) === JSON.stringify(e)) { err(''); return true; }
-    const before = { timing: e.timing, status: e.status, runs: e.runs };
+    const before = typedBefore(e);
     ctx.save(updateEntry(r, e.id, () => next, now));
     ctx.draw();
     const used = Math.round(next.timing.usedMs / 1000);
@@ -132,7 +132,7 @@ export function createTypedTimeView() {
     env().ui.toast(msg, { key: 'typed', action: { label: 'Undo', name: 'Undo: ' + msg, run: () => {
       const cur = room();
       if (!cur || !entryOf(cur, e.id)) return;
-      ctx.save(updateEntry(cur, e.id, (x) => Object.assign({}, x, before.runs === undefined ? { timing: before.timing, status: before.status } : before), env().now()));
+      ctx.save(updateEntry(cur, e.id, (x) => restoreTyped(x, before), env().now()));
       ctx.draw();
     } } });
     return true;
@@ -151,7 +151,7 @@ export function createTypedTimeView() {
     if (!b) return;
     for (const f of env().el.querySelectorAll('#typed-box input')) f.value = '';
     const e = current();
-    if (e) save(e);
+    if (e && save(e)) { const f = $('#typed-box input'); if (f) f.focus(); }
   }
 
   function onDelivery(ev) {
@@ -193,9 +193,9 @@ export function createTypedTimeView() {
 }
 
 // The Room screen's views with typed times added (room-screen.js calls it once). A clock part says `clock: true`.
-// In a recorded round each clock part draws no card, holds no primary and takes no shortcut; the typed view goes in
-// right after the first clock part, so its card sits where the timer card was, and its delivery fold goes last. Views that are not clock parts are
-// given back as they are.
+// In a recorded round each clock part draws no card, holds no primary and takes no shortcut. The typed card goes in
+// right after the first clock part, where the timer card was; the delivery fold goes last. Views that are not clock
+// parts are given back as they are.
 export function typedTimeParts(views) {
   const list = Array.isArray(views) ? views : [];
   const at = list.findIndex((v) => v && v.clock);

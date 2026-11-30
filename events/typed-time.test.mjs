@@ -17,7 +17,7 @@ import { migrateRoom } from './js/migrate.js';
 import { readBackup } from './js/settings.js';
 import { ROOMS_KEY } from './js/store.js';
 import {
-  deliveryOf, isRecorded, parseTypedTime, typedTiming, withTypedTime, withTypedRuns, typedRunSecs, setDelivery, DELIVERY_DEFAULT,
+  deliveryOf, isRecorded, parseTypedTime, typedTiming, withTypedTime, withTypedRuns, typedRunSecs, setDelivery, DELIVERY_DEFAULT, typedBefore, restoreTyped,
 } from './js/typed-time.js';
 import { typedFields, typedCardHtml, deliveryFoldHtml, typedTimeParts } from './js/typed-time-view.js';
 
@@ -264,4 +264,19 @@ test('the typed card and the delivery fold', () => {
   assert.match(fold, /Live timer/);
   assert.match(fold, /value="live" checked/);
   assert.match(deliveryFoldHtml({ delivery: 'recorded' }), /value="recorded" checked/);
+});
+
+// Why: Undo must put an entry back exactly as it was; a run split left behind after Undo would refill the PCC fields
+// and print run times on Review for a speaker whose time was taken back.
+test('Undo of a typed save restores the entry exactly, runs included', () => {
+  const limit = limitOf(PCC); const grace = graceOf({ profile: DISTRICT });
+  const bare = Object.assign({}, roomOf(PCC, ['P1']).entries[0]);
+  delete bare.runs;
+  const saved = withTypedRuns(bare, PCC.runs, { pro: 252, con: 238 }, limit, grace, NOW).entry;
+  assert.deepEqual(restoreTyped(saved, typedBefore(bare)), bare, 'no runs field comes back when there was none');
+  const withRuns = Object.assign({}, bare, { runs: [] });
+  const again = withTypedRuns(withRuns, PCC.runs, { pro: 100, con: 0 }, limit, grace, NOW).entry;
+  assert.deepEqual(restoreTyped(again, typedBefore(withRuns)), withRuns);
+  const oo = roomOf(OO, ['A1']).entries[0];
+  assert.deepEqual(restoreTyped(withTypedTime(oo, 300, 600, 30, NOW), typedBefore(oo)), oo);
 });

@@ -111,6 +111,15 @@ export function withTypedRuns(entry, sides, secs, limit, grace, now) {
   return { entry: Object.assign(next, { runs }), error: '' };
 }
 
+// What a typed save changes on an entry, kept for its Undo: the timing, the status and the runs (PCC). An entry that
+// had no runs field gets none back on Undo (restoreTyped removes the one the save added).
+export const typedBefore = (entry) => ({ timing: entry.timing, status: entry.status, hadRuns: Object.prototype.hasOwnProperty.call(entry, 'runs'), runs: entry.runs });
+export function restoreTyped(entry, before) {
+  const out = Object.assign({}, entry, { timing: before.timing, status: before.status });
+  if (before.hadRuns) out.runs = before.runs; else delete out.runs;
+  return out;
+}
+
 // The typed time of each run as it stands, for the fields: { side: seconds } (0 when a run has none).
 export function typedRunSecs(entry, sides) {
   const stored = Array.isArray(entry && entry.runs) ? entry.runs : [];
@@ -139,5 +148,5 @@ export function setDelivery(room, delivery, now) {
 
 (globalThis.TabulaEvents = globalThis.TabulaEvents || {}).typedTime = Object.freeze({
   DELIVERIES, DELIVERY_DEFAULT, deliveryOf, isRecorded, deliveryLabel, parseTypedTime, typedTiming, typedStatus, withTypedTime,
-  withTypedRuns, typedRunSecs, fieldText, clockRunning, setDelivery,
+  withTypedRuns, typedBefore, restoreTyped, typedRunSecs, fieldText, clockRunning, setDelivery,
 });
