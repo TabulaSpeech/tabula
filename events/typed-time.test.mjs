@@ -17,9 +17,12 @@ import { migrateRoom } from './js/migrate.js';
 import { readBackup } from './js/settings.js';
 import { ROOMS_KEY } from './js/store.js';
 import {
-  deliveryOf, isRecorded, parseTypedTime, typedTiming, withTypedTime, withTypedRuns, typedRunSecs, setDelivery, DELIVERY_DEFAULT, typedBefore, restoreTyped,
+  deliveryOf, isRecorded, parseTypedTime, typedTiming, withTypedTime, withTypedRuns, typedRunSecs, setDelivery, DELIVERY_DEFAULT, typedBefore, restoreTyped, withTypedCx, clockRunning,
 } from './js/typed-time.js';
-import { typedFields, typedCardHtml, deliveryFoldHtml, typedTimeParts } from './js/typed-time-view.js';
+import { typedFields, typedCardHtml, deliveryFoldHtml, typedTimeParts, withoutCxButtons } from './js/typed-time-view.js';
+import { crossExHtml } from './js/cross-ex-view.js';
+import { cxUsed, startCx } from './js/cross-ex.js';
+import { waitingLine } from './js/draw-gap.js';
 
 const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
 const DATA = await loadEventData(async (p) => JSON.parse(read(p)));
@@ -289,4 +292,57 @@ test('Undo of a typed save restores the entry exactly, runs included', () => {
   assert.deepEqual(restoreTyped(again, typedBefore(withRuns)), withRuns);
   const oo = roomOf(OO, ['A1']).entries[0];
   assert.deepEqual(restoreTyped(withTypedTime(oo, 300, 600, 30, NOW), typedBefore(oo)), oo);
+});
+
+// Why: the ranks-due time and the draw-gap line read the last stop; if fixing a typo in a typed time moved them, the
+// judge would see the countdown jump and might send ranks late.
+test('a correction keeps the stop time of the first typed save', () => {
+  const limit = limitOf(OO); const grace = graceOf({ profile: DISTRICT });
+  const e0 = roomOf(OO, ['A1']).entries[0];
+  const first = withTypedTime(e0, 300, limit, grace, NOW);
+  const later = withTypedTime(first, 320, limit, grace, NOW + 600000);
+  assert.equal(later.timing.usedMs, 320000);
+  assert.deepEqual(later.timing.runs.map((r) => r.stoppedAt), [NOW], 'the stop time stays at the first save');
+  assert.deepEqual(later.timing.runs.map((r) => r.startedAt), [NOW]);
+  const timed = Object.assign({}, e0, { timing: stoppedTiming(e0.timing, { kind: 'speech', endAt: NOW, startLeft: limit }, limit - 290, limit, grace, NOW - 5000) });
+  const fixed = withTypedTime(timed, 295, limit, grace, NOW + 900000);
+  assert.deepEqual(fixed.timing.runs.map((r) => r.stoppedAt), [NOW - 5000], 'a timed stop switched to typed keeps its stop time');
+  const xs = createRoom({ event: DATA.events.get('usx'), profile: DISTRICT, entries: [{ code: 'X1' }, { code: 'X2' }], now: NOW, makeId: mk });
+  const [a, b] = xs.entries;
+  const r1 = updateEntry(Object.assign({}, xs, { current: b.id }), a.id, (e) => withTypedTime(e, 400, 420, 30, NOW), NOW);
+  const r2 = updateEntry(r1, a.id, (e) => withTypedTime(e, 410, 420, 30, NOW + 60000), NOW + 60000);
+  assert.equal(waitingLine(r1, DATA.events.get('usx'), NOW + 120000, 7), 'Waiting for next speaker · about 5 min');
+  assert.equal(waitingLine(r2, DATA.events.get('usx'), NOW + 120000, 7), waitingLine(r1, DATA.events.get('usx'), NOW + 120000, 7), 'the draw-gap line does not move');
+});
+
+// Why: in a recorded extemp elim no live clock may run; a Start cross-ex button left on screen would start one, and a
+// running cross-ex clock must stop the switch to typed times like any other clock.
+test('cross-ex in a recorded elim: an optional typed field, no clock buttons, and the switch waits for a stop', () => {
+  const usx = DATA.events.get('usx');
+  const big = DATA.profiles.get('elim-large');
+  let r = createRoom({ event: usx, profile: big, entries: [{ code: 'X1' }, { code: 'X2' }], level: 'elim', now: NOW, makeId: mk });
+  const [a] = r.entries;
+  const limit = limitOf(usx);
+  assert.deepEqual(typedFields(a, usx, NOW, limit, r).map((f) => [f.id, f.label]), [['typed-speech', 'Time used'], ['typed-cx', 'Cross-ex (optional)']]);
+  assert.deepEqual(typedFields(a, usx, NOW, limit).map((f) => f.id), ['typed-speech'], 'no cross-ex field without the round');
+  const prelim = createRoom({ event: usx, profile: big, entries: [{ code: 'X1' }], now: NOW, makeId: mk });
+  assert.deepEqual(typedFields(prelim.entries[0], usx, NOW, limit, prelim).map((f) => f.id), ['typed-speech'], 'prelims have no cross-ex');
+  r = updateEntry(r, a.id, (e) => withTypedCx(withTypedTime(e, 400, limit, 30, NOW), 125), NOW);
+  const e = entryOf(r, a.id);
+  assert.equal(cxUsed(e, NOW + 99999), 125000, 'a typed cross-ex time does not count on');
+  assert.equal(typedFields(e, usx, NOW, limit, r)[1].value, '2:05');
+  const html = crossExHtml(r, e, usx, NOW);
+  assert.match(html, /data-cxact="startstop"/, 'the live part has its clock buttons');
+  const stripped = withoutCxButtons(html);
+  assert.ok(!/data-cxact|<button/.test(stripped), 'no clock button in a recorded round');
+  assert.match(stripped, /id="cx-asker"/, 'the asker stays');
+  assert.match(stripped, /id="cx-digits">2:05/, 'the typed time shows');
+  const parts = typedTimeParts([{ clock: true, stageHtml: () => 'CARD' }, { cxClock: true, stageHtml: (rr, ee) => crossExHtml(rr, ee, usx, NOW) }]);
+  const rec = Object.assign({}, r, { delivery: 'recorded' });
+  assert.ok(!/data-cxact/.test(parts[2].stageHtml(rec, e)));
+  assert.match(parts[2].stageHtml(r, e), /data-cxact/, 'a live round keeps the cross-ex clock');
+  assert.deepEqual(restoreTyped(withTypedCx(a, 60), typedBefore(a)), a, 'Undo takes the cross-ex time back');
+  const running = startCx(r, a.id, NOW).room;
+  assert.equal(clockRunning(running), true);
+  assert.match(setDelivery(running, 'recorded', NOW).refused, /Stop the clock first/);
 });

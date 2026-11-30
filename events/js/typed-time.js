@@ -81,8 +81,15 @@ export function typedTiming(timing, sec, limit, grace, now) {
   const t = timing || {};
   const used = Math.min(maxUsed(limit), Math.max(0, Math.round(Number(sec) || 0)));
   const flags = flagsFor({}, used, limit, grace);
-  const runs = used > 0 ? [{ kind: 'speech', startedAt: now, stoppedAt: now, typed: true }] : [];
-  const out = Object.assign({}, t, { run: null, usedMs: used * 1000, runs }, flags);
+  // The stop time is stamped only when the speaker's time is first set: a later correction keeps it, so the ranks-due
+  // time (cards.js) and the draw-gap line (draw-gap.js), which read the last stop, do not move when the judge fixes a
+  // typo. Prep records stay as they were, for the same reason.
+  const all = Array.isArray(t.runs) ? t.runs.filter((r) => r && typeof r === 'object') : [];
+  const prior = all.filter((r) => r.kind === 'speech' && Number.isFinite(r.stoppedAt));
+  const stoppedAt = prior.length ? Math.max(...prior.map((r) => r.stoppedAt)) : now;
+  const startedAt = prior.length && Number.isFinite(prior[0].startedAt) ? prior[0].startedAt : stoppedAt;
+  const speech = used > 0 ? [{ kind: 'speech', startedAt, stoppedAt, typed: true }] : [];
+  const out = Object.assign({}, t, { run: null, usedMs: used * 1000, runs: all.filter((r) => r.kind === 'prep').concat(speech) }, flags);
   if ('prepRun' in t || 'prepMs' in t) Object.assign(out, { prepRun: null, prepMs: 0 });
   return out;
 }
@@ -116,12 +123,14 @@ export function withTypedRuns(entry, sides, secs, limit, grace, now) {
   return { entry: Object.assign(next, { runs }), error: '' };
 }
 
-// What a typed save changes on an entry, kept for its Undo: the timing, the status and the runs (PCC). An entry that
+// What a typed save changes on an entry, kept for its Undo: the timing, the status, the runs (PCC) and the cross-ex time. An entry that
 // had no runs field gets none back on Undo (restoreTyped removes the one the save added).
-export const typedBefore = (entry) => ({ timing: entry.timing, status: entry.status, hadRuns: Object.prototype.hasOwnProperty.call(entry, 'runs'), runs: entry.runs });
+const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+export const typedBefore = (entry) => ({ timing: entry.timing, status: entry.status, hadRuns: own(entry, 'runs'), runs: entry.runs, hadCx: own(entry, 'cx'), cx: entry.cx });
 export function restoreTyped(entry, before) {
   const out = Object.assign({}, entry, { timing: before.timing, status: before.status });
   if (before.hadRuns) out.runs = before.runs; else delete out.runs;
+  if (before.hadCx) out.cx = before.cx; else delete out.cx;
   return out;
 }
 
@@ -141,7 +150,16 @@ export function typedRunSecs(entry, event, now, limit) {
 export const fieldText = (sec) => (sec > 0 ? clockText(sec) : '');
 
 // Is a clock running anywhere in the room (a speech or a prep run)?
-export const clockRunning = (room) => ((room && room.entries) || []).some((e) => e && e.timing && (e.timing.run || e.timing.prepRun));
+// The cross-ex clock of an extemp elim (cross-ex.js, entry.cx.run) counts too: no live clock runs in a recorded round.
+export const clockRunning = (room) => ((room && room.entries) || []).some((e) => e && ((e.timing && (e.timing.run || e.timing.prepRun)) || (e.cx && e.cx.run)));
+
+// The typed cross-ex time (seconds; 0 or null: none) on an entry. The asker stays; no clock runs. Returns a new entry.
+export function withTypedCx(entry, sec) {
+  const c = entry && entry.cx && typeof entry.cx === 'object' ? entry.cx : { by: null, ms: 0, run: null };
+  return Object.assign({}, entry, { cx: Object.assign({}, c, { ms: Math.max(0, Math.round(Number(sec) || 0)) * 1000, run: null }) });
+}
+// The most a typed cross-ex time may be: its limit plus 9:59, or 30:00 when the profile sets no length.
+export const cxMax = (limitSec) => (Number.isInteger(limitSec) && limitSec > 0 ? limitSec + 599 : 1800);
 
 // Change the round's delivery. Refused while a clock runs: the judge stops it first, so no running time is lost.
 // The typed or timed times stay as they are either way (both live in the same fields). Returns { room, refused }.
@@ -154,5 +172,5 @@ export function setDelivery(room, delivery, now) {
 
 (globalThis.TabulaEvents = globalThis.TabulaEvents || {}).typedTime = Object.freeze({
   DELIVERIES, DELIVERY_DEFAULT, deliveryOf, isRecorded, deliveryLabel, parseTypedTime, typedTiming, typedStatus, withTypedTime,
-  withTypedRuns, typedBefore, restoreTyped, typedRunSecs, fieldText, clockRunning, setDelivery,
+  withTypedRuns, typedBefore, restoreTyped, typedRunSecs, fieldText, clockRunning, withTypedCx, cxMax, setDelivery,
 });

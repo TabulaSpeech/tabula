@@ -16,9 +16,10 @@ import { trackModel, trackHtml, piecesFor, pointsFor } from './time-track.js';
 import { limitOf, graceOf, clockText, maxUsed, usedAt } from './timer.js';
 import { hasSharedPrep } from './prep.js';
 import { eventRuns, hasRuns } from './runs.js';
+import { cxOn, cxLimit, cxUsed } from './cross-ex.js';
 import { entryOf, updateEntry, roomEvent } from './room.js';
 import {
-  deliveryOf, isRecorded, deliveryLabel, parseTypedTime, withTypedTime, withTypedRuns, typedRunSecs, fieldText, setDelivery, typedBefore, restoreTyped,
+  deliveryOf, isRecorded, deliveryLabel, parseTypedTime, withTypedTime, withTypedRuns, typedRunSecs, fieldText, setDelivery, typedBefore, restoreTyped, withTypedCx, cxMax,
 } from './typed-time.js';
 
 // The result pill under the fields (the same words and tints as the timer card after a stop).
@@ -26,13 +27,18 @@ const RESULT = { inside: ['', 'circle-check', () => 'Inside time'], grace: ['cau
 
 // The fields of one entry: one for the speech, or one per run (PCC). Each is { id, side, label, value }.
 // Prep is not tracked in a recorded round, so a prep event's speech is typed against the whole limit.
-export function typedFields(entry, event, now, limit) {
-  if (hasRuns(event)) {
-    const secs = typedRunSecs(entry, event, now, limit);
-    return eventRuns(event).map((s) => ({ id: 'typed-' + s.side, side: s.side, label: s.label + ' time', value: fieldText(secs[s.side]) }));
-  }
-  return [{ id: 'typed-speech', side: '', label: hasSharedPrep(event) ? 'Speech time' : 'Time used', value: fieldText(usedAt(entry.timing, now, limit)) }];
+// room (optional): in an extemp elim with cross-ex on (cross-ex.js cxOn), an optional cross-ex field comes last.
+export function typedFields(entry, event, now, limit, room) {
+  const out = hasRuns(event)
+    ? eventRuns(event).map((s) => ({ id: 'typed-' + s.side, side: s.side, label: s.label + ' time', value: fieldText(typedRunSecs(entry, event, now, limit)[s.side]) }))
+    : [{ id: 'typed-speech', side: '', label: hasSharedPrep(event) ? 'Speech time' : 'Time used', value: fieldText(usedAt(entry.timing, now, limit)) }];
+  if (room && cxOn(room, event)) out.push({ id: 'typed-cx', side: 'cx', label: 'Cross-ex (optional)', value: fieldText(Math.floor(cxUsed(entry, now) / 1000)) });
+  return out;
 }
+
+// In a recorded round the cross-ex part (cross-ex-view.js, `cxClock: true`) keeps its asker, school, warning and
+// time, but loses its Start, Stop and Reset buttons: its time is typed on the card. html: crossExHtml(...).
+export const withoutCxButtons = (html) => String(html || '').replace(/<button[^>]*data-cxact="[^"]*"[^>]*>[\s\S]*?<\/button>/g, '');
 
 // The "Type the time" card for one entry as HTML text. m: { fields, used, speechLimit, limit, grace, shared, runs,
 // track (HTML), primary ('timer' | 'next' | 'rank' | 'other'), nextHtml }.
@@ -91,7 +97,7 @@ export function createTypedTimeView() {
     const used = usedAt(e.timing, now, lim);
     const tm = trackModel({ limit, grace, pieces: piecesFor(e, ev, limit, now), points: pointsFor(e, ev, limit, grace, now), running: false });
     return {
-      fields: typedFields(e, ev, now, limit).map((f) => (drafts.has(e.id + '|' + f.id) ? Object.assign({}, f, { value: drafts.get(e.id + '|' + f.id) }) : f)), used, speechLimit: lim, limit, grace, shared: hasSharedPrep(ev), runs: hasRuns(ev),
+      fields: typedFields(e, ev, now, limit, r).map((f) => (drafts.has(e.id + '|' + f.id) ? Object.assign({}, f, { value: drafts.get(e.id + '|' + f.id) }) : f)), used, speechLimit: lim, limit, grace, shared: hasSharedPrep(ev), runs: hasRuns(ev),
       track: trackHtml(tm, { id: 'typed-track' }), primary: ctx.primary ? ctx.primary(r) : roomPrimary(r, e), nextHtml: nextTopHtml(r),
     };
   }
@@ -129,10 +135,16 @@ export function createTypedTimeView() {
       if (!res.ok) { err(res.error, 'typed-speech'); return false; }
       next = withTypedTime(e, res.sec || 0, lim, grace, now);
     }
+    const cxIn = $('#typed-cx');
+    if (cxIn) {
+      const res = parseTypedTime(cxIn.value, { max: cxMax(cxLimit(r.profile)), limit: cxLimit(r.profile) || undefined });
+      if (!res.ok) { err('Cross-ex: ' + res.error, 'typed-cx'); return false; }
+      next = withTypedCx(next, res.sec || 0);
+    }
     // The same times as stored (and no prep left from a live part): nothing to save. A save would stamp a new record and
     // work the flags out again, so an over-grace flag the judge kept from a live part would go with no change of time.
-    const had = typedFields(e, ev, now, limit).map((f) => parseTypedTime(f.value).sec || 0).join() + (e.timing && (e.timing.prepMs > 0 || e.timing.prepRun) ? ' prep' : '');
-    const got = typedFields(next, ev, now, limit).map((f) => parseTypedTime(f.value).sec || 0).join();
+    const had = typedFields(e, ev, now, limit, r).map((f) => parseTypedTime(f.value).sec || 0).join() + (e.timing && (e.timing.prepMs > 0 || e.timing.prepRun) ? ' prep' : '');
+    const got = typedFields(next, ev, now, limit, r).map((f) => parseTypedTime(f.value).sec || 0).join();
     dropDrafts(e.id);
     if (had === got) { err(''); return true; }
     const before = typedBefore(e);
@@ -204,7 +216,8 @@ export function createTypedTimeView() {
   };
 }
 
-// The Room screen's views with typed times added (room-screen.js calls it once). A clock part says `clock: true`.
+// The Room screen's views with typed times added (room-screen.js calls it once). A clock part says `clock: true`;
+// the cross-ex part says `cxClock: true` (in a recorded round it keeps its fields and loses its clock buttons).
 // In a recorded round each clock part draws no card, holds no primary and takes no shortcut. The typed card goes in
 // right after the first clock part, where the timer card was; the delivery fold goes last. Views that are not clock
 // parts are given back as they are.
@@ -221,7 +234,8 @@ export function typedTimeParts(views) {
     if (v.run) w.run = (action, c) => (c && isRecorded(c.room()) ? false : v.run(action, c));
     return w;
   };
-  const out = list.map(wrap);
+  const wrapCx = (v) => (v && v.cxClock && v.stageHtml ? Object.assign({}, v, { stageHtml: (r, e) => (isRecorded(r) ? withoutCxButtons(v.stageHtml(r, e)) : v.stageHtml(r, e)) }) : v);
+  const out = list.map(wrap).map(wrapCx);
   // The card goes where the timer card was; the delivery fold goes last under the room (it is the rarest setting).
   const v = createTypedTimeView();
   out.splice(at + 1, 0, { stageHtml: v.stageHtml, mounted: v.mounted, run: v.run, show: v.show });
@@ -229,4 +243,4 @@ export function typedTimeParts(views) {
   return out;
 }
 
-(globalThis.TabulaEvents = globalThis.TabulaEvents || {}).typedTimeView = Object.freeze({ typedFields, typedCardHtml, deliveryFoldHtml, typedTimeParts });
+(globalThis.TabulaEvents = globalThis.TabulaEvents || {}).typedTimeView = Object.freeze({ typedFields, withoutCxButtons, typedCardHtml, deliveryFoldHtml, typedTimeParts });
