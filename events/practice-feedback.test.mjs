@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { practiceParams, practiceHash, feedbackPayload, feedbackReady, practiceCall, practiceRetention } from './js/programs-practice.js';
+import { practiceParams, practiceHash, feedbackPayload, feedbackReady, practiceCall, practiceRetention, PRACTICE_BASE } from './js/practice-feedback.js';
 import { parseRoute } from './js/routes.js';
 
 const p = { program: 'program_1234', student: 'student_1234', task: null, attempt: null };
@@ -28,10 +28,10 @@ test('approved retention preview names both service deadlines', () => {
   assert.equal('privateNote' in payload, false);
 });
 // Why: an account must be identified by a validated ID, not a speaker name or a forwarded display label.
-test('Programs launch keeps only validated opaque context', () => {
+test('practice launch keeps only validated opaque context', () => {
   assert.deepEqual(practiceParams(practiceHash(p)), p);
-  assert.equal(parseRoute(practiceHash(p)).screen, 'practice-programs');
-  assert.equal(practiceParams('#/practice-programs?program=bad&student=bad'), null);
+  assert.equal(parseRoute(practiceHash(p)).screen, 'practice-feedback');
+  assert.equal(practiceParams('#/practice-feedback?team=bad&student=bad'), null);
   assert.equal(practiceParams(practiceHash({ ...p, task: '../private' })), null);
 });
 // Why: private room notes must never be included in the feedback approved for the program.
@@ -44,17 +44,17 @@ test('focused payload excludes scratch data and follows field limits', () => {
 });
 // Why: a lost response must stay unconfirmed so a coach can retry the same request instead of losing feedback.
 test('transport distinguishes acknowledgement from lost response and sends CSRF header', async () => {
-  assert.equal((await practiceCall('/programs/' + p.program + '/practice-feedback', d, async () => { throw new Error('offline'); })).ok, false);
+  assert.equal((await practiceCall(PRACTICE_BASE + p.program + '/practice-feedback', d, async () => { throw new Error('offline'); })).ok, false);
   let request;
-  const r = await practiceCall('/programs/' + p.program + '/practice-feedback', d, async (...args) => { request = args; return { ok: true, status: 201, json: async () => ({ id: 'saved' }) }; });
+  const r = await practiceCall(PRACTICE_BASE + p.program + '/practice-feedback', d, async (...args) => { request = args; return { ok: true, status: 201, json: async () => ({ id: 'saved' }) }; });
   assert.equal(r.ok, true);
   assert.equal(request[1].headers['X-Tabula'], '1');
   assert.equal(request[1].credentials, 'same-origin');
 });
 
-// Why: a public sample must never contact Programs or read real practice state.
-test('demo refuses Programs transport and screen before any data access', async () => {
-  const { createProgramsPracticeScreen, createProgramsPracticeLink } = await import('./js/programs-practice.js');
+// Why: a public sample must never contact the team service or read real practice state.
+test('demo refuses practice transport and screen before any data access', async () => {
+  const { createPracticeFeedbackScreen, createPracticeFeedbackLink } = await import('./js/practice-feedback.js');
   const original = Object.getOwnPropertyDescriptor(globalThis, 'TabulaDemo');
   Object.defineProperty(globalThis, 'TabulaDemo', { value: { param: 'events' }, configurable: true });
   try {
@@ -64,11 +64,33 @@ test('demo refuses Programs transport and screen before any data access', async 
     assert.equal(calls, 0);
     let html = '';
     const el = { set innerHTML(value) { html = value; }, querySelector() { return {}; } };
-    await createProgramsPracticeScreen({ el }).show();
+    await createPracticeFeedbackScreen({ el }).show();
     assert.match(html, /Programs practice is not available in the sample/);
-    assert.equal(createProgramsPracticeLink().footHtml({ programsPractice: p }), '');
+    assert.equal(createPracticeFeedbackLink().footHtml({ practiceFeedback: p }), '');
   } finally {
     if (original) Object.defineProperty(globalThis, 'TabulaDemo', original);
     else delete globalThis.TabulaDemo;
   }
+});
+
+// Why: links and bookmarks made before the rename must open the same practice for one release.
+test('old and new practice hashes parse to the same screen and params', () => {
+  const full = { program: 'program_1234', student: 'student_1234', task: 'task_12345', attempt: 'practice_1234' };
+  const now = '#/practice-feedback?team=program_1234&student=student_1234&task=task_12345&attempt=practice_1234';
+  const old = '#/practice-programs?program=program_1234&student=student_1234&task=task_12345&attempt=practice_1234';
+  assert.deepEqual(parseRoute(old), parseRoute(now));
+  assert.deepEqual(parseRoute(now), { screen: 'practice-feedback', id: null });
+  assert.deepEqual(practiceParams(old), practiceParams(now));
+  assert.deepEqual(practiceParams(now), full);
+  assert.equal(practiceHash(practiceParams(old)), now);
+});
+
+// Why: a practice room saved before the rename must still show its way back to the saved feedback.
+test('a room saved under the old field still links to the practice', async () => {
+  const { createPracticeFeedbackLink } = await import('./js/practice-feedback.js');
+  const link = createPracticeFeedbackLink();
+  const now = link.footHtml({ practiceFeedback: p });
+  assert.match(now, /#\/practice-feedback\?team=program_1234&amp;student=student_1234/);
+  assert.equal(link.footHtml({ programsPractice: p }), now);
+  assert.equal(link.footHtml({}), '');
 });

@@ -31,7 +31,7 @@ The policy says these records are typically kept for seven years. This document 
 This review uses app `afb7d14`, server source `41afb26` and policy source `370952c`, dated 26 November 2026.
 Source review is not proof of production deployment. The server release still needs its release checks.
 In that configuration, guest checkout, sending Rounds, parent-consent cleanup and passkey sign-in are off.
-Sign-in bot enforcement is on in staging and off in production. The separate Programs team database is not bound.
+Sign-in bot enforcement is on in staging and off in production. Separate team storage exists on the server but is not enabled for the public apps.
 Usage archiving is not active. Rows for those features describe implemented storage, not a feature launch.
 
 The visibility columns describe product access. Operators with direct database access can also read server rows.
@@ -189,15 +189,15 @@ and the time.
 | Live-flow word count: kept by round id and the first 40 characters of the speech label | Bills only the new words in a speech | No screen shows it. | No | Automatic | 2 days | Our server (a fast per-person store) |
 | Cached balance and account number | Shows rounds left quickly | No screen shows it. | No | Closing your account does not clear it. | We keep it. We have no automatic deletion for this yet. | Our server (a fast per-person store) |
 
-## Operational records and held Programs storage
+## Operational records and held team storage
 
 | Data | Why | Who can see it | Export | Delete | How long we keep it | Where it lives |
 |---|---|---|---|---|---|---|
 | Operational measurements: fixed provider/model labels, status classes, counts, backlog ages, capacity and environment | Finds service failures and overload | Operators; no customer screen | Not in the self-service export | Provider and operational cleanup settings apply | This review does not verify the configured provider retention window | Cloudflare operational stores. These points contain no round text, email or account id. |
 | Incident record, scope, affected school ids, staff-entered facts and actor name, drafted notice recipient/subject/body, attempt and sent times, reminder payloads and times | Supports incident response and proof of notice | Authorized incident operators; no ordinary account screen | Not in the self-service export; requests need review | No automatic incident purge in reviewed source | Policy, agreements and legal duties apply; no new duration is set here | Server source and migration 0034. Deployment must be verified before treating this as live storage. |
-| Programs team keys, seasons, team links, tasks and targets/states, round slots/debater ids, sealed feedback and summaries, visibility preferences, deletion jobs and pending access-log rows | Planned school-directed team work and retention | Role, membership and feature checks apply when enabled | No completed general school-export feature is proved here | Separate team-data jobs implement their own deletion paths; they are not a whole-school core-account purge. | Not active in the checked release: the separate database is not bound | Separate Programs database, when provisioned. It does not store name/email columns. Free text and sealed content can still contain personal data. |
+| Separate team storage | Exists on the server but is not enabled for the public apps | Role, membership and feature checks apply when enabled | No completed general school-export feature is proved here | Its own deletion paths; they are not a whole-school core-account purge. | Not active in the checked release | Separate server storage, when provisioned. It can hold personal data. The full data list is published when that feature is public. |
 
-The Programs inventory is not a promise that these features or their retention jobs are live. Usage rollups,
+The team storage entry is not a promise that this feature or its retention jobs are live. Usage rollups,
 ledger compaction and a general usage archive are also not active in this release.
 
 ## Self-service export
