@@ -143,6 +143,7 @@ export function createCrossExView() {
   }
 
   return {
+    cxClock: true, // a recorded round types the cross-ex time on the typed-time card (typed-time-view.js)
     stageHtml(r, e) {
       const now = env().now();
       return waitingHtml(waitingLine(r, event(r), now, gap())) + crossExHtml(r, e, event(r), now);
