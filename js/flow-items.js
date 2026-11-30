@@ -262,27 +262,30 @@ const FlowItems = (() => {
     const mark = notation(entry);
     return mark || empty ? `<button type="button" class="item-notation" data-item-action="label" aria-label="${esc(mark ? 'Argument label: ' + mark.label : 'Choose argument label')}" data-tip="Change argument label" aria-haspopup="dialog">${esc(mark?.code || '+ Label')}</button>` : '';
   }
-  function entryHtml(entry, shared, entries) {
-    const title = S.flowShorthand && entry.source !== 'manual' && !entry.edited && entry.detail?.brief ? entry.detail.brief : entry.title;
-    const personal = A.hasPersonalNotes(entry);
+  function relationshipHtml(entry, entries) {
     const links = entry.links.map((key) => A.byId(entries, key)?.title).filter(Boolean);
     const origin = entry.from ? 'Extension' : '';
-    const symbols = [
+    return [
       ['↳', origin],
       ['↔', links.length ? 'Answers ' + links.join(', ') : ''],
     ].filter(([, title]) => title).map(([glyph, title]) =>
       `<span class="item-marker" data-tip="${esc(title)}"><span aria-hidden="true">${glyph}</span><span class="sr-only">${esc(title)}</span></span>`).join('');
+  }
+  function entryHtml(entry, shared, entries) {
+    const title = S.flowShorthand && entry.source !== 'manual' && !entry.edited && entry.detail?.brief ? entry.detail.brief : entry.title;
+    const personal = A.hasPersonalNotes(entry);
     return `<article class="flow-item" draggable="true" data-entry="${esc(entry.id)}">
-      <div class="item-meta">${notationHtml(entry)}${shared ? `<span class="item-speech">${esc(entry.speech || 'Speech unspecified')}</span>` : ''}${FlowSource.html(entry)}${symbols}
+      <div class="item-meta">${notationHtml(entry)}${FlowSource.html(entry)}<span class="item-relationships">${relationshipHtml(entry, entries)}</span>
       <div class="item-buttons">${control('↪', 'reuse', 'Extend or cross-apply ' + entry.title)}${control(FlowMobile.active() ? grip : '⋯', 'menu', 'Options for ' + entry.title, 'draggable="true" aria-expanded="' + (itemMenu === entry.id) + '"', 'Drag to place. Click for options. Alt + Up / Down reorders.')}
       </div></div>
-      <button class="item-text" type="button" data-item-action="inspect" aria-label="Details for ${esc(entry.title)}" aria-haspopup="dialog"><span class="item-title">${L.flowMarkHtml(title)}</span><span class="item-citation">${esc([entry.author, entry.date].filter(Boolean).join(' · '))}</span>${personal && entry.notes ? `<span class="item-note-preview"><span aria-hidden="true">✎ </span><span class="sr-only">My note: </span>${esc(entry.notes)}</span>` : ''}</button>
+      <button class="item-text" type="button" data-item-action="inspect" aria-label="Details for ${esc(entry.title)}" aria-haspopup="dialog">${shared ? `<span class="item-speech">${esc(entry.speech || 'Speech unspecified')}</span>` : ''}<span class="item-title">${L.flowMarkHtml(title)}</span><span class="item-citation">${esc([entry.author, entry.date].filter(Boolean).join(' · '))}</span>${personal && entry.notes ? `<span class="item-note-preview"><span aria-hidden="true">✎ </span><span class="sr-only">My note: </span>${esc(entry.notes)}</span>` : ''}</button>
       ${itemMenu === entry.id ? itemMenuHtml(entry) : ''}
     </article>`;
   }
   function itemMenuHtml(entry) {
     return `<div class="item-tools" aria-label="Options for ${esc(entry.title)}">
       ${control('Edit', 'edit', 'Edit ' + entry.title)}${control('Remove', 'remove', 'Remove ' + entry.title)}${control('↗', 'move', 'Place in another speech or sheet')}${control('Links…', 'links')}${FlowMobile.active() ? control('Related / respond', 'related') : ''}
+      <span class="item-menu-reuse">${control('Extend or cross-apply', 'reuse', 'Extend or cross-apply ' + entry.title)}</span><span class="item-menu-relationships">${relationshipHtml(entry, flow().items)}</span>
       ${notationHtml(entry, true)}${statusHtml(entry)}
     </div>`;
   }
