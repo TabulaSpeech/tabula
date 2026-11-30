@@ -867,3 +867,8 @@ a.md-ev::after { content: ""; position: absolute; left: 50%; top: 50%; width: ma
   a.b, button.b, .iconbtn, .pick, .chk-code { min-height: 44px; }
   .iconbtn { min-width: 44px; }
 }
+/* Settings on a phone or any touch screen: the theme and other radios, the "Include my AI key" tick box and the fold
+   rows are at least 44 x 44. The label wraps its input, so the whole label is the tap area. */
+@media (max-width: 820px), (pointer: coarse) {
+  .set-part .radios .radio, .set-part .tick, .set-part .fold-row { min-height: 44px; min-width: 44px; }
+}

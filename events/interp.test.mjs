@@ -1,4 +1,4 @@
-// Tests for step E9 (docs/events/LANDING.md §4.1, F1b interp): title and author fields, and Duo as one entry with two
+// Tests for interp events: title and author fields, and Duo as one entry with two
 // performers (events/js/piece.js, piece-view.js, and the room, rank and review screens). Run with: node --test
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -34,7 +34,7 @@ test('every F1b event can start a room and asks for title and author; public add
 });
 
 // Why: the title and author are how a judge tells pieces apart when writing comments later; if the review card left
-// them off, a judge with 6 interp speakers could paste a comment under the wrong code (LANDING.md E9 done-check).
+// them off, a judge with 6 interp speakers could paste a comment under the wrong code.
 test('title and author show on the review card, and stay off the copied comment', () => {
   let r = createRoom({ event: ev('di'), profile: prof(), entries: [{ code: 'A12' }, { code: 'B07' }], now: 1 });
   const a = r.entries[0].id;

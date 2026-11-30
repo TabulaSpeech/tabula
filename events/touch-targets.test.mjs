@@ -138,6 +138,36 @@ test('touch targets: small marks keep a 44 x 44 hit area', () => {
   assert.ok(px('.rate-word', 'min-height', PHONES[0]) + parseFloat(TOKENS['--s3']) >= MIN);
 });
 
+// A tablet and a touch laptop: wider than the 820 px phone layout, but tapped with a finger.
+const WIDE_TOUCH = [
+  { id: '1024 touch tablet', width: 1024, height: 768, pointer: 'coarse' },
+  { id: '1366 touch laptop', width: 1366, height: 768, pointer: 'coarse' },
+];
+// Settings controls a judge taps on a phone or tablet, by the selector that sizes them.
+const SETTINGS = ['.set-part .radios .radio', '.set-part .tick', '.set-part .fold-row']; // Theme and other radios, Include my AI key, fold rows
+
+// Why: a judge sets the theme, the AI key backup and the folded parts of Settings with a finger, on a phone or a
+// tablet. Under 44 px they pick the wrong theme or tick "Include my AI key" by mistake and put their key in a backup.
+test('touch targets: Settings radios, tick box and fold rows are 44 x 44 on phones and wide touch screens', () => {
+  for (const dev of [...PHONES, ...WIDE_TOUCH]) {
+    for (const sel of SETTINGS) {
+      for (const prop of ['min-width', 'min-height']) {
+        const v = px(sel, prop, dev);
+        assert.ok(v != null && v >= MIN, `${sel} ${prop} is ${v} px on the ${dev.id}; it must be at least ${MIN} px`);
+      }
+    }
+  }
+  // The rule must follow the pointer, not only the width: a wide touch screen gets it, a wide mouse screen does not.
+  assert.equal(px('.set-part .tick', 'min-height', { width: 1366, height: 768, pointer: 'fine' }), null);
+  // The selectors must match what Settings draws: the theme radios, the AI key tick box and a fold row.
+  const screen = read('./js/settings-screen.js');
+  assert.match(screen, /<section class="set-part"[^>]*><h2 id="set-theme-h">Theme<\/h2>\s*<fieldset class="radios">/);
+  assert.match(screen, /class="radio"><input type="radio"/);
+  assert.match(screen, /<label class="tick"><input type="checkbox" id="set-backup-keys"> Include my AI key<\/label>/);
+  assert.match(screen, /<section class="set-part[^"]*"[^>]*><details class="fold">\$\{foldSummaryHtml\(/);
+  assert.match(read('./js/fold.js'), /class="fold-row"/);
+});
+
 // Why: the test must not pass on a cascade that sees nothing. It has to read the stylesheets and tell a phone from a
 // laptop, or every check above could pass on empty rules.
 test('touch targets: the cascade reads the real stylesheets and tells a phone from a laptop', () => {

@@ -1,4 +1,4 @@
-// Tests for "Clean up my comments", events/js/cleanup.js (docs/events/LANDING.md §4.1 step E13). Run with: node --test
+// Tests for "Clean up my comments", events/js/cleanup.js. Run with: node --test
 // No real AI call: replies are written by hand in the providers' reply shapes.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -113,7 +113,7 @@ test('scrub swaps whole words only', () => {
   assert.equal(C.scrub('banana Ana BEN', sw), 'banana [Name 2.3] [Name 2.1]');
 });
 
-// Why: rule-check flags and no-show rooms must not reach the AI (LANDING E6: a flag never reaches the student comment unless the judge writes it).
+// Why: rule-check flags and no-show rooms must not reach the AI; a flag never reaches the student comment unless the judge writes it.
 test('only the judge\'s own words for real entries are sent', () => {
   const r = room();
   r.entries[0].checks = { memorized: { state: 'flag', note: 'SECRET FLAG' } };

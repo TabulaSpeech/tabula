@@ -1,4 +1,4 @@
-// Speech Events step E4 (docs/events/LANDING.md §4.1): the room and entry model (primitive N1) and the roster rules
+// Speech Events: the room and entry model (primitive N1) and the roster rules
 // (N7). Pure: no DOM, no storage, no clock (the caller passes `now` and an id maker). The screens call these functions
 // and save the room they get back.
 //
@@ -9,9 +9,9 @@
 import { entryName } from './piece.js';
 import { levelOf } from './round-frame.js';
 
-// The events turned on, in published.json order (setup-screen.js lists them in that order): F1a, public address
-// (LANDING.md §4.1 E4); F1b, interp (E9); F2, extemp with a drawn question (E10: usx, ix, com, mx); F3, impromptu with
-// prep in the room on a shared limit (E11: imp). The Custom event (E12) is not a file in events/defs/: the room carries
+// The events turned on, in published.json order (setup-screen.js lists them in that order): F1a, public address;
+// F1b, interp; F2, extemp with a drawn question (usx, ix, com, mx); F3, impromptu with
+// prep in the room on a shared limit (imp). The Custom event is not a file in events/defs/: the room carries
 // its own (CUSTOM_EVENT below). Step S5: F4, two runs in one entry (pcc, a def v2 file; docs/events/EXPERIENCE.md §3).
 export const ENABLED_EVENTS = Object.freeze(['oo', 'inf', 'usx', 'ix', 'di', 'hi', 'duo', 'poi', 'com', 'pro', 'poe', 'exp', 'imp', 'sto', 'osw', 'dec', 'mx', 'pcc']);
 // The event id of a room the judge set up with the Custom event form (step E12, custom.js). Such a room keeps the

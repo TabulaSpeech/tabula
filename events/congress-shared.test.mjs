@@ -12,7 +12,8 @@ import { startSpeech, endSpeech } from './congress/speech.js';
 import { congressIO, withChamber, withSession, congressToday, sessionTimes } from './congress/store.js';
 import { mountSession } from './congress/session-screen.js';
 import { CONGRESS_SHORTCUTS, CONGRESS_SCOPE, congressKeymap } from './congress/keys.js';
-import { SHORTCUTS } from './js/keys.js';
+import { SHORTCUTS, sheetKeymap } from './js/keys.js';
+import { keySheetHtml } from './js/settings-screen.js';
 import { shortcutProblems } from '../core/keys.js';
 import { congressDay, backupReminderDue, lastChangeAt } from './js/settings.js';
 
@@ -165,6 +166,19 @@ test('the Congress keys pass the registry rules next to the app keys', () => {
   for (const x of CONGRESS_SHORTCUTS) assert.equal(x.single, true, x.id + ' obeys the single-key rules');
 });
 
+// Why: a judge who opens the keyboard list in Settings must see every key that works; if N, Q and E were missing, a
+// scorer would never learn the Log keys, and if a label differed from its button the judge would not know what it does.
+test('the Settings keyboard sheet lists the Congress keys with the Log button labels', () => {
+  const sheet = keySheetHtml(sheetKeymap.shortcutRows(true, true));
+  const views = read('./congress/views.js');
+  for (const [label, key] of [['Next speech', 'N'], ['Start questions', 'Q'], ['End speech', 'E']]) {
+    assert.match(sheet, new RegExp(label + '</dt><dd><kbd>' + key + '</kbd>'), label + ' is on the sheet as ' + key);
+    assert.match(views, new RegExp('aria-keyshortcuts="' + key + '">' + label + '</button>'), label + ' is the Log button text');
+  }
+  assert.match(sheet, /<h3>Congress<\/h3>/);
+  assert.match(read('./js/settings-screen.js'), /keySheetHtml\(sheetKeymap\.shortcutRows\(/, 'Settings draws the sheet that holds the Congress keys');
+});
+
 // Why: a scorer with a keyboard logs speeches fast; N must open the speaker picker, Q start questions and E end the
 // speech, or the judge loses time and may miss the start of the next speech.
 test('on the Log, N opens the speaker picker, Q starts questions and E ends the speech', async () => {
@@ -273,6 +287,23 @@ test('saving work today on yesterday\'s open session keeps today open', () => {
     assert.deepEqual(congressDay(after, today).map((x) => x.open), [true]);
     assert.equal(backupReminderDue({ model: null, chambers: congressDay(after, today), lastChange: lastChangeAt([], [], after), lastBackupAt: null, dismissedAt: null }), false);
   } finally { r.restore(); }
+});
+
+// Why: a session started yesterday whose ranks were copied today (with no other time stamped) must count as today's
+// and done; if My day used a narrower test than the chamber list, the chamber would show as open all day and the judge
+// would never be offered the end-of-day backup.
+test('congressDay counts a session for today by any of its times, the same test the chamber list uses', () => {
+  const today = new Date(2026, 10, 24, 15).getTime();
+  const yesterday = new Date(2026, 10, 23, 16).getTime();
+  const { c, s: s0 } = chamberWithSession();
+  const chamber = Object.assign({}, c, { createdAt: yesterday });
+  const base = { createdAt: yesterday, startedAt: yesterday, updatedAt: undefined };
+  const copied = { chambers: [chamber], sessions: [Object.assign({}, s0, base, { copiedAt: today })] };
+  assert.deepEqual(congressDay(copied, today).map((x) => [x.id, x.open]), [[chamber.id, false]], 'copied today: listed and done');
+  const spoke = { chambers: [chamber], sessions: [Object.assign({}, s0, base, { speeches: [{ startedAt: today }] })] };
+  assert.deepEqual(congressDay(spoke, today).map((x) => x.open), [true], 'a speech today on an open session keeps the day open');
+  const old = { chambers: [chamber], sessions: [Object.assign({}, s0, base)] };
+  assert.deepEqual(congressDay(old, today), [], 'nothing done today: not listed');
 });
 
 // Why: a damaged or partial session record must never break My day or the backup reminder.

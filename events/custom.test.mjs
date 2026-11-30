@@ -1,4 +1,4 @@
-// Tests for step E12 (docs/events/LANDING.md §4.1): the Custom event form (events/js/custom.js, setup-screen.js) and a
+// Tests for the Custom event form (events/js/custom.js, setup-screen.js) and a
 // Custom room's own limit and grace. Run with: node --test
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -26,7 +26,7 @@ function customRoom() {
   return createRoom({ event: customEvent(form), profile: withGrace(district, form.grace), entries: parseRoom('1. A12\n2. B07').entries, round: 'Round 1', now: 1 });
 }
 
-// Why: the LANDING.md E12 done-check. A Custom room has no event file to look up later, so if it did not carry its own
+// Why: a Custom room has no event file to look up later, so if it did not carry its own
 // limit and grace, a reload would time the speaker against no limit (or another event's) and set the wrong
 // over-grace flag, which can block a rank.
 test('a Custom room saves its own limit and grace and reopens with them', () => {

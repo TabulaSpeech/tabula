@@ -1,4 +1,4 @@
-// Speech Events step E8 (docs/events/LANDING.md §4.1): what the judge copies into the online ballot, in two stages,
+// Speech Events: what the judge copies into the online ballot, in two stages (ranks first, then comments),
 // and the print sheet (primitive N12; DESIGN.md §4.4, §4.7). Pure.
 //
 // Two stages, because Tabroom and SpeechWire lock ranks when the judge submits but keep comments open to edit:

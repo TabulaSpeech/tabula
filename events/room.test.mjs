@@ -1,4 +1,4 @@
-// Tests for step E4 (docs/events/LANDING.md §4.1): the room and entry model (events/js/room.js), the roster screen
+// Tests for the room and entry model (events/js/room.js), the roster screen
 // builders (events/js/room-screen.js), room setup (events/js/setup-screen.js), the screen address (routes.js) and the
 // number keys (keys.js). Run with: node --test
 import test from 'node:test';
@@ -81,7 +81,7 @@ test('remove undoes at the old place and never doubles a code', () => {
   assert.equal(restoreEntry(again, res.removed, 3000), again, 'D41 was added again, so the undo is refused');
 });
 
-// Why: every row-menu action must undo from the toast (LANDING.md E4 "late arrival and no-show with Undo"); the
+// Why: every row-menu action (late arrival, no-show and the rest) must undo from the toast; the
 // undo runs on the room as it is at that moment, so a pick made in between must survive it.
 test('each roster action gives a message and an undo that puts the roster back', () => {
   const r = room6();
@@ -214,7 +214,7 @@ test('upsertRoom replaces by id or adds at the front', () => {
   assert.equal(findRoom(null, 'x'), null);
 });
 
-// Why: the events code rule (LANDING.md §3): only app.js boots the page and imports the screens; a screen that booted
+// Why: the events code rule: only app.js boots the page and imports the screens; a screen that booted
 // itself would run twice or out of order.
 test('only app.js imports the screens, and every new file is an ES module with named exports', () => {
   const app = read('js/app.js');

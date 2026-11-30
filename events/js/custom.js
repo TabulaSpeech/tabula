@@ -1,4 +1,4 @@
-// Speech Events step E12 (docs/events/LANDING.md §4.1): the Custom event. A judge sets the time limit and grace for
+// Speech Events: the Custom event. A judge sets the time limit and grace for
 // any local event that has no file in events/defs/ (ARCHITECTURE.md §6.1; EVENTS.md §4: a league event, or a middle
 // school Prose room at 7:00). Pure: no DOM, no storage.
 //

@@ -1,4 +1,4 @@
-// Tests for step E7, the screen part (docs/events/LANDING.md §4.1): the room-to-rules glue (events/js/board.js) and
+// Tests for the rank board, the screen part: the room-to-rules glue (events/js/board.js) and
 // the Rank screen builders (events/js/rank-screen.js). The rank, overtime and rating rules themselves are tested in
 // rank.test.mjs. Run with: node --test
 import test from 'node:test';
@@ -22,7 +22,7 @@ const over = (room, code) => Object.assign({}, room, { entries: room.entries.map
 const order = (room) => Object.entries(ranksOf(room)).sort((a, b) => a[1] - b[1]).map(([id]) => room.entries.find((e) => e.id === id).code).join(',');
 const view = { tapMode: false, limit: 300, now: 0 };
 
-// Why: under the NSDA rule an over-grace speaker may not be ranked 1st (LANDING.md E7); if the board on screen
+// Why: under the NSDA rule an over-grace speaker may not be ranked 1st; if the board on screen
 // let a drag or a tap put one there, the ballot would break the tournament's rule.
 test('noFirst: an over-grace entry cannot be dragged or tapped to rank 1, and the row says why', () => {
   let r = openBoard(over(mk(profile('nsda-district')), 'C33'), 2).room;

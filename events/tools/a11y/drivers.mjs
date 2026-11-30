@@ -55,6 +55,13 @@ export const DRIVERS = {
     await ctx.context.setOffline(true);
     await page.evaluate(() => window.dispatchEvent(new Event('offline')));
     await go(page, '#/');
+    // On a phone the header tucks the chip into a utility menu, so it is on the page but out of sight until the
+    // judge opens that menu. Open the menu that holds the chip, whichever it is, then wait for the chip to show.
+    await page.waitForSelector('#offline-chip:not([hidden])', { state: 'attached' });
+    if (!(await page.isVisible('#offline-chip'))) {
+      const menu = page.locator('details:has(#offline-chip) > summary').last(); // the closest details holding the chip
+      if (await menu.count()) await menu.click();
+    }
     await page.waitForSelector('#offline-chip:not([hidden])');
   },
   async picker(page) {
@@ -167,7 +174,8 @@ export const DRIVERS = {
     await go(page, '#/round/' + id + '/review');
     await page.waitForSelector('#screen-title');
     await page.evaluate(() => { window.print = () => {}; }); // no print dialog in the runner
-    await page.locator('[data-vact="print"]').click();
+    // Review has two print buttons (Print / PDF at the top, Save as PDF further down); press the top one.
+    await page.locator('#review-top [data-vact="print"]').click();
     await page.emulateMedia({ media: 'print' });
     await settle(page);
   },

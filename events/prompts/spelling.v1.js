@@ -1,5 +1,5 @@
 // The "Spelling only" mode of "Clean up my comments" in Speech Events (docs/events/DESIGN.md §4.9: two modes, "Spelling
-// only" and "Full clean-up"; LANDING.md §4.1 step E13). Written fresh for Speech Events: no debate prompt is reused.
+// only" and "Full clean-up"). Written fresh for Speech Events: no debate prompt is reused.
 // Same rules as cleanup.v1.js: one source in events/prompts/, a change to the words is a new version (spelling.v2.js),
 // and the text never holds a code or a name (cleanup.js swaps them for bracket tags first). The reply shape is the same
 // as Full clean-up, so CLEANUP_SCHEMA in cleanup.v1.js is used for both.

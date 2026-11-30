@@ -24,6 +24,22 @@ export const SHORTCUTS = Object.freeze([
 
 export const keymap = createKeymap(SHORTCUTS);
 
+// The Congress Log keys. They live here so the keyboard sheet in Settings lists them with the same labels the Log
+// buttons use. They are not in SHORTCUTS: the Log adds them to its own registry while it shows
+// (events/congress/keys.js), and that registry refuses a key the app list already holds. cact: the data-cact of the
+// Log button each key presses.
+export const CONGRESS_SCOPE = 'congress-log';
+const congressKey = (id, k, label, cact) => ({ id, keys: { mac: k, other: k }, single: true, scope: CONGRESS_SCOPE, action: id, cact, label, group: 'Congress' });
+export const CONGRESS_SHORTCUTS = Object.freeze([
+  congressKey('cgNext', 'n', 'Next speech', 'next'),
+  congressKey('cgQuestions', 'q', 'Start questions', 'questions'),
+  congressKey('cgEnd', 'e', 'End speech', 'end'),
+]);
+
+// The keyboard sheet: every key a judge can press, the app's list and then the Congress Log keys. For the sheet
+// only (shortcutRows); key presses go through keymap above, or the Log's own registry.
+export const sheetKeymap = createKeymap(SHORTCUTS.concat(CONGRESS_SHORTCUTS));
+
 // A browser key event in the plain shape core/keys.js matches ({ code, key, meta, ctrl, alt, shift, ... }).
 export const keyOf = (ev) => ({ code: ev.code, key: ev.key, meta: ev.metaKey, ctrl: ev.ctrlKey, alt: ev.altKey, shift: ev.shiftKey,
   repeat: ev.repeat, composing: ev.isComposing, altGraph: Boolean(ev.getModifierState && ev.getModifierState('AltGraph')) });
@@ -31,4 +47,4 @@ export const keyOf = (ev) => ({ code: ev.code, key: ev.key, meta: ev.metaKey, ct
 // The speaker number of a 'pickN' action, or null.
 export const pickNumber = (action) => (/^pick([1-8])$/.test(action || '') ? Number(action.slice(4)) : null);
 
-(globalThis.TabulaEvents = globalThis.TabulaEvents || {}).keys = Object.freeze({ SHORTCUTS, keymap, keyOf, pickNumber });
+(globalThis.TabulaEvents = globalThis.TabulaEvents || {}).keys = Object.freeze({ SHORTCUTS, CONGRESS_SHORTCUTS, keymap, sheetKeymap, keyOf, pickNumber });

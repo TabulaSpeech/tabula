@@ -1,4 +1,4 @@
-// Speech Events step E10 (docs/events/LANDING.md §4.1; MODELS.md §4.2, family F2: USX, IX, COM, MX): the drawn
+// Speech Events, extemp events (MODELS.md, family F2: USX, IX, COM, MX): the drawn
 // question on each entry. Pure: no DOM, no storage, no clock.
 //
 // In an extemp event the speakers draw their question outside the room and arrive one at a time, about 7 minutes apart,

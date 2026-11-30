@@ -1,4 +1,4 @@
-// Tests for step E10 (docs/events/LANDING.md §4.1; MODELS.md §4.2): extemp events (USX, IX, COM, MX) with a drawn
+// Tests for extemp events (USX, IX, COM, MX; see MODELS.md) with a drawn
 // question per entry, and speakers who start in any order (events/js/question.js, the comment sheet, the review card).
 // Run with: node --test
 import test from 'node:test';
@@ -100,7 +100,7 @@ test('screen: the third speaker starts first; the roster shows it done and its s
   assert.doesNotMatch(sheetHtml(back, entryOf(back, back.current), USX), /id="question"/);
 });
 
-// Why: LANDING.md E10's done-check: the question shows on the review card, so the judge can match the comment to what
+// Why: the question shows on the review card, so the judge can match the comment to what
 // the speaker was asked; it must also reach Copy all and the print sheet, which stand in for the paper ballot.
 test('screen: the drawn question shows on the review card, Copy all and the print sheet', () => {
   const state = { room: usxRoom(), now: T0 };

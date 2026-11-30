@@ -1,4 +1,4 @@
-// "Clean up my comments" for Tabula Speech Events (docs/events/LANDING.md §4.1 step E13; PLAN.md v1 item 9, risks R6
+// "Clean up my comments" for Tabula Speech Events, with the judge's own AI key (PLAN.md v1 item 9, risks R6
 // and R7, Q7; ARCHITECTURE.md §6.4 and §7). The pure half: when the button shows, the scrub of codes and names before
 // any text leaves the device, the request and reply, and the review the judge must accept. No DOM, no fetch: the
 // Review screen calls these and does the network call itself.
@@ -71,8 +71,8 @@ export const showCleanupButton = (o) => cleanupPath(o) !== 'none';
 // ---------- what text is cleaned ----------
 
 // The judge's own words for one entry: the comment if there is one, else the notes. Rule-check flags and their notes
-// are never sent (LANDING.md E6: a flag never reaches the student comment unless the judge writes it). Since E6 this
-// is the one ballot-text rule in comments.js (same behavior as the first version here), under this file's name.
+// are never sent: a flag never reaches the student comment unless the judge writes it. This is now
+// the one ballot-text rule in comments.js (same behavior as the first version here), under this file's name.
 export const sourceText = ballotComment;
 // The entries a clean-up may send: chosen ids (or all), not a no-show, with some text.
 export function cleanableEntries(room, ids) {

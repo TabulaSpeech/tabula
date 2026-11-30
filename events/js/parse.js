@@ -1,4 +1,4 @@
-// Speech Events paste parser (docs/events/LANDING.md §4.1 step E3, primitive N13 in docs/events/SHARED-VS-NEW.md).
+// Speech Events paste parser (primitive N13 in docs/events/SHARED-VS-NEW.md).
 // A judge pastes the room text a tournament site shows (Tabroom.com or SpeechWire). parseRoom turns it into the
 // room's entries in speaking order, and the round and event when the text names them.
 //

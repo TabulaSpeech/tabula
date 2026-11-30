@@ -1,4 +1,4 @@
-// Tests for step E5 (docs/events/LANDING.md §4.1): the timer rules (events/js/timer.js) and the timer card builder
+// Tests for the timer rules (events/js/timer.js) and the timer card builder
 // (events/js/timer-view.js). Run with: node --test
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -19,8 +19,8 @@ const entry = (timing, status) => ({ id: 'a', code: 'A12', status: status || 'wa
 // A run started at `at` with `left` seconds left, as core/clock.js createDriver stores it.
 const runFrom = (at, left) => ({ kind: 'speech', endAt: at + left * 1000, startLeft: left });
 
-// Why: the room must survive a reload, a crash or a sleeping phone in the middle of a speech (LANDING.md E5 "a reload
-// mid-speech resumes the right time"); a count kept in memory would restart at 0 or lose the minutes.
+// Why: the room must survive a reload, a crash or a sleeping phone in the middle of a speech, and come back at the
+// right time; a count kept in memory would restart at 0 or lose the minutes.
 test('a reload mid-speech resumes the right time from the saved run', () => {
   let saved = null;
   const timers = { setInterval: () => 1, clearInterval: () => {} };
@@ -66,7 +66,7 @@ test('the timer face counts down, then up, with the stage words of DESIGN.md §3
 });
 
 // Why: the over-grace flag decides the NSDA "no rank 1" rule; a ±10 s or Set time correction must never clear it by
-// itself (LANDING.md E5, DESIGN.md §4.2), or a judge could erase an over-grace speech by accident.
+// itself, or a judge could erase an over-grace speech by accident.
 test('a correction never clears over grace by itself; only "Clear over grace" does, and only if the clock agrees', () => {
   let t = setUsedTiming(fresh(), 345, T0, L, G);
   assert.equal(t.overGrace, true);
