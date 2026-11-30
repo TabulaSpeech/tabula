@@ -1,5 +1,5 @@
-// Tests for keeping the judge's device copy safe: the shared core files wired into Speech Events, the "may delete"
-// banner and the "Add to Home Screen" sheet on My day, the backup reminder on Congress-only days, the "Save as PDF"
+// Tests for keeping the judge's device copy safe: the shared core files wired into Speech Events, the "Back up
+// rounds" chip and the "Add to Home Screen" sheet on My day, the backup reminder on Congress-only days, the "Save as PDF"
 // last step on the Review screen, the version.json header and the new style sheet. Run with: node --test
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -9,7 +9,7 @@ import { ALLOW } from '../build-events.mjs';
 import { askToKeepOnce, storageKept, PERSIST_ASKED_KEY } from './js/store.js';
 import { storageKept as coreStorageKept } from '../core/keep-data.js';
 import { lastChangeAt, backupReminderDue, eventsDayOver, congressDay } from './js/settings.js';
-import { INSTALL_HINT_KEY, KEEP_BANNER_KEY, sheetDue, bannerDue, keepBannerHtml, installSheetHtml } from './js/install-sheet.js';
+import { INSTALL_HINT_KEY, KEEP_BANNER_KEY, sheetDue, bannerDue, backupChipHtml, backupSheetText, backupSheetFootHtml, installSheetHtml } from './js/install-sheet.js';
 import { installHint } from '../core/install-hint.js';
 import { mydayHtml } from './js/myday-screen.js';
 import { makeDay, makeCard, submitCard, mydayModel, withStandby } from './js/cards.js';
@@ -80,19 +80,23 @@ test('the banner shows only on a real "may-clear" answer, not installed, not dis
   assert.match(KEEP_BANNER_KEY, /^tabulaEvents\./);
 });
 
-// Why: the banner must give the judge a way out of the risk (a backup) and, on iPhone, the steps to keep the data.
-test('the banner says it plainly and offers Download a backup, How to keep it and Not today', () => {
-  const html = keepBannerHtml(true);
-  assert.match(html, /<section class="md-keep" aria-labelledby="md-keep-h">/);
-  assert.match(html, /may delete your saved rounds/);
-  assert.match(html, /id="md-keep-backup">Download a backup</);
-  assert.match(html, /id="md-keep-how">How to keep it</);
-  assert.match(html, /id="md-keep-later">Not today</);
-  assert.doesNotMatch(keepBannerHtml(false), /md-keep-how/, 'no hint for this browser: no "How to keep it"');
+// Why: the backup prompt must give the judge a way out of the risk (a backup) and, on iPhone, the steps to keep the data.
+// CHANGED 2026-11-30: the amber banner with three buttons became one neutral "Back up rounds" chip on the date line,
+// which opens a sheet with the same sentence and the same three buttons (My day tournament groups).
+test('the backup chip opens a sheet that says it plainly and offers Download a backup, How to keep it and Not today', () => {
+  const chip = backupChipHtml();
+  assert.match(chip, /<button class="b small md-chip" type="button" id="md-backup-chip">Back up rounds<\/button>/);
+  assert.match(backupSheetText(true), /may delete your saved rounds/);
+  const foot = backupSheetFootHtml(true);
+  assert.match(foot, /data-bk="download">Download a backup</);
+  assert.match(foot, /data-bk="how">How to keep it</);
+  assert.match(foot, /data-bk="later">Not today</);
+  assert.doesNotMatch(backupSheetFootHtml(false), /data-bk="how"/, 'no hint for this browser: no "How to keep it"');
   const m = mydayModel({ day: null, cards: [], rounds: [], now: NOW, ranksDueMin: 10 });
-  const page = mydayHtml(m, null, new Map(), NOW, [], null, false, html);
-  assert.ok(page.indexOf('md-keep') < page.indexOf('md-empty'), 'the banner is at the top of My day');
-  assert.doesNotMatch(mydayHtml(m, null, new Map(), NOW, [], null, false), /md-keep/);
+  const page = mydayHtml(m, null, new Map(), NOW, [], null, false, chip);
+  assert.ok(page.indexOf('md-backup-chip') < page.indexOf('md-empty'), 'the chip is at the top of My day, on the date line');
+  assert.match(page, /<p class="muted md-sub"><span class="md-date">[^<]+<\/span><button class="b small md-chip"/);
+  assert.doesNotMatch(mydayHtml(m, null, new Map(), NOW, [], null, false), /md-backup-chip/);
 });
 
 // ---------- the "Add to Home Screen" sheet ----------

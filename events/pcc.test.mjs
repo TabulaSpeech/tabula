@@ -12,7 +12,9 @@ import { eventChoices } from './js/setup-screen.js';
 import { stoppedTiming, adjustTiming, resetTiming, timerFace, graceOf } from './js/timer.js';
 import { runsAt, syncRuns, resetRunFields, markNextRun, unmarkLastRun, runsPhase, runsBarModel, runsLine, setTopic, TOPIC_MAX, hasRuns } from './js/runs.js';
 import { phasesHtml, phaseState } from './js/phase-bar.js';
-import { runCardsHtml, runsRowHtml } from './js/runs-view.js';
+import { runCardsHtml, runsRowHtml, runsGoState } from './js/runs-view.js';
+import { primaryLabel } from './js/adjust-time.js';
+import { timerHtml } from './js/timer-card-html.js';
 // CHANGED 2026-11-24 (design build, review §2.7): runsHeadHtml is gone. The topic field moved to quote-view.js (the
 // quote line at the top of the card) and the phase bar moved into the timer card's signal track (timer-view.js
 // cardTrack). The old head assertions below now read those two places, with the same strictness.
@@ -233,7 +235,9 @@ test('the PCC bar model follows the entry: ready, Pro, Con, done', () => {
   assert.match(ready.next, /^Next: Pro\./);
   const pro = sync(withTiming(base, running(base.timing, 60, 70_000)), 70_000);
   assert.equal(runsBarModel(pro, PCC, 70_000, LIMIT).current, 0);
-  assert.match(runsBarModel(pro, PCC, 70_000, LIMIT).next, /^Next: Con\. Tap Con started/);
+  // CHANGED 2026-11-30 because the Next line is short now; the primary's label says what to tap. Old line:
+  //   assert.match(runsBarModel(pro, PCC, 70_000, LIMIT).next, /^Next: Con\. Tap Con started/);
+  assert.equal(runsBarModel(pro, PCC, 70_000, LIMIT).next, 'Next: Con.');
   const con = markNextRun(pro, PCC, 70_000, LIMIT).entry;
   const conModel = runsBarModel(con, PCC, 80_000, LIMIT);
   assert.equal(conModel.current, 1);
@@ -263,7 +267,13 @@ test('the run parts of the Room screen: topic field, bar, run cards, the Con sta
   const cards = runCardsHtml(pro, PCC, 40_000, LIMIT);
   // CHANGED 2026-11-24 because the owner approved EVENTS-COLOR-ICON-REVIEW.md (top 10 #1: the PCC primary reads "Pro done · start Con"). Old line:
   //   assert.match(cards, /data-ract="next"[^>]*>Con started</);
-  assert.match(cards, /data-ract="next"[^>]*>Pro done · start Con<svg class="i i-20" aria-hidden="true" focusable="false"><use href="#i-arrow-right"\/><\/svg></);
+  // CHANGED 2026-11-30 because "Pro done · start Con" is the timer-go label of the card now (one changing primary). Old line:
+  //   assert.match(cards, /data-ract="next"[^>]*>Pro done · start Con<svg class="i i-20" aria-hidden="true" focusable="false"><use href="#i-arrow-right"\/><\/svg></);
+  const proFace = timerFace(pro, LIMIT, 30, 40_000);
+  const proCard = timerHtml(pro, proFace, LIMIT, 30, null, { primary: 'other', go: primaryLabel(Object.assign({ running: proFace.running, used: proFace.used }, runsGoState(pro, PCC, 40_000, LIMIT))) });
+  assert.match(proCard, /class="b primary timer-go" type="button" data-ract="next" data-key="run-next"><svg class="i i-20" aria-hidden="true" focusable="false"><use href="#i-arrow-right"\/><\/svg>Pro done · start Con</);
+  assert.doesNotMatch(cards, /data-ract="next"/, 'the run cards hold no button now');
+  assert.equal(runsGoState(pro, PCC, 40_000, LIMIT).phaseText, 'Pro speech');
   // CHANGED 2026-11-24 because the owner approved EVENTS-COLOR-ICON-REVIEW.md (§6 PCC: the run on the clock says Live in a pill). Old line:
   //   assert.match(cards, /data-run-word="pro">Now</);
   assert.match(cards, /<span class="run-word pill live" data-run-word="pro">Live</);

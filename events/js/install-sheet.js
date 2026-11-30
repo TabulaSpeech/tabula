@@ -1,5 +1,6 @@
 // Keeping the judge's device copy safe, on My day: the "Add to Home Screen" sheet for Safari on iPhone and iPad, and the
-// banner shown when the browser says it may clear the saved data. The hint and the storage answer come from the shared
+// "Back up rounds" chip (with its sheet) shown when the browser says it may clear the saved data, or when rounds are
+// saved and no backup was ever made. The hint and the storage answer come from the shared
 // core files (core/install-hint.js, core/keep-data.js); the builders at the top are pure (Node tests call them) and
 // createInstallSheet does the DOM.
 import { escapeHtml as esc } from '../../core/sheets.js';
@@ -10,7 +11,8 @@ import { dayOf } from './rooms.js';
 // The sheet's choice on this device: { snoozedDay ('YYYY-MM-DD' the judge closed it on), never (true after "Don't show
 // again") }. Only these two fields, nothing about the device or the browser.
 export const INSTALL_HINT_KEY = PREFIX + 'installHint.v1';
-// The day the judge dismissed the "may clear" banner ('YYYY-MM-DD'). It comes back the next day.
+// The day the judge dismissed the "Back up rounds" chip ("Not today") or downloaded a backup from its sheet
+// ('YYYY-MM-DD'). It comes back the next day. (The key kept its old name: it first held the "may clear" banner's day.)
 export const KEEP_BANNER_KEY = PREFIX + 'keepBanner.v1';
 
 // The hint for the browser this page runs in (null in Node or when there is none).
@@ -34,14 +36,28 @@ export function bannerDue({ kept, standalone, dismissedDay, now }) {
   return kept === 'may-clear' && !standalone && dismissedDay !== dayOf(now);
 }
 
-// The banner as HTML text. howTo: show "How to keep it" (there is a hint for this browser).
-export const keepBannerHtml = (howTo) => `<section class="md-keep" aria-labelledby="md-keep-h">
-      <h2 id="md-keep-h" class="sr-only">Keep your rounds</h2>
-      <p>This browser may delete your saved rounds if you do not open the app for a while.</p>
-      <div class="md-act"><button class="b" type="button" id="md-keep-backup">Download a backup</button>
-        ${howTo ? '<button class="b" type="button" id="md-keep-how">How to keep it</button>' : ''}
-        <button class="b quiet" type="button" id="md-keep-later">Not today</button></div>
-    </section>`;
+// Does My day show the "Back up rounds" chip? When bannerDue says so (the browser may clear the data), or when rounds
+// are saved here (hasWork) and no backup was ever made (lastBackupAt empty). Not on a day the judge chose "Not today"
+// or downloaded a backup from the chip's sheet: both save that day under KEEP_BANNER_KEY.
+export function backupChipDue({ kept, standalone, dismissedDay, now, hasWork, lastBackupAt }) {
+  if (bannerDue({ kept, standalone, dismissedDay, now })) return true;
+  return Boolean(hasWork) && !lastBackupAt && dismissedDay !== dayOf(now);
+}
+
+// The chip as HTML text: one neutral outline button with words (no tint, no icon only).
+export const backupChipHtml = () => '<button class="b small md-chip" type="button" id="md-backup-chip">Back up rounds</button>';
+
+// The chip's sheet: its title, its one sentence, and its buttons.
+export const BACKUP_SHEET_TITLE = 'Back up your rounds';
+export const MAY_CLEAR_TEXT = 'This browser may delete your saved rounds if you do not open the app for a while.';
+export const DEVICE_ONLY_TEXT = 'Your rounds are stored on this device only.';
+// mayClear: the browser said it may clear the saved data (and this is not an installed app).
+export const backupSheetText = (mayClear) => (mayClear ? MAY_CLEAR_TEXT : DEVICE_ONLY_TEXT);
+// howTo: there is an install hint for this browser, so "How to keep it" shows.
+export const backupSheetFootHtml = (howTo) => `<div class="md-bk-acts">
+      <button class="b primary" type="button" data-bk="download">Download a backup</button>
+      ${howTo ? '<button class="b" type="button" data-bk="how">How to keep it</button>' : ''}
+      <button class="b quiet" type="button" data-bk="later">Not today</button></div>`;
 
 // The titles of the sheet for each kind of hint.
 const TITLES = Object.freeze({ 'ios-safari': 'Add Speech Events to your Home Screen', 'android-chrome': 'Install Speech Events', desktop: 'Install Speech Events' });
@@ -108,4 +124,4 @@ export function createInstallSheet(env, onBackup, afterClose) {
   };
 }
 
-(globalThis.TabulaEvents = globalThis.TabulaEvents || {}).installSheet = Object.freeze({ INSTALL_HINT_KEY, KEEP_BANNER_KEY, pageHint, sheetDue, bannerDue, keepBannerHtml, installSheetHtml, createInstallSheet });
+(globalThis.TabulaEvents = globalThis.TabulaEvents || {}).installSheet = Object.freeze({ INSTALL_HINT_KEY, KEEP_BANNER_KEY, BACKUP_SHEET_TITLE, MAY_CLEAR_TEXT, DEVICE_ONLY_TEXT, pageHint, sheetDue, bannerDue, backupChipDue, backupChipHtml, backupSheetText, backupSheetFootHtml, installSheetHtml, createInstallSheet });

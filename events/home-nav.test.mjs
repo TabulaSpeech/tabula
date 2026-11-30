@@ -103,18 +103,18 @@ test('My day draws one Up next card with one primary step, and the other rounds 
 });
 
 // Why: "Cancel round" sat next to "Open" and was easy to tap by mistake on a phone; it must live behind "⋯", last.
-test('Change room and Cancel round live in the "⋯" menu, closed until opened, with Cancel last', () => {
+test('Change room and Cancel round live in the "⋯" menu, closed until opened, with Cancel last', async () => {
+  const { rowMenuItems } = await import('./js/myday-screen.js'); // CHANGED 2026-11-30: the menu is core/menu.js; its items are rowMenuItems
   const later = card('di');
   const m = mydayModel({ day: DAY, cards: [card('hi'), later], rounds: [], now: NOW });
   const shut = mydayHtml(m, DAY, DATA.events, NOW, []);
-  assert.doesNotMatch(shut, /data-act="cancel"|data-act="room"/, 'no rare step until the menu opens');
-  // CHANGED 2026-11-24 because the owner approved EVENTS-COLOR-ICON-REVIEW.md (§5.3: Lucide icons replace the text marks). Old line:
-  //   assert.match(shut, /data-act="menu" aria-expanded="false" aria-label="More for DI Round 1">⋯</);
-  assert.match(shut, /data-act="menu" aria-expanded="false" aria-label="More for DI Round 1"><svg class="i i-20" aria-hidden="true" focusable="false"><use href="#i-ellipsis"\/><\/svg></);
-  const open = mydayHtml(m, DAY, DATA.events, NOW, [], 'c:' + later.id);
-  assert.match(open, /aria-expanded="true"/);
-  assert.match(open, /data-act="room">Change room<\/button>\s*<button[^>]*data-act="cancel">Cancel round<\/button><\/div>/, 'Cancel is the last item');
-  assert.equal((open.match(/data-act="cancel"/g) || []).length, 1, 'only the opened item shows its menu');
+  assert.doesNotMatch(shut, /data-act="cancel"|data-act="room"|Change room|Cancel round/, 'no rare step on the page: the menu is made only when opened');
+  // CHANGED 2026-11-30: core/menu.js sets aria-haspopup and aria-expanded on the button when it takes it over. Old line:
+  //   assert.match(shut, /data-act="menu" aria-expanded="false" aria-label="More for DI Round 1"><svg class="i i-20" aria-hidden="true" focusable="false"><use href="#i-ellipsis"\/><\/svg></);
+  assert.match(shut, /data-act="menu" aria-label="More for DI Round 1"><svg class="i i-20" aria-hidden="true" focusable="false"><use href="#i-ellipsis"\/><\/svg></);
+  const items = rowMenuItems(itemView(m.items.find((it) => it.card.id === later.id), DATA.events), true);
+  assert.deepEqual(items.map((i) => i.label), ['Change room', 'Cancel round'], 'a round not started: no Mark submitted; Cancel is the last item');
+  assert.equal(items[items.length - 1].danger, true, 'Cancel sits apart as the danger item');
   const done = mydayModel({ day: withStandby(DAY, false, NOW), cards: [card('hi', { status: 'cancelled' })], rounds: [], now: NOW });
   assert.doesNotMatch(mydayHtml(done, DAY, DATA.events, NOW, []), /data-act="menu"/, 'a cancelled round has nothing to change');
 });
