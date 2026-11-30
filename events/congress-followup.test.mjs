@@ -1,4 +1,4 @@
-// Tests for the Congress fixes found by the device check (docs/events/DEVICE-CHECK.md, CONGRESS-REVIEW.md §6): the
+// Tests for the Congress fixes found by the device check (docs/events/DEVICE-CHECK.md, CONGRESS-REVIEW.md, section 6): the
 // screen stays awake during a session (congress-shared.test.mjs), the PO hour prompt shows while the judge types a comment, the timer reads
 // "0:00" at the limit, and the points chips are big enough to tap. No browser: small fakes stand in for the page.
 // Run with: node --test
