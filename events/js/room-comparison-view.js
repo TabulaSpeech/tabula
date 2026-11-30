@@ -79,7 +79,8 @@ export function createRoomComparison(env, hooks) {
     }
   }
   return {
-    button: () => comparisonButtonHtml(allowed(), Boolean(state)),
+    // The entry point shows only with a connected key (no key: no button at all).
+    button: () => comparisonButtonHtml(allowed() && own.hasKey(), Boolean(state)),
     panel: () => allowed() ? comparisonPanelHtml(state && state.stamp === stamp() ? state : state ? { status: 'stale', error: 'The notes or judging priorities changed. Compare again for a current review.' } : null, room()) : '',
     click(act, target) {
       if (act === 'room-close') return close();
