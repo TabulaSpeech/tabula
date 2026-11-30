@@ -25,6 +25,47 @@ const FlowItems = (() => {
     if (detailOpener?.isConnected) detailOpener.focus();
     else grid.querySelector(`[data-entry="${CSS.escape(id || '')}"] .item-text`)?.focus();
   }
+  function anchorPanel(node, entry) {
+    const card = grid.querySelector(`[data-entry="${CSS.escape(entry.id)}"]`);
+    const rect = card?.getBoundingClientRect();
+    const height = node.getBoundingClientRect().height, width = node.getBoundingClientRect().width;
+    node.style.inset = 'auto';
+    node.style.left = Math.max(12, Math.min(rect?.left ?? 12, innerWidth - width - 12)) + 'px';
+    node.style.top = Math.max(12, Math.min(rect?.top ?? 12, innerHeight - height - 12)) + 'px';
+  }
+  window.addEventListener('resize', () => {
+    if (detailDialog?.dataset.anchored) {
+      const entry = A.byId(A.live(flow()), detailEntry);
+      if (entry) anchorPanel(detailDialog, entry);
+    }
+  });
+  function statusHtml(entry) {
+    const icons = {unconfirmed: '○', read: '✓', unread: '⊘'};
+    return `<div class="item-read-controls" role="group" aria-label="Read status">${['unconfirmed', 'read', 'unread'].map(status => `<button type="button" data-read-status="${status}" aria-label="${esc(A.LABELS[status])}" data-tip="${esc(A.LABELS[status])}" aria-pressed="${entry.status === status}">${icons[status]}</button>`).join('')}</div>`;
+  }
+  function showLabelPicker(entry) {
+    if (!detailDialog) detailOpener = document.activeElement;
+    detailDialog?.remove(); detailEntry = entry.id; detailRound = R;
+    const round = R, selected = typeof entry.notation === 'string' ? entry.notation : 'auto';
+    const codes = [...Object.keys(FlowNotation.labels), ...Array.from({length: 9}, (_, i) => 'A' + (i + 1))];
+    if (FlowNotation.name(selected) && !codes.includes(selected)) codes.push(selected);
+    const options = [['auto', 'Automatic'], ['', 'No label'], ...codes.map(code => [code, FlowNotation.name(code)])];
+    const node = document.createElement('dialog');
+    node.className = 'flow-entry-detail flow-label-picker'; node.dataset.anchored = 'true';
+    node.setAttribute('aria-label', 'Argument label');
+    node.innerHTML = `<div class="flow-detail-head"><strong>Argument label</strong><button type="button" data-label-close aria-label="Close argument labels">×</button></div><div class="argument-labels">${options.map(([value, label]) => `<button type="button" data-label-value="${esc(value)}" aria-label="${esc(label)}" data-tip="${esc(label)}" aria-pressed="${selected === value}">${esc(value === 'auto' || value === '' ? label : value)}</button>`).join('')}</div>`;
+    document.body.append(node); detailDialog = node;
+    node.addEventListener('cancel', e => { e.preventDefault(); closeDetail(); });
+    node.addEventListener('click', e => {
+      if (e.target.closest('[data-label-close]')) return closeDetail();
+      const button = e.target.closest('[data-label-value]');
+      if (!button || R !== round || !A.live(flow()).includes(entry)) return;
+      const value = button.dataset.labelValue;
+      if (value === 'auto') delete entry.notation; else entry.notation = value;
+      entry.rev++; save(); closeDetail(); render(`[data-entry="${CSS.escape(entry.id)}"] [data-item-action="label"]`);
+    });
+    node.showModal(); anchorPanel(node, entry); node.querySelector('[aria-pressed="true"]').focus();
+  }
   function showDetail(entry) {
     if (!entry) return;
     if (!detailDialog) detailOpener = document.activeElement;
@@ -35,17 +76,17 @@ const FlowItems = (() => {
     const personal = A.hasPersonalNotes(entry);
     const summary = selected === 'brief' ? entry.detail?.brief || entry.title : selected === 'detailed' ? entry.detail?.detailed || entry.title : entry.detail?.standard || entry.title;
     const node = document.createElement('dialog');
-    node.className = 'flow-entry-detail';
+    node.className = 'flow-entry-detail'; node.dataset.anchored = 'true';
     node.setAttribute('aria-labelledby', 'flow-detail-title');
     node.innerHTML = `<div class="flow-detail-head"><span>${esc(entry.speech || 'Speech unspecified')}</span><button type="button" data-detail-close aria-label="Close entry details">×</button></div>
-      <h2 id="flow-detail-title">${esc(entry.title)}</h2><div class="detail-citation">${FlowSource.html(entry)}${esc([entry.author, entry.date].filter(Boolean).join(' · '))}</div>
+      ${notationHtml(entry, true)}<h2 id="flow-detail-title">${esc(entry.title)}</h2><div class="detail-citation">${FlowSource.html(entry)}${esc([entry.author, entry.date].filter(Boolean).join(' · '))}</div>
       <label for="entry-detail-level">☷ Detail</label><select id="entry-detail-level">${L.FLOW_LEVELS.map(x => `<option value="${x}"${x === selected ? ' selected' : ''}>${x[0].toUpperCase() + x.slice(1)}</option>`).join('')}</select>
       ${summary !== entry.title ? `<p class="detail-summary">${esc(summary)}</p>` : ''}
       ${entry.notes && (personal || (selected === 'detailed' && entry.notes !== summary)) ? `<section class="${personal ? 'personal-note' : 'source-note'}"><h3>${personal ? 'My notes' : 'Source notes'}</h3><p>${esc(entry.notes)}</p></section>` : ''}
       ${selected === 'detailed' ? (entry.observations || []).map(e => `<blockquote>${esc(e.quote)}</blockquote>`).join('') : ''}
       ${entry.links.length ? `<h3>Answers</h3><ul>${entry.links.map(id => A.byId(flow().items, id)).filter(Boolean).map(e => `<li>${esc((e.speech || '') + ' · ' + e.title)}</li>`).join('')}</ul>` : ''}
 
-      <div class="flow-detail-actions"><button type="button" data-detail-edit>Edit entry</button><button type="button" data-detail-previous>Previous</button><button type="button" data-detail-next>Next</button></div>`;
+      ${statusHtml(entry)}<div class="flow-detail-actions"><button type="button" data-detail-edit>Edit entry</button><button type="button" data-detail-previous>Previous</button><button type="button" data-detail-next>Next</button></div>`;
     document.body.append(node); detailDialog = node;
     const adjacent = (step) => {
       const ids = [...grid.querySelectorAll('.flow-item')].map(el => getItem(el)).filter(e => e?.speech === entry.speech);
@@ -56,6 +97,12 @@ const FlowItems = (() => {
     node.addEventListener('cancel', e => { e.preventDefault(); closeDetail(); });
     node.addEventListener('click', e => {
       if (e.target.closest('[data-detail-close]')) closeDetail();
+      else if (e.target.closest('[data-item-action="label"]')) showLabelPicker(entry);
+      else if (e.target.closest('[data-read-status]')) {
+        if (detailRound !== R || !A.live(flow()).includes(entry)) return closeDetail();
+        const status = e.target.closest('[data-read-status]').dataset.readStatus;
+        if (A.setStatus(entry, status)) { save(); render(); showDetail(entry); detailDialog.querySelector(`[data-read-status="${status}"]`).focus(); }
+      }
       else if (e.target.closest('[data-detail-edit]')) { closeDetail(); openEditor(entry.group, entry.speech, entry); }
       else if (e.target.closest('[data-detail-previous]')) showDetail(adjacent(-1));
       else if (e.target.closest('[data-detail-next]')) showDetail(adjacent(1));
@@ -66,7 +113,7 @@ const FlowItems = (() => {
       R.flowDetailLevels[entry.id] = e.target.value; save(); showDetail(entry);
       detailDialog.querySelector('select').focus();
     });
-    node.showModal(); node.querySelector('[data-detail-close]').focus();
+    node.showModal(); anchorPanel(node, entry); node.querySelector('[data-detail-close]').focus();
   }
   function showUse(entry) {
     detailOpener = document.activeElement;
@@ -211,9 +258,9 @@ const FlowItems = (() => {
     const f = flow(), group = A.groupOf(f, entry.group), current = A.sheetOf(f, entry.group);
     return FlowNotation.describe(entry, [current?.name, group?.name].filter(Boolean).join(' '));
   }
-  function notationHtml(entry) {
+  function notationHtml(entry, empty = false) {
     const mark = notation(entry);
-    return mark ? `<span class="item-notation" data-tip="${esc(mark.label)}" aria-label="${esc(mark.label)}">${esc(mark.code)}</span>` : '';
+    return mark || empty ? `<button type="button" class="item-notation" data-item-action="label" aria-label="${esc(mark ? 'Argument label: ' + mark.label : 'Choose argument label')}" data-tip="Change argument label" aria-haspopup="dialog">${esc(mark?.code || '+ Label')}</button>` : '';
   }
   function entryHtml(entry, shared, entries) {
     const title = S.flowShorthand && entry.source !== 'manual' && !entry.edited && entry.detail?.brief ? entry.detail.brief : entry.title;
@@ -226,23 +273,17 @@ const FlowItems = (() => {
     ].filter(([, title]) => title).map(([glyph, title]) =>
       `<span class="item-marker" data-tip="${esc(title)}"><span aria-hidden="true">${glyph}</span><span class="sr-only">${esc(title)}</span></span>`).join('');
     return `<article class="flow-item" draggable="true" data-entry="${esc(entry.id)}">
-      <div class="item-meta">${shared ? `<span class="item-speech">${esc(entry.speech || 'Speech unspecified')}</span>` : ''}${FlowSource.html(entry)}${symbols}
+      <div class="item-meta">${notationHtml(entry)}${shared ? `<span class="item-speech">${esc(entry.speech || 'Speech unspecified')}</span>` : ''}${FlowSource.html(entry)}${symbols}
       <div class="item-buttons">${control('↪', 'reuse', 'Extend or cross-apply ' + entry.title)}${control(FlowMobile.active() ? grip : '⋯', 'menu', 'Options for ' + entry.title, 'draggable="true" aria-expanded="' + (itemMenu === entry.id) + '"', 'Drag to place. Click for options. Alt + Up / Down reorders.')}
       </div></div>
-      <button class="item-text" type="button" data-item-action="inspect" aria-label="Details for ${esc(entry.title)}" aria-haspopup="dialog"><span class="item-title">${notationHtml(entry)}${L.flowMarkHtml(title)}</span><span class="item-citation">${esc([entry.author, entry.date].filter(Boolean).join(' · '))}</span>${personal && entry.notes ? `<span class="item-note-preview"><span aria-hidden="true">✎ </span><span class="sr-only">My note: </span>${esc(entry.notes)}</span>` : ''}</button>
+      <button class="item-text" type="button" data-item-action="inspect" aria-label="Details for ${esc(entry.title)}" aria-haspopup="dialog"><span class="item-title">${L.flowMarkHtml(title)}</span><span class="item-citation">${esc([entry.author, entry.date].filter(Boolean).join(' · '))}</span>${personal && entry.notes ? `<span class="item-note-preview"><span aria-hidden="true">✎ </span><span class="sr-only">My note: </span>${esc(entry.notes)}</span>` : ''}</button>
       ${itemMenu === entry.id ? itemMenuHtml(entry) : ''}
     </article>`;
   }
   function itemMenuHtml(entry) {
-    const selected = typeof entry.notation === 'string' ? entry.notation : 'auto';
-    const codes = [...Object.keys(FlowNotation.labels), ...Array.from({length: 9}, (_, i) => 'A' + (i + 1))];
-    if (FlowNotation.name(selected) && !codes.includes(selected)) codes.push(selected);
-    const options = [['auto', 'Automatic'], ['', 'No label'], ...codes.map(code => [code, code + ' · ' + FlowNotation.name(code)])];
     return `<div class="item-tools" aria-label="Options for ${esc(entry.title)}">
       ${control('Edit', 'edit', 'Edit ' + entry.title)}${control('Remove', 'remove', 'Remove ' + entry.title)}${control('↗', 'move', 'Place in another speech or sheet')}${control('Links…', 'links')}${FlowMobile.active() ? control('Related / respond', 'related') : ''}
-      <p class="item-key-help">Drag to move. Alt + ↑ / ↓ moves one row. Arrow keys browse.</p>
-      <label>Argument label <select data-item-notation aria-label="Argument label">${options.map(([value, label]) => `<option value="${esc(value)}"${selected === value ? ' selected' : ''}>${esc(label)}</option>`).join('')}</select></label>
-      <label>Read status <select data-item-status>${A.STATUSES.map((status) => `<option value="${status}"${entry.status === status ? ' selected' : ''}>${A.LABELS[status]}</option>`).join('')}</select></label>
+      ${notationHtml(entry, true)}${statusHtml(entry)}
     </div>`;
   }
   function editorHtml() {
@@ -415,10 +456,10 @@ const FlowItems = (() => {
     const active = document.activeElement;
     if (composing || drag || touchDrag || contextMenu || active?.closest('.item-link-picker, .item-move-choice, .item-suggestion')) { pending = true; return; }
     let selector;
-    if (active?.matches('[data-item-status], [data-item-action]')) {
+    if (active?.matches('[data-read-status], [data-item-action]')) {
       const article = active.closest('[data-entry]');
       const scope = article ? '[data-entry="' + CSS.escape(article.dataset.entry) + '"] ' : '';
-      selector = scope + (active.dataset.itemAction ? '[data-item-action="' + CSS.escape(active.dataset.itemAction) + '"]' : '[data-item-status]');
+      selector = scope + (active.dataset.itemAction ? '[data-item-action="' + CSS.escape(active.dataset.itemAction) + '"]' : '[data-read-status="' + CSS.escape(active.dataset.readStatus) + '"]');
     }
     for (const attr of ['data-item-review', 'data-item-level', 'data-item-assist']) if (active?.hasAttribute(attr)) selector = '[' + attr + ']';
     if (active?.matches('.flow-options > summary')) selector = '.flow-options > summary';
@@ -669,6 +710,7 @@ const FlowItems = (() => {
     const entry = getItem(button);
     if (!entry) return;
     const options = `[data-entry="${CSS.escape(entry.id)}"] [data-item-action="menu"]`;
+    if (action === 'label') return showLabelPicker(entry);
     if (action === 'related') return FlowMobile.showRelated(entry.id);
     if (action === 'reuse') return showUse(entry);
     if (action === 'menu') {
@@ -745,24 +787,19 @@ const FlowItems = (() => {
   grid.addEventListener('input', (e) => {
     if (editor && e.target.closest('.item-editor')) { editor.fields[e.target.name] = e.target.value; stashEditor(); save(); }
   });
+  grid.addEventListener('click', e => {
+    const button = e.target.closest('[data-read-status]');
+    const entry = button && getItem(button);
+    if (entry && A.setStatus(entry, button.dataset.readStatus)) commit(`[data-entry="${CSS.escape(entry.id)}"] [data-read-status="${button.dataset.readStatus}"]`);
+  });
   let pickOrder = 0;
   grid.addEventListener('change', (e) => {
-    if (e.target.matches('[data-item-notation]')) {
-      const entry = getItem(e.target), value = e.target.value;
-      if (entry && (value === 'auto' || value === '' || FlowNotation.name(value))) {
-        if (value === 'auto') delete entry.notation; else entry.notation = value;
-        entry.rev++; commit(`[data-entry="${CSS.escape(entry.id)}"] [data-item-notation]`);
-      }
-    }
     if (e.target.matches('input[name="target"]')) {
       if (e.target.checked) e.target.dataset.pickOrder = String(++pickOrder + A.live(flow()).length);
       else delete e.target.dataset.pickOrder;
     }
     if (e.target.matches('[data-item-review]')) { reviewSpeech = e.target.value; render('[data-item-review]'); }
-    if (e.target.matches('[data-item-status]')) {
-      const entry = getItem(e.target);
-      if (entry && A.setStatus(entry, e.target.value)) commit(`[data-entry="${CSS.escape(entry.id)}"] [data-item-status]`);
-    }
+
   });
   grid.addEventListener('submit', (e) => {
     if (!e.target.matches('.item-editor')) return;
