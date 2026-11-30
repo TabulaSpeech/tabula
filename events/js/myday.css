@@ -1,0 +1,38 @@
+/* My day (events/js/myday-screen.js): the tournament groups, the short rows, the "Back up rounds" chip and its sheet.
+   Only shared tokens (core/tokens.css). Loaded after app.css, so these rules win over its older .md-row rules. */
+
+/* ---------- Tournament groups: one plain heading each, sticky inside its group (as the picker's .pk-sec h3) ---------- */
+.md-grp { margin-top: var(--s4); }
+.md-grp-h { position: sticky; top: 0; z-index: 1; background: var(--canvas); padding: var(--s1) 0; margin: 0 0 var(--s1); font-size: var(--fs-3); color: var(--text-2); }
+/* 2 or more groups: each folds, with the shared fold row (app.css .fold-row, plus / minus cue). The row holds the
+   heading; it is the sticky part then. */
+.md-fold > .fold-row { position: sticky; top: 0; z-index: 1; margin-bottom: var(--s2); }
+.md-fold > .fold-row .md-grp-h { flex: 1; position: static; background: none; padding: 0; margin: 0; }
+
+/* ---------- Rows: line 1 never wraps; line 2 only when there are facts ----------
+   At 390 px: a one-line row is at most 56 px, a two-line row at most 76 px. */
+.md-row { display: block; min-width: 0; padding: var(--s0) var(--s2) var(--s1) var(--s3); }
+.md-row-1 { display: flex; align-items: center; gap: var(--s2); min-height: var(--h-lg); }
+.md-row-1 > * { flex: none; }
+.md-row-1 > .md-row-main { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; min-height: var(--h-lg); }
+/* At 320 px the title gives way first, with an ellipsis; "Mark submitted" and "⋯" never wrap. */
+.md-row-1 .md-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.md-row-1 .md-submit { white-space: nowrap; }
+.md-row-2 { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s2); font-size: var(--fs-2); }
+.md-row-2 .pill { min-height: 20px; }
+@media (max-width: 820px), (pointer: coarse) {
+  .md-row-1, .md-row-1 > .md-row-main { min-height: 44px; }
+}
+
+/* ---------- The "Back up rounds" chip on the date line: neutral outline, words, no tint ---------- */
+.md-sub { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); }
+.md-chip { border-radius: var(--r-pill); background: transparent; color: var(--text); }
+
+/* ---------- The backup sheet (core/sheet.js) ---------- */
+.md-bk-text { margin: 0; }
+.md-bk-acts { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--s2); }
+@media (max-width: 820px) {
+  .md-bk-acts { flex: 1 1 auto; }
+  .md-bk-acts .b { min-height: 44px; }
+  .md-bk-acts .b.primary { flex: 1 1 auto; justify-content: center; }
+}

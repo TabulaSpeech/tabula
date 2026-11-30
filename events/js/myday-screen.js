@@ -5,6 +5,9 @@
 // Design build 2026-11-24 (owner decision OD2 A, design review §2.1): one large "Up next" card (the round being judged,
 // else the next one), then the other rounds as compact rows with a status pill and a "⋯" menu that holds Change room and
 // Cancel round. Ranks due is a pill in words. The room shows as typed (bug 3).
+// Groups 2026-11-30: below Up next, the rounds are grouped by tournament under one plain heading each (folds when the
+// day has 2 or more groups), the rows are one or two short lines, the "⋯" menu is the shared core/menu.js, and the
+// "may clear" banner is one neutral "Back up rounds" chip on the date line that opens a sheet (core/sheet.js).
 // The rules are in cards.js; the builders at the top are pure (Node tests call them); createMydayScreen does the DOM.
 import { escapeHtml as esc } from '../../core/sheets.js';
 import { icon, iconButton } from './icons.js';
@@ -14,13 +17,15 @@ import { mydayModel, cardEvent, cardEventId, duePill, roomText, upNextItem, canc
 import { roomEvent, present, CUSTOM_EVENT } from './room.js';
 import { dayOf } from './rooms.js';
 import { routeHash } from './routes.js';
-import { START_ROUND } from './state-words.js';
+import { START_ROUND, CARD_SHORT_WORDS } from './state-words.js';
 import { ranksDueMinOf, lastChangeAt, backupReminderDue, congressDay } from './settings.js';
 import { BACKUP_AT_KEY, storageKept } from './store.js';
 import { downloadBackup } from './settings-screen.js';
 import { congressIO } from '../congress/store.js';
 import { isStandalone } from '../../core/install-hint.js';
-import { KEEP_BANNER_KEY, pageHint, sheetDue, bannerDue, keepBannerHtml, createInstallSheet } from './install-sheet.js';
+import { KEEP_BANNER_KEY, pageHint, sheetDue, backupChipDue, backupChipHtml, backupSheetText, backupSheetFootHtml, BACKUP_SHEET_TITLE, createInstallSheet } from './install-sheet.js';
+import { openSheet } from '../../core/sheet.js';
+import { createMenu } from '../../core/menu.js';
 
 export const MD_TOAST_KEY = 'md-card';
 
@@ -34,8 +39,9 @@ export function sinceText(from, now) {
 // The key of an item: its card id, or its round id when it has no card yet.
 export const itemKey = (it) => (it.card ? 'c:' + it.card.id : 'r:' + it.round.id);
 
-// What one item shows: { key, eventId, short, name, title, meta, status, word, due, progress, startHash, openHash,
-// goHash, goWord, canEdit, canSubmit }. goHash and goWord are the one main step: Start, Continue or Open.
+// What one item shows: { key, eventId, short, name, title, meta, facts, tournament, status, word, shortWord, due,
+// progress, startHash, openHash, goHash, goWord, canEdit, canSubmit }. goHash and goWord are the one main step: Start,
+// Continue or Open. meta (Up next) names the tournament; facts (a row, under its group heading) does not.
 export function itemView(it, events) {
   const c = it.card, r = it.round;
   const ev = c ? cardEvent(events, c) : roomEvent(events, r);
@@ -45,6 +51,7 @@ export function itemView(it, events) {
   const title = [src.round, src.flight ? 'Flight ' + src.flight : ''].filter(Boolean).join(' · ') || 'Untitled round';
   const room = roomText(c ? c.roomLabel : r.roomLabel); // bug 3: "Room 214" as typed, never "Room Room 214"
   const meta = [it.earlier ? 'From ' + dayOf(src.createdAt) : '', room, src.tournament, src.level === 'elim' ? 'Elim' : ''].filter(Boolean).join(' · ');
+  const facts = [it.earlier ? 'From ' + dayOf(src.createdAt) : '', room, src.level === 'elim' ? 'Elim' : ''].filter(Boolean).join(' · ');
   const live = it.status !== 'cancelled' && it.status !== 'done';
   const here = r ? present(r) : [];
   const startHash = c && it.status === 'notStarted' ? routeHash('start', c.id) : '';
@@ -54,7 +61,7 @@ export function itemView(it, events) {
     eventId,
     short: custom ? (r && r.customEvent && r.customEvent.short) || 'Custom' : ev ? ev.short || ev.name : eventId.toUpperCase(),
     name: custom ? 'Custom event' : ev ? ev.name : 'Event not on this device',
-    title, meta, status: it.status, word: it.word, due: it.due,
+    title, meta, facts, tournament: tournamentOf(it), status: it.status, word: it.word, shortWord: CARD_SHORT_WORDS[it.status] || it.word, due: it.due,
     progress: here.length ? here.filter((e) => e.status === 'done').length + ' of ' + here.length + ' done' : '',
     startHash, openHash,
     goHash: startHash || openHash,
@@ -64,10 +71,35 @@ export function itemView(it, events) {
   };
 }
 
+// The tournament of an item: its card's, else its round's ('' when none).
+export const tournamentOf = (it) => String((it.card && it.card.tournament) || (it.round && it.round.tournament) || '').trim();
+
+// The heading of the group with no tournament.
+export const OTHER_ROUNDS = 'Other rounds';
+
+// The groups below Up next (pure): [{ name, items }]. next (the Up next item, or null) is left out. Items keep the
+// model's order (its sections flattened: Now, Later today, Done (comments open), Done); groups keep the order in which
+// they first appear, and the group with no tournament, "Other rounds", goes last.
+export function mydayGroups(m, next) {
+  const by = new Map(), other = [];
+  for (const s of m.sections) {
+    for (const it of s.items) {
+      if (it === next) continue;
+      const t = tournamentOf(it);
+      if (!t) { other.push(it); continue; }
+      if (!by.has(t)) by.set(t, []);
+      by.get(t).push(it);
+    }
+  }
+  const out = [...by].map(([name, items]) => ({ name, items }));
+  if (other.length) out.push({ name: OTHER_ROUNDS, items: other });
+  return out;
+}
+
 // The status pill of a round (top 10 #4, D2-A): a tint, an icon and the word, never the solid fill (the one solid
 // shape on My day is the Up next card's main button). Finished work is green; in progress is a quiet tint.
 const PILL = Object.freeze({ notStarted: ['outline', 'circle'], judging: ['live', 'circle-dashed'], ranksIn: ['live', 'list-ordered'], submitted: ['ok', 'circle-check'], done: ['ok', 'circle-check'], cancelled: ['outline', ''] });
-export const roundPill = (v) => { const [tone, ic] = PILL[v.status] || ['', '']; return statusPillHtml(tone, v.word, ic); };
+export const roundPill = (v, word) => { const [tone, ic] = PILL[v.status] || ['', '']; return statusPillHtml(tone, word || v.word, ic); };
 const DUE_TONE = { caution: 'caution', late: 'err' };
 
 // The ranks-due pill in words (design review §2.1 change 3). update() redraws its text and tone each second.
@@ -76,43 +108,50 @@ export function dueHtml(due, now) {
   return p ? statusPillHtml(DUE_TONE[p.tone] || '', p.text, '', { cls: 'md-due', attrs: `data-due="${due}"` }) : '';
 }
 
-// The "⋯" button and, when open, its menu (owner decision OD2 A): the rare steps, with the destructive one last and
-// set apart (design review §2.1 change 2). It works like the Room roster's row menu: a button that opens a group in place.
-function moreHtml(v, open) {
+// The "⋯" button (owner decision OD2 A): the rare steps, with the destructive one last and set apart (design review
+// §2.1 change 2). The menu itself is the shared core/menu.js, made after each draw (createMydayScreen).
+function moreHtml(v) {
   if (!v.canEdit) return '';
-  const label = v.short + ' ' + v.title;
-  return iconButton('ellipsis', 'More for ' + label, 'iconbtn md-more', `data-act="menu" aria-expanded="${open}"`);
+  return iconButton('ellipsis', 'More for ' + v.short + ' ' + v.title, 'iconbtn md-more', 'data-act="menu"');
 }
-// withSubmit (owner D5 A, which reverses change 2 in §2.1 of the last review): on a row still judging, "I submitted
-// in Tabroom" is not the next step, so it waits here as the first item instead of on the row.
-function menuHtml(v, open, withSubmit) {
-  if (!v.canEdit || !open) return '';
-  return `<div class="md-menu" role="group" aria-label="${esc('More for ' + v.short + ' ' + v.title)}">
-      ${withSubmit && v.canSubmit ? '<button class="b small" type="button" data-act="submit">Mark submitted</button>' : ''}
-      <button class="b small" type="button" data-act="room">Change room</button>
-      <button class="b small quiet danger-text md-cancel" type="button" data-act="cancel">Cancel round</button></div>`;
+// The items of a round's "⋯" menu (pure): Mark submitted, Change room, Cancel round (danger: last, set apart).
+// withSubmit (owner D5 A, which reverses change 2 in §2.1 of the last review): on a row still judging, "Mark submitted"
+// is not the next step, so it waits here as the first item instead of on the row. Up next passes false (its own
+// button shows it). value is the step createMydayScreen runs.
+export function rowMenuItems(v, withSubmit) {
+  if (!v.canEdit) return [];
+  return [
+    withSubmit && v.canSubmit ? { label: 'Mark submitted', value: 'submit' } : null,
+    { label: 'Change room', value: 'room' },
+    { label: 'Cancel round', value: 'cancel', danger: true },
+  ].filter(Boolean);
 }
 // D5 A: the row keeps the button only where submitting is the next step (the ranks are copied, status "ranksIn").
 const rowSubmits = (v) => v.status === 'ranksIn';
-const submitHtml = (v, small) => (v.canSubmit ? `<button class="b${small ? ' small' : ''}" type="button" data-act="submit">Mark submitted</button>` : '');
+const rowSubmitHtml = (v) => (v.canSubmit ? '<button class="b small md-submit" type="button" data-act="submit">Mark submitted</button>' : '');
+const nextSubmitHtml = (v) => (v.canSubmit ? '<button class="b" type="button" data-act="submit">Mark submitted</button>' : '');
 const evPill = (v) => eventPillHtml(v.eventId, v.name, v.short, { title: true });
 
-// One compact row as HTML text (owner decision OD2 A): event pill, round and room (the link that opens it), the
-// status pill, the ranks-due pill, "Mark submitted" when it applies, and the "⋯" menu.
-export function cardHtml(v, now, menuOpen) {
+// One compact row as HTML text (owner decision OD2 A; groups 2026-11-30). Line 1: event pill, round title (the link
+// that opens it; it holds "Flight X"), the short status word, "Mark submitted" when it is the next step, and "⋯".
+// Line 2, only when there are facts: "From <day>", room, Elim, the ranks-due pill. A row whose ranks are copied puts
+// its status first on line 2, so line 1 still fits at 340 px. The full status word is in the row's accessible name.
+// The tournament is the group heading, not on the row.
+export function cardHtml(v, now) {
   const label = v.short + ' ' + v.title;
-  const main = `<span class="md-title">${esc(v.title)}</span>${v.meta ? `<span class="muted md-meta">${esc(v.meta)}</span>` : ''}`;
+  const submits = rowSubmits(v);
+  const pill = `<span class="md-pills">${roundPill(v, v.shortWord)}</span>`;
+  const title = `<span class="md-title">${esc(v.title)}</span>`;
+  const due = dueHtml(v.due, now);
+  const line2 = [submits ? pill : '', v.facts ? `<span class="muted md-meta">${esc(v.facts)}</span>` : '', due].filter(Boolean).join('');
   return `<li class="md-row" data-item="${esc(v.key)}" tabindex="-1" aria-label="${esc(label + ', ' + v.word)}">
-    ${evPill(v)}
-    ${v.goHash ? `<a class="md-row-main" href="${esc(v.goHash)}" aria-label="${esc(v.goWord + ' ' + label)}">${main}${icon('chevron-right')}</a>` : `<span class="md-row-main">${main}</span>`}
-    <span class="md-pills">${roundPill(v)}${dueHtml(v.due, now)}</span>
-    ${rowSubmits(v) ? submitHtml(v, true) : ''}${moreHtml(v, Boolean(menuOpen))}
-    ${menuHtml(v, Boolean(menuOpen), !rowSubmits(v))}
+    <div class="md-row-1">${evPill(v)}${v.goHash ? `<a class="md-row-main" href="${esc(v.goHash)}" aria-label="${esc(v.goWord + ' ' + label)}">${title}</a>` : `<span class="md-row-main">${title}</span>`}${submits ? '' : pill}${submits ? rowSubmitHtml(v) : ''}${moreHtml(v)}</div>
+    ${line2 ? `<div class="md-row-2">${line2}</div>` : ''}
   </li>`;
 }
 
 // The "Up next" card as HTML text (owner decision OD2 A): the one round to go to now, large, with one primary button.
-export function upNextHtml(v, now, menuOpen) {
+export function upNextHtml(v, now) {
   const label = v.short + ' ' + v.title;
   const facts = [v.progress ? `<span class="md-progress">${esc(v.progress)}</span>` : '', dueHtml(v.due, now)].filter(Boolean).join('');
   return `<section class="md-next" aria-labelledby="md-h-next"><h2 id="md-h-next">Up next</h2>
@@ -120,8 +159,7 @@ export function upNextHtml(v, now, menuOpen) {
       <div class="md-card-top">${evPill(v)}<span class="md-next-title">${esc(v.title)}</span>${roundPill(v)}</div>
       ${v.meta ? `<p class="md-next-meta">${esc(v.meta)}</p>` : ''}
       ${facts ? `<p class="md-facts">${facts}</p>` : ''}
-      <div class="md-act">${v.goHash ? `<a class="b primary md-go" href="${esc(v.goHash)}">${esc(v.goWord)}${icon('arrow-right', 20)}</a>` : ''}${submitHtml(v, false)}${moreHtml(v, Boolean(menuOpen))}</div>
-      ${menuHtml(v, Boolean(menuOpen), false)}
+      <div class="md-act">${v.goHash ? `<a class="b primary md-go" href="${esc(v.goHash)}">${esc(v.goWord)}${icon('arrow-right', 20)}</a>` : ''}${nextSubmitHtml(v)}${moreHtml(v)}</div>
     </div></section>`;
 }
 
@@ -136,11 +174,17 @@ export const backupReminderHtml = () => `<section class="md-backup" aria-labelle
 
 // The whole screen as HTML text. m: mydayModel(...); day: today's Day or null; events: the registry.
 // congress (optional): [{ id, label }], today's Congress chambers (events/congress/store.js congressToday, via env). A Congress chamber in use counts as a ballot, so Standby does not show.
-// menuFor (optional): the key of the item whose "⋯" menu is open.
+// unused (slot 6): it held the key of the item whose "⋯" menu was open; the menu is now core/menu.js, made after the
+// draw. The slot stays so the 8 arguments keep their places.
 // reminder (optional): true shows the end-of-day backup reminder.
-// keep (optional): HTML text shown first, the "may clear" banner (install-sheet.js keepBannerHtml).
-export function mydayHtml(m, day, events, now, congress, menuFor, reminder, keep) {
-  const sub = [dayOf(now), day && day.tournament].filter(Boolean).join(' · ');
+// chip (optional): HTML text for the date line, the "Back up rounds" chip (install-sheet.js backupChipHtml). It does
+// not show while the end-of-day reminder shows.
+export function mydayHtml(m, day, events, now, congress, unused, reminder, chip) {
+  const next = upNextItem(m);
+  const groups = mydayGroups(m, next);
+  // With groups, each tournament is named in its heading, so the date line shows only the date.
+  const date = groups.length ? dayOf(now) : [dayOf(now), day && day.tournament].filter(Boolean).join(' · ');
+  const chipHtml = reminder ? '' : chip || '';
   const chambers = Array.isArray(congress) ? congress : [];
   const busy = m.sections[0].items.length + m.sections[1].items.length + chambers.length > 0;
   const standby = m.standby && !chambers.length ? `<section class="md-standby" aria-labelledby="md-sb-h">
@@ -151,18 +195,22 @@ export function mydayHtml(m, day, events, now, congress, menuFor, reminder, keep
         <button class="b quiet" type="button" id="md-standby-off">Leave standby</button></div>
     </section>` : '';
   const note = m.commentsNote ? `<p class="md-note" role="note"><strong>Comments still open.</strong> Finish them before you leave.</p>` : '';
-  const next = upNextItem(m);
-  const nextHtml = next ? upNextHtml(itemView(next, events), now, menuFor === itemKey(next)) : '';
-  const secs = m.sections.map((s) => Object.assign({}, s, { items: s.items.filter((it) => it !== next) })).filter((s) => s.items.length).map((s) => `<section class="md-sec" aria-labelledby="md-h-${s.id}">
-      <h2 id="md-h-${s.id}">${esc(s.title)} <span class="muted">${s.items.length}</span></h2>
-      <ul class="md-list">${s.items.map((it) => cardHtml(itemView(it, events), now, menuFor === itemKey(it))).join('')}</ul></section>`).join('');
+  const nextHtml = next ? upNextHtml(itemView(next, events), now) : '';
+  // One heading per tournament. With 2 or more groups each one folds (open at first); with one there is no fold.
+  const fold = groups.length > 1;
+  const secs = groups.map((g, i) => {
+    const h = `<h2 id="md-g-${i}" class="md-grp-h">${esc(g.name)}</h2>`;
+    const list = `<ul class="md-list">${g.items.map((it) => cardHtml(itemView(it, events), now)).join('')}</ul>`;
+    // The fold is the shared one (fold.js, app.css .fold-row): a plus / minus cue, never a chevron.
+    return `<section class="md-sec md-grp" aria-labelledby="md-g-${i}">${fold ? `<details class="fold md-fold" open><summary class="fold-row">${h}${icon('plus', 20)}${icon('minus', 20)}</summary>${list}</details>` : h + list}</section>`;
+  }).join('');
   const cong = chambers.length ? `<section class="md-sec" aria-labelledby="md-h-congress"><h2 id="md-h-congress">Congress <span class="muted">${chambers.length}</span></h2>
       <ul class="md-list">${chambers.map((c) => `<li class="md-row">${statusPillHtml('', 'Congress', '', { cls: 'md-ev' })}<a class="md-row-main" href="${esc(routeHash('chamber', c.id))}" aria-label="${esc('Open ' + c.label)}"><span class="md-title">${esc(c.label)}</span></a></li>`).join('')}</ul></section>` : '';
   const empty = !m.items.length && !m.standby && !chambers.length ? '<p class="muted md-empty">No ballots yet today.</p>' : '';
   const standbyOn = !m.standby && !busy ? '<button class="b" type="button" id="md-standby-on">I am on standby</button>' : '';
   return `<div class="screen-head"><h1 id="screen-title" tabindex="-1">My day</h1><a class="b${next ? '' : ' primary'}" id="md-start" href="${esc(routeHash('pick'))}">${icon('plus')}${esc(START_ROUND)}</a>${standbyOn}</div>
-    ${sub ? `<p class="muted md-sub">${esc(sub)}</p>` : ''}
-    ${keep || ''}${standby}${note}${reminder ? backupReminderHtml() : ''}${empty}${nextHtml}${secs}${cong}
+    <p class="muted md-sub"><span class="md-date">${esc(date)}</span>${chipHtml}</p>
+    ${standby}${note}${reminder ? backupReminderHtml() : ''}${empty}${nextHtml}${secs}${cong}
     <p class="muted md-foot">Older rounds are in <a href="${esc(routeHash('history'))}">History</a>.</p>`;
 }
 
@@ -170,20 +218,28 @@ export function mydayHtml(m, day, events, now, congress, menuFor, reminder, keep
 export function createMydayScreen(env) {
   const $ = (s) => env.el.querySelector(s);
   let showing = false, tick = null, model = null;
-  let menuFor = null; // the key of the item whose "⋯" menu is open
+  let menus = []; // the "⋯" menus (core/menu.js) of the rounds drawn now
+  let backup = null; // the open backup sheet (core/sheet.js), or null
   let dismissedAt = null; // the last-change time the judge said "Not now" to (this tab only: it shows again after a new change)
   let kept = 'unknown'; // storageKept's answer, read each time My day shows
   let redrawAfterSheet = false; // the storage answer came while the sheet was open
+  let lateRedraw = false; // the storage answer came while a row menu or the backup sheet was open
   // When the sheet closes after a deferred redraw, the element it would give focus back to is gone: focus the title.
   const sheet = createInstallSheet(env, () => downloadBackup(env, false), () => {
-    if (!redrawAfterSheet || !showing) return;
+    if ((!redrawAfterSheet && !lateRedraw) || !showing) return;
     redrawAfterSheet = false;
     draw(null);
   });
   const congressState = () => (env.store ? congressIO(env.store).read() : null);
   const hasWork = () => lastChangeAt(env.rooms(), env.day.cards(), congressState()) > 0;
 
+  const dropMenus = () => { for (const m of menus) m.destroy(); menus = []; };
+  const layerOpen = () => Boolean(backup && backup.isOpen()) || menus.some((m) => m.isOpen());
+  const mayClear = () => kept === 'may-clear' && !isStandalone();
+
   function draw(focusKey) {
+    dropMenus();
+    lateRedraw = false; // this draw reads the latest storage answer
     const day = env.day.today();
     const cards = env.day.cards(), rounds = env.rooms();
     model = mydayModel({ day, cards, rounds, now: env.now(), ranksDueMin: ranksDueMinOf(env.settings()) });
@@ -192,21 +248,66 @@ export function createMydayScreen(env) {
     const cong = congressState();
     const chambers = cong ? congressDay(cong, env.now()) : env.congressToday ? env.congressToday(env.now()) : [];
     const reminder = Boolean(env.store) && backupReminderDue({ model, chambers, lastChange: lastChangeAt(rounds, cards, cong), lastBackupAt: env.store.get(BACKUP_AT_KEY, null), dismissedAt });
-    const keep = Boolean(env.store) && bannerDue({ kept, standalone: isStandalone(), dismissedDay: env.store.get(KEEP_BANNER_KEY, null), now: env.now() })
-      ? keepBannerHtml(Boolean(pageHint())) : '';
-    env.el.innerHTML = mydayHtml(model, day, env.data.events, env.now(), chambers, menuFor, reminder, keep);
+    const chip = Boolean(env.store) && backupChipDue({ kept, standalone: isStandalone(), dismissedDay: env.store.get(KEEP_BANNER_KEY, null), now: env.now(),
+      hasWork: lastChangeAt(rounds, cards, cong) > 0, lastBackupAt: env.store.get(BACKUP_AT_KEY, null) }) ? backupChipHtml() : '';
+    env.el.innerHTML = mydayHtml(model, day, env.data.events, env.now(), chambers, null, reminder, chip);
+    makeMenus();
     focusItem(focusKey);
+  }
+  // One core/menu.js menu per "⋯" button. Each item runs the step for its own round (the key is held here).
+  function makeMenus() {
+    for (const b of env.el.querySelectorAll('[data-act="menu"]')) {
+      const el = b.closest('[data-item]');
+      if (!el) continue;
+      const key = el.dataset.item, onRow = el.classList.contains('md-row');
+      menus.push(createMenu(b, {
+        items: () => {
+          const it = model && model.items.find((x) => itemKey(x) === key);
+          if (!it) return [];
+          const v = itemView(it, env.data.events);
+          return rowMenuItems(v, onRow && !rowSubmits(v)).map((x) => Object.assign({}, x, { run: () => act(key, x.value) }));
+        },
+        escLayer: env.ui.escLayer, align: 'end', onClose: afterLayer,
+      }));
+    }
+  }
+  // After a row menu or the backup sheet closes: the storage answer that came while it was open redraws now, unless
+  // another dialog is up (the step's own draw then shows it). Focus stays on the same round, else the title.
+  function afterLayer() {
+    setTimeout(() => {
+      if (!lateRedraw || !showing || layerOpen() || sheet.isOpen() || document.querySelector('[aria-modal="true"]')) return;
+      const a = document.activeElement, inside = env.el.contains(a);
+      const item = inside && a.closest('[data-item]'), onMore = Boolean(item && a.dataset.act === 'menu');
+      draw(item ? undefined : inside ? null : undefined);
+      if (item) { const el = itemEl(item.dataset.item); const b = el && onMore ? el.querySelector('[data-act="menu"]') : el; (b || $('#screen-title')).focus(); }
+    }, 0);
+  }
+
+  // The backup sheet, from the "Back up rounds" chip: one sentence and up to three buttons.
+  function openBackup() {
+    const howTo = Boolean(pageHint());
+    backup = openSheet({
+      title: BACKUP_SHEET_TITLE, escLayer: env.ui.escLayer, behind: 'header, main', className: 'md-bk-sheet', keys: false,
+      opener: () => $('#md-backup-chip') || $('#screen-title'),
+      onClose: () => { backup = null; afterLayer(); },
+      render(body) { body.innerHTML = `<p class="md-bk-text">${esc(backupSheetText(mayClear()))}</p>`; },
+      renderFoot(foot) {
+        foot.innerHTML = backupSheetFootHtml(howTo);
+        foot.addEventListener('click', (e) => {
+          const b = e.target.closest('button[data-bk]');
+          if (!b || !backup) return;
+          const s = backup;
+          if (b.dataset.bk === 'how') { s.close(); sheet.open(pageHint(), { hasWork: hasWork(), auto: false }); return; } // focus comes back to the chip
+          s.close(false);
+          if (b.dataset.bk === 'download') downloadBackup(env, false);
+          env.store.set(KEEP_BANNER_KEY, dayOf(env.now()));
+          draw(null); // the chip is gone: focus goes to the title
+        });
+      },
+    });
   }
   // The item element of a key, found by position (an id never goes in a CSS selector).
   const itemEl = (key) => [...env.el.querySelectorAll('[data-item]')].find((x) => x.dataset.item === key) || null;
-  // Open or close an item's "⋯" menu; focus stays on its "⋯" button.
-  function toggleMenu(key) {
-    menuFor = menuFor === key ? null : key;
-    draw();
-    const el = itemEl(key);
-    const b = el && el.querySelector('[data-act="menu"]');
-    if (b) b.focus();
-  }
   // Focus an item by its key (found by position, never by putting an id in a CSS selector), else the title.
   function focusItem(key) {
     if (key === undefined) return;
@@ -252,26 +353,29 @@ export function createMydayScreen(env) {
     draw(key);
   }
 
-  async function onClick(e) {
+  function onClick(e) {
     const t = e.target;
     if (t.id === 'md-standby-on') { if (env.day.setStandby(true)) { draw(); $('#md-got').focus(); } return; }
     if (t.id === 'md-backup') { downloadBackup(env, false); draw(null); return; }
     if (t.id === 'md-backup-later') { dismissedAt = lastChangeAt(env.rooms(), env.day.cards(), congressState()); draw(null); return; }
-    if (t.id === 'md-keep-backup') { downloadBackup(env, false); draw(); const k = $('#md-keep-backup'); if (k) k.focus(); return; }
-    if (t.id === 'md-keep-how') { sheet.open(pageHint(), { hasWork: hasWork(), auto: false }); return; }
-    if (t.id === 'md-keep-later') { env.store.set(KEEP_BANNER_KEY, dayOf(env.now())); draw(null); return; }
+    if (t.closest('#md-backup-chip')) { openBackup(); return; }
     if (t.id === 'md-standby-off') { if (env.day.setStandby(false)) { draw(); const b = $('#md-standby-on') || $('#screen-title'); b.focus(); } return; }
     const b = t.closest('button[data-act]');
     if (!b) return;
+    // The "⋯" button is core/menu.js's own: it opens the menu. It must not reach cardFor(), which would save a card.
+    if (b.dataset.act === 'menu') return;
     const li = b.closest('[data-item]');
-    if (li && b.dataset.act === 'menu') { toggleMenu(li.dataset.item); return; }
-    menuFor = null; // a step from the menu (or any other button) closes it
-    const c = li && cardFor(li.dataset.item);
+    if (li) act(li.dataset.item, b.dataset.act);
+  }
+
+  // One step on one round (a row button or a "⋯" menu item): submit, cancel or room.
+  async function act(key, what) {
+    const c = cardFor(key);
     if (!c) { draw(); return; }
     const name = [c.round || 'the round', c.tournament].filter(Boolean).join(', ');
-    if (b.dataset.act === 'submit') change(c, submitCard(c, env.now()), 'Marked submitted: ' + name + '.', 'submitted ' + name);
-    if (b.dataset.act === 'cancel') change(c, cancelCard(c, env.now()), 'Cancelled ' + name + '.', 'cancel ' + name);
-    if (b.dataset.act === 'room') {
+    if (what === 'submit') change(c, submitCard(c, env.now()), 'Marked submitted: ' + name + '.', 'submitted ' + name);
+    if (what === 'cancel') change(c, cancelCard(c, env.now()), 'Cancelled ' + name + '.', 'cancel ' + name);
+    if (what === 'room') {
       const label = await env.ui.ask({ title: 'Moved to another room?', input: { label: 'Room', value: c.roomLabel || '', maxLength: ROOM_MAX, emptyError: 'Type the room, for example 204.' },
         buttons: [{ label: 'Cancel', value: null }, { label: 'Save room', value: true, kind: 'primary' }], cancelValue: null });
       if (typeof label !== 'string' || !showing) { if (showing) draw('c:' + c.id); return; }
@@ -280,17 +384,10 @@ export function createMydayScreen(env) {
     }
   }
 
-  // Esc closes an open "⋯" menu and puts focus back on its button (as the Room roster's row menu does).
-  if (env.ui.escLayer) env.ui.escLayer('md-menu', 40, () => showing && menuFor !== null, () => {
-    const key = menuFor; menuFor = null; draw();
-    const el = itemEl(key); const b = el && el.querySelector('[data-act="menu"]'); if (b) b.focus();
-  });
-
   return {
     scope: 'myday',
     show() {
       showing = true;
-      menuFor = null;
       env.el.addEventListener('click', onClick);
       draw(null);
       tick = setInterval(update, 1000);
@@ -302,6 +399,7 @@ export function createMydayScreen(env) {
         if (!showing) return;
         // A redraw now would remove the element the open sheet gives focus back to, so it waits for the sheet to close.
         if (sheet.isOpen()) { redrawAfterSheet = true; return; }
+        if (layerOpen()) { lateRedraw = true; return; } // the backup sheet or a row menu: runs when it closes
         const inside = env.el.contains(document.activeElement), was = inside ? document.activeElement.id : '';
         draw();
         if (inside) { const el = was && document.getElementById(was); (el || $('#screen-title')).focus(); }
@@ -313,6 +411,10 @@ export function createMydayScreen(env) {
     hide() {
       showing = false;
       redrawAfterSheet = false;
+      lateRedraw = false;
+      if (backup && backup.isOpen()) backup.close(false);
+      backup = null;
+      dropMenus();
       sheet.close(); // leaving My day (browser Back) never leaves the sheet over the next screen
       clearInterval(tick); tick = null;
       env.el.removeEventListener('click', onClick);
@@ -322,4 +424,4 @@ export function createMydayScreen(env) {
   };
 }
 
-(globalThis.TabulaEvents = globalThis.TabulaEvents || {}).myday = Object.freeze({ MD_TOAST_KEY, backupReminderHtml, sinceText, itemKey, itemView, dueHtml, cardHtml, upNextHtml, mydayHtml });
+(globalThis.TabulaEvents = globalThis.TabulaEvents || {}).myday = Object.freeze({ MD_TOAST_KEY, OTHER_ROUNDS, backupReminderHtml, sinceText, itemKey, itemView, tournamentOf, mydayGroups, rowMenuItems, dueHtml, cardHtml, upNextHtml, mydayHtml });
