@@ -355,6 +355,7 @@ export function createTimerView(opts) {
   const restoreFocus = (t) => { const b = $(`[data-tact="${t}"]`); if (b) b.focus(); };
 
   return {
+    clock: true, // a recorded round draws the typed-time card in place of this one (typed-time-view.js)
     // The roster row's time.
     rowExtra: (r, e) => rosterTimeHtml(e, totalUsedAt(e.timing, env().now(), limit())),
     rowSub: (r, e) => { const now = env().now(); return rowTrackLine(e, totalUsedAt(e.timing, now, limit()), rowTrackHtml(e, event(), limit(), grace(), now)); },
