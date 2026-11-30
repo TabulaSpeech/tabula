@@ -18,6 +18,8 @@ import { isStandalone } from '../../core/install-hint.js';
 import { KEYS_KEY } from './ai-key.js';
 import { keymap } from './keys.js';
 import { checkOffline, CACHE_PREFIX } from './offline.js';
+import { BUILD } from './release.js';
+import { updateWaiting, WAITING_TEXT } from './update-gate.js';
 import { askConnectKey, askForgetKey } from './ai-connect.js';
 import { mountTipsPart } from './help/help-view.js';
 import { EDIT_MODES, editDefaults } from './edit-options.js';
@@ -57,9 +59,10 @@ export const offlineHtml = (res) => (!res ? 'Checking…'
   : (res.ready ? statusPillHtml('ok', 'Ready offline', 'circle-check') : statusPillHtml('caution', 'Not ready', 'circle-alert')) + ' ' + esc(res.text));
 
 // ---------- the release id ----------
-// The build writes version.json ({ sha, builtAt }) at the root of the host; the service worker never caches it, and
-// _headers says no-cache, so a read always shows what is live. Offline, or when the file cannot be read (the page run
-// from the repo), the worker's cache name stands in. The page looks once at load and again each time Settings opens.
+// The deploy build writes the commit and the build time into release.js (BUILD), a file the service worker caches with
+// the rest of the release. So the id names the release that runs this page, not the newest one on the host, and needs
+// no network. In the repo BUILD is empty; then the worker's cache name stands in. The page looks once at load and again
+// each time Settings opens.
 let release = null;
 let pending = null;
 
@@ -67,45 +70,33 @@ let pending = null;
 export const currentRelease = () => release || 'unknown';
 
 /**
- * Find the release id. Never throws, and the fetch gives up after 4 seconds. deps (for tests): { fetch, caches,
- * online() }. Resolves to the id and keeps it for currentRelease.
+ * Find the release id. Never throws, and never uses the network. deps (for tests): { build (BUILD), caches }.
+ * Resolves to the id and keeps it for currentRelease.
  */
 export function lookupRelease(deps) {
   if (pending && !deps) return pending;
-  const d = Object.assign({
-    fetch: globalThis.fetch && ((u, i) => globalThis.fetch(u, i)),
-    caches: globalThis.caches,
-    online: () => !globalThis.navigator || globalThis.navigator.onLine !== false,
-  }, deps);
+  const d = Object.assign({ build: BUILD, caches: globalThis.caches }, deps);
   const run = (async () => {
-    let version = null;
-    if (d.fetch && d.online()) {
-      try {
-        const init = { cache: 'no-store' };
-        if (globalThis.AbortSignal && AbortSignal.timeout) init.signal = AbortSignal.timeout(4000);
-        const res = await d.fetch(new URL('../version.json', import.meta.url).href, init);
-        if (res && res.ok) version = await res.json();
-      } catch { version = null; }
-    }
     let cacheName = null;
-    if (releaseId({ version }) === 'unknown' && d.caches) {
+    if (releaseId({ version: d.build }) === 'unknown' && d.caches) {
       try { cacheName = (await d.caches.keys()).find((k) => k.startsWith(CACHE_PREFIX)) || null; } catch { cacheName = null; }
     }
-    release = releaseId({ version, cacheName });
+    release = releaseId({ version: d.build, cacheName });
     return release;
   })();
   if (!deps) { pending = run; run.finally(() => { pending = null; }); }
   return run;
 }
 
-// Look it up once when the page loads (not in Node tests), so a backup made from My day carries it too. It only reads
-// a file from this same site; it sends nothing about the judge or the device.
+// Look it up once when the page loads (not in Node tests), so a backup made from My day carries it too. It sends
+// nothing about the judge or the device.
 if (typeof document === 'object' && document) lookupRelease();
 
-// The About part as HTML text. rel: the release id.
-export function aboutHtml(rel) {
+// The About part as HTML text. rel: the release id. waiting: a newer release is installed and waits for a reload.
+export function aboutHtml(rel, waiting = false) {
   return `<section class="set-part" aria-labelledby="set-about-h"><h2 id="set-about-h">About</h2>
-    <p>Release: <span id="set-release">${esc(rel)}</span></p>
+    <p>Release: <span id="set-release">${esc(rel)}</span></p>${waiting ? `
+    <p class="field-help" id="set-update-waiting">${esc(WAITING_TEXT)}</p>` : ''}
     <p><a id="set-feedback" href="${esc(feedbackMailto({ release: rel, ua: globalThis.navigator && globalThis.navigator.userAgent }))}">Send feedback</a>
       · <a href="${esc(KNOWN_ISSUES_URL)}" rel="noopener">Known issues</a></p>
     <p class="field-help">Send feedback opens your email app. Nothing is sent until you send it.</p>
@@ -198,7 +189,7 @@ export function settingsHtml(v) {
     <p class="field-help">Clear this device when you are done, so the next person cannot see your rounds.</p>
     <div class="set-row"><button class="b" type="button" id="set-clear">Clear this device</button></div>
   </section>
-  ${aboutHtml(v.release || 'unknown')}`;
+  ${aboutHtml(v.release || 'unknown', Boolean(v.updateWaiting))}`;
 }
 
 // env: { el, ui, now, store, settings(), saveSettings(s), ai, reload() }.
@@ -229,7 +220,7 @@ export function createSettingsScreen(env) {
       $('#set-recovery-h')?.focus();
       return;
     }
-    env.el.innerHTML = settingsHtml({ settings: env.settings(), ai: aiView(), keys: keySheetHtml(keymap.shortcutRows(mac(), true)), offline, kept, release: currentRelease(), vibrate: canVibrate(),
+    env.el.innerHTML = settingsHtml({ settings: env.settings(), ai: aiView(), keys: keySheetHtml(keymap.shortcutRows(mac(), true)), offline, kept, release: currentRelease(), updateWaiting: updateWaiting(), vibrate: canVibrate(),
       autoDelete: autoDeleteDaysOf(env.store.get(LIFETIME_KEY, null)), autoPaused: autoDeletePaused(env.store, env.now()), putBack: pendingPutBack(), check: checked });
     mountTipsPart(env, env.el);
     const preferences = $('#event-ai-preferences');

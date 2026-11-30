@@ -20,6 +20,7 @@ import { execFileSync } from 'node:child_process';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
+import { stampRelease } from './events/build-sw.mjs';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 
@@ -81,6 +82,7 @@ export function build(out = join(ROOT, 'dist', 'events'), allow = ALLOW) {
   }
   // One build serves production and staging, so there is no mode field. _headers says no-cache for it.
   writeFileSync(join(out, 'version.json'), JSON.stringify({ sha: gitSha(), builtAt: new Date().toISOString() }) + '\n');
+  stampRelease(out); // the page's own copy of the release id (events/build-sw.mjs), so Settings names the release that runs
   const missing = missingRefs(out);
   if (missing.length) throw new Error(`build-events: the page or the service worker needs files that are not in the output: ${missing.join(', ')}`);
   return out;

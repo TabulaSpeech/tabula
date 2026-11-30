@@ -7,13 +7,20 @@ What changes for judges in each Speech Events release, newest first.
 ## How a release is named
 
 Each build gets a release id. Settings, About shows it, and the "Send feedback" email and the backup file carry it.
+The id always names the release that runs the page, also while a newer release waits for a reload.
 
-- **Online:** the first 7 characters of the commit the build came from, then the day it was built, for example
-  `1a2b3c4 2026-01-15`. The build writes them to `version.json` (`{ "sha", "builtAt" }`, the same shape as the debate
-  app). A `+` after the commit means the build had changes that were not committed.
-- **Offline:** the page cannot read `version.json`, so it shows the release the service worker saved on the device,
-  for example `offline 387a7ee`. That name is a hash of every file the page loads (`events/sw-files.js`).
+- **A built page:** the first 7 characters of the commit the build came from, then the day it was built, for example
+  `1a2b3c4 2026-01-15`. The deploy build writes them into its copy of `events/js/release.js`, and the service worker
+  caches that file with the rest of the release. So the page reads the id from its own files, with no network. A `+`
+  after the commit means the build had changes that were not committed. The build also writes the same values to
+  `version.json` (`{ "sha", "builtAt" }`, the same shape as the debate app), which shows which release is live on the
+  host. The page does not read it.
+- **The page run from the repo:** `release.js` is empty there, so the page shows the release the service worker saved
+  on the device, for example `offline 387a7ee`. That name is a hash of every file the page loads (`events/sw-files.js`).
 - **Neither:** `unknown`.
+
+While a newer release waits, Settings, About adds one line under the id: "A newer release is ready. It starts when
+you reload."
 
 `version.json` is never cached: `events/_headers` says `no-cache` for it, and the service worker does not list it.
 
@@ -49,11 +56,11 @@ optional and uses the judge's own key.
 - **Security headers.** The host sends a strict Content-Security-Policy and other safety headers, so only this site's
   scripts run next to a judge's saved AI key.
 - **Source code.** Settings, About links to the source code (AGPL).
-- **Release id.** Settings, About shows which release the device runs, and backup files name it.
+- **Release id.** Settings, About shows which release the device runs, and backup files name it. It names the
+  running release, also while an update waits.
 - **Safe updates.** A new release waits while a round is open or a clock runs. When the page is quiet, it says
   "Update ready. It starts when you reload." with a Reload button. The page never reloads by itself.
-  Known limits: while an update waits, the release id online names the waiting release, not the one that runs (the
-  offline id names the running one). A browser with no BroadcastChannel (Safari before 15.4), or a tab the browser
+  Known limits: a browser with no BroadcastChannel (Safari before 15.4), or a tab the browser
   has paused, cannot report an open round in that tab unless a clock runs there; that tab is never reloaded.
 - **Send feedback.** Settings, About opens an email to support with the release id and the browser family filled in,
   and a reminder not to include student names. Nothing is sent until the judge sends it. A Known issues link sits

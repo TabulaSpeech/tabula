@@ -15,6 +15,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { loadEventData } from './js/data.js';
 import { WORKSPACES } from './js/workspaces.js';
 
@@ -86,6 +87,29 @@ export async function swFilesSource() {
     'self.TABULA_EVENTS_FILES = ' + JSON.stringify(paths.map(forWorker), null, 2) + ';',
     '',
   ].join('\n');
+}
+
+// ---------- the release id in the deploy build ----------
+// events/js/release.js holds BUILD, the commit and the build time of the release the page runs. In the repo it is
+// empty, so the release hash above does not change from one commit to the next. The deploy build (build-events.mjs)
+// calls stampRelease on its output folder after it writes version.json: the copy of release.js it ships then names
+// the same build as version.json. The worker caches that copy, so a page names the build that made its own files.
+export const RELEASE_FILE = 'js/release.js'; // relative to the events output folder (and to events/ in the repo)
+const BUILD_LINE = /^export const BUILD = Object\.freeze\(\{ sha: '', builtAt: '' \}\);$/m;
+
+/** The text of release.js with { sha, builtAt } written in. Throws if the empty BUILD line is not there. */
+export function stampedRelease(src, v) {
+  const o = v || {};
+  const sha = typeof o.sha === 'string' && /^([0-9a-f]{7,40}(-dirty)?|unknown)$/.test(o.sha) ? o.sha : 'unknown';
+  const builtAt = typeof o.builtAt === 'string' && /^\d{4}-\d{2}-\d{2}T[0-9:.]+Z$/.test(o.builtAt) ? o.builtAt : '';
+  if (!BUILD_LINE.test(src)) throw new Error(RELEASE_FILE + ': the empty BUILD line is missing, so the release id cannot be written');
+  return src.replace(BUILD_LINE, () => 'export const BUILD = Object.freeze(' + JSON.stringify({ sha, builtAt }) + ');');
+}
+
+/** Write version.json's { sha, builtAt } into the built copy of release.js. out: the events output folder (a path). */
+export function stampRelease(out) {
+  const file = join(out, RELEASE_FILE);
+  writeFileSync(file, stampedRelease(read(file), JSON.parse(read(join(out, 'version.json')))));
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

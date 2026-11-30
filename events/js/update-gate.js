@@ -68,6 +68,13 @@ export function pageBusy(page) {
 
 // ---------- the browser part ----------
 export const NOTICE_TEXT = 'Update ready. It starts when you reload.';
+// Settings, About shows this under the release id while a newer release waits, so the judge knows the id names the
+// release that runs now (events/js/release.js), not the one that waits.
+export const WAITING_TEXT = 'A newer release is ready. It starts when you reload.';
+let waitingNow = false; // the last check found a newer release that waits (watchUpdates sets it)
+
+/** True when the last check found a newer release installed and waiting for a reload. False where nothing watches. */
+export const updateWaiting = () => waitingNow;
 export const START_MESSAGE = 'start-update'; // the message events/sw.js waits for
 const CHANNEL = 'tabula-events-update'; // other tabs of this app on this device; nothing leaves the browser
 const ASK_MS = 300; // how long to wait for another tab to say it is busy
@@ -148,7 +155,9 @@ export function watchUpdates(regPromise, busy, deps = {}) {
 
   // Show or hide the notice for the page as it is now. The notice never starts the update by itself.
   function check() {
-    if (decideUpdate(state(false)) === DECISIONS.OFFER) show(); else hide();
+    const s = state(false);
+    waitingNow = s.waiting;
+    if (decideUpdate(s) === DECISIONS.OFFER) show(); else hide();
   }
 
   // The judge pressed Reload: check again (this tab and the others), then start the new release and reload this tab.
