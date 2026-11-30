@@ -86,7 +86,7 @@ export function createPracticeFeedbackScreen(env) {
     env.el.innerHTML = `<div class="screen-head"><h1 id="screen-title" tabindex="-1">Original Oratory practice</h1></div>
       <p>${esc(person.name || 'Student')} · ${esc(program.name)}</p>
       <p class="muted">Live practice with your coach. Feedback is shared only after you review and send it.</p>
-      <div class="setup program-practice">
+      <div class="setup practice-feedback">
       ${sent ? '' : `<section class="preview"><h2>Run the practice</h2><p>Use the Original Oratory timer and take notes. Return here to write focused feedback.</p><button class="b" type="button" id="practice-room" ${pending ? 'disabled aria-describedby="practice-status"' : ''}>${room ? 'Open practice timer' : 'Start practice timer'}</button></section>`}
       <form class="setup" id="practice-form"><fieldset class="piece" ${locked ? 'disabled' : ''}><legend>Focused coaching feedback</legend>
       ${[['worked','What worked'],['improve','One thing to improve'],['nextTask','Next practice task']].map(([id,label]) => `<label class="field" for="practice-${id}">${label}<textarea id="practice-${id}" name="${id}" rows="3" maxlength="${id === 'nextTask' ? 200 : 3000}" required>${esc(draft[id] || '')}</textarea></label>`).join('')}
