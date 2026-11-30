@@ -610,9 +610,10 @@ test('folds: "Elim or panel?" shows its value, "Lines left out" a caution count,
   assert.match(setupHtml(DATA), /<details class="setup-more fold" id="setup-more"><summary class="fold-row"><span class="fold-label">Elim or panel\?<\/span><span class="fold-value muted" id="setup-more-value">Prelim · Only me<\/span>/);
   const parsed = parseRoom('Round 1 Room 214\nA12 Ava\nB07 Ben', { max: 8 });
   assert.match(previewHtml(parsed), /<details class="skipped fold"><summary class="fold-row"><span class="fold-label">Lines left out<\/span><span class="pill caution">1 left out<\/span>/);
-  const set = settingsHtml({ settings: {}, ai: { on: false }, keys: '<dl class="ks-list"></dl>', offline: null });
-  assert.match(set, /<section class="set-part set-keys" aria-labelledby="set-keys-h"><details class="fold"><summary class="fold-row"><span class="fold-label"><h2 id="set-keys-h">Keyboard<\/h2><\/span>/);
-  assert.doesNotMatch(set, /<details class="fold" open>/, 'closed');
+  // Settings pages: Keyboard is one row on Timer and signals whose button opens the shortcuts sheet (closed until asked).
+  const set = settingsHtml({ page: 'timer', settings: {}, ai: { on: false }, offline: null });
+  assert.match(set, /<div class="set-item set-keys"><div class="set-line"><span class="set-label">Keyboard<\/span><button class="b" type="button" id="set-keys-open" aria-haspopup="dialog">Shortcuts<\/button>/);
+  assert.doesNotMatch(set, /class="ks-list"/, 'closed: the shortcut list is only in the sheet');
   assert.match(CSS, /@media \(hover: none\) and \(pointer: coarse\) \{ \.set-keys \{ display: none; \} \}/);
 });
 

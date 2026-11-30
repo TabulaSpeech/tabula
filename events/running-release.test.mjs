@@ -78,7 +78,7 @@ test('Settings, About shows the waiting line only when a newer release waits', (
   assert.ok(!aboutHtml('1a2b3c4 2026-11-30', false).includes('set-update-waiting'));
   const html = aboutHtml('1a2b3c4 2026-11-30', true);
   assert.match(html, /Release: <span id="set-release">1a2b3c4 2026-11-30<\/span><\/p>\s*<p class="field-help" id="set-update-waiting">A newer release is ready\. It starts when you reload\.<\/p>/);
-  const base = { settings: {}, ai: null, keys: '', offline: null, kept: null, release: '1a2b3c4 2026-11-30' };
+  const base = { page: 'about', settings: {}, ai: null, offline: null, kept: null, release: '1a2b3c4 2026-11-30' };
   assert.ok(!settingsHtml(base).includes(WAITING_TEXT));
   assert.ok(settingsHtml({ ...base, updateWaiting: true }).includes(WAITING_TEXT));
 });

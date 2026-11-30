@@ -134,7 +134,7 @@ test('a rejected held request revokes ownership and notifies the page before a l
 
 // Why: old Events pages cannot be forced to follow new coordination code, so users need the update precondition before Data changes.
 test('Data help tells users to close or reload older Events tabs after an update', () => {
-  const html = settingsHtml({ settings: { theme: 'system', drawGapMin: 7 }, ai: null, keys: '', offline: null, kept: null });
+  const html = settingsHtml({ page: 'rounds', settings: { theme: 'system', drawGapMin: 7 }, ai: null, offline: null, kept: null });
   assert.match(html, /id="set-other-tabs"/);
   assert.match(html, /After an update, close or reload every other Events tab before you use these data controls/);
   assert.match(html, /keeps an older tab from changing the same saved data/);

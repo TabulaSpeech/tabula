@@ -4,6 +4,8 @@
 //   #/room/<id>   the room screen       #/rank/<id>    Rank         #/review/<id>   Review and copy
 //   #/round/<id>  and  #/round/<id>/<stage>   the round-type router (EXPERIENCE.md §1.3, step S1)
 //   #/history     History (step S2)    #/settings     Settings (step S2)
+//   #/settings/<page>   a Settings page: timer, rounds, ai or about (SETTINGS_SUBPAGES). An unknown page opens the
+//                       Settings root, so a link from a newer release still lands in Settings.
 //   #/chamber, #/chamber/new, #/chamber/<id>   Congress chambers (step S6, EXPERIENCE.md §1.3): the list, setup, overview
 //   #/new/<eventId>   Room setup with that event picked (the palette's "Start a round: HI", step S2). The event id is a
 //                     public event code ("hi"), never a name; nothing ever goes in a query string.
@@ -24,6 +26,8 @@ const STAGE_RE = /^[a-z]{1,20}$/;
 const EVENT_RE = /^[a-z0-9-]{1,20}$/;
 // Screens with no id: their hash is their name.
 const PLAIN = ['history', 'settings', 'pick', 'season'];
+// The Settings pages under #/settings (settings-pages.js SETTINGS_PAGES has their titles).
+export const SETTINGS_SUBPAGES = Object.freeze(['timer', 'rounds', 'ai', 'about']);
 // The stage each old route names.
 const ALIAS_STAGE = Object.freeze({ room: 'judge', rank: 'rank', review: 'review' });
 
@@ -37,6 +41,7 @@ export function parseRoute(hash, { accountOn = SCHOOL_ACCOUNT_ON } = {}) {
   if (parts[0] === 'new' && parts.length === 2 && EVENT_RE.test(parts[1])) return { screen: 'setup', id: parts[1] };
   if (parts[0] === 'chamber' && parts.length <= 2 && (parts.length === 1 || ID_RE.test(parts[1]))) return { screen: 'chamber', id: parts[1] || null };
   if (PLAIN.includes(parts[0]) && parts.length === 1) return { screen: parts[0], id: null };
+  if (parts[0] === 'settings' && parts.length === 2 && STAGE_RE.test(parts[1])) return { screen: 'settings', id: SETTINGS_SUBPAGES.includes(parts[1]) ? parts[1] : null };
   if (WITH_ID.includes(parts[0]) && parts.length === 2 && ID_RE.test(parts[1])) return { screen: parts[0], id: parts[1] };
   if (parts[0] === 'start' && parts.length === 2 && ID_RE.test(parts[1])) return { screen: 'start', id: parts[1] };
   if (parts[0] === 'type' && parts.length === 2 && EVENT_RE.test(parts[1])) return { screen: 'type', id: parts[1] };
@@ -55,8 +60,10 @@ export function roundTarget(route) {
   return null;
 }
 
-// The hash for a route (the reverse of parseRoute). For setup, id is the event to pick (optional).
+// The hash for a route (the reverse of parseRoute). For setup, id is the event to pick (optional); for settings, the
+// page (optional).
 export function routeHash(screen, id) {
+  if (screen === 'settings' && SETTINGS_SUBPAGES.includes(id)) return '#/settings/' + id;
   if (screen === 'setup') return id && EVENT_RE.test(id) ? '#/new/' + id : '#/new';
   if (screen === 'chamber') return id && ID_RE.test(id) ? '#/chamber/' + id : '#/chamber';
   if (PLAIN.includes(screen)) return '#/' + screen;
@@ -67,4 +74,4 @@ export function routeHash(screen, id) {
   return '#/';
 }
 
-(globalThis.TabulaEvents = globalThis.TabulaEvents || {}).routes = Object.freeze({ SCREENS, parseRoute, roundTarget, routeHash });
+(globalThis.TabulaEvents = globalThis.TabulaEvents || {}).routes = Object.freeze({ SCREENS, SETTINGS_SUBPAGES, parseRoute, roundTarget, routeHash });
