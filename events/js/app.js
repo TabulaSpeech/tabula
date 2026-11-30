@@ -280,7 +280,7 @@ function boot(data) {
   };
   window.addEventListener('hashchange', route);
 
-  // The mode menu in the header (shown only after Coach or Student is on). In S2 the mode changes nothing else.
+  // The offline chip in the header follows the network.
   window.addEventListener('online', renderOffline);
   window.addEventListener('offline', renderOffline);
   renderOffline();

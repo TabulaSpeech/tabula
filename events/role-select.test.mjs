@@ -45,7 +45,7 @@ test('an old backup with mode coach or student restores without error and as jud
 test('the page has no #mode-menu or #mode-select, and no code looks for them', () => {
   const html = read('index.html');
   assert.doesNotMatch(html, /id="mode-(menu|select)"/);
-  for (const file of ['js/app.js', 'js/account-nav.js']) assert.doesNotMatch(read(file), /#mode-(menu|select)/, file);
+  for (const file of ['js/app.js', 'js/account-nav.js', 'app.css']) assert.doesNotMatch(read(file), /[#.]mode-(menu|select)\b/, file);
 });
 
 test('the header has no Mode control: no select, and no control named Mode', () => {

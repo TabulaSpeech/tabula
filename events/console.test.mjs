@@ -216,7 +216,7 @@ test('the theme the Settings screen saves is the one the head script reads', () 
   assert.equal(JSON.parse(saved).theme, 'dark', 'theme-boot.js reads settings.theme');
   const view = settingsHtml({ settings: withSetting({}, 'theme', 'dark'), ai: null, keys: '', offline: null });
   assert.match(view, /name="set-theme" value="dark" checked/);
-  // CHANGED (copy trim E46, owner kept the Mode setting removed 2026-11-25). Old line:
+  // CHANGED (the Mode setting was removed on purpose, 2026-11-25). Old line:
   // assert.match(view, /name="set-mode" value="judge" checked/);
   assert.doesNotMatch(view, /name="set-mode"|id="set-modemenu"/);
 });
