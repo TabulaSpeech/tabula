@@ -1,0 +1,111 @@
+{
+ "room": {
+  "id": "fixture-room",
+  "createdAt": 1,
+  "updatedAt": 5,
+  "productLine": "events",
+  "eventId": "oo",
+  "eventVersion": 1,
+  "profile": {
+   "id": "nsda-district",
+   "version": 1,
+   "name": "NSDA district rules",
+   "rating": "none",
+   "ratingNoTies": false,
+   "rankRatingRule": false,
+   "overtime": {
+    "grace": 30,
+    "effect": "noFirst"
+   },
+   "biasNote": "Judge the performance, not the person.",
+   "source": "NSDA High School Unified Manual v2027.1.2, 2026-27 season. Summarized in our own words; no rule text copied."
+  },
+  "tournament": "Fall Classic",
+  "round": "Round 2",
+  "flight": "",
+  "level": "prelim",
+  "state": "ranking",
+  "current": "e1",
+  "entries": [
+   {
+    "id": "e1",
+    "code": "A12",
+    "name": "Maya Chen",
+    "title": "",
+    "author": "",
+    "order": 1,
+    "status": "waiting",
+    "timing": {
+     "run": null,
+     "runs": [],
+     "usedMs": 605000,
+     "overLimit": true,
+     "overGrace": true
+    },
+    "notes": "Strong open.\nNext time, slow the close.\tTabs and \"quotes\" & <tags> stay.",
+    "privateNote": "private: blue jacket",
+    "tags": [],
+    "checks": {},
+    "comment": null,
+    "commentSource": "judge",
+    "rank": "2"
+   },
+   {
+    "id": "e2",
+    "code": "B07",
+    "name": "",
+    "title": "",
+    "author": "",
+    "order": 2,
+    "status": "waiting",
+    "timing": {
+     "run": null,
+     "runs": [],
+     "usedMs": 0,
+     "overLimit": false,
+     "overGrace": false
+    },
+    "notes": "",
+    "privateNote": "",
+    "tags": [],
+    "checks": {},
+    "comment": null,
+    "commentSource": "judge",
+    "rank": "3"
+   },
+   {
+    "id": "e3",
+    "code": "C33",
+    "name": "",
+    "title": "",
+    "author": "",
+    "order": 3,
+    "status": "waiting",
+    "timing": {
+     "run": null,
+     "runs": [],
+     "usedMs": 0,
+     "overLimit": false,
+     "overGrace": false
+    },
+    "notes": "Clear structure. Ranked first because of the close.",
+    "privateNote": "",
+    "tags": [],
+    "checks": {},
+    "comment": null,
+    "commentSource": "judge",
+    "rank": "1"
+   }
+  ],
+  "reasonForRank": "  C33 held the room from start to finish.  "
+ },
+ "ranks": "A12\tRank 2\tOver time: Yes\nB07\tRank 3\tOver time: No\nC33\tRank 1\tOver time: No",
+ "comments": {
+  "e1": "Strong open.\nNext time, slow the close.\tTabs and \"quotes\" & <tags> stay.",
+  "e2": "",
+  "e3": "Clear structure. Ranked first because of the close."
+ },
+ "reason": "C33 held the room from start to finish.",
+ "copyAll": "Original Oratory · Round 2 · Fall Classic\n\nRanks\nA12\tRank 2\tOver time: Yes\nB07\tRank 3\tOver time: No\nC33\tRank 1\tOver time: No\n\nA12 (rank 2)\nStrong open.\nNext time, slow the close.\tTabs and \"quotes\" & <tags> stay.\n\nB07 (rank 3)\n(no comment)\n\nC33 (rank 1)\nClear structure. Ranked first because of the close.\n\nReason for rank\nC33 held the room from start to finish.",
+ "print": "<h1>Ballot · OO · Round 2</h1><dl class=\"ps-facts\"><div><dt>Event</dt><dd>Original Oratory</dd></div><div><dt>Round</dt><dd>Round 2</dd></div><div><dt>Tournament</dt><dd>Fall Classic</dd></div><div><dt>Time limit</dt><dd>10:00</dd></div><div><dt>Rules</dt><dd>NSDA district rules</dd></div></dl><h2>Ranks</h2><table><thead><tr><th>Code</th><th>Rank</th><th>Time</th><th>Over time</th></tr></thead><tbody><tr><td>A12</td><td>2</td><td>10:05</td><td>Yes</td></tr><tr><td>B07</td><td>3</td><td>–</td><td>No</td></tr><tr><td>C33</td><td>1</td><td>–</td><td>No</td></tr></tbody></table><h2 class=\"ps-entry\">A12 · rank 2</h2><div class=\"ps-text\">Strong open.\nNext time, slow the close.\tTabs and &quot;quotes&quot; &amp; &lt;tags&gt; stay.</div><h2 class=\"ps-entry\">B07 · rank 3</h2><div class=\"ps-text\"><span class=\"muted\">Nothing written.</span></div><h2 class=\"ps-entry\">C33 · rank 1</h2><div class=\"ps-text\">Clear structure. Ranked first because of the close.</div><h2 class=\"ps-reason\">Reason for rank</h2><div class=\"ps-text\">  C33 held the room from start to finish.  </div>"
+}

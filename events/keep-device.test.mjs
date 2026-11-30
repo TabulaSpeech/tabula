@@ -19,7 +19,7 @@ import { createRoom, updateEntry } from './js/room.js';
 import { openBoard, withRanks } from './js/board.js';
 import { setNotes, setPrivateNote } from './js/comments.js';
 import { cards, markCopied, printModel } from './js/ballot.js';
-import { saveStageHtml, nextCopy, summaryHtml } from './js/review-screen.js';
+import { saveStageHtml, nextCopy, summaryHtml, menuItems } from './js/review-screen.js';
 import { printSheetHtml } from '../core/sheets.js';
 
 const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
@@ -216,7 +216,9 @@ test('"Save as PDF" is the last stage and the primary button only once everythin
   assert.match(after, /<button class="b primary" type="button" data-vact="print"/);
   assert.match(after, /All copied\./);
   assert.match(after, /choose "Save as PDF"/);
-  assert.match(summaryHtml(r), /Print \/ PDF/, 'the toolbar button stays');
+  // CHANGED 2026-11-30 because the owner approved the Review simplification (compact rows, detail sheet, page "⋯" menu): Print moved to the page's "⋯" menu. Old line:
+  //   assert.match(summaryHtml(r), /Print \/ PDF/, 'the toolbar button stays');
+  assert.ok(menuItems(r, 'rank').some((i) => i.value === 'print'), 'Print stays, in the menu');
 });
 
 // Why: a ballot left on a shared computer must not expose student names or the judge's private note.
