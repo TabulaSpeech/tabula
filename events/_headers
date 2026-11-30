@@ -24,7 +24,7 @@
 /sw-files.js
   Cache-Control: no-cache
 
-# version.json names the commit this build came from (Settings, About shows it). Never stored by the browser or a
+# version.json names the commit this build came from (the release live on the host; the page reads js/release.js). Never stored by the browser or a
 # proxy, so a new deploy shows at once (the same rule as the debate app's _headers). The service worker never caches it.
 /version.json
   Cache-Control: no-cache, no-store, max-age=0, must-revalidate

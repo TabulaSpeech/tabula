@@ -34,24 +34,22 @@ test('the release id is the short commit and the build day, or the offline relea
   assert.equal(releaseId(null), 'unknown');
 });
 
-// Why: Settings must never hang on the release id; offline (a judge in a room with no signal) it must still show the offline release, and a broken file must not break the screen.
-test('the lookup reads version.json past the cache, and falls back to the worker cache name', async () => {
+// Why: Settings must never hang on the release id; offline (a judge in a room with no signal) it must still show the release, and a broken cache must not break the screen.
+test('the lookup reads the release from the page files, never the network, and falls back to the worker cache name', async () => {
   const caches = { keys: async () => ['other', 'tabula-events-387a7eeffda54dda'] };
-  let asked = null;
-  const fetchOk = async (url, init) => { asked = { url, init }; return { ok: true, json: async () => VERSION }; };
-  assert.equal(await lookupRelease({ fetch: fetchOk, caches, online: () => true }), '1a2b3c4 2026-11-25');
-  assert.equal(asked.init.cache, 'no-store');
-  // Read relative to the module (events/js/), so it is the events folder's version.json: /version.json on the events
-  // host, /events/version.json in the repo, never the debate app's /version.json.
-  assert.equal(asked.url, new URL('./version.json', import.meta.url).href);
-  // Offline: no fetch at all.
-  const never = async () => { throw new Error('fetched while offline'); };
-  assert.equal(await lookupRelease({ fetch: never, caches, online: () => false }), 'offline 387a7ee');
-  // A failed or missing file, and a cache that cannot be read.
-  assert.equal(await lookupRelease({ fetch: never, caches, online: () => true }), 'offline 387a7ee');
-  assert.equal(await lookupRelease({ fetch: async () => ({ ok: false }), caches, online: () => true }), 'offline 387a7ee');
-  assert.equal(await lookupRelease({ fetch: never, caches: { keys: async () => { throw new Error('no'); } }, online: () => true }), 'unknown');
-  assert.equal(await lookupRelease({ fetch: null, caches: null, online: () => true }), 'unknown');
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async () => { throw new Error('the release lookup used the network'); };
+  try {
+    // A built page: release.js holds the commit and the build time, and the cache is not read.
+    const noCaches = { keys: async () => { throw new Error('read the cache with a built release'); } };
+    assert.equal(await lookupRelease({ build: VERSION, caches: noCaches }), '1a2b3c4 2026-11-25');
+    // The page run from the repo: release.js is empty, so the service worker's cache name stands in.
+    assert.equal(await lookupRelease({ build: { sha: '', builtAt: '' }, caches }), 'offline 387a7ee');
+    assert.equal(await lookupRelease({ caches }), 'offline 387a7ee', 'the repo copy of release.js is empty');
+    // A cache that cannot be read, and no cache at all.
+    assert.equal(await lookupRelease({ build: null, caches: { keys: async () => { throw new Error('no'); } } }), 'unknown');
+    assert.equal(await lookupRelease({ build: null, caches: null }), 'unknown');
+  } finally { globalThis.fetch = realFetch; }
 });
 
 // Why: a backup that names its release lets the team trace a bad file to the version that wrote it; and a judge's older backup without the field must still restore, or their rounds would be lost.
