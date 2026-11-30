@@ -75,7 +75,10 @@ test('a Duo pasted with two names is one row, one rank and one comment, showing 
   assert.equal(ranksBlock(r).rows.length, 3, 'one rank line per Duo');
   const list = cards(r, 'speaking');
   assert.equal(list.length, 3, 'one comment card per Duo');
-  assert.match(commentsStageHtml(r, { order: 'speaking', editing: null }), /Ava Moreno &amp; Ben Li/);
+  // CHANGED 2026-11-30 because the owner approved the Review simplification (compact rows, detail sheet, page "⋯" menu): the compact row shows the code; both names are in the detail sheet's card. Old line:
+  //   assert.match(commentsStageHtml(r, { order: 'speaking', editing: null }), /Ava Moreno &amp; Ben Li/);
+  assert.equal((commentsStageHtml(r, { order: 'speaking', editing: null }).match(/class="review-row" data-row="(?!reason")/g) || []).length, 3, 'one compact row per Duo');
+  assert.match(cardHtml(list[0], false), /Ava Moreno &amp; Ben Li/);
 });
 
 // Why: the judge fixes or adds the two performers in the room; each box must change only its own performer, or typing

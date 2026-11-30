@@ -377,7 +377,9 @@ test('each screen hooks the kit with one import and one call per box, and the ki
   // The Room reason box mounts in footMounted (it shows up on "+ Add reason for rank"); the Review edit boxes on the
   // comments stage that holds them (each shows up on Edit), so both join boxes drawn later.
   assert.match(read('../js/comment-view.js'), /footMounted\(\) \{[\s\S]*?mountRoomReasonKit\(foot,/);
-  assert.match(read('../js/review-screen.js'), /mountReviewKit\(\$\('#review-comments'\), id\)/);
+  // CHANGED 2026-11-30 because the owner approved the Review simplification (compact rows, detail sheet, page "⋯" menu): the Review edit boxes live in the detail sheet. Old line:
+  //   assert.match(read('../js/review-screen.js'), /mountReviewKit\(\$\('#review-comments'\), id\)/);
+  assert.match(read('../js/review-screen.js'), /mountReviewKit\(sheet\.body, roomId\)/);
   const view = read('kit-view.js');
   assert.match(view, /export function mountRoomReasonKit[\s\S]*?querySelector\('#reason'\)[\s\S]*?addEventListener\('focusin'/);
   assert.match(view, /export function mountReviewKit[\s\S]*?addEventListener\('focusin'[\s\S]*?dataset\.vfield === 'reason' \? 'reason:'[\s\S]*?'notes:'/);
