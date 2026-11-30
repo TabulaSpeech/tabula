@@ -29,9 +29,10 @@ for (const f of ['format', 'round', 'audio', 'flow', 'atomic-flow', 'flow-reconc
 for (const f of ['policy-hs.v1', 'ld.v1', 'pf.v1']) FILES['/formats/' + f + '.js'] = 'formats/' + f + '.js';
 for (const f of ['policy', 'ld', 'pf']) FILES['/demo/' + f + '.js'] = 'demo/' + f + '.js'; // the demo's sample rounds
 // Shared ES modules (the core both apps use). index.html loads them with type="module".
-for (const f of ['defs', 'store', 'ui', 'keys', 'clock', 'ranks', 'points', 'sheets', 'review', 'ai', 'install-hint', 'keep-data', 'ai-mark', 'ai-preferences']) FILES['/core/' + f + '.js'] = 'core/' + f + '.js';
+for (const f of ['defs', 'store', 'ui', 'keys', 'clock', 'ranks', 'points', 'sheets', 'review', 'ai', 'install-hint', 'keep-data', 'ai-mark', 'ai-preferences', 'handoff']) FILES['/core/' + f + '.js'] = 'core/' + f + '.js';
 FILES['/core/tokens.css'] = 'core/tokens.css'; // the shared tokens; assets/tokens.css imports it
 FILES['/core/ai-mark.css'] = 'core/ai-mark.css';
+FILES['/core/handoff.css'] = 'core/handoff.css';
 FILES['/core/ai-preferences.css'] = 'core/ai-preferences.css';
 FILES['/core/policy.js'] = 'core/policy.js'; // the head file: a plain script, loaded in <head> before logic/caps.js
 for (const f of ['mammoth-1.6.0.browser.min.js', 'mermaid-10.9.1.min.js', 'anthropic-sdk-0.137.0.bundle.mjs']) FILES['/vendor/' + f] = 'vendor/' + f;

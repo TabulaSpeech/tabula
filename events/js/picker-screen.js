@@ -12,6 +12,7 @@ import { CUSTOM_EVENT } from './room.js';
 import { routeHash } from './routes.js';
 import { withRecentEvent } from './settings.js';
 import { statusPillHtml } from './status-pill.js';
+import { mountDebateHandoff } from './handoff.js';
 
 // One row. The chips are grey pills in normal case; "Guide" is a plain text button, not an unlabeled "i"
 // (design review §2.2 changes 1 and 2).
@@ -87,6 +88,7 @@ export function createPickerScreen(env) {
 
   function drawList() {
     $('#pk-list').innerHTML = pickerListHtml(pickerSections(rows, recent, $('#pk-search').value, todayIds));
+    mountDebateHandoff($('#pk-list'), $('#pk-search').value);
   }
 
   function openSheet(id) {
