@@ -1,5 +1,5 @@
-// Tabula Speech Events: builds events/sw-files.js, the release the service worker caches (docs/events/LANDING.md §4.1,
-// step E2). Run with: node events/build-sw.mjs   (after any change to a file the events page loads).
+// Tabula Speech Events: builds events/sw-files.js, the release the service worker caches, so the page opens with the
+// network off. Run with: node events/build-sw.mjs   (after any change to a file the events page loads).
 //
 // The file list is not typed by hand. It is found from the real files, the same way the browser finds them:
 //   - events/index.html: every <script src> and <link href>;

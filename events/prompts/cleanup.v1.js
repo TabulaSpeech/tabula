@@ -1,4 +1,4 @@
-// The prompt for "Clean up my comments" in Speech Events (docs/events/LANDING.md §4.1 step E13; PLAN.md risk R7).
+// The prompt for "Clean up my comments" in Speech Events (PLAN.md risk R7).
 // Written fresh for Speech Events: no debate prompt is reused (docs/events/ARCHITECTURE.md §7).
 //
 // Why a file in events/prompts/ and not text inside events/js/cleanup.js: ARCHITECTURE.md §7 says the templates live

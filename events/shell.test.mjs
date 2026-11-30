@@ -1,4 +1,4 @@
-// Tests for the Speech Events page shell (docs/events/LANDING.md §4.1, step E1). Run with: node --test
+// Tests for the Speech Events page shell. Run with: node --test
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

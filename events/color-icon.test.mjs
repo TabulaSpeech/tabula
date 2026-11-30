@@ -154,7 +154,7 @@ test('icons: every icon name the code uses and every #i-* reference exists in th
   assert.equal(icon('no-such-icon'), '');
 });
 
-// Why (test 4): DESIGN.md §1.1 and BRAND.md §7 keep brand color off controls; an icon with its own hex would put a
+// Why (test 4): brand color stays off controls (DESIGN.md); an icon with its own hex would put a
 // fixed color in the chrome that ignores the dark theme and could look like a status.
 test('icons: no icon has a hard-coded color; they draw in currentColor', () => {
   for (const [name, body] of Object.entries(ICONS)) {

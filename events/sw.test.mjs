@@ -1,4 +1,4 @@
-// Tests for the Speech Events service worker (docs/events/LANDING.md §4.1, step E2). Run with: node --test
+// Tests for the Speech Events service worker. Run with: node --test
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';

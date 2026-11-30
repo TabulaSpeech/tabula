@@ -1,4 +1,4 @@
-// Speech Events step E7, pure part (docs/events/LANDING.md §4.1): the rules behind the rank board (primitives N8 and
+// Speech Events rank board, pure part: the rules behind the rank board (primitives N8 and
 // N3) and ratings (N9). No DOM: the rank screen calls these functions and draws the result.
 //
 // The board state is a ranking in the core/ranks.js form: { id: '1' | '2' | ... | '' } (ranks as text, '' = no rank

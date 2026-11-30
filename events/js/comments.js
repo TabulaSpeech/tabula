@@ -1,4 +1,4 @@
-// Speech Events step E6 (docs/events/LANDING.md §4.1): the comment sheet rules (primitives N10, N11). Pure.
+// Speech Events: the comment sheet rules (primitives N10, N11). Pure.
 //
 // What each field is (ARCHITECTURE.md §6.3):
 //   entry.notes        the judge's words for the student, as typed. Strength and To-work-on chips put a sentence in here.

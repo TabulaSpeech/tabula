@@ -16,7 +16,7 @@ import { THEMES, RANKS_DUE_MAX, DRAW_GAPS, withSetting, validRanksDue, ranksDueM
 import { PREFIX, BACKUP_AT_KEY, storageKept } from './store.js';
 import { isStandalone } from '../../core/install-hint.js';
 import { KEYS_KEY } from './ai-key.js';
-import { keymap } from './keys.js';
+import { sheetKeymap } from './keys.js';
 import { checkOffline, CACHE_PREFIX } from './offline.js';
 import { BUILD } from './release.js';
 import { updateWaiting, WAITING_TEXT } from './update-gate.js';
@@ -222,7 +222,7 @@ export function createSettingsScreen(env) {
       $('#set-recovery-h')?.focus();
       return;
     }
-    env.el.innerHTML = settingsHtml({ settings: env.settings(), ai: aiView(), keys: keySheetHtml(keymap.shortcutRows(mac(), true)), offline, kept, release: currentRelease(), updateWaiting: updateWaiting(), // read at each draw; the gate's notice covers an update found while Settings is open
+    env.el.innerHTML = settingsHtml({ settings: env.settings(), ai: aiView(), keys: keySheetHtml(sheetKeymap.shortcutRows(mac(), true)), offline, kept, release: currentRelease(), updateWaiting: updateWaiting(), // read at each draw; the gate's notice covers an update found while Settings is open
       vibrate: canVibrate(),
       autoDelete: autoDeleteDaysOf(env.store.get(LIFETIME_KEY, null)), autoPaused: autoDeletePaused(env.store, env.now()), putBack: pendingPutBack(), check: checked });
     mountTipsPart(env, env.el);

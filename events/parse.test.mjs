@@ -1,4 +1,4 @@
-// Tests for the Speech Events paste parser (docs/events/LANDING.md §4.1 step E3, primitive N13). Run with: node --test
+// Tests for the Speech Events paste parser (primitive N13). Run with: node --test
 // The sample texts in fixtures/paste/ follow how Tabroom.com and SpeechWire lay out a speech room. Every name in
 // them is made up.
 import test from 'node:test';

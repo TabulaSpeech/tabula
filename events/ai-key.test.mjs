@@ -1,4 +1,4 @@
-// Tests for the judge's own AI key in Speech Events, events/js/ai-key.js (docs/events/LANDING.md §4.1 step E13).
+// Tests for the judge's own AI key in Speech Events, events/js/ai-key.js.
 // Run with: node --test. No real AI call: a fake fetch answers in the providers' reply shapes.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -130,7 +130,7 @@ test('a retired model (404) is forgotten and picked again once', async () => {
   assert.equal(JSON.parse(a.local.m.get(MODELS_KEY)).openai, 'gpt-7-mini');
 });
 
-// Why: the events page must not load debate files (LANDING E13 row); a debate import would break the page offline and
+// Why: the events page must not load debate files; a debate import would break the page offline and
 // tie the two apps together.
 test('the events AI files import only core/ and events/ code', () => {
   for (const f of ['js/ai-key.js', 'js/cleanup-view.js', 'js/cleanup.js']) {
