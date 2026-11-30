@@ -11,7 +11,9 @@
 
 /* ---------- Rows: line 1 never wraps; line 2 only when there are facts ----------
    At 390 px: a one-line row is at most 56 px, a two-line row at most 76 px. */
-.md-row { display: block; min-width: 0; padding: var(--s0) var(--s2) var(--s1) var(--s3); }
+/* Only the grouped rows: the Congress rows keep the app.css row. scroll-margin keeps a focused row clear of the sticky
+   heading above it. */
+.md-grp .md-row { display: block; min-width: 0; padding: var(--s0) var(--s2) var(--s1) var(--s3); scroll-margin-top: var(--s7); }
 .md-row-1 { display: flex; align-items: center; gap: var(--s2); min-height: var(--h-lg); }
 .md-row-1 > * { flex: none; }
 .md-row-1 > .md-row-main { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; min-height: var(--h-lg); }
@@ -21,7 +23,7 @@
 .md-row-2 { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s2); font-size: var(--fs-2); }
 .md-row-2 .pill { min-height: 20px; }
 @media (max-width: 820px), (pointer: coarse) {
-  .md-row-1, .md-row-1 > .md-row-main { min-height: 44px; }
+  .md-row-1, .md-row-1 > .md-row-main, .md-row-1 .md-submit, .md-chip { min-height: 44px; }
 }
 
 /* ---------- The "Back up rounds" chip on the date line: neutral outline, words, no tint ---------- */

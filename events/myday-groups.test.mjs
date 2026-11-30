@@ -174,7 +174,9 @@ test('the chip is one neutral outline button with words; the sheet has one sente
 
 test('myday.css: short rows (line 1 never wraps, the title gives way with an ellipsis), sticky headings, linked once after install.css', () => {
   const css = read('./js/myday.css');
-  assert.match(css, /\.md-row \{ display: block; min-width: 0; padding: var\(--s0\) var\(--s2\) var\(--s1\) var\(--s3\); \}/);
+  assert.match(css, /\.md-grp \.md-row \{ display: block; min-width: 0; padding: var\(--s0\) var\(--s2\) var\(--s1\) var\(--s3\); scroll-margin-top: var\(--s7\); \}/);
+  assert.doesNotMatch(css, /^\.md-row \{/m, 'the Congress rows keep the app.css row');
+  assert.match(css, /\.md-row-1 \.md-submit, \.md-chip \{ min-height: 44px; \}/, '44 px targets on a phone');
   assert.match(css, /\.md-row-1 \{ display: flex; align-items: center;[^}]*\}/);
   assert.doesNotMatch(css.match(/\.md-row-1 \{[^}]*\}/)[0], /flex-wrap: wrap/);
   assert.match(css, /\.md-row-1 > \* \{ flex: none; \}/, 'Mark submitted and ⋯ never shrink');

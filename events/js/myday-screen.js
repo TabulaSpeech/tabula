@@ -108,15 +108,14 @@ export function dueHtml(due, now) {
   return p ? statusPillHtml(DUE_TONE[p.tone] || '', p.text, '', { cls: 'md-due', attrs: `data-due="${due}"` }) : '';
 }
 
-// The "⋯" button (owner decision OD2 A): the rare steps, with the destructive one last and set apart (design review
-// §2.1 change 2). The menu itself is the shared core/menu.js, made after each draw (createMydayScreen).
+// The "⋯" button: the rare steps sit behind it, with the destructive one last and set apart. The menu itself is the
+// shared core/menu.js, made after each draw (createMydayScreen).
 function moreHtml(v) {
   if (!v.canEdit) return '';
   return iconButton('ellipsis', 'More for ' + v.short + ' ' + v.title, 'iconbtn md-more', 'data-act="menu"');
 }
 // The items of a round's "⋯" menu (pure): Mark submitted, Change room, Cancel round (danger: last, set apart).
-// withSubmit (owner D5 A, which reverses change 2 in §2.1 of the last review): on a row still judging, "Mark submitted"
-// is not the next step, so it waits here as the first item instead of on the row. Up next passes false (its own
+// withSubmit: on a row still judging, "Mark submitted" is not the next step, so it waits here as the first item instead of on the row. Up next passes false (its own
 // button shows it). value is the step createMydayScreen runs.
 export function rowMenuItems(v, withSubmit) {
   if (!v.canEdit) return [];
@@ -132,7 +131,7 @@ const rowSubmitHtml = (v) => (v.canSubmit ? '<button class="b small md-submit" t
 const nextSubmitHtml = (v) => (v.canSubmit ? '<button class="b" type="button" data-act="submit">Mark submitted</button>' : '');
 const evPill = (v) => eventPillHtml(v.eventId, v.name, v.short, { title: true });
 
-// One compact row as HTML text (owner decision OD2 A; groups 2026-11-30). Line 1: event pill, round title (the link
+// One compact row as HTML text (groups 2026-11-30). Line 1: event pill, round title (the link
 // that opens it; it holds "Flight X"), the short status word, "Mark submitted" when it is the next step, and "⋯".
 // Line 2, only when there are facts: "From <day>", room, Elim, the ranks-due pill. A row whose ranks are copied puts
 // its status first on line 2, so line 1 still fits at 340 px. The full status word is in the row's accessible name.
@@ -293,6 +292,8 @@ export function createMydayScreen(env) {
       render(body) { body.innerHTML = `<p class="md-bk-text">${esc(backupSheetText(mayClear()))}</p>`; },
       renderFoot(foot) {
         foot.innerHTML = backupSheetFootHtml(howTo);
+        if (foot.dataset.bkWired) return; // renderFoot runs again on a refresh: one listener only
+        foot.dataset.bkWired = '1';
         foot.addEventListener('click', (e) => {
           const b = e.target.closest('button[data-bk]');
           if (!b || !backup) return;
