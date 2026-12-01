@@ -191,6 +191,8 @@ for (const sample of SAMPLES) {
     const live = steps.filter((s) => s.speech).map((s) => s.speech);
     const rest = steps.find((s) => s.id === 'rest').speeches;
     assert.deepEqual(live.concat(rest), sample.speeches.map((s) => s.id));
+    // CHANGED 2026-12-01: Map the round sits after Live Eval (item B). Old line:
+    //  assert.deepEqual(steps.slice(-4).map((s) => s.id), ['eval', 'draft', 'decision', 'end']);
     assert.deepEqual(steps.slice(-5).map((s) => s.id), ['eval', 'analysis', 'draft', 'decision', 'end']);
     assert.equal(steps[steps.length - 1].title, 'Judge your own round');
     for (const s of steps) assert.ok(s.title && s.body, s.id + ' has words');
@@ -203,6 +205,9 @@ test('demoReply gives a fresh copy, and nothing for a job the demo does not have
   const s = SAMPLES[0];
   const a = L.demoReply(s, 'ballot'); a.winner = 'neg';
   assert.equal(L.demoReply(s, 'ballot').winner, 'aff');
+  // CHANGED 2026-12-01: the lens now has a saved reply (Map the round, APPS-DEMO-SPEC item B), so a job with no saved
+  // reply is checked with one the demo never answers. Old line:
+  //  assert.equal(L.demoReply(s, 'lens'), null);
   assert.equal(L.demoReply(s, 'reflection'), null);
   assert.deepEqual(L.demoReply(s, 'flow', { speech: 'CX-1A' }), { sheets: [] });
   assert.deepEqual(L.transcriptChunks('a b c d e', 2), ['a b', 'c d', 'e']);
@@ -270,6 +275,8 @@ test('in the demo, callAI gives the saved answers and never touches the network'
   assert.equal(flow.sheets[0].sheet, 'Case');
   assert.equal((await w.callAI({ feature: 'liveEval', hosted: { job: 'eval' } })).leaning.side, 'aff');
   assert.equal((await w.callAI({ feature: 'ballotDraft', hosted: { job: 'ballot' } })).winner, 'aff');
+  // CHANGED 2026-12-01: Analysis answers from saved replies now (item B). Old line:
+  //  await assert.rejects(w.callAI({ feature: 'analysis', hosted: { job: 'lens' } }), /not in the demo/);
   assert.equal((await w.callAI({ feature: 'analysis', hosted: { job: 'lens' } })).winner, 'aff');
   assert.equal((await w.callAI({ feature: 'analysis', hosted: { job: 'map' } })).nodes[0].speech, '1AC');
   await assert.rejects(w.callAI({ feature: 'analysis', hosted: { job: 'reflection' } }), /not in the demo/);

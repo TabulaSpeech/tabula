@@ -101,6 +101,7 @@ test('sample document import is disposable, unconfirmed and idempotent',()=>visi
   await context.setOffline(false);await page.locator('#demo-more').click();await page.locator('#demo-again').click();await page.locator('#demo-chapter').waitFor();
   assert.equal(await page.evaluate(()=>DOCS.length),0);
 }));
+// CHANGED 2026-12-01: Public Forum joins (item C). Old line: for(const format of ['policy','ld'])for(...)
 for(const format of ['policy','ld','pf'])for(const width of [390,820,1280])for(const theme of ['light','dark']) {
   // Why: every supported viewport must retain usable app space below the practice controls.
   test(`${format} chapters fit ${width}px ${theme}`,()=>visit(async page=>{
@@ -394,6 +395,8 @@ for (const width of [1280, 390]) test(`all fourteen Policy chapters guide the li
   await next(); await expectCue('#rv-insert', 'decide'); await target('#rv-insert').click();
   await expectCue('#b-rfd', 'decide');
   await next(); await expectCue('#demo-plans', 'decide');
+  // CHANGED 2026-12-01: 14 chapters with Map the round (item B). Old line:
+  //  assert.equal(await page.locator('#demo-count').innerText(), 'Demo · 13 / 13');
   assert.equal(await page.locator('#demo-count').innerText(), 'Demo · 14 / 14');
   await page.locator('#nav [data-tab=log]').click();
   await expectNavigation('log');
