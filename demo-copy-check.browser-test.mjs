@@ -18,7 +18,7 @@ const { chromium } = createRequire(import.meta.url)('playwright');
 // action (a removal, or while a speech plays), so the guide may describe them before they are on screen.
 const DEBATE_NAMES = ['+ Entry', 'Flow options', 'Flow tools', '⋯', '↪', 'Flow Check', 'Draft', 'Draft with AI', 'Run', 'Respond',
   'Extend', 'Extend or cross-apply', 'Begin', 'Ready', 'Details', 'Live Eval', 'Analysis', 'See plans', 'Check my rounds', 'Watch speech'];
-const EVENTS_NAMES = ['Speaker details', 'Speaker view', 'Room options', 'Save as PDF', 'Copy', 'Copy all', 'Print', 'Use this',
+const EVENTS_NAMES = ['⋯', 'Speaker details', 'Speaker view', 'Room options', 'Save as PDF', 'Copy', 'Copy all', 'Print', 'Use this',
   'Keep mine', 'Strength', 'Tags', 'Sentence starters', 'My day', 'My season', 'Congress', 'Back to judge view', 'Play speech',
   'Try the timer', 'Show me', 'Skip to practice'];
 
@@ -39,19 +39,28 @@ function namedIn(text, names) {
   return names.filter(n => new RegExp((/^\w/.test(n) ? '(?<![\\w+])' : '') + escape(n) + (/\w$/.test(n) ? '(?!\\w)' : '')).test(text));
 }
 // In the page: is a visible control with this name on screen? Looks at buttons, links, menu items, tabs, labels and
-// summaries, by their text or aria-label. An inert screen (Speech Events Watch mode) still counts: it is shown, not hidden.
+// summaries. A control's name is its aria-label, else its text. It matches when it is the name, or the name followed by
+// more words: "Copy" matches "Copy ranks", and "Strength" does not match "Strengths" or "Mark as a strength".
+// An inert screen (Speech Events Watch mode) still counts: it is shown, not hidden.
 function findControl(name) {
   const visible = el => el.getClientRects().length && (!el.checkVisibility || el.checkVisibility());
+  // A leading icon glyph ("☷ Flow options") is not part of the name; the control symbols the guides use are kept.
+  const norm = t => (t || '').replace(/\s+/g, ' ').trim().replace(/^[^\p{L}\p{N}+⋯↪]+ ?/u, '');
+  const fits = label => label === name || label.startsWith(name + ' ');
+  // A control may hold a title and a second line ("Speaker details" over "Nothing set"); its first child is its name.
+  // An icon button that draws the ellipsis icon shows ⋯.
+  const labels = el => [el.getAttribute('aria-label'), el.textContent, el.firstElementChild?.textContent,
+    el.querySelector('use[href="#i-ellipsis"]') ? '⋯' : ''].map(norm);
   return [...document.querySelectorAll('button, a, summary, select, label, [role=menuitem], [role=tab]')]
-    .some(el => visible(el) && ((el.getAttribute('aria-label') || '').includes(name) || el.textContent.replace(/\s+/g, ' ').includes(name)));
+    .some(el => visible(el) && labels(el).some(fits));
 }
-// A name not on screen may appear after the step's own cued action (the cue opens the AI edit panel or an entry's ⋯
-// menu), or sit in a menu the step shows (Room options). Press the cue once, then open each menu; look after each.
 async function stillMissing(page, names) {
   const left = [];
   for (const n of names) if (!(await page.evaluate(findControl, n))) left.push(n);
   return left;
 }
+// A name not on screen may appear after the step's own cued action (the cue opens the AI edit panel or an entry's ⋯
+// menu). Press the cue once and look again. Then open only the menus the text itself names (⋯, Room options).
 async function missingAfterMenus(page, names) {
   let missing = await stillMissing(page, names);
   if (!missing.length) return missing;
@@ -60,18 +69,29 @@ async function missingAfterMenus(page, names) {
     await cue.first().evaluate(el => el.click());
     await page.waitForTimeout(1600); // a saved AI answer takes about a second to arrive
     missing = await stillMissing(page, missing);
-  }
-  const triggers = page.locator('[data-item-action="menu"]:visible, [aria-haspopup="menu"]:visible');
-  const count = Math.min(await triggers.count(), 6);
-  for (let i = 0; i < count && missing.length; i++) {
-    await triggers.nth(i).evaluate(el => el.click());
-    await page.waitForTimeout(200);
-    missing = await stillMissing(page, missing);
     await page.keyboard.press('Escape');
     await page.waitForTimeout(100);
   }
+  await page.evaluate(() => { for (const b of document.querySelectorAll('button[aria-haspopup="menu"]')) if (['', '⋯'].includes(b.textContent.trim())) b.dataset.copyCheckDots = ''; });
+  for (const menu of names.filter(n => MENUS[n])) {
+    if (!missing.length) break;
+    // Several buttons can be that menu (each entry's ⋯, each comment's AI menu): open each in turn, at most 5.
+    // Hold the buttons themselves: opening one menu can redraw the others, and a redrawn one is skipped.
+    const triggers = (await page.locator(MENUS[menu]).filter({ visible: true }).elementHandles()).slice(0, 5);
+    for (const trigger of triggers) {
+      if (!missing.length) break;
+      if (!(await trigger.evaluate(el => { if (!el.isConnected) return false; el.click(); return true; }))) continue;
+      await page.waitForTimeout(200);
+      missing = await stillMissing(page, missing);
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(100);
+    }
+  }
   return missing;
 }
+// The menus a guide may name, and their triggers.
+// An icon-only menu button (no text, or only the ⋯ glyph) is a ⋯ menu; the page marks those before the lookup.
+const MENUS = { '⋯': '[data-item-action="menu"], [data-copy-check-dots]', 'Room options': '#room-more' };
 
 async function open(url, width) {
   const context = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: 'reduce' });

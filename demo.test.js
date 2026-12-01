@@ -159,6 +159,7 @@ for (const sample of SAMPLES) {
     const map = L.demoReply(sample, 'map'), ids = new Set(map.nodes.map((n) => n.id));
     assert.equal(ids.size, map.nodes.length, 'map node ids are unique');
     for (const e of map.edges) assert.ok(ids.has(e.from) && ids.has(e.to), e.from + ' -> ' + e.to + ' joins two nodes');
+    for (const n of map.nodes) assert.ok(fmt.flowSpeeches.includes(n.speech), n.id + ' sits in a speech the format flows');
   });
 
   // Why: the sample must be fictional (no real people or tournaments) and must say it is a sample on screen.
