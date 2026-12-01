@@ -2,11 +2,11 @@
 
 What changes for judges in each Speech Events release, newest first.
 
-**Status:** the beta code is on main and the hosting config is ready. The app is not live yet.
+**Status:** the beta is live at events.tabulaspeech.com. The live release is `7624f06 2026-11-30`.
 
 ## How a release is named
 
-Each build gets a release id. Settings, About shows it, and the "Send feedback" email and the backup file carry it.
+Each build gets a release id. Settings, About and help shows it, and the "Send feedback" email and the backup file carry it.
 The id always names the release that runs the page, also while a newer release waits for a reload.
 
 - **A built page:** the first 7 characters of the commit the build came from, then the day it was built, for example
@@ -20,7 +20,7 @@ The id always names the release that runs the page, also while a newer release w
   on the device, for example `offline 387a7ee`. That name is a hash of every file the page loads (`events/sw-files.js`).
 - **Neither:** `unknown`.
 
-While a newer release waits, Settings, About adds one line under the id: "A newer release is ready. It starts when
+While a newer release waits, Settings, About and help adds one line under the id: "A newer release is ready. It starts when
 you reload."
 
 `version.json` is never cached: `events/_headers` says `no-cache` for it, and the service worker does not list it.
