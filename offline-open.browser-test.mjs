@@ -9,6 +9,7 @@ import { createRequire } from 'node:module';
 import { extname, join, sep } from 'node:path';
 import { tmpdir } from 'node:os';
 import { build } from './build-app.mjs';
+import { tempDir } from './test-temp.mjs';
 
 const require = createRequire(import.meta.url);
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.png': 'image/png',
@@ -37,7 +38,7 @@ function serve(root) {
 
 // Why: the app promises the clock, flow and ballot work with no internet; without this, a judge who opens it offline at a tournament gets a browser error page.
 test('after one visit, the app opens offline and a round can be judged to a saved decision', { timeout: 120000 }, async () => {
-  const out = build(join(mkdtempSync(join(tmpdir(), 'app-offline-')), 'app'));
+  const out = build(join(tempDir('app-offline-'), 'app'));
   const { sha } = JSON.parse(readFileSync(join(out, 'version.json'), 'utf8'));
   const server = await serve(out);
   const { chromium } = require('playwright');
@@ -107,7 +108,7 @@ test('after one visit, the app opens offline and a round can be judged to a save
 
 // A phone judge must be able to save an entry through the offline flow and return to the clock without losing it.
 test('a phone can switch to the item flow and reopen a saved occurrence offline', { timeout: 120000 }, async () => {
-  const out = build(join(mkdtempSync(join(tmpdir(), 'app-offline-')), 'app'));
+  const out = build(join(tempDir('app-offline-'), 'app'));
   const server = await serve(out);
   const { chromium } = require('playwright');
   const browser = await chromium.launch();

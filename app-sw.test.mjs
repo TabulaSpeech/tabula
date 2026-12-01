@@ -2,18 +2,18 @@
 // answers. The browser run is in offline-open.browser-test.mjs. Run with: node --test
 import test, { before } from 'node:test';
 import assert from 'node:assert/strict';
-import { appendFileSync, cpSync, existsSync, globSync, mkdtempSync, readFileSync, readdirSync } from 'node:fs';
+import { appendFileSync, cpSync, existsSync, globSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
 import vm from 'node:vm';
 import { ALLOW, build, listFiles, releaseName, shellFiles } from './build-app.mjs';
+import { tempDir } from './test-temp.mjs';
 
 const SHA_A = '1111111111111111111111111111111111111111', SHA_B = '2222222222222222222222222222222222222222';
 const esc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 let out, files, swSrc, sha;
 before(() => {
-  out = build(join(mkdtempSync(join(tmpdir(), 'app-sw-')), 'app'));
+  out = build(join(tempDir('app-sw-'), 'app'));
   sha = JSON.parse(readFileSync(join(out, 'version.json'), 'utf8')).sha; // 40 hex, "<sha>-dirty" or "unknown"
   files = new Set(shellFiles(out));
   swSrc = readFileSync(join(out, 'sw.js'), 'utf8');
@@ -89,7 +89,7 @@ test('an "unknown" sha still gives a release name, and new files give a new one'
 
 // Why: with an "unknown" sha, a change to the worker's code alone must still give a new release, or browsers keep the old worker's cache rules.
 test('a change to sw.js alone gives a new release name', () => {
-  const copy = join(mkdtempSync(join(tmpdir(), 'app-sw-')), 'app');
+  const copy = join(tempDir('app-sw-'), 'app');
   cpSync(out, copy, { recursive: true });
   const before = releaseName(copy, [...files], 'unknown');
   appendFileSync(join(copy, 'sw.js'), '\n// changed\n');

@@ -1,15 +1,15 @@
 // Tests for the Speech Events builder (build-events.mjs). Run with: node --test
 import test, { before } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { tmpdir } from 'node:os';
 import { ALLOW, OPTIONAL, build, gitSha, listFiles, outPath, swFiles, pageRefs, manifestLinks, manifestIcons, missingRefs } from './build-events.mjs';
 import { ALLOW as APP_ALLOW } from './build-app.mjs';
+import { tempDir } from './test-temp.mjs';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
-const tmp = () => join(mkdtempSync(join(tmpdir(), 'events-')), 'events');
+const tmp = () => join(tempDir('events-'), 'events');
 let out;
 let files;
 let cached;
@@ -121,7 +121,7 @@ test('optional paths are only the manifest and its icons', () => {
 
 // Why: if the page links a manifest, or the manifest names an icon, that the output lacks, the build must stop; otherwise a judge's installed app would break.
 test('the missing-file check reports a linked manifest or a manifest icon that is not in the output', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'events-refs-'));
+  const dir = tempDir('events-refs-');
   writeFileSync(join(dir, 'index.html'), '<link rel="manifest" href="manifest.webmanifest">');
   writeFileSync(join(dir, 'sw-files.js'), 'self.TABULA_EVENTS_FILES = ["index.html"];');
   assert.deepEqual(missingRefs(dir), ['manifest.webmanifest']);
@@ -143,7 +143,7 @@ test('writes version.json with the commit and the build time, in the same shape 
 
 // Why: a build from a plain copy of the files (no git) must still finish and say "unknown", not stop the release or invent a commit.
 test('gitSha says "unknown" where there is no git repo', () => {
-  assert.equal(gitSha(mkdtempSync(join(tmpdir(), 'events-nogit-'))), 'unknown');
+  assert.equal(gitSha(tempDir('events-nogit-')), 'unknown');
 });
 
 // Why: if the browser or the service worker kept an old version.json, Settings would show a judge the wrong release, and feedback would name a version they do not have.
