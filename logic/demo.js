@@ -101,6 +101,9 @@
       { id: 'eval', place: 'eval', title: 'See who is ahead',
         body: 'Choose Run for Live Eval.',
         detail: 'Live Eval weighs every argument across the round and shows where each side stands, while the round is still going.' },
+      { id: 'analysis', place: 'analysis', title: 'Map the round',
+        body: 'Choose Run for the lens, impact calculus and the Round Map.',
+        detail: 'The lens weighs the round the way one judge paradigm would. Impact calculus compares each side’s impacts by size, chance and timing. The Round Map shows every argument and what answered, extended or dropped it.' },
       { id: 'draft', place: 'ballot', title: 'Draft the ballot',
         body: 'Pick the fields you want drafted, then choose Draft.',
         detail: 'Tabula drafts the decision, reason and speaker feedback from the round. You choose what goes onto the ballot.' },
@@ -124,6 +127,7 @@
     }
     if (job === 'eval') return copy(sample.eval);
     if (job === 'ballot') return copy(sample.ballot);
+    if (job === 'lens' || job === 'impacts' || job === 'map') return copy(sample.analysis && sample.analysis[job]);
     return null;
   }
 

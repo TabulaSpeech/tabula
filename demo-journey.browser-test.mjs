@@ -101,7 +101,7 @@ test('sample document import is disposable, unconfirmed and idempotent',()=>visi
   await context.setOffline(false);await page.locator('#demo-more').click();await page.locator('#demo-again').click();await page.locator('#demo-chapter').waitFor();
   assert.equal(await page.evaluate(()=>DOCS.length),0);
 }));
-for(const format of ['policy','ld'])for(const width of [390,820,1280])for(const theme of ['light','dark']) {
+for(const format of ['policy','ld','pf'])for(const width of [390,820,1280])for(const theme of ['light','dark']) {
   // Why: every supported viewport must retain usable app space below the practice controls.
   test(`${format} chapters fit ${width}px ${theme}`,()=>visit(async page=>{
     await chapter(page,'manual');
@@ -126,7 +126,7 @@ test('reduced motion, real clocks, eval and ballot review work without microphon
   assert.equal(await page.evaluate(()=>R.id.startsWith('demo-')),false);
 }));
 // Why: visitors can jump to saved AI examples without speeches, an internet connection or round credits.
-test('direct Live Eval and ballot chapters use the same saved replies on an untouched offline round', () => visit(async (page, context) => {
+test('direct Live Eval, Analysis and ballot chapters use the same saved replies on an untouched offline round', () => visit(async (page, context) => {
   const requests = [];
   page.on('request', request => requests.push(request.url()));
   const practiceInputs = () => page.evaluate(() => [R.started, R.run, R.timeLeft, R.transcripts, DOCS.length]);
@@ -149,6 +149,20 @@ test('direct Live Eval and ballot chapters use the same saved replies on an unto
   await page.locator('#nav [data-tab="flow"]').click();
   assert.match(await page.locator('#insights-body .ins-meta').textContent(), /Saved sample/);
   assert.equal(await page.locator('#ins-update').isEnabled(), true);
+
+  await chapter(page, 'analysis');
+  assert.equal(await page.locator('#demo-title').innerText(), 'Map the round');
+  for (const [control, job] of [['#lens-go', 'lens'], ['#impact-go', 'impacts'], ['#map-go', 'map']]) {
+    await page.locator(control + '.demo-target').click();
+    await page.waitForFunction(j => {
+      const entry = j === 'lens' ? R.analysis.lens[currentLensKey()] : j === 'impacts' ? LV().impacts : R.analysis.map;
+      return Boolean(entry && entry.data);
+    }, job);
+    assert.equal(await page.evaluate(j => JSON.stringify(j === 'lens' ? R.analysis.lens[currentLensKey()].data : j === 'impacts' ? LV().impacts.data : R.analysis.map.data), job),
+      // The map goes through the app's own merge, which keeps hand-drawn nodes (none in an untouched round).
+      await page.evaluate(j => JSON.stringify(j === 'map' ? L.mergeMap(null, L.demoReply(demoSample, j)) : L.demoReply(demoSample, j)), job));
+  }
+  await page.locator('#demo-next.demo-target').waitFor();
 
   await chapter(page, 'draft');
   assert.equal(await page.locator('#demo-title').innerText(), 'Draft the ballot');
@@ -277,7 +291,7 @@ test('Flow leads to Round setup and lights both Policy locations before Begin',(
 }));
 
 // Why: the sequence is only useful when every cue points to the task and the active navigation tab stays recognizable.
-for (const width of [1280, 390]) test(`all thirteen Policy chapters guide the live task at ${width}px`, () => visit(async page => {
+for (const width of [1280, 390]) test(`all fourteen Policy chapters guide the live task at ${width}px`, () => visit(async page => {
   const small = width < 820;
   const target = selector => page.locator(selector).and(page.locator('.demo-target'));
   async function expectNavigation(tab, opening) {
@@ -371,12 +385,16 @@ for (const width of [1280, 390]) test(`all thirteen Policy chapters guide the li
   await expectCue('#demo-next', 'flow');
   await next(); await expectCue('#eval-go', 'decide'); await target('#eval-go').click();
   await expectCue('#demo-next', 'decide');
+  await next(); await expectCue('#lens-go', 'decide'); await target('#lens-go').click();
+  await expectCue('#impact-go', 'decide'); await target('#impact-go').click();
+  await expectCue('#map-go', 'decide'); await target('#map-go').click();
+  await expectCue('#demo-next', 'decide');
   await next(); await expectCue('#dp-go', 'decide'); await target('#dp-go').click();
   await expectCue('#rv-insert', 'decide');
   await next(); await expectCue('#rv-insert', 'decide'); await target('#rv-insert').click();
   await expectCue('#b-rfd', 'decide');
   await next(); await expectCue('#demo-plans', 'decide');
-  assert.equal(await page.locator('#demo-count').innerText(), 'Demo · 13 / 13');
+  assert.equal(await page.locator('#demo-count').innerText(), 'Demo · 14 / 14');
   await page.locator('#nav [data-tab=log]').click();
   await expectNavigation('log');
 }, 'policy', width));

@@ -28,7 +28,7 @@ if (demoOn) {
 const DEMO_AI_MS = 1200;
 // Typing speed of the sample transcript: words per piece, and time between pieces.
 const DEMO_WORDS = 4, DEMO_TYPE_MS = 110;
-const DEMO_NOT_HERE = 'This part runs in your own rounds. The tour covers flow, Live Eval and the ballot.';
+const DEMO_NOT_HERE = 'This part runs in your own rounds. The tour covers flow, Live Eval, Analysis and the ballot.';
 
 // callAI's answer in the demo: the saved reply for the job, after a short wait. A Stop (signal) stops it, as in a real call.
 function demoAnswer({ hosted, signal }) {
@@ -237,6 +237,7 @@ const DEMO_ACTIONS = {
   },
   rest: async (st, run) => { showTab('flow'); R.flowView = 'ai'; save(); renderFlow(); await demoRest(st.speeches, run); },
   eval: async () => { showDrawer(false); showTab('eval'); },
+  analysis: async () => { showDrawer(false); showTab('analysis'); },
   draft: async () => { showTab('ballot'); openDraftPanel(); },
   decision: async () => {
     showTab('ballot');
@@ -342,7 +343,13 @@ function demoInstruction(step, target, stage) {
       if (target?.id === 'mobile-tools') return 'Open Flow tools to find argument groups.';
       break;
     case 'eval':
-      if (LV().liveEval) return 'Read the result below, then choose Next to draft a ballot.';
+      if (LV().liveEval) return 'Read the result below, then choose Next to map the round.';
+      break;
+    case 'analysis':
+      if (target?.id === 'lens-go') return 'Choose Run to weigh the round under your paradigm.';
+      if (target?.id === 'impact-go') return 'Choose Run to compare the impacts.';
+      if (target?.id === 'map-go') return 'Choose Run to draw the Round Map.';
+      if (target?.id === 'demo-next') return 'Read the analysis, then choose Next to draft a ballot.';
       break;
     case 'draft':
       if (target?.id === 'rv-insert') return 'Review the draft, then insert the fields you want.';
@@ -395,6 +402,7 @@ function demoCueUpdate() {
     organize: ['[data-item-action="menu"]', '[data-item-action="new-group"]', '#mobile-tools'],
     clocks: ['#t-start', '#cv-start'],
     eval: st?.id === 'eval' && LV().liveEval ? ['#demo-next'] : ['#eval-go'],
+    analysis: st?.id !== 'analysis' ? [] : !R.analysis?.lens?.[currentLensKey()] ? ['#lens-go'] : !LV().impacts ? ['#impact-go'] : !R.analysis?.map ? ['#map-go'] : ['#demo-next'],
     draft: draftUi.open ? ['#rv-insert', '#dp-go'] : ['#draft-open'],
     decision: ['#rv-insert', '#dp-go', '#b-rfd'], end: ['#demo-buy', '#demo-plans'],
   };

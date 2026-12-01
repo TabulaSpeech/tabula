@@ -150,6 +150,56 @@
         { speaker: '2N', so_far: 'A clean 2NC; the 2NR went for two positions.', strength: 'Pointed out the dropped perm link.', fix: 'Collapse to one position and answer the monitoring deficit with evidence.', points: '28.0' },
       ],
     },
+    // The Analysis tab replies after the last speech: the paradigm lens (LENS_SCHEMA), impact calculus (IMPACT_SCHEMA)
+    // and the Round Map (mapSchema). The demo answers the Analysis tab's Run buttons with these.
+    analysis: {
+      lens: {
+        winner: 'aff',
+        confidence: 'medium',
+        rfd: 'As a policymaker I compare the plan with the counterplan. The counterplan does not solve the core of the case, because states have no law to share basin-wide data and the 2NR offered none. Without that data, recharge money goes to the wrong places. The disad needs a link, and the water exception to the cap went unanswered. A small risk of clinic cuts does not outweigh a counterplan that misses the plan\'s main mechanism.',
+        deciding_factors: ['No state law to share monitoring data, conceded in the 2NR', 'The dropped water exception to the spending cap', 'The 2AR framing of monitoring as the whole plan'],
+        lens_effect: 'A policymaker weighs the plan against the counterplan as two policies, so the solvency deficit decides it. A tabula rasa judge would reach the same result but would give more weight to the dropped perm link.',
+      },
+      impacts: {
+        impacts: [
+          { impact: 'Farm collapse on the High Plains', side: 'aff', magnitude: 'A third of irrigated land goes dry', probability: 'High if the aquifer keeps dropping', timeframe: 'By 2050', reversibility: 'Hard to reverse once the aquifer is drained', status: 'extended', note: 'Extended in every affirmative speech.' },
+          { impact: 'Rural clinic closures', side: 'neg', magnitude: 'Rural patients lose care', probability: 'Low: the water exception removes most of the link', timeframe: 'Now', reversibility: 'Clinics can reopen when funding returns', status: 'contested', note: 'The 1AR water exception was not answered in the 2NR.' },
+        ],
+        weighing_done: 'The 2NR said clinics close now and the farm impact is far off. The 2AR said the disad has no link, so timeframe does not matter.',
+        comparison: 'The farm impact is larger and harder to reverse. The clinic impact is faster, but it depends on a link the 2NR did not defend. With little risk of the disad, the farm impact decides the impact debate. The negative\'s timeframe weighing would matter only with a stronger link.',
+        net: 'aff',
+      },
+      map: {
+        nodes: [
+          { id: 'a1', speech: '1AC', label: 'No federal basin tracking', status: 'extended' },
+          { id: 'a2', speech: '1AC', label: 'Farm collapse by 2050', status: 'extended' },
+          { id: 'n1', speech: '1NC', label: 'States counterplan', status: 'answered' },
+          { id: 'n2', speech: '1NC', label: 'Spending disad: clinic cuts', status: 'answered' },
+          { id: 'a3', speech: '2AC', label: 'Perm: do both', status: 'answered' },
+          { id: 'a4', speech: '2AC', label: 'Compacts deadlock; no data', status: 'extended' },
+          { id: 'n3', speech: '2NC', label: 'Perm links to the disad', status: 'dropped' },
+          { id: 'n4', speech: '2NC', label: 'States can share monitoring', status: 'answered' },
+          { id: 'n5', speech: '1NR', label: 'Cap makes new money cuts', status: 'answered' },
+          { id: 'a5', speech: '1AR', label: 'No state law to share data', status: 'conceded' },
+          { id: 'a6', speech: '1AR', label: 'Water exception to the cap', status: 'dropped' },
+          { id: 'n6', speech: '2NR', label: 'CP solves most of the case', status: 'answered' },
+          { id: 'a7', speech: '2AR', label: 'Monitoring is the whole plan', status: 'extended' },
+        ],
+        edges: [
+          { from: 'n1', to: 'a1', kind: 'answers' },
+          { from: 'a3', to: 'n1', kind: 'answers' },
+          { from: 'a4', to: 'n1', kind: 'answers' },
+          { from: 'n3', to: 'a3', kind: 'answers' },
+          { from: 'n4', to: 'a4', kind: 'answers' },
+          { from: 'n5', to: 'n2', kind: 'extends' },
+          { from: 'a5', to: 'n4', kind: 'answers' },
+          { from: 'a6', to: 'n5', kind: 'answers' },
+          { from: 'n6', to: 'a5', kind: 'answers' },
+          { from: 'a7', to: 'n6', kind: 'answers' },
+          { from: 'a7', to: 'a4', kind: 'extends' },
+        ],
+      },
+    },
     // The ballot draft reply (BALLOT_SCHEMA for policy: points and ranks for 1A, 2A, 1N, 2N).
     ballot: {
       winner: 'aff',

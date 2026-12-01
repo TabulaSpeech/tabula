@@ -122,6 +122,56 @@
         { speaker: 'Neg', so_far: 'A strong NC and a good criterion split in the NR.', strength: 'The entry vs sharing distinction.', fix: 'Answer the one-in-eight card, and make the small-library point in the NC.', points: '28.3' },
       ],
     },
+    // The Analysis tab replies after the last speech: the paradigm lens (LENS_SCHEMA), impact calculus (IMPACT_SCHEMA)
+    // and the Round Map (mapSchema). The demo answers the Analysis tab's Run buttons with these.
+    analysis: {
+      lens: {
+        winner: 'aff',
+        confidence: 'medium',
+        rfd: 'I decide the framework first. The criterion debate is close: Mira split entry from sharing well. But I do not need to resolve it, because Jonah wins under both. Marlo says late fees alone block one in eight cards, and the negative never answered that number. A blocked card cannot share any book, so the affirmative wins under fairness to the community too.',
+        deciding_factors: ['Marlo: late fees alone block one in eight cards, not answered after the 1AR', 'The 2AR showed the aff wins under the negative criterion', 'The small-library point came first in the NR'],
+        lens_effect: 'A traditional LD judge weighs the round through the value and criterion. Here the 2AR wins under both criteria, so the lens does not change the result. A judge who counts the NR small-library point as an extension would see a closer round.',
+      },
+      impacts: {
+        impacts: [
+          { impact: 'Low-income readers locked out of the library', side: 'aff', magnitude: 'One in eight cards blocked by late fees', probability: 'High: the number was not answered', timeframe: 'Now', reversibility: 'Reversed when fees end', status: 'extended', note: 'Extended in the 1AR and the 2AR.' },
+          { impact: 'Shared books held out for weeks', side: 'neg', magnitude: 'Longer waits for popular books', probability: 'Low for most libraries: Penhallow says returns did not drop', timeframe: 'Now', reversibility: 'Holds clear as books return', status: 'contested', note: 'Okafor was extended, but Penhallow answers it.' },
+          { impact: 'Summer reading loses its funding', side: 'neg', magnitude: 'Fines are under one percent of budgets', probability: 'Low', timeframe: 'Next budget year', reversibility: 'Towns can fund it another way', status: 'contested', note: 'The NR said one percent is the whole summer reading budget in a small town.' },
+        ],
+        weighing_done: 'The NR said its harms land on the whole community. The 2AR said a blocked card cannot share anything.',
+        comparison: 'The affirmative impact is certain and lands on the poorest readers now. The negative harms are broader, but each depends on evidence the affirmative answered. The 2AR weighing turns the negative criterion, so the blocked cards decide it.',
+        net: 'aff',
+      },
+      map: {
+        nodes: [
+          { id: 'a1', speech: 'AC', label: 'Justice through equal access', status: 'extended' },
+          { id: 'a2', speech: 'AC', label: 'Fees push out poor readers', status: 'extended' },
+          { id: 'a3', speech: 'AC', label: 'Penhallow: returns do not drop', status: 'extended' },
+          { id: 'n1', speech: 'NC', label: 'Fairness to the community', status: 'answered' },
+          { id: 'n2', speech: 'NC', label: 'Okafor: fees protect shared books', status: 'answered' },
+          { id: 'n3', speech: 'NC', label: 'Fees fund summer reading', status: 'answered' },
+          { id: 'n4', speech: 'NC', label: 'Blocks are for lost books', status: 'answered' },
+          { id: 'a4', speech: '1AR', label: 'Fairness collapses into access', status: 'answered' },
+          { id: 'a5', speech: '1AR', label: 'Late fees alone block 1 in 8', status: 'dropped' },
+          { id: 'a6', speech: '1AR', label: 'Fines under 1% of budgets', status: 'answered' },
+          { id: 'n5', speech: 'NR', label: 'Entry versus sharing', status: 'answered' },
+          { id: 'n6', speech: 'NR', label: 'Small libraries have one copy', status: 'answered' },
+          { id: 'a7', speech: '2AR', label: 'Aff wins under fairness too', status: 'extended' },
+        ],
+        edges: [
+          { from: 'n1', to: 'a1', kind: 'answers' },
+          { from: 'n2', to: 'a3', kind: 'answers' },
+          { from: 'n4', to: 'a2', kind: 'answers' },
+          { from: 'a4', to: 'n1', kind: 'answers' },
+          { from: 'a5', to: 'n4', kind: 'answers' },
+          { from: 'a6', to: 'n3', kind: 'answers' },
+          { from: 'n5', to: 'a4', kind: 'answers' },
+          { from: 'n6', to: 'a3', kind: 'answers' },
+          { from: 'a7', to: 'n5', kind: 'answers' },
+          { from: 'a7', to: 'a5', kind: 'extends' },
+        ],
+      },
+    },
     // The ballot draft reply (BALLOT_SCHEMA for LD: points for Aff and Neg, no ranks).
     ballot: {
       winner: 'aff',
