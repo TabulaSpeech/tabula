@@ -209,3 +209,22 @@ ran `node --test events/demo.test.mjs events/demo-browser.test.mjs events/sw.tes
 Final gate results and frozen source hashes accompany the release handoff.
 No commit, push, or deployment was made by this chat. Production stays on
 hold for Connor's review of the combined staging preview.
+
+## Copy refresh, 2026-12-01
+
+The guide copy now leads with what Speech Events does. The sample is named once,
+in Details. Changes in `events/sample-guide/journey.js`, `scenario.js` and the
+sample label in `js/cleanup-view.js`:
+
+- Notes chapter matches the single Tags row (2026-11-30): the judge marks a tag
+  as a strength from its menu. The old copy named a Strength chip.
+- The last chapter ends on Save as PDF, the Review screen's final step. Copy all
+  and Print are in the page ⋯ menu. When the ballot is done, the cue moves to
+  Save as PDF.
+- Timer copy names grace and overtime tracking and Speaker view.
+- The ranking chapter states the product rule as a strength: the judge sets every
+  rank, Tabula never ranks speakers, and the over-grace rule is enforced.
+- AI clean-up copy says it keeps the judge's words and runs on the judge's own key.
+
+Still open: a chapter for the rest of the beta (Congress, Speaker view, Impromptu
+starters, My day and My season, offline install).

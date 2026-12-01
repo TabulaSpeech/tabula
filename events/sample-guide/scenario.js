@@ -36,9 +36,9 @@ export function createPlayback({schedule = setTimeout, cancel = clearTimeout, ad
 export async function savedDraft(entries, signal, { mode = 'full', selection, request } = {}) {
   await Promise.resolve();
   if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
-  if (mode !== 'full' || selection || request) throw new Error('This sample only includes Clarify for the whole sample comment. No AI service was called.');
+  if (mode !== 'full' || selection || request) throw new Error('In this sample, Clarify works on the whole sample comment.');
   const entry = entries[0];
-  if (!entry || (entry.comment || entry.notes).trim() !== manualNote) throw new Error('No saved sample matches these words. Keep your own feedback. No AI service was called.');
+  if (!entry || (entry.comment || entry.notes).trim() !== manualNote) throw new Error('This sample has a suggestion only for its own comment. Keep your feedback as written.');
   return { [entry.id]: draft };
 }
 

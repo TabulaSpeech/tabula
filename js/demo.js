@@ -28,7 +28,7 @@ if (demoOn) {
 const DEMO_AI_MS = 1200;
 // Typing speed of the sample transcript: words per piece, and time between pieces.
 const DEMO_WORDS = 4, DEMO_TYPE_MS = 110;
-const DEMO_NOT_HERE = 'This part is not in the demo. Try it in your own round.';
+const DEMO_NOT_HERE = 'This part runs in your own rounds. The tour covers flow, Live Eval and the ballot.';
 
 // callAI's answer in the demo: the saved reply for the job, after a short wait. A Stop (signal) stops it, as in a real call.
 function demoAnswer({ hosted, signal }) {
@@ -186,7 +186,7 @@ async function demoApplyFlow(st, run) {
   if (navigator.onLine === false) { demoUi.message = 'Offline: manual practice works. The app pauses AI flow until you reconnect.'; renderDemoBar(); return; }
   const previous = new Set(demoMappedEntries(st.speech).map(entry => entry.id));
   if (!scheduleFlow(st.speech, true)) { demoUi.message = 'Play the sample transcript first, then enable live flow in Flow options.'; renderDemoBar(); return; }
-  demoUi.busy = true; demoUi.message = 'Applying a saved sample AI reply…'; renderDemoBar();
+  demoUi.busy = true; demoUi.message = 'Flowing the speech…'; renderDemoBar();
   const done = await demoUntil(() => !flowBusy && !flowPending.size, run);
   if (run !== demoUi.run) return;
   if (done && !lastFlowErr) { showDrawer(false); demoRevealResult(st.speech, previous); demoUi.mappedSpeeches.add(st.speech); }
@@ -293,7 +293,7 @@ function renderDemoBar() {
   count.textContent = `Demo · ${demoUi.i + 1} / ${demoUi.steps.length}`;
   count.setAttribute('aria-label', `Demo, step ${demoUi.i + 1} of ${demoUi.steps.length}`);
   $('#demo-title').textContent = st.title;
-  $('#demo-detail').textContent = first ? `${st.body} ${st.detail}` : st.detail || 'Practice in this sample round. Changes stay on this page.';
+  $('#demo-detail').textContent = first ? `${st.body} ${st.detail}` : st.detail || 'Explore freely. This sample round resets when you leave.';
   $('#demo-next').hidden = last;
   $('#demo-next').textContent = first ? 'Begin' : 'Next';
   $('#demo-back').hidden = first;
@@ -302,14 +302,14 @@ function renderDemoBar() {
   const canWatch = Boolean(st.speech || st.id === 'rest');
   $('#demo-watch').hidden = !canWatch || demoUi.busy;
   $('#demo-watch').classList.toggle('primary', !demoUi.mapped && !demoUi.restReady);
-  $('#demo-watch').textContent = st.id === 'rest' ? 'Fill untouched speeches' : R.transcripts[st.speech] === L.demoTranscript(demoSample, st.speech) ? 'Replay sample' : 'Watch sample';
+  $('#demo-watch').textContent = st.id === 'rest' ? 'Fill untouched speeches' : R.transcripts[st.speech] === L.demoTranscript(demoSample, st.speech) ? 'Replay speech' : 'Watch speech';
   $('#demo-pause').hidden = !demoUi.busy;
   $('#demo-pause').textContent = demoUi.paused ? 'Resume' : 'Pause';
   $('#demo-map').hidden = !st.speech || !(R.transcripts[st.speech] || '').trim();
   $('#demo-map').disabled = demoUi.busy;
   $('#demo-document').hidden = st.id !== 'documents';
   const status = $('#demo-status');
-  status.textContent = demoUi.paused ? 'Paused. Choose Resume when you’re ready.' : demoUi.message || (demoUi.busy ? 'Playing silent sample captions…' : '');
+  status.textContent = demoUi.paused ? 'Paused. Choose Resume when you’re ready.' : demoUi.message || (demoUi.busy ? 'Transcript coming in…' : '');
   $('#demo-body').hidden = Boolean(status.textContent);
   demoCueSchedule();
   measureRoundBar();
@@ -433,8 +433,8 @@ function demoStartOver() { demoCancel(); location.reload(); }
 function demoBoot() {
   for (const id of ['rec-on', 'cv-rec-on']) { const box = $('#' + id); box.checked = false; box.disabled = true; box.setAttribute('aria-label', 'Sample captions only. The demo does not use your microphone.'); }
   demoChapters();
-  $('#eval-cost').textContent = 'Saved sample. Uses no rounds.';
-  $('#dp-cost').textContent = 'Saved sample. Uses no rounds.';
+  $('#eval-cost').textContent = 'Free in this tour.';
+  $('#dp-cost').textContent = 'Free in this tour.';
   $('#demo-account').href = L.accountUrl(location.hostname);
   $('#demo-plans').href = L.plansUrl(location.hostname);
   $('#demo-plans').textContent = L.DEMO_CTA.plans;

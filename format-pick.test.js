@@ -95,5 +95,5 @@ test('"New round" offers every format, picks the current one, and starts the new
 // Why: the demo intro is the first sentence a new judge reads about a format; it must use the same plain name.
 test('the demo intro uses the plain format name', () => {
   const steps = L.demoSteps({ speeches: [] }, L.getFormat('ld'));
-  assert.match(steps[0].body, /^This is a Lincoln-Douglas round with made-up debaters\./);
+  assert.match(steps[0].body, /^A full Lincoln-Douglas round is ready to judge\./);
 });

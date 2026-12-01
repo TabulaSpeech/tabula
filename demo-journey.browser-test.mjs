@@ -151,7 +151,7 @@ test('direct Live Eval and ballot chapters use the same saved replies on an unto
   assert.equal(await page.locator('#ins-update').isEnabled(), true);
 
   await chapter(page, 'draft');
-  assert.equal(await page.locator('#demo-title').innerText(), 'Draft a ballot');
+  assert.equal(await page.locator('#demo-title').innerText(), 'Draft the ballot');
   await page.locator('#dp-go.demo-target').click();
   await page.waitForFunction(() => Boolean(R.ballotReview) && !draftUi.busy);
   assert.equal(await page.evaluate(() => JSON.stringify(LV().ballotDraft.data)),
@@ -169,8 +169,8 @@ test('direct review directs visitors to the saved draft before the account hando
   await chapter(page, 'end');
   await page.locator('#demo-plans.demo-target').waitFor();
   assert.equal(await page.locator('#draft-panel').isVisible(), false);
-  assert.equal(await page.locator('#demo-title').innerText(), 'Try your first round');
-  assert.match(await page.locator('#demo-body').innerText(), /Keep practicing here.*“See plans”/);
+  assert.equal(await page.locator('#demo-title').innerText(), 'Judge your own round');
+  assert.match(await page.locator('#demo-body').innerText(), /Keep exploring here.*“See plans”/);
   await page.locator('#demo-more').click();
   assert.match(await page.locator('#demo-detail').innerText(), /personal plan uses one round/);
   const account = page.getByRole('link', { name: 'Check my rounds' });
@@ -186,7 +186,7 @@ test('saved flow and remaining speeches keep a usable pause until resumed',()=>v
   await chapter(page,'speech-1AC');
   const original=await page.evaluate(()=>JSON.stringify(R.itemFlow));
   await page.locator('#demo-watch').click();
-  await page.waitForFunction(()=>demoUi.busy && demoUi.message.startsWith('Applying'));
+  await page.waitForFunction(()=>demoUi.busy && demoUi.message.startsWith('Flowing'));
   await page.locator('#demo-pause').click();
   await page.waitForTimeout(16000);
   assert.equal(await page.evaluate(()=>demoUi.paused&&demoUi.busy),true);
@@ -219,7 +219,7 @@ test('Watch maps captions automatically and exposes the flow; cues follow real c
   await page.locator('.item-editor [name="title"]').fill('Keep my manual note');
   await page.locator('.item-editor button[type=submit]').click();
   await chapter(page,'speech-1AC');await page.locator('#demo-watch').click();
-  await page.waitForFunction(()=>demoUi.busy && demoUi.message.startsWith('Applying'));
+  await page.waitForFunction(()=>demoUi.busy && demoUi.message.startsWith('Flowing'));
   await chapter(page,'options');await page.waitForTimeout(1400);
   assert.equal(await page.evaluate(()=>L.atomicFlow.live(R.itemFlow).filter(e=>e.source==='transcript').length),0);
   await chapter(page,'speech-1AC');await page.locator('#demo-watch').click();
@@ -240,7 +240,7 @@ test('Flow leads to Round setup and lights both Policy locations before Begin',(
   const start = page.getByRole('button', {name:'Begin', exact:true});
   const round = page.locator('#nav [data-tab=setup].demo-target');
   await round.waitFor();
-  assert.equal(await page.locator('#demo-title').innerText(), 'Select your round type');
+  assert.equal(await page.locator('#demo-title').innerText(), 'Set up the round');
   const homeFlow = page.locator('#nav [data-tab=flow][aria-current=page]');
   const homeColor = await homeFlow.evaluate(el=>getComputedStyle(el).backgroundColor);
   assert.equal(await start.isVisible(), false);
@@ -272,7 +272,7 @@ test('Flow leads to Round setup and lights both Policy locations before Begin',(
   assert.match(await page.locator('#demo-body').innerText(), /blue highlight/);
   await start.click();
   await page.locator('[data-item-action="new"].demo-target').waitFor();
-  assert.equal(await page.locator('#demo-title').innerText(),'Add your first note');
+  assert.equal(await page.locator('#demo-title').innerText(),'Flow your first argument');
   assert.equal(await page.locator('#demo-next.demo-target').count(),0);
 }));
 
@@ -394,7 +394,7 @@ test('Round setup preserves edits when changing the sample and revisiting the ch
   await page.waitForFunction(() => new URLSearchParams(location.search).get('demo') === 'ld');
   assert.equal(await tournament.inputValue(), 'Practice Invitational');
   assert.equal(await page.locator('#format-cards input:checked').inputValue(), 'ld');
-  assert.equal(await page.locator('#demo-chapter option').filter({hasText:'AC · Speech to flow'}).count(), 1);
+  assert.equal(await page.locator('#demo-chapter option').filter({hasText:'AC · Live flow'}).count(), 1);
   await round.fill('Round 8');
   await aff.fill('Aff practice speaker');
   await neg.fill('Neg practice speaker');

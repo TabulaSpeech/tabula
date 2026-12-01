@@ -252,3 +252,24 @@ The earlier Mobbin comparison is at
 preview is `http://127.0.0.1:8911/?demo=policy`. The built-app tests in
 `demo-journey.browser-test.mjs` cover the 13 chapters at desktop and phone
 widths, plus offline jumps to Live Eval and Draft.
+
+## Copy refresh, 2026-12-01
+
+The chapter copy now leads with what the app does and states the sample once, in
+the opening Details. Changes in `logic/demo.js` and the status lines in `js/demo.js`:
+
+- The Organize chapter matches compact Flow (2026-11-29): ⋯ opens Edit, Remove,
+  move and Links; dragging an entry onto another answers it; ↪ extends or
+  cross-applies. The old copy named Respond and Extend in the ⋯ menu.
+- The first-note chapter points to the full keyboard workflow (`?` shows every
+  shortcut).
+- Speech chapters say what a real round does: Tabula transcribes each speech and
+  flows it next to the judge's notes. Transcription runs on the judge's own key or
+  the browser. Hosted AI covers flow, Live Eval, analysis and the ballot, so the
+  copy makes no Hosted transcription claim.
+- Repeated "uses no rounds" and "saved sample" lines are replaced by one
+  "Free in this tour" label. The end card reads "Judge your own round".
+
+Still open: an Analysis chapter (needs saved lens, impact and map replies in
+`demo/*.js`), a link to the existing PF sample (`?demo=pf`), and a test that each
+control named in the copy exists.

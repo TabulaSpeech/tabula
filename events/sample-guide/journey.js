@@ -4,12 +4,12 @@ import { parseRoute, roundTarget } from '../js/routes.js';
 import { stagesOf } from '../js/profile-layer.js';
 import { findRoom } from '../js/room.js';
 const chapters = [
-  {title:'Set the room', stage:'type', text:'See the event rules below, then begin your practice round.', try:'Choose the event and rules. Enter A12 and B07 on separate lines.', detail:'This fictional Original Oratory room uses NSDA district rules and a 10-minute limit. Maya Chen speaks on a repair table. Jordan Ellis speaks on a quiet bench.'},
-  {title:'Follow a speech', stage:'room', text:'Play Maya’s silent sample captions, then try the real timer.', try:'Start and stop the timer. Select another speaker to see their sheet.', detail:'Events has no live transcription screen. These captions illustrate a speech, not a recording or live transcript. The example clock shows a saved 24-second excerpt. Your practice clock runs separately.'},
-  {title:'Write useful notes', stage:'room', text:'Read the sample observation below. Try writing your own feedback.', try:'Edit the comment. Try a Strength chip, then open Speaker details for the private note.', detail:'Comments go on the ballot. Private notes and rule flags do not. The sample separates an observation from a useful next step.'},
-  {title:'Review a saved AI draft', stage:'review', text:'See how a saved rewrite can clarify the judge’s own words.', try:'Open the AI edit beside the sample comment to compare both versions.', detail:'This saved synthetic draft rewrites the sample manual note. It does not assess the speech. Only whole-comment Clarify has a saved result. Other text or requests show an error without calling AI. Use this refuses to replace a comment changed after the draft opened.'},
-  {title:'Make your decision', stage:'rank', text:'The sample judge puts Maya first for addressing safety.', try:'Set your ranks or ratings, then write the reason for your decision.', detail:'Jordan’s sample note leaves maintenance open. These are fictional judge decisions, not AI rankings. You can choose a different order.'},
-  {title:'Copy your ballot', stage:'review', text:'Review each part of the sample ballot before copying it.', try:'Copy the ranks, each comment, and the reason to finish this local round.', detail:'Use the individual Copy controls. Copy all makes combined text but does not mark each part done. Copy puts sample text on your clipboard. Nothing is sent to a tournament.'}
+  {title:'Set the room', stage:'type', text:'Pick the event and its rules, then start the room.', try:'Choose the event and rules. Enter A12 and B07 on separate lines.', detail:'This sample Original Oratory room runs NSDA district rules with a 10-minute limit. Maya Chen speaks on a repair table. Jordan Ellis speaks on a quiet bench.'},
+  {title:'Follow a speech', stage:'room', text:'Follow Maya’s speech, then run the timer.', try:'Start and stop the timer. Select another speaker to see their sheet.', detail:'The timer tracks speech time, grace and overtime against the event rules. Speaker view turns a full-screen clock toward the speaker. The captions here let you follow the sample speech.'},
+  {title:'Write useful notes', stage:'room', text:'Read the sample observation below. Try writing your own feedback.', try:'Edit the comment. Mark a tag as a strength, then open Speaker details for the private note.', detail:'Comments go on the ballot. Private notes and rule flags stay with you. Sentence starters for the event help you write feedback a student can act on: one observation, one next step.'},
+  {title:'Polish your words with AI', stage:'review', text:'See AI clarify the judge’s own comment.', try:'Open the AI edit beside the sample comment and compare both versions.', detail:'AI clean-up tightens your wording and keeps your judgment. Compare Original and Suggested, then choose Use this or Keep mine. Use this never overwrites a comment you changed after the draft opened. It runs on your own AI key. In this sample, Clarify works on the whole sample comment.'},
+  {title:'Make your decision', stage:'rank', text:'The sample judge ranks Maya first for addressing safety.', try:'Set your ranks or ratings, then write the reason for your decision.', detail:'You set every rank. Tabula never ranks speakers, and it holds the event rules for you: an over-grace speaker cannot be ranked first. Choose a different order if you see it differently.'},
+  {title:'Finish the ballot', stage:'review', text:'Copy each part onto the tournament ballot, then save a PDF.', try:'Copy the ranks, each comment and the reason. Then choose Save as PDF.', detail:'Each Copy marks that part done, so you always know what is left. Copy all and Print are in the ⋯ menu. Rounds stay on your device and work offline.'}
 ];
 export function mountDemo(env) {
   const box = document.createElement('section'); box.className = 'events-demo'; box.setAttribute('aria-label', 'Sample round guide');
@@ -44,22 +44,22 @@ export function mountDemo(env) {
       return first('[data-vact="clean"]');
     }
     if (chapter === 4) return first(used.has('rank') ? '#rank-reason, [data-ract="tap"]' : '[data-ract="down"], [data-ract="tap"], [data-ract="num"], [data-ract="word"], [data-ract="pick"]');
-    if (chapter === 5) return first('[data-vact="copy"].primary');
+    if (chapter === 5) return first('[data-vact="copy"].primary') || (findRoom(env.rooms(), practiceId)?.state === 'done' ? first('[data-vact="print"]') : null);
     return null;
   }
   function instruction(next) {
     if (message) return message;
-    if (mode === 'watch' && playing) return `Reading silent sample caption ${caption+1} of ${speech.length}. Pause or advance at any time.`;
+    if (mode === 'watch' && playing) return `Maya’s speech, part ${caption+1} of ${speech.length}. Pause or skip ahead at any time.`;
     if (mode === 'watch') return chapters[chapter].text;
     if (chapter === 0 && next?.id === 'setup-start') return 'Check the roster preview, then start the room.';
     if (chapter === 0 && practiceId) return 'Your room is ready. Continue to the timer.';
-    if (chapter === 3 && first('[data-clean-panel] [role="status"]')) return 'Opening the saved synthetic draft…';
-    if (chapter === 3 && first('[data-clean-panel]')) return first('[data-vact="clean-original"]') ? 'Compare Original and Suggested. Choose Use this or Keep mine.' : 'The sample could not make this edit. Keep your own words.';
+    if (chapter === 3 && first('[data-clean-panel] [role="status"]')) return 'Drafting a clearer version…';
+    if (chapter === 3 && first('[data-clean-panel]')) return first('[data-vact="clean-original"]') ? 'Compare Original and Suggested. Choose Use this or Keep mine.' : 'The sample clarifies only its own comment. Keep your words as written.';
     if (chapter === 3 && (used.has('clean-use') || used.has('clean-keep'))) return 'Your choice is on the ballot below. Continue to your decision.';
     if (chapter === 4 && next?.id === 'rank-reason') return 'The order changed below. Write why you chose it.';
     if (chapter === 5) {
       const room = findRoom(env.rooms(), practiceId);
-      if (room?.state === 'done') return 'Your local practice ballot is complete. Nothing was submitted.';
+      if (room?.state === 'done') return 'Ballot complete. Choose Save as PDF to keep a copy.';
       if (next) return `Next: ${next.textContent.trim().replace(/\s+/g, ' ')}. Each copied part marks your progress.`;
       return 'Complete the ranks and comments first. Use Back for your decision or Chapters for notes.';
     }
@@ -109,15 +109,15 @@ export function mountDemo(env) {
       <div class="demo-chapter-pick"><select aria-label="Demo chapters" data-chapters><option value="" selected disabled>Chapters</option>${chapters.map((v,i)=>`<option value="${i}">${i+1}. ${esc(v.title)}</option>`).join('')}</select></div>
       <button class="b quiet small" data-demo="more" aria-expanded="${expanded}" aria-controls="demo-detail">Details</button><a class="b quiet small" href="./#/new" aria-label="Leave sample · Start a real round">Exit</a></div></div>
       <div class="demo-task"><h2 tabindex="-1" id="demo-heading">${esc(c.title)}</h2><p data-instruction role="status">${esc(status || (mode==='watch'?c.text:c.try))}</p></div>
-      <div class="demo-actions">${mode==='watch' && chapter===1?`<button class="b primary" data-demo="play">${playing?'Pause':'Play captions'}</button>`:''}
+      <div class="demo-actions">${mode==='watch' && chapter===1?`<button class="b primary" data-demo="play">${playing?'Pause':'Play speech'}</button>`:''}
       <button class="b ${mode==='watch' && chapter!==1?'primary':'quiet'}" data-demo="try">${mode==='watch'?label:'Watch'}</button>
       <button class="b" data-demo="show" hidden>Show me</button>
       <nav class="demo-nav" aria-label="Guide steps"><button class="b quiet" data-demo="back" ${chapter===0?'disabled hidden':''}>Back</button><button class="b" data-demo="next" ${chapter===chapters.length-1?'disabled hidden':''}>Next</button></nav></div>
-      ${chapter===1 && mode==='watch'?`<div class="demo-caption"><strong>Silent sample · Maya Chen · ${caption+1} of ${speech.length}</strong><p>${esc(speech[caption])}</p><div class="demo-tools"><button class="b quiet small" data-demo="line">Next caption</button><button class="b quiet small" data-demo="replay">Replay captions</button></div></div>`:''}
+      ${chapter===1 && mode==='watch'?`<div class="demo-caption"><strong>Maya Chen · The repair table · ${caption+1} of ${speech.length}</strong><p>${esc(speech[caption])}</p><div class="demo-tools"><button class="b quiet small" data-demo="line">Next caption</button><button class="b quiet small" data-demo="replay">Replay speech</button></div></div>`:''}
       <details data-guide id="demo-detail" ${expanded?'open':''}><summary class="sr-only" tabindex="-1">About this sample</summary><p>${esc(c.detail)}</p>
       ${chapter===2?`<p><strong>Sample manual note:</strong> ${esc(manualNote)}</p>`:''}
-      ${chapter===3?`<p><strong>Saved synthetic draft:</strong> ${esc(draft)}</p>`:''}
-      <p>Fictional sample. No mic or AI service. Reload clears practice. Watch and Restart keep your practice edits.</p><div class="demo-tools"><button class="b quiet" data-demo="skip">Skip to practice</button><button class="b quiet" data-demo="restart">Restart guide</button></div></details>`;
+      ${chapter===3?`<p><strong>Suggested version:</strong> ${esc(draft)}</p>`:''}
+      <p>A sample round with fictional speakers. Reloading starts it fresh. Watch and Restart keep your practice edits.</p><div class="demo-tools"><button class="b quiet" data-demo="skip">Skip to practice</button><button class="b quiet" data-demo="restart">Restart guide</button></div></details>`;
     if (focus) box.querySelector(`[data-demo="${focus}"]`)?.focus();
     scheduleCue();
   }

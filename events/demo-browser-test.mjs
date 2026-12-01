@@ -43,14 +43,14 @@ test('setup handoff retains chosen room through Watch, restart and Try',()=>visi
 test('saved rewrite opens the real comparison panel and preserves manual words',()=>visit(async page=>{
  await act(page,'skip');await act(page,'chapter-3');await page.locator('[data-vact="clean"]').first().waitFor();
  await act(page,'draft');await page.locator('[data-clean-panel]').waitFor();
- assert.match(await page.locator('[data-clean-panel]').innerText(),/Saved synthetic rewrite/);
+ assert.match(await page.locator('[data-clean-panel]').innerText(),/Sample rewrite/);
  await page.locator('[data-vact="clean-original"]').click();
  assert.match(await page.locator('[role="tabpanel"]').innerText(),/repair-table proposal/);
  await page.locator('[data-vact="clean-keep"]').click();
  assert.equal(await page.locator('[data-clean-panel]').count(),0);
  await act(page,'chapter-2');await page.locator('#notes').fill('My independent note');
  await act(page,'chapter-3');await act(page,'draft');
- await page.getByText('No saved sample matches these words.',{exact:false}).waitFor();
+ await page.getByText('This sample has a suggestion only for its own comment.',{exact:false}).waitFor();
  assert.ok((await page.locator('#screen').innerText()).includes('My independent note'));
 }));
 // Why: a saved draft that finishes after navigation must not reopen a panel in another chapter or change practice feedback.
@@ -92,7 +92,7 @@ test('practice ranks and completes a local ballot',()=>visit(async(page,context)
  const result=await page.evaluate(()=>JSON.parse(localStorage.getItem('tabulaEvents.rooms.v1')).find(r=>r.id==='events-practice'));
  assert.equal(String(result.entries.find(e=>e.id==='sample-2').rank),'1');
  assert.equal(result.reasonForRank,'Jordan first in my practice decision.');
- await page.getByText('Your local practice ballot is complete. Nothing was submitted.',{exact:true}).waitFor();
+ await page.getByText('Ballot complete. Choose Save as PDF to keep a copy.',{exact:true}).waitFor();
 }));
 // Why: background playback must stop on pause, chapter changes, and page exit.
 test('mounted captions pause, replay, cancel and exit without touching real storage',()=>visit(async(page,context)=>{
@@ -304,7 +304,7 @@ test('phone review panel leaves Next reachable and preserves unaccepted words',(
 test('fresh offline review chapter opens its saved comparison directly',()=>visit(async(page,context)=>{
  await context.setOffline(true);await act(page,'chapter-3');await act(page,'try');
  await act(page,'draft');await page.locator('[data-vact="clean-use"]').waitFor();
- assert.match(await page.locator('[data-clean-panel]').innerText(),/Saved synthetic rewrite. No AI service was called/);
+ assert.match(await page.locator('[data-clean-panel]').innerText(),/Sample rewrite. Check it before you copy/);
  assert.match(await page.locator('[role="tabpanel"]').innerText(),/repair-table proposal/);
  await page.locator('[data-vact="clean-keep"]').click();
  const room=await page.evaluate(()=>JSON.parse(localStorage.getItem('tabulaEvents.rooms.v1')).find(r=>r.id==='events-practice'));

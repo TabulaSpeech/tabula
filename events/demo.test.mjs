@@ -55,7 +55,7 @@ test('Events reuses the unchanged sandbox before theme boot', async () => {
 // A saved full-comment rewrite must never be inserted into a selected span or pretend to satisfy another edit request.
 test('sample adapter refuses selections and unsupported edit modes', async()=>{
  const room=sampleRoom(data,'sample',3);
- for(const options of [{selection:{start:0,end:4}},{mode:'spelling'},{mode:'custom',request:'Add a point'}]) await assert.rejects(savedDraft([room.entries[0]],null,options),/only includes Clarify/);
+ for(const options of [{selection:{start:0,end:4}},{mode:'spelling'},{mode:'custom',request:'Add a point'}]) await assert.rejects(savedDraft([room.entries[0]],null,options),/Clarify works on the whole sample comment/);
  assert.equal((await savedDraft([room.entries[0]],null,{mode:'full'}))['sample-1'],draft);
  const aborted=new AbortController();aborted.abort();
  await assert.rejects(savedDraft([room.entries[0]],aborted.signal),{name:'AbortError'});
