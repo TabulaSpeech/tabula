@@ -24,6 +24,12 @@ async function fixture(t) {
   const out = build(join(temp, 'build'));
   const browser = await chromium.launch();
   const context = await browser.newContext({ serviceWorkers: 'block' });
+  // CHANGED 2026-12-01 because the key hints ("Ctrl+K" vs "⌘K") and Ctrl+Enter follow the device: the page now always
+  // reports a Linux platform, so this test gives the same result on a Mac as in CI. Old line: none (no pin).
+  await context.addInitScript(() => {
+    Object.defineProperty(navigator, 'platform', { get: () => 'Linux x86_64' });
+    if ('userAgentData' in navigator) Object.defineProperty(navigator, 'userAgentData', { get: () => undefined });
+  });
   const errors = [], outside = [];
   context.on('page', (page) => page.on('pageerror', (e) => errors.push(e.message)));
   await context.route('**/*', async (route) => {
