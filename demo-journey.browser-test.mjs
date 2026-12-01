@@ -438,3 +438,31 @@ test('Round setup preserves edits when changing the sample and revisiting the ch
   assert.equal(await history.getAttribute('data-tab'), 'log');
   assert.equal(await history.evaluate(el=>getComputedStyle(el).animationName), 'none');
 }));
+
+// Why: the tour's first-note chapter promises the keyboard workflow. If ? did nothing inside the tour, the promise would
+// be false at the one moment a judge tries it.
+test('? opens the shortcut sheet inside the tour, and the Details line names two flow keys', () => visit(async page => {
+  await chapter(page, 'manual');
+  await page.getByRole('button', {name:'Details', exact:true}).click();
+  assert.match(await page.locator('#demo-details').innerText(), /arrow keys move through the flow.*Shift\+→ extends an entry/s);
+  await page.locator('body').click({position:{x:2,y:2}});
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press('?');
+  await page.locator('#keys-sheet').waitFor({state:'visible'});
+}));
+
+// Why: Public Forum judges must reach the Public Forum sample. A Help link set once at load would still open the Policy
+// tour after the judge switched the round to Public Forum.
+test('the Help menu tour link follows the round format to Public Forum', async () => {
+  const context=await browser.newContext({viewport:{width:1280,height:900}});
+  const page=await context.newPage(); const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  try {
+    await page.goto(server.url+'/');
+    await page.waitForFunction(() => typeof R !== 'undefined' && Boolean(document.querySelector('#demo-link')));
+    await page.evaluate(() => { const card=[...document.querySelectorAll('#format-cards .fmt-card')].find(c=>/Public Forum/.test(c.textContent)); card.querySelector('input').click(); });
+    await page.waitForFunction(() => FMT().id === 'pf');
+    await page.locator('#demo-link').dispatchEvent('focus');
+    assert.equal(new URL(await page.locator('#demo-link').evaluate(a => a.href)).searchParams.get('demo'), 'pf');
+    assert.deepEqual(errors,[]);
+  } finally { await context.close(); }
+});

@@ -533,7 +533,11 @@ function demoBoot() {
 // In the demo itself the item goes.
 function demoLinkBoot() {
   const a = $('#demo-link'); if (!a) return;
-  if (demoOn) a.remove(); else a.href = '?demo=' + L.demoParamFor(window.TabulaDemoRounds, FMT().id);
+  if (demoOn) { a.remove(); return; }
+  // The judge can change the format after the page loads, so set the link again each time it is about to open.
+  const follow = () => { a.href = '?demo=' + L.demoParamFor(window.TabulaDemoRounds, FMT().id); };
+  follow();
+  for (const type of ['pointerdown', 'focus', 'click']) a.addEventListener(type, follow);
 }
 document.addEventListener('DOMContentLoaded', demoLinkBoot);
 if (demoOn) document.addEventListener('DOMContentLoaded', demoBoot);

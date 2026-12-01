@@ -68,7 +68,7 @@
     }, {
       id: 'manual', place: 'flow', title: 'Flow your first argument',
       body: 'Choose + Entry in the first speech and type a note.',
-      detail: 'Tab moves to the citation and notes fields. Shift+Enter adds a line. The whole flow runs from the keyboard: press ? for every shortcut.',
+      detail: 'Tab moves to the citation and notes fields. Shift+Enter adds a line. The whole flow runs from the keyboard: the arrow keys move through the flow, and Shift+→ extends an entry into the next speech. Press ? for every shortcut.',
     }];
     const speech = id => ({
       id: 'speech-' + id, place: 'flow', speech: id, title: name(id) + ' · Live flow',

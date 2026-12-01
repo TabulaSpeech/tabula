@@ -301,6 +301,7 @@ test('the Help menu link opens the demo for the round\'s format in a new tab, an
   assert.match(a, /rel="noopener"/);
   assert.match(a, /data-ai="any"/);
   assert.equal(L.demoParamFor(SAMPLES, 'ld'), 'ld');
+  assert.equal(L.demoParamFor(SAMPLES, 'pf'), 'pf');
   assert.equal(L.demoParamFor(SAMPLES, 'policy-hs'), 'policy');
   assert.equal(L.demoParamFor(SAMPLES, 'unknown'), 'policy', 'a format with no sample opens the first demo');
   for (const f of L.FORMAT_IDS) assert.equal(L.demoSample(SAMPLES, L.demoParamFor(SAMPLES, f)).format, f, 'the link and the demo agree for ' + f);
