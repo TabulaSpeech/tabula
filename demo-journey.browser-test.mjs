@@ -462,8 +462,9 @@ test('the Help menu tour link follows the round format to Public Forum', async (
   try {
     await page.goto(server.url+'/');
     await page.waitForFunction(() => typeof R !== 'undefined' && Boolean(document.querySelector('#demo-link')));
-    await page.evaluate(() => { const card=[...document.querySelectorAll('#format-cards .fmt-card')].find(c=>/Public Forum/.test(c.textContent)); card.querySelector('input').click(); });
-    await page.waitForFunction(() => FMT().id === 'pf');
+    // A format switch starts a new round and reloads the page (js/core.js startNewRound). Wait for the reloaded page.
+    await page.evaluate(() => { window.beforeSwitch = true; const card=[...document.querySelectorAll('#format-cards .fmt-card')].find(c=>/Public Forum/.test(c.textContent)); card.querySelector('input').click(); });
+    await page.waitForFunction(() => !window.beforeSwitch && document.readyState === 'complete' && typeof FMT === 'function' && FMT().id === 'pf');
     await page.locator('#demo-link').dispatchEvent('focus');
     assert.equal(new URL(await page.locator('#demo-link').evaluate(a => a.href)).searchParams.get('demo'), 'pf');
     assert.deepEqual(errors,[]);
