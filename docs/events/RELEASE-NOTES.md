@@ -66,13 +66,13 @@ optional and uses the judge's own key.
   unless the judge opens it.
 - **Security headers.** The host sends a strict Content-Security-Policy and other safety headers, so only this site's
   scripts run next to a judge's saved AI key.
-- **Source code.** Settings, About links to the source code (AGPL).
-- **Release id.** Settings, About shows which release the device runs, and backup files name it. It names the
+- **Source code.** Settings, About and help links to the source code (AGPL).
+- **Release id.** Settings, About and help shows which release the device runs, and backup files name it. It names the
   running release, also while an update waits.
 - **Safe updates.** A new release waits while a round is open or a clock runs. When the page is quiet, it says
   "Update ready. It starts when you reload." with a Reload button. The page never reloads by itself.
   Known limits: a browser with no BroadcastChannel (Safari before 15.4), or a tab the browser
   has paused, cannot report an open round in that tab unless a clock runs there; that tab is never reloaded.
-- **Send feedback.** Settings, About opens an email to support with the release id and the browser family filled in,
+- **Send feedback.** Settings, About and help opens an email to support with the release id and the browser family filled in,
   and a reminder not to include student names. Nothing is sent until the judge sends it. A Known issues link sits
   next to it.
