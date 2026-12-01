@@ -5,11 +5,11 @@ import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadSlots, buildPrompt, templateBlock } from './docs/library/visuals/build-prompt.mjs';
 import { checkFiles, webpSize } from './docs/library/visuals/check-session.mjs';
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { buildSite, isPageFile } from './build-learn.mjs';
 import { placeFigures, shareImage } from './learn-visuals.mjs';
 import { FORMATS } from './docs/library/visuals/slots.mjs';
+import { tempDir } from './test-temp.mjs';
 
 const LIB = 'docs/library';
 const V = join(LIB, 'visuals');
@@ -107,7 +107,7 @@ test('the images and anchors folders exist', () => {
 const PNG = (() => { const b = Buffer.alloc(32); b.write('\x89PNG', 0, 'latin1'); b.writeUInt32BE(1536, 16); b.writeUInt32BE(1024, 20); return b; })();
 const fm = (slug) => `---\nslug: ${slug}\ntitle: "T"\ndescription: "D"\nsection: S\nupdated: 2026-01-01\n---\n`;
 function fixture(slotList, statuses, page = '# Page\n\n> **Plain version.** Short.\n\n## Parts\n\nFirst para.\n\nSecond para.\n\n## Empty\n\n### Child\n\nChild text.\n', home = '# Home\n\nHi.\n') {
-  const d = mkdtempSync(join(tmpdir(), 'vis-'));
+  const d = tempDir('vis-');
   writeFileSync(join(d, 'index.md'), fm('index') + home);
   writeFileSync(join(d, 'topic.md'), fm('topic') + page);
   mkdirSync(join(d, 'visuals', 'slots'), { recursive: true });

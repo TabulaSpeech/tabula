@@ -7,13 +7,14 @@ import {tmpdir} from 'node:os';
 import {createRequire} from 'node:module';
 import {build} from './build-app.mjs';
 import {serve} from './events/tools/serve.mjs';
+import {tempDir} from './test-temp.mjs';
 const {chromium}=createRequire(import.meta.url)('playwright');
 const account='coach_123456',program='school_123456',student='student_123456';
 let scratch,server,offServer,browser;
 // The feature ships switched off (js/practice-feedback.js). These tests drive a build with the switch
 // turned on, so they prove the switch is real; offServer serves the build exactly as it ships.
 function switchedOn(dir){const f=join(dir,'js','practice-feedback.js'),src=readFileSync(f,'utf8');assert.equal(src.split('const SCHOOL_ACCOUNT_ON = false;').length,2,'the shipped switch is off');writeFileSync(f,src.replace('const SCHOOL_ACCOUNT_ON = false;','const SCHOOL_ACCOUNT_ON = true;'));return dir;}
-before(async()=>{scratch=mkdtempSync(join(tmpdir(),'debate-focused-ui-'));mkdirSync(join(scratch,'evidence'));server=await serve(switchedOn(build(join(scratch,'app'))));offServer=await serve(build(join(scratch,'app-off')));browser=await chromium.launch();console.log('Rendered evidence: '+join(scratch,'evidence'));});
+before(async()=>{scratch=process.env.KEEP_TEST_EVIDENCE?mkdtempSync(join(tmpdir(),'debate-focused-ui-')):tempDir('debate-focused-ui-');mkdirSync(join(scratch,'evidence'));server=await serve(switchedOn(build(join(scratch,'app'))));offServer=await serve(build(join(scratch,'app-off')));browser=await chromium.launch();console.log('Rendered evidence: '+join(scratch,'evidence')+(process.env.KEEP_TEST_EVIDENCE?'':' (deleted when the run ends; set KEEP_TEST_EVIDENCE=1 to keep it)'));});
 after(async()=>{await browser?.close();await server?.close();await offServer?.close();});
 async function pageFor(fn,{width=390,theme='light',mode='ready'}={}) {
   const context=await browser.newContext({viewport:{width,height:960},colorScheme:theme});

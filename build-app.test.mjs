@@ -1,12 +1,12 @@
 // Tests for the app builder (build-app.mjs). Run with: node --test
 import test, { before } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
 import { ALLOW, MODES, build, listFiles, versionInfo } from './build-app.mjs';
+import { tempDir } from './test-temp.mjs';
 
-const tmp = () => join(mkdtempSync(join(tmpdir(), 'app-')), 'app');
+const tmp = () => join(tempDir('app-'), 'app');
 let out;
 let files;
 before(() => {

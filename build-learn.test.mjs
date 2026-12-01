@@ -1,16 +1,16 @@
 // Tests for the Debate Library builder (build-learn.mjs). Run with: node --test
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, existsSync, readdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { readFileSync, existsSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
-import { tmpdir } from 'node:os';
 import { buildSite, markdown, inline, relHref, nextSteps, isPageFile, parseFrontMatter, readingPaths, metaText, placeLead, OUT, SRC } from './build-learn.mjs';
 import { loadTracks } from './learn-tracks.mjs';
 import { renderPathCards } from './learn-home.mjs';
+import { tempDir } from './test-temp.mjs';
 const PATHS = readingPaths(loadTracks(SRC));
 
 const ROOT = dirname(new URL(import.meta.url).pathname);
-const tmpSite = (files) => { const d = mkdtempSync(join(tmpdir(), 'learn-')); for (const [n, t] of Object.entries(files)) writeFileSync(join(d, n), t); writeFileSync(join(d, 'learn.css'), ''); return d; };
+const tmpSite = (files) => { const d = tempDir('learn-'); for (const [n, t] of Object.entries(files)) writeFileSync(join(d, n), t); writeFileSync(join(d, 'learn.css'), ''); return d; };
 const fm = (slug, extra = '') => `---\nslug: ${slug}\ntitle: "T"\ndescription: "D"\nsection: S\nupdated: 2026-01-01\n${extra}---\n`;
 
 const site = buildSite();

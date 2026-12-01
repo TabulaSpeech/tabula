@@ -3,13 +3,13 @@
 // events/build-sw.mjs) and the "newer release is ready" line in Settings, About. Run with: node --test
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import vm from 'node:vm';
 import { build } from '../build-events.mjs';
 import { stampedRelease, RELEASE_FILE } from './build-sw.mjs';
+import { tempDir } from '../test-temp.mjs';
 import { BUILD } from './js/release.js';
 import { releaseId } from './js/settings.js';
 import { aboutHtml, lookupRelease, settingsHtml } from './js/settings-screen.js';
@@ -44,7 +44,7 @@ test('stampedRelease writes the commit and build time, and only well-formed valu
 
 // Why: the id is how the team traces a reported problem to code; it must name the build that made the files this page runs.
 test('the id the built page shows matches the build that made its files (version.json)', async () => {
-  const out = build(mkdtempSync(join(tmpdir(), 'events-release-')));
+  const out = build(tempDir('events-release-'));
   const version = JSON.parse(readFileSync(join(out, 'version.json'), 'utf8'));
   const built = await import(pathToFileURL(join(out, RELEASE_FILE)).href);
   assert.deepEqual({ ...built.BUILD }, version);
