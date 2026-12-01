@@ -85,7 +85,7 @@
         detail: 'Imported cards stay marked unconfirmed until you hear them read, so your flow records what was actually said. In a real round, pull docs straight from SpeechDrop.' },
       { id: 'organize', place: 'flow', title: 'Connect the clash',
         body: 'Open ⋯ on an entry to edit, move or link it. Drag an entry onto another to answer it.',
-        detail: 'Use ↪ to extend or cross-apply an argument into a later speech. Flow Check compares spoken order with your flow and suggests matches. Undo restores anything you remove.' },
+        detail: 'Extend or cross-apply carries an argument into a later speech. Flow Check compares spoken order with your flow and suggests matches. Undo restores anything you remove.' },
       { id: 'clocks', place: 'flow', title: 'Run the clocks',
         body: 'Start the speech clock, then pause it. Try a prep clock next.',
         detail: 'Speech and prep clocks for both sides follow the format. On a phone, read one speech while you time another.' },
