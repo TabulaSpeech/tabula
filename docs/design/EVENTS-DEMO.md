@@ -228,3 +228,26 @@ sample label in `js/cleanup-view.js`:
 
 Still open: a chapter for the rest of the beta (Congress, Speaker view, Impromptu
 starters, My day and My season, offline install).
+
+## Apps refresh, 2026-12-01
+
+Spec: tabula-sites `docs/demo/APPS-DEMO-SPEC.md` (items D and E).
+
+Chapters, old → new:
+
+| # | Before | After |
+|---|---|---|
+| 1–5 | Set the room … Make your decision | Unchanged |
+| 6 | Finish the ballot | **More of the beta** (new) |
+| 7 | — | Finish the ballot |
+
+- **More of the beta.** In the practice room the cue runs the timer, opens Room options, picks Speaker view, then
+  Back to judge view. Three guide links then open My day, My season and Congress chambers (the screen title keeps its
+  Beta mark). Details names Install for offline use. Every feature named is in `docs/events/RELEASE-NOTES.md` "Beta".
+- **Not included: Impromptu sentence starters.** The spec asked for them, but the release notes' Beta section does not
+  list sentence starters, and the spec allows only listed features. The chapter leaves them out until the release
+  notes name them.
+- Menus and Speaker view open outside the room screen, so the guide also watches the page body for them while this
+  chapter is open.
+- Browser coverage: `events/demo-browser-test.mjs` walks the chapter at 320, 390 and 1280 px. `events/sw-files.js` was
+  regenerated with `node events/build-sw.mjs`.

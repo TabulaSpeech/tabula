@@ -120,7 +120,7 @@ The welcome is the first surface. For each surface below, run the same E1 test: 
 - **Live updates note (js/help.js about lines 171-185):** it says "AI" 6 times.
 - **Decide > Ballot:** "Draft with AI", "What should the AI draft?", "Why the AI chose this", "The AI will not change it."
 - **Flow tab:** "AI flow". **Insights:** "Live insights need AI." + "Connect AI". **Settings:** "Live AI flow during speeches".
-- **Help menu:** "Watch the AI demo". Review it when the demo goes live.
+- **Help menu:** "Try a sample round" (was "Watch the AI demo"; renamed 2026-12-01 because the tour covers the whole app, and Speech Events uses the same words).
 - **Keep as they are:** the "(uses AI)" and "Uses AI" hints on controls that spend AI. ai-words.test.js pins them, and SPEC 4.5 makes them house policy.
 
 ## 7. Revision 2 (2026-11-21, owner approved)

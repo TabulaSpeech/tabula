@@ -439,7 +439,7 @@ const demoLeaveUrl = () => location.pathname;
 function demoStartOver() { demoCancel(); location.reload(); }
 
 function demoBoot() {
-  for (const id of ['rec-on', 'cv-rec-on']) { const box = $('#' + id); box.checked = false; box.disabled = true; box.setAttribute('aria-label', 'Sample captions only. The demo does not use your microphone.'); }
+  for (const id of ['rec-on', 'cv-rec-on']) { const box = $('#' + id); box.checked = false; box.disabled = true; box.setAttribute('aria-label', 'Recording is off in the tour. The captions are a saved sample.'); }
   demoChapters();
   $('#eval-cost').textContent = 'Free in this tour.';
   $('#dp-cost').textContent = 'Free in this tour.';
@@ -529,7 +529,7 @@ function demoBoot() {
   measureRoundBar();
   demoGo(0);
 }
-// The Help menu's "Watch the AI demo" opens the demo for this round's format in a new tab, so the real round stays open.
+// The Help menu's "Try a sample round" opens the demo for this round's format in a new tab, so the real round stays open.
 // In the demo itself the item goes.
 function demoLinkBoot() {
   const a = $('#demo-link'); if (!a) return;
