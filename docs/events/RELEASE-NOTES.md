@@ -2,11 +2,11 @@
 
 What changes for judges in each Speech Events release, newest first.
 
-**Status:** the beta code is on main and the hosting config is ready. The app is not live yet.
+**Status:** the beta is live at events.tabulaspeech.com. The live release is `7624f06 2026-11-30`.
 
 ## How a release is named
 
-Each build gets a release id. Settings, About shows it, and the "Send feedback" email and the backup file carry it.
+Each build gets a release id. Settings, About and help shows it, and the "Send feedback" email and the backup file carry it.
 The id always names the release that runs the page, also while a newer release waits for a reload.
 
 - **A built page:** the first 7 characters of the commit the build came from, then the day it was built, for example
@@ -20,7 +20,7 @@ The id always names the release that runs the page, also while a newer release w
   on the device, for example `offline 387a7ee`. That name is a hash of every file the page loads (`events/sw-files.js`).
 - **Neither:** `unknown`.
 
-While a newer release waits, Settings, About adds one line under the id: "A newer release is ready. It starts when
+While a newer release waits, Settings, About and help adds one line under the id: "A newer release is ready. It starts when
 you reload."
 
 `version.json` is never cached: `events/_headers` says `no-cache` for it, and the service worker does not list it.
@@ -66,13 +66,13 @@ optional and uses the judge's own key.
   unless the judge opens it.
 - **Security headers.** The host sends a strict Content-Security-Policy and other safety headers, so only this site's
   scripts run next to a judge's saved AI key.
-- **Source code.** Settings, About links to the source code (AGPL).
-- **Release id.** Settings, About shows which release the device runs, and backup files name it. It names the
+- **Source code.** Settings, About and help links to the source code (AGPL).
+- **Release id.** Settings, About and help shows which release the device runs, and backup files name it. It names the
   running release, also while an update waits.
 - **Safe updates.** A new release waits while a round is open or a clock runs. When the page is quiet, it says
   "Update ready. It starts when you reload." with a Reload button. The page never reloads by itself.
   Known limits: a browser with no BroadcastChannel (Safari before 15.4), or a tab the browser
   has paused, cannot report an open round in that tab unless a clock runs there; that tab is never reloaded.
-- **Send feedback.** Settings, About opens an email to support with the release id and the browser family filled in,
+- **Send feedback.** Settings, About and help opens an email to support with the release id and the browser family filled in,
   and a reminder not to include student names. Nothing is sent until the judge sends it. A Known issues link sits
   next to it.
