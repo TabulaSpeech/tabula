@@ -36,8 +36,8 @@ export function renderPathCards(html, tracks, states, href) {
     // Only a built track gets a line: no promise of tracks that do not exist yet.
     const own = tracks.filter((t) => (t.home === c.id || (c.steps.length && sameSteps(t.steps, c.steps))) && states.get(t.id)?.ready);
     const trackLine = own.length === 1
-      ? `<p class="path-track"><a href="${href(`tracks/${own[0].id}`)}">Take it as a guided track</a>, with a quick check after each page.</p>`
-      : own.length ? `<p class="path-track">Guided tracks, with a quick check after each page: ${own.map((t) => `<a href="${href(`tracks/${t.id}`)}">${t.name}</a>`).join(' · ')}.</p>` : '';
+      ? `<p class="path-track"><a href="${href(`tracks/${own[0].id}`)}">Take it as a guided track</a>, with practice questions after each page.</p>`
+      : own.length ? `<p class="path-track">Guided tracks, with practice questions after each page: ${own.map((t) => `<a href="${href(`tracks/${t.id}`)}">${t.name}</a>`).join(' · ')}.</p>` : '';
     return `<section class="path-card" aria-labelledby="${c.id}">${c.body}${trackLine}</section>`;
   });
   const meta = (c) => [c.when, c.steps.length ? `${c.steps.length} pages` : ''].filter(Boolean).join(' · ');

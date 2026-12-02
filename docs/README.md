@@ -86,7 +86,7 @@ Source for the public Library pages in `learn/` (built by `build-learn.mjs`). Ru
 |---|---|---|
 | [`index.md`](library/index.md) | The Library home page | Built |
 | `<topic>.md`, `example-*.md` | One file for each Library page (topics and example rounds) | Built |
-| [`checks/`](library/checks/) | Short checks for the track pages, one file per page | Built as draft (checks wait for review) |
+| [`checks/`](library/checks/) | Practice questions for the track pages, one file per page | Built as draft (checks wait for review) |
 | [`tracks.json`](library/tracks.json) | The guided tracks and reading paths | Built (a track goes live after its checks are reviewed) |
 | [`learn.css`](library/learn.css) | Library styles, copied to `learn/` | Built |
 | [`library.js`](library/library.js) | Library page script, copied to `learn/` | Built |
