@@ -133,7 +133,7 @@ export function renderCheck(check, ctx, md) {
     const answer = q.choices.filter((c) => c.right).map((c) => md.inline(c.text, ctx)).join('; ');
     return `<div class="q" data-q="${n}" data-multi="${q.multi ? 1 : 0}">${head}<ul class="choices">${q.choices.map((c) => `<li data-key="${c.right ? 1 : 0}">${md.inline(c.text, ctx)}</li>`).join('')}</ul><details><summary>Show the answer</summary><p><strong>Answer:</strong> ${answer}</p><p class="why"><strong>Why:</strong> ${md.inline(q.why, ctx)}</p></details></div>`;
   }).join('\n');
-  const draft = check.status === 'reviewed' ? '' : '<p class="draft-note">Draft check: it is waiting for a coach to review it.</p>';
+  const draft = check.status === 'reviewed' ? '' : '<p class="draft-note">Draft questions: a coach has not reviewed them yet.</p>';
   return `<section class="check" id="check" data-check="${check.page}" data-version="${check.version}" aria-labelledby="check-title">
 <h2 id="check-title">Practice questions</h2>
 ${draft}<p class="check-intro">${check.questions.length} short questions. Get them all right to finish this step. You can try again as many times as you want. No score is kept.</p>
@@ -153,7 +153,7 @@ function trackItem(t, state, href, md) {
 // "Resume", the progress line, the certificate and the progress buttons.
 export function renderTrack(track, state, pages, href, md) {
   const steps = track.steps.map((s) => `<li data-step="${s}"><a href="${href(s)}">${md.esc(pages.get(s).h1Text)}</a> <span class="tick"></span></li>`).join('');
-  const draft = state.live ? '' : '<p class="draft-note">Draft track: its checks are waiting for coach review.</p>';
+  const draft = state.live ? '' : '<p class="draft-note">Draft track: its practice questions are waiting for coach review.</p>';
   return `<h1>${md.esc(track.name)}</h1>
 ${draft}<blockquote class="plain"><p><strong>Promise.</strong> ${md.esc(track.promise)} About ${Number(track.minutes) || 30} minutes. Read each page, then answer the practice questions at the foot of the page.</p></blockquote>
 <section class="track" data-track="${track.id}" data-steps="${track.steps.join(' ')}" aria-labelledby="steps-title">
@@ -201,7 +201,7 @@ function certificate(track, md) {
 // The list of all tracks (learn/tracks/).
 export function renderTrackList(tracks, states, href, md) {
   return `<h1>Guided tracks</h1>
-<blockquote class="plain"><p>A track is a short course: library pages in order, with a quick check at the foot of each page.</p><ul><li><strong>Your progress:</strong> it is saved only in your browser. There is no sign-up.</li></ul></blockquote>
+<blockquote class="plain"><p>A track is a short course: library pages in order, with practice questions at the foot of each page.</p><ul><li><strong>Your progress:</strong> it is saved only in your browser. There is no sign-up.</li></ul></blockquote>
 <ul class="track-list">${tracks.map((t) => trackItem(t, states.get(t.id), href(t.id), md)).join('')}</ul>
 ${progressBox()}`;
 }
@@ -210,7 +210,7 @@ ${progressBox()}`;
 // The "Guided tracks" box on the library home (TRACKS.md §3.4). `href(id)` links from the home page.
 export function renderHomeTracks(tracks, states, href, md) {
   const items = tracks.filter((t) => states.get(t.id).ready).map((t) => trackItem(t, states.get(t.id), href(`tracks/${t.id}`), md)).join('');
-  return `<h2 id="guided-tracks">Guided tracks</h2>\n<p>Want a short course instead? A track walks you through the pages in order, with a quick check after each one. <a href="${href('tracks')}">See all guided tracks</a>.</p>${items ? `<ul>${items}</ul>` : ''}`;
+  return `<h2 id="guided-tracks">Guided tracks</h2>\n<p>Want a short course instead? A track walks you through the pages in order, with practice questions after each one. <a href="${href('tracks')}">See all guided tracks</a>.</p>${items ? `<ul>${items}</ul>` : ''}`;
 }
 
 // The page objects for learn/tracks/ and each ready track (id -> { meta, h1Text, html, script, noindex }).
@@ -219,7 +219,7 @@ export function buildTrackPages(tracks, states, pages, { relHref, latest }, md) 
   const out = new Map();
   if (!tracks.length) return out;
   const anyLive = [...states.values()].some((s) => s.live);
-  out.set('tracks', { meta: { title: 'Guided Debate Tracks: Learn Policy Debate Step by Step', description: 'Free guided tracks through the Tabula Debate Library: short courses for new judges and debaters, with a quick check after each page. No sign-up.', section: 'Guided tracks', updated: latest() },
+  out.set('tracks', { meta: { title: 'Guided Debate Tracks: Learn Policy Debate Step by Step', description: 'Free guided tracks through the Tabula Debate Library: short courses for new judges and debaters, with practice questions after each page. No sign-up.', section: 'Guided tracks', updated: latest() },
     h1Text: 'Guided tracks', html: renderTrackList(tracks, states, (id) => relHref('tracks', `tracks/${id}`), md), script: true, noindex: !anyLive });
   for (const t of tracks) {
     const st = states.get(t.id);

@@ -82,7 +82,7 @@ test('every built Library page calls its questions "Practice questions", never a
   let withCheck = 0;
   for (const [path, html] of site.files) {
     if (!path.endsWith('.html')) continue;
-    assert.doesNotMatch(html, /short[- ]check|Check your understanding/i, path);
+    assert.doesNotMatch(html, /short[- ]check|quick check|Check your understanding|Draft check/i, path);
     if (html.includes('id="check-title"')) {
       withCheck++;
       assert.match(html, /<h2 id="check-title">Practice questions<\/h2>/, path);
