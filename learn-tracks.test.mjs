@@ -77,6 +77,24 @@ test('pages with a check carry the check section and the check script', () => {
   assert.ok(site.files.has('check.js'));
 });
 
+// Why: the owner renamed these questions "Practice questions" (2026-12-02) so students, coaches and parents read one plain name for them everywhere; a page with an old name makes them look like two different things.
+test('every built Library page calls its questions "Practice questions", never a short check', () => {
+  let withCheck = 0;
+  for (const [path, html] of site.files) {
+    if (!path.endsWith('.html')) continue;
+    assert.doesNotMatch(html, /short[- ]check|Check your understanding/i, path);
+    if (html.includes('id="check-title"')) {
+      withCheck++;
+      assert.match(html, /<h2 id="check-title">Practice questions<\/h2>/, path);
+    }
+  }
+  assert.ok(withCheck > 0, 'no built page has a check section');
+  for (const t of tracks) {
+    const html = site.files.get(`tracks/${t.id}/index.html`);
+    if (html) assert.match(html, /answer the practice questions at the foot of the page/, t.id);
+  }
+});
+
 // Why: the reading paths and the tracks must be one list, or the "Next" box and the track page send readers different ways.
 test('PATHS comes from tracks.json, and every step is a planned library page', () => {
   assert.deepEqual(PATHS.judge.steps, tracks.find((t) => t.id === 'judge').steps);

@@ -189,7 +189,7 @@ These are the examples that come back every year, whatever the resolution. Each 
 
 ## 3. Reading paths
 
-Each path is an ordered list on the library home page. Guided tracks (`TRACKS.md`) add a short check after each page and save progress in the browser. The build step adds a small static "Reading paths" box at the foot of each page that is on a path, for example "New judge path: next, Speaker points". It needs no JavaScript and no URL parameter.
+Each path is an ordered list on the library home page. Guided tracks (`TRACKS.md`) add practice questions after each page and save progress in the browser. The build step adds a small static "Reading paths" box at the foot of each page that is on a path, for example "New judge path: next, Speaker points". It needs no JavaScript and no URL parameter.
 
 **The step lists live in `tracks.json`** (one source for reading paths and guided tracks; see `TRACKS.md` §2.9). The home page (`index.md`) shows the same order, and a test checks it.
 

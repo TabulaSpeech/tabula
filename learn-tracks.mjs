@@ -135,7 +135,7 @@ export function renderCheck(check, ctx, md) {
   }).join('\n');
   const draft = check.status === 'reviewed' ? '' : '<p class="draft-note">Draft check: it is waiting for a coach to review it.</p>';
   return `<section class="check" id="check" data-check="${check.page}" data-version="${check.version}" aria-labelledby="check-title">
-<h2 id="check-title">Check your understanding</h2>
+<h2 id="check-title">Practice questions</h2>
 ${draft}<p class="check-intro">${check.questions.length} short questions. Get them all right to finish this step. You can try again as many times as you want. No score is kept.</p>
 ${qs}
 <div class="check-actions" hidden><button type="button" class="btn primary" data-act="grade">Check my answers</button></div>
@@ -155,7 +155,7 @@ export function renderTrack(track, state, pages, href, md) {
   const steps = track.steps.map((s) => `<li data-step="${s}"><a href="${href(s)}">${md.esc(pages.get(s).h1Text)}</a> <span class="tick"></span></li>`).join('');
   const draft = state.live ? '' : '<p class="draft-note">Draft track: its checks are waiting for coach review.</p>';
   return `<h1>${md.esc(track.name)}</h1>
-${draft}<blockquote class="plain"><p><strong>Promise.</strong> ${md.esc(track.promise)} About ${Number(track.minutes) || 30} minutes. Read each page, then do the short check at the foot of the page.</p></blockquote>
+${draft}<blockquote class="plain"><p><strong>Promise.</strong> ${md.esc(track.promise)} About ${Number(track.minutes) || 30} minutes. Read each page, then answer the practice questions at the foot of the page.</p></blockquote>
 <section class="track" data-track="${track.id}" data-steps="${track.steps.join(' ')}" aria-labelledby="steps-title">
 <h2 id="steps-title">Steps</h2>
 <p class="track-progress" role="status" hidden></p>
