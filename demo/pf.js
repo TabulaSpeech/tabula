@@ -139,6 +139,53 @@
         { speaker: 'Con2', so_far: 'A good frontline and a clean final focus.', strength: 'Pointed out the missing evidence.', fix: 'Start the probability weighing in the rebuttal.', points: '28.2' },
       ],
     },
+    // The Analysis tab replies after the last speech: the paradigm lens (LENS_SCHEMA), impact calculus (IMPACT_SCHEMA)
+    // and the Round Map (mapSchema). The demo answers the Analysis tab's Run buttons with these.
+    analysis: {
+      lens: {
+        winner: 'aff',
+        confidence: 'low',
+        rfd: 'As a lay judge I vote for the clearer story. The Pro told me that most new riders were going to jobs, and the Con never answered that number. The Con had the better evidence on budgets, because Merrow was the only small-town card. But the Con weighed probability only in the final focus. A daily gain for many workers is the story I can explain, so I vote Pro, by a small margin.',
+        deciding_factors: ['Hollis: most new riders went to jobs, not answered', 'Merrow: fares are a fifth of a small-town budget, answered only with a claim', 'Scope weighing from the Pro summary; probability weighing late from the Con'],
+        lens_effect: 'A lay judge rewards the clearer story and early weighing, which helps the Pro. A flow judge who gives full weight to the only budget evidence could vote Con.',
+      },
+      impacts: {
+        impacts: [
+          { impact: 'More people reach work', side: 'aff', magnitude: 'Riders up by a third, most going to jobs', probability: 'Medium: the Con says Hollis counts riders, not jobs', timeframe: 'Now', reversibility: 'Lost if fares return', status: 'extended', note: 'The jobs number was not answered after the second rebuttal.' },
+          { impact: 'Less traffic and pollution', side: 'aff', magnitude: 'Thirty cars off the road per full bus', probability: 'Low: most small-town buses run half empty', timeframe: 'Now', reversibility: 'Reversible', status: 'dropped', note: 'Not extended after the rebuttals.' },
+          { impact: 'Routes cut when fares go', side: 'neg', magnitude: 'Fares are a fifth of a small-town bus budget', probability: 'Medium: towns may fund the gap with taxes', timeframe: 'Next budget year', reversibility: 'Routes can return with funding', status: 'contested', note: 'The only evidence on small-town budgets, answered with a claim.' },
+        ],
+        weighing_done: 'The Pro weighed scope from the first summary. The Con weighed probability in the second summary and the final focus.',
+        comparison: 'The jobs impact reaches more people every day, and the Con did not answer its number. The route cuts are better supported, but they depend on towns not replacing the money. The Pro weighed first and more often, so the jobs impact leads by a small margin.',
+        net: 'aff',
+      },
+      map: {
+        nodes: [
+          { id: 'p1', speech: 'Const1', label: 'Free buses get people to work', status: 'extended' },
+          { id: 'p2', speech: 'Const1', label: 'Less traffic and pollution', status: 'dropped' },
+          { id: 'c1', speech: 'Const2', label: 'Fares pay for service', status: 'extended' },
+          { id: 'c2', speech: 'Const2', label: 'Crowding drives riders away', status: 'answered' },
+          { id: 'p3', speech: 'Reb1', label: 'Collection costs eat fares', status: 'answered' },
+          { id: 'p4', speech: 'Reb1', label: 'Towns add buses on busy routes', status: 'answered' },
+          { id: 'c3', speech: 'Reb2', label: 'Hollis counts riders, not jobs', status: 'answered' },
+          { id: 'c4', speech: 'Reb2', label: 'Buses run half empty', status: 'answered' },
+          { id: 'p5', speech: 'Sum1', label: 'Most new riders went to jobs', status: 'extended' },
+          { id: 'c5', speech: 'Sum2', label: 'Cuts are certain', status: 'extended' },
+          { id: 'p6', speech: 'FF1', label: 'Scope: every rider gains', status: 'extended' },
+          { id: 'c6', speech: 'FF2', label: 'Probability over scope', status: 'extended' },
+        ],
+        edges: [
+          { from: 'p3', to: 'c1', kind: 'answers' },
+          { from: 'p4', to: 'c2', kind: 'answers' },
+          { from: 'c3', to: 'p1', kind: 'answers' },
+          { from: 'c4', to: 'p2', kind: 'answers' },
+          { from: 'p5', to: 'c3', kind: 'answers' },
+          { from: 'c5', to: 'p3', kind: 'answers' },
+          { from: 'p6', to: 'p5', kind: 'extends' },
+          { from: 'c6', to: 'c5', kind: 'extends' },
+        ],
+      },
+    },
     // The ballot draft reply (BALLOT_SCHEMA for PF: points for the four debaters, no ranks).
     ballot: {
       winner: 'aff',

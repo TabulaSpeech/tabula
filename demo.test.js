@@ -147,6 +147,21 @@ for (const sample of SAMPLES) {
     assert.ok(b.rfd.length > 200, 'the decision is drafted');
   });
 
+  // Why: the Analysis chapter runs the lens, impact calculus and Round Map on saved replies. A reply the real code
+  // cannot read would show an error in the tour, and a map node in a speech the format does not have would break the map.
+  test(fmt.id + ' sample: the lens, impact and Round Map replies fit the real AI shapes and agree with the ballot', () => {
+    for (const [job, schema] of [['lens', L.LENS_SCHEMA], ['impacts', L.IMPACT_SCHEMA], ['map', P.mapSchema]]) {
+      const reply = L.demoReply(sample, job);
+      assert.ok(reply, job + ' has a saved reply');
+      assert.deepEqual(schemaErrors(schema, reply), [], job);
+    }
+    assert.equal(L.demoReply(sample, 'lens').winner, sample.ballot.winner, 'the lens agrees with the ballot draft');
+    const map = L.demoReply(sample, 'map'), ids = new Set(map.nodes.map((n) => n.id));
+    assert.equal(ids.size, map.nodes.length, 'map node ids are unique');
+    for (const e of map.edges) assert.ok(ids.has(e.from) && ids.has(e.to), e.from + ' -> ' + e.to + ' joins two nodes');
+    for (const n of map.nodes) assert.ok(fmt.flowSpeeches.includes(n.speech), n.id + ' sits in a speech the format flows');
+  });
+
   // Why: the sample must be fictional (no real people or tournaments) and must say it is a sample on screen.
   // The debaters' names must also match the format's seats, or the ballot draft would name the wrong people.
   test(fmt.id + ' sample: the round is marked as a sample and fills every seat the format has', () => {
@@ -177,8 +192,10 @@ for (const sample of SAMPLES) {
     const live = steps.filter((s) => s.speech).map((s) => s.speech);
     const rest = steps.find((s) => s.id === 'rest').speeches;
     assert.deepEqual(live.concat(rest), sample.speeches.map((s) => s.id));
-    assert.deepEqual(steps.slice(-4).map((s) => s.id), ['eval', 'draft', 'decision', 'end']);
-    assert.equal(steps[steps.length - 1].title, 'Try your first round');
+    // CHANGED 2026-12-01: Map the round sits after Live Eval (item B). Old line:
+    //  assert.deepEqual(steps.slice(-4).map((s) => s.id), ['eval', 'draft', 'decision', 'end']);
+    assert.deepEqual(steps.slice(-5).map((s) => s.id), ['eval', 'analysis', 'draft', 'decision', 'end']);
+    assert.equal(steps[steps.length - 1].title, 'Judge your own round');
     for (const s of steps) assert.ok(s.title && s.body, s.id + ' has words');
   });
 }
@@ -189,7 +206,10 @@ test('demoReply gives a fresh copy, and nothing for a job the demo does not have
   const s = SAMPLES[0];
   const a = L.demoReply(s, 'ballot'); a.winner = 'neg';
   assert.equal(L.demoReply(s, 'ballot').winner, 'aff');
-  assert.equal(L.demoReply(s, 'lens'), null);
+  // CHANGED 2026-12-01: the lens now has a saved reply (Map the round, APPS-DEMO-SPEC item B), so a job with no saved
+  // reply is checked with one the demo never answers. Old line:
+  //  assert.equal(L.demoReply(s, 'lens'), null);
+  assert.equal(L.demoReply(s, 'reflection'), null);
   assert.deepEqual(L.demoReply(s, 'flow', { speech: 'CX-1A' }), { sheets: [] });
   assert.deepEqual(L.transcriptChunks('a b c d e', 2), ['a b', 'c d', 'e']);
 });
@@ -256,7 +276,11 @@ test('in the demo, callAI gives the saved answers and never touches the network'
   assert.equal(flow.sheets[0].sheet, 'Case');
   assert.equal((await w.callAI({ feature: 'liveEval', hosted: { job: 'eval' } })).leaning.side, 'aff');
   assert.equal((await w.callAI({ feature: 'ballotDraft', hosted: { job: 'ballot' } })).winner, 'aff');
-  await assert.rejects(w.callAI({ feature: 'analysis', hosted: { job: 'lens' } }), /not in the demo/);
+  // CHANGED 2026-12-01: Analysis answers from saved replies now (item B). Old line:
+  //  await assert.rejects(w.callAI({ feature: 'analysis', hosted: { job: 'lens' } }), /not in the demo/);
+  assert.equal((await w.callAI({ feature: 'analysis', hosted: { job: 'lens' } })).winner, 'aff');
+  assert.equal((await w.callAI({ feature: 'analysis', hosted: { job: 'map' } })).nodes[0].speech, '1AC');
+  await assert.rejects(w.callAI({ feature: 'analysis', hosted: { job: 'reflection' } }), /not in the demo/);
   const ctrl = new AbortController(); ctrl.abort();
   await assert.rejects(w.callAI({ feature: 'ballotDraft', hosted: { job: 'ballot' }, signal: ctrl.signal }), /Stopped/);
   assert.deepEqual(w.calls, []);
@@ -285,6 +309,7 @@ test('the Help menu link opens the demo for the round\'s format in a new tab, an
   assert.match(a, /rel="noopener"/);
   assert.match(a, /data-ai="any"/);
   assert.equal(L.demoParamFor(SAMPLES, 'ld'), 'ld');
+  assert.equal(L.demoParamFor(SAMPLES, 'pf'), 'pf');
   assert.equal(L.demoParamFor(SAMPLES, 'policy-hs'), 'policy');
   assert.equal(L.demoParamFor(SAMPLES, 'unknown'), 'policy', 'a format with no sample opens the first demo');
   for (const f of L.FORMAT_IDS) assert.equal(L.demoSample(SAMPLES, L.demoParamFor(SAMPLES, f)).format, f, 'the link and the demo agree for ' + f);

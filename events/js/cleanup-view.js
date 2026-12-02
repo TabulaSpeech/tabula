@@ -41,7 +41,7 @@ export function cleanupPanelHtml(st) {
     const original = st.showOriginal === true;
     body = `<div class="seg-track ai-compare" role="tablist" aria-label="Compare edit">${btn('clean-original', 'Original', 'small' + (original ? ' on' : ''), ` role="tab" tabindex="${original ? 0 : -1}" aria-selected="${original}" aria-controls="edit-comparison-${esc(id)}"`)}${btn('clean-suggested', 'Suggested', 'small' + (!original ? ' on' : ''), ` role="tab" tabindex="${original ? -1 : 0}" aria-selected="${!original}" aria-controls="edit-comparison-${esc(id)}"`)}</div>
       <div class="card-text cleanup-diff" id="edit-comparison-${esc(id)}" role="tabpanel" aria-label="${original ? 'Original' : 'Suggested'}">${original ? esc(st.target.text) : st.empty ? 'The AI sent no text. Your comment stays as written.' : st.same ? 'No changes suggested.' : diffHtml(st.diff)}</div>
-      <p class="field-help">${st.sample ? 'Saved synthetic rewrite. No AI service was called.' : 'AI rewrote your words. Check them before you copy.'}</p>
+      <p class="field-help">${st.sample ? 'Sample rewrite. Check it before you copy.' : 'AI rewrote your words. Check them before you copy.'}</p>
       <div class="cleanup-btns">${st.empty || st.same ? '' : btn('clean-use', 'Use this', 'primary')}${btn('clean-keep', 'Keep mine', st.empty || st.same ? 'primary' : '')}${btn('clean-go', 'Try again', 'quiet small')}</div>`;
   } else {
     body = `<p class="cleanup-err" role="alert">${esc(st.error || 'The edit did not work. Your comment is safe.')}</p><div class="cleanup-btns">${btn('clean-go', 'Try again', 'primary')}${btn('clean-keep', 'Keep mine', 'quiet')}</div>`;

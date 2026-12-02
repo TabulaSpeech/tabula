@@ -43,14 +43,14 @@ test('setup handoff retains chosen room through Watch, restart and Try',()=>visi
 test('saved rewrite opens the real comparison panel and preserves manual words',()=>visit(async page=>{
  await act(page,'skip');await act(page,'chapter-3');await page.locator('[data-vact="clean"]').first().waitFor();
  await act(page,'draft');await page.locator('[data-clean-panel]').waitFor();
- assert.match(await page.locator('[data-clean-panel]').innerText(),/Saved synthetic rewrite/);
+ assert.match(await page.locator('[data-clean-panel]').innerText(),/Sample rewrite/);
  await page.locator('[data-vact="clean-original"]').click();
  assert.match(await page.locator('[role="tabpanel"]').innerText(),/repair-table proposal/);
  await page.locator('[data-vact="clean-keep"]').click();
  assert.equal(await page.locator('[data-clean-panel]').count(),0);
  await act(page,'chapter-2');await page.locator('#notes').fill('My independent note');
  await act(page,'chapter-3');await act(page,'draft');
- await page.getByText('No saved sample matches these words.',{exact:false}).waitFor();
+ await page.getByText('This sample has a suggestion only for its own comment.',{exact:false}).waitFor();
  assert.ok((await page.locator('#screen').innerText()).includes('My independent note'));
 }));
 // Why: a saved draft that finishes after navigation must not reopen a panel in another chapter or change practice feedback.
@@ -79,7 +79,10 @@ test('practice ranks and completes a local ballot',()=>visit(async(page,context)
  await act(page,'skip');await act(page,'chapter-4');
  await page.locator('[data-ract="down"][data-id="sample-1"]').click();
  await page.locator('#rank-reason').fill('Jordan first in my practice decision.');
- await act(page,'next');
+ // CHANGED 2026-12-01: "More of the beta" now sits between the decision and the ballot, so this test jumps to the
+ // Finish the ballot chapter. Old line:
+ //  await act(page,'next');
+ await act(page,'chapter-6');
  // CHANGED 2026-11-30 because the owner approved the Review simplification: comment rows default to rank order
  // (sample-2 is ranked 1st above). Old line:
  //  for (const what of ['ranks','sample-1','sample-2','reason']) {
@@ -92,7 +95,7 @@ test('practice ranks and completes a local ballot',()=>visit(async(page,context)
  const result=await page.evaluate(()=>JSON.parse(localStorage.getItem('tabulaEvents.rooms.v1')).find(r=>r.id==='events-practice'));
  assert.equal(String(result.entries.find(e=>e.id==='sample-2').rank),'1');
  assert.equal(result.reasonForRank,'Jordan first in my practice decision.');
- await page.getByText('Your local practice ballot is complete. Nothing was submitted.',{exact:true}).waitFor();
+ await page.getByText('Ballot complete. Choose Save as PDF to keep a copy.',{exact:true}).waitFor();
 }));
 // Why: background playback must stop on pause, chapter changes, and page exit.
 test('mounted captions pause, replay, cancel and exit without touching real storage',()=>visit(async(page,context)=>{
@@ -208,7 +211,8 @@ test('review cues follow saved draft comparison into the accepted ballot',()=>vi
 },820,'dark'));
 // Why: changing chapters while the visitor edits must leave their own words intact and make every chapter reachable.
 test('all chapters retain an instruction and a compact picker on a narrow phone',()=>visit(async page=>{
- for(let i=0;i<6;i++) {
+ // CHANGED 2026-12-01: seven chapters with "More of the beta". Old line: for(let i=0;i<6;i++) {
+ for(let i=0;i<7;i++) {
   await act(page,`chapter-${i}`);
   assert.equal(await page.locator('[data-chapters]').inputValue(),'');
   assert.equal(await page.locator('[data-instruction]').isVisible(),true);
@@ -304,7 +308,7 @@ test('phone review panel leaves Next reachable and preserves unaccepted words',(
 test('fresh offline review chapter opens its saved comparison directly',()=>visit(async(page,context)=>{
  await context.setOffline(true);await act(page,'chapter-3');await act(page,'try');
  await act(page,'draft');await page.locator('[data-vact="clean-use"]').waitFor();
- assert.match(await page.locator('[data-clean-panel]').innerText(),/Saved synthetic rewrite. No AI service was called/);
+ assert.match(await page.locator('[data-clean-panel]').innerText(),/Sample rewrite. Check it before you copy/);
  assert.match(await page.locator('[role="tabpanel"]').innerText(),/repair-table proposal/);
  await page.locator('[data-vact="clean-keep"]').click();
  const room=await page.evaluate(()=>JSON.parse(localStorage.getItem('tabulaEvents.rooms.v1')).find(r=>r.id==='events-practice'));
@@ -347,3 +351,29 @@ test('normal owner, two demos and a waiting normal tab keep separate data and ow
   assert.equal(await demos[1].locator('#notes').inputValue(),'Disposable notes 1');
  } finally {await context.close();}
 });
+
+// Why: the "More of the beta" chapter shows released beta screens with real controls. A cue that points at nothing, or a
+// link to a screen that does not open, would leave a judge stuck on a narrow phone or a desktop.
+for (const width of [320, 390, 1280]) test(`More of the beta walks Speaker view, My day, My season and Congress at ${width}px`, () => visit(async page => {
+ await act(page,'skip'); await act(page,'chapter-5');
+ assert.equal(await page.locator('#demo-heading').innerText(), 'More of the beta');
+ const cue = () => page.locator('.events-demo-target');
+ await page.locator('.timer-go.events-demo-target').click();
+ // Open the menu from the keyboard: the menu closes on any scroll, and a test click can scroll the page after it opens.
+ await page.locator('#room-more.events-demo-target').evaluate(el => new Promise(done => {
+  el.scrollIntoView({block:'center'});
+  requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 200)));
+ }));
+ await page.locator('#room-more.events-demo-target').press('Enter');
+ await page.locator('[role="menuitem"].events-demo-target').filter({hasText:'Speaker view'}).press('Enter');
+ await page.locator('[data-sv="back"].events-demo-target').click();
+ for (const [name, hash, title] of [['myday', '#/', /My day/], ['season', '#/season', /My season/], ['congress', '#/chamber', /Congress chambers/]]) {
+  await page.locator(`[data-demo-link="${name}"].events-demo-target`).click();
+  await page.waitForFunction(h => (location.hash || '#/') === h, hash);
+  await page.locator('#screen-title').filter({hasText:title}).waitFor();
+ }
+ assert.match(await page.locator('#screen-title').innerText(), /Beta/, 'Congress stays marked beta');
+ await page.locator('[data-demo="next"].events-demo-target').waitFor();
+ assert.equal(await cue().count(), 1);
+ assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+}, width));

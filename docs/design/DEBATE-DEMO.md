@@ -252,3 +252,52 @@ The earlier Mobbin comparison is at
 preview is `http://127.0.0.1:8911/?demo=policy`. The built-app tests in
 `demo-journey.browser-test.mjs` cover the 13 chapters at desktop and phone
 widths, plus offline jumps to Live Eval and Draft.
+
+## Copy refresh, 2026-12-01
+
+The chapter copy now leads with what the app does and states the sample once, in
+the opening Details. Changes in `logic/demo.js` and the status lines in `js/demo.js`:
+
+- The Organize chapter matches compact Flow (2026-11-29): ⋯ opens Edit, Remove,
+  move and Links; dragging an entry onto another answers it; ↪ extends or
+  cross-applies. The old copy named Respond and Extend in the ⋯ menu.
+- The first-note chapter points to the full keyboard workflow (`?` shows every
+  shortcut).
+- Speech chapters say what a real round does: Tabula transcribes each speech and
+  flows it next to the judge's notes. Transcription runs on the judge's own key or
+  the browser. Hosted AI covers flow, Live Eval, analysis and the ballot, so the
+  copy makes no Hosted transcription claim.
+- Repeated "uses no rounds" and "saved sample" lines are replaced by one
+  "Free in this tour" label. The end card reads "Judge your own round".
+
+Still open: an Analysis chapter (needs saved lens, impact and map replies in
+`demo/*.js`), a link to the existing PF sample (`?demo=pf`), and a test that each
+control named in the copy exists.
+
+## Apps refresh, 2026-12-01
+
+Spec: tabula-sites `docs/demo/APPS-DEMO-SPEC.md` (items B, C, E, F).
+
+Chapters, old → new (Policy shown; LD and PF follow the same order with their own speeches):
+
+| # | Before (13 chapters) | After (14 chapters) |
+|---|---|---|
+| 1–10 | Set up the round … See who is ahead | Unchanged |
+| 11 | Draft the ballot | **Map the round** (new, `place: 'analysis'`) |
+| 12 | Make it your decision | Draft the ballot |
+| 13 | Judge your own round | Make it your decision |
+| 14 | — | Judge your own round |
+
+- **Map the round.** Opens Analysis and cues Run for the lens, then impact calculus, then the Round Map. Each sample
+  (`demo/policy.js`, `ld.js`, `pf.js`) holds saved `lens`, `impacts` and `map` replies in the `logic/prompts.js`
+  schemas, written from its own speeches. Each lens names the same winner as its ballot draft. `demoReply` returns them.
+  `DEMO_NOT_HERE` now names Analysis.
+- **Keyboard.** The first-note Details names the arrow keys and Shift+→ (from `keys.js` `GRID_KEYS`). A browser test
+  presses ? in the tour and sees the shortcut sheet.
+- **Public Forum.** The Help menu link now updates when it is about to open, so a round switched to Public Forum opens
+  `?demo=pf`. PF joins the chapter-fit checks at 390, 820 and 1280 px.
+- **Help label.** "Watch the AI demo" is now "Try a sample round", the label Speech Events uses. "Take the tour" was
+  not used: the same menu already has "Take the full tour", which is a different tour.
+- **Mic label.** The disabled recording switch reads "Recording is off in the tour. The captions are a saved sample."
+- **Copy check.** `demo-copy-check.browser-test.mjs` walks every chapter of both tours and checks that each control the
+  guide text names is on screen at that step (or inside the menu the step shows).

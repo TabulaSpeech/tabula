@@ -28,7 +28,7 @@ if (demoOn) {
 const DEMO_AI_MS = 1200;
 // Typing speed of the sample transcript: words per piece, and time between pieces.
 const DEMO_WORDS = 4, DEMO_TYPE_MS = 110;
-const DEMO_NOT_HERE = 'This part is not in the demo. Try it in your own round.';
+const DEMO_NOT_HERE = 'This part runs in your own rounds. The tour covers flow, Live Eval, Analysis and the ballot.';
 
 // callAI's answer in the demo: the saved reply for the job, after a short wait. A Stop (signal) stops it, as in a real call.
 function demoAnswer({ hosted, signal }) {
@@ -186,7 +186,7 @@ async function demoApplyFlow(st, run) {
   if (navigator.onLine === false) { demoUi.message = 'Offline: manual practice works. The app pauses AI flow until you reconnect.'; renderDemoBar(); return; }
   const previous = new Set(demoMappedEntries(st.speech).map(entry => entry.id));
   if (!scheduleFlow(st.speech, true)) { demoUi.message = 'Play the sample transcript first, then enable live flow in Flow options.'; renderDemoBar(); return; }
-  demoUi.busy = true; demoUi.message = 'Applying a saved sample AI reply…'; renderDemoBar();
+  demoUi.busy = true; demoUi.message = 'Flowing the speech…'; renderDemoBar();
   const done = await demoUntil(() => !flowBusy && !flowPending.size, run);
   if (run !== demoUi.run) return;
   if (done && !lastFlowErr) { showDrawer(false); demoRevealResult(st.speech, previous); demoUi.mappedSpeeches.add(st.speech); }
@@ -237,6 +237,7 @@ const DEMO_ACTIONS = {
   },
   rest: async (st, run) => { showTab('flow'); R.flowView = 'ai'; save(); renderFlow(); await demoRest(st.speeches, run); },
   eval: async () => { showDrawer(false); showTab('eval'); },
+  analysis: async () => { showDrawer(false); showTab('analysis'); },
   draft: async () => { showTab('ballot'); openDraftPanel(); },
   decision: async () => {
     showTab('ballot');
@@ -293,7 +294,7 @@ function renderDemoBar() {
   count.textContent = `Demo · ${demoUi.i + 1} / ${demoUi.steps.length}`;
   count.setAttribute('aria-label', `Demo, step ${demoUi.i + 1} of ${demoUi.steps.length}`);
   $('#demo-title').textContent = st.title;
-  $('#demo-detail').textContent = first ? `${st.body} ${st.detail}` : st.detail || 'Practice in this sample round. Changes stay on this page.';
+  $('#demo-detail').textContent = first ? `${st.body} ${st.detail}` : st.detail || 'Explore freely. This sample round resets when you leave.';
   $('#demo-next').hidden = last;
   $('#demo-next').textContent = first ? 'Begin' : 'Next';
   $('#demo-back').hidden = first;
@@ -302,14 +303,14 @@ function renderDemoBar() {
   const canWatch = Boolean(st.speech || st.id === 'rest');
   $('#demo-watch').hidden = !canWatch || demoUi.busy;
   $('#demo-watch').classList.toggle('primary', !demoUi.mapped && !demoUi.restReady);
-  $('#demo-watch').textContent = st.id === 'rest' ? 'Fill untouched speeches' : R.transcripts[st.speech] === L.demoTranscript(demoSample, st.speech) ? 'Replay sample' : 'Watch sample';
+  $('#demo-watch').textContent = st.id === 'rest' ? 'Fill untouched speeches' : R.transcripts[st.speech] === L.demoTranscript(demoSample, st.speech) ? 'Replay speech' : 'Watch speech';
   $('#demo-pause').hidden = !demoUi.busy;
   $('#demo-pause').textContent = demoUi.paused ? 'Resume' : 'Pause';
   $('#demo-map').hidden = !st.speech || !(R.transcripts[st.speech] || '').trim();
   $('#demo-map').disabled = demoUi.busy;
   $('#demo-document').hidden = st.id !== 'documents';
   const status = $('#demo-status');
-  status.textContent = demoUi.paused ? 'Paused. Choose Resume when you’re ready.' : demoUi.message || (demoUi.busy ? 'Playing silent sample captions…' : '');
+  status.textContent = demoUi.paused ? 'Paused. Choose Resume when you’re ready.' : demoUi.message || (demoUi.busy ? 'Transcript coming in…' : '');
   $('#demo-body').hidden = Boolean(status.textContent);
   demoCueSchedule();
   measureRoundBar();
@@ -342,7 +343,13 @@ function demoInstruction(step, target, stage) {
       if (target?.id === 'mobile-tools') return 'Open Flow tools to find argument groups.';
       break;
     case 'eval':
-      if (LV().liveEval) return 'Read the result below, then choose Next to draft a ballot.';
+      if (LV().liveEval) return 'Read the result below, then choose Next to map the round.';
+      break;
+    case 'analysis':
+      if (target?.id === 'lens-go') return 'Choose Run to weigh the round under your paradigm.';
+      if (target?.id === 'impact-go') return 'Choose Run to compare the impacts.';
+      if (target?.id === 'map-go') return 'Choose Run to draw the Round Map.';
+      if (target?.id === 'demo-next') return 'Read the analysis, then choose Next to draft a ballot.';
       break;
     case 'draft':
       if (target?.id === 'rv-insert') return 'Review the draft, then insert the fields you want.';
@@ -395,6 +402,7 @@ function demoCueUpdate() {
     organize: ['[data-item-action="menu"]', '[data-item-action="new-group"]', '#mobile-tools'],
     clocks: ['#t-start', '#cv-start'],
     eval: st?.id === 'eval' && LV().liveEval ? ['#demo-next'] : ['#eval-go'],
+    analysis: st?.id !== 'analysis' ? [] : !R.analysis?.lens?.[currentLensKey()] ? ['#lens-go'] : !LV().impacts ? ['#impact-go'] : !R.analysis?.map ? ['#map-go'] : ['#demo-next'],
     draft: draftUi.open ? ['#rv-insert', '#dp-go'] : ['#draft-open'],
     decision: ['#rv-insert', '#dp-go', '#b-rfd'], end: ['#demo-buy', '#demo-plans'],
   };
@@ -431,10 +439,10 @@ const demoLeaveUrl = () => location.pathname;
 function demoStartOver() { demoCancel(); location.reload(); }
 
 function demoBoot() {
-  for (const id of ['rec-on', 'cv-rec-on']) { const box = $('#' + id); box.checked = false; box.disabled = true; box.setAttribute('aria-label', 'Sample captions only. The demo does not use your microphone.'); }
+  for (const id of ['rec-on', 'cv-rec-on']) { const box = $('#' + id); box.checked = false; box.disabled = true; box.setAttribute('aria-label', 'Recording is off in the tour. The captions are a saved sample.'); }
   demoChapters();
-  $('#eval-cost').textContent = 'Saved sample. Uses no rounds.';
-  $('#dp-cost').textContent = 'Saved sample. Uses no rounds.';
+  $('#eval-cost').textContent = 'Free in this tour.';
+  $('#dp-cost').textContent = 'Free in this tour.';
   $('#demo-account').href = L.accountUrl(location.hostname);
   $('#demo-plans').href = L.plansUrl(location.hostname);
   $('#demo-plans').textContent = L.DEMO_CTA.plans;
@@ -521,11 +529,15 @@ function demoBoot() {
   measureRoundBar();
   demoGo(0);
 }
-// The Help menu's "Watch the AI demo" opens the demo for this round's format in a new tab, so the real round stays open.
+// The Help menu's "Try a sample round" opens the demo for this round's format in a new tab, so the real round stays open.
 // In the demo itself the item goes.
 function demoLinkBoot() {
   const a = $('#demo-link'); if (!a) return;
-  if (demoOn) a.remove(); else a.href = '?demo=' + L.demoParamFor(window.TabulaDemoRounds, FMT().id);
+  if (demoOn) { a.remove(); return; }
+  // The judge can change the format after the page loads, so set the link again each time it is about to open.
+  const follow = () => { a.href = '?demo=' + L.demoParamFor(window.TabulaDemoRounds, FMT().id); };
+  follow();
+  for (const type of ['pointerdown', 'focus', 'click']) a.addEventListener(type, follow);
 }
 document.addEventListener('DOMContentLoaded', demoLinkBoot);
 if (demoOn) document.addEventListener('DOMContentLoaded', demoBoot);

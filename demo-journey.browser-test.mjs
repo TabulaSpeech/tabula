@@ -101,7 +101,8 @@ test('sample document import is disposable, unconfirmed and idempotent',()=>visi
   await context.setOffline(false);await page.locator('#demo-more').click();await page.locator('#demo-again').click();await page.locator('#demo-chapter').waitFor();
   assert.equal(await page.evaluate(()=>DOCS.length),0);
 }));
-for(const format of ['policy','ld'])for(const width of [390,820,1280])for(const theme of ['light','dark']) {
+// CHANGED 2026-12-01: Public Forum joins (item C). Old line: for(const format of ['policy','ld'])for(...)
+for(const format of ['policy','ld','pf'])for(const width of [390,820,1280])for(const theme of ['light','dark']) {
   // Why: every supported viewport must retain usable app space below the practice controls.
   test(`${format} chapters fit ${width}px ${theme}`,()=>visit(async page=>{
     await chapter(page,'manual');
@@ -126,7 +127,7 @@ test('reduced motion, real clocks, eval and ballot review work without microphon
   assert.equal(await page.evaluate(()=>R.id.startsWith('demo-')),false);
 }));
 // Why: visitors can jump to saved AI examples without speeches, an internet connection or round credits.
-test('direct Live Eval and ballot chapters use the same saved replies on an untouched offline round', () => visit(async (page, context) => {
+test('direct Live Eval, Analysis and ballot chapters use the same saved replies on an untouched offline round', () => visit(async (page, context) => {
   const requests = [];
   page.on('request', request => requests.push(request.url()));
   const practiceInputs = () => page.evaluate(() => [R.started, R.run, R.timeLeft, R.transcripts, DOCS.length]);
@@ -150,8 +151,22 @@ test('direct Live Eval and ballot chapters use the same saved replies on an unto
   assert.match(await page.locator('#insights-body .ins-meta').textContent(), /Saved sample/);
   assert.equal(await page.locator('#ins-update').isEnabled(), true);
 
+  await chapter(page, 'analysis');
+  assert.equal(await page.locator('#demo-title').innerText(), 'Map the round');
+  for (const [control, job] of [['#lens-go', 'lens'], ['#impact-go', 'impacts'], ['#map-go', 'map']]) {
+    await page.locator(control + '.demo-target').click();
+    await page.waitForFunction(j => {
+      const entry = j === 'lens' ? R.analysis.lens[currentLensKey()] : j === 'impacts' ? LV().impacts : R.analysis.map;
+      return Boolean(entry && entry.data);
+    }, job);
+    assert.equal(await page.evaluate(j => JSON.stringify(j === 'lens' ? R.analysis.lens[currentLensKey()].data : j === 'impacts' ? LV().impacts.data : R.analysis.map.data), job),
+      // The map goes through the app's own merge, which keeps hand-drawn nodes (none in an untouched round).
+      await page.evaluate(j => JSON.stringify(j === 'map' ? L.mergeMap(null, L.demoReply(demoSample, j)) : L.demoReply(demoSample, j)), job));
+  }
+  await page.locator('#demo-next.demo-target').waitFor();
+
   await chapter(page, 'draft');
-  assert.equal(await page.locator('#demo-title').innerText(), 'Draft a ballot');
+  assert.equal(await page.locator('#demo-title').innerText(), 'Draft the ballot');
   await page.locator('#dp-go.demo-target').click();
   await page.waitForFunction(() => Boolean(R.ballotReview) && !draftUi.busy);
   assert.equal(await page.evaluate(() => JSON.stringify(LV().ballotDraft.data)),
@@ -169,8 +184,8 @@ test('direct review directs visitors to the saved draft before the account hando
   await chapter(page, 'end');
   await page.locator('#demo-plans.demo-target').waitFor();
   assert.equal(await page.locator('#draft-panel').isVisible(), false);
-  assert.equal(await page.locator('#demo-title').innerText(), 'Try your first round');
-  assert.match(await page.locator('#demo-body').innerText(), /Keep practicing here.*“See plans”/);
+  assert.equal(await page.locator('#demo-title').innerText(), 'Judge your own round');
+  assert.match(await page.locator('#demo-body').innerText(), /Keep exploring here.*“See plans”/);
   await page.locator('#demo-more').click();
   assert.match(await page.locator('#demo-detail').innerText(), /personal plan uses one round/);
   const account = page.getByRole('link', { name: 'Check my rounds' });
@@ -186,7 +201,7 @@ test('saved flow and remaining speeches keep a usable pause until resumed',()=>v
   await chapter(page,'speech-1AC');
   const original=await page.evaluate(()=>JSON.stringify(R.itemFlow));
   await page.locator('#demo-watch').click();
-  await page.waitForFunction(()=>demoUi.busy && demoUi.message.startsWith('Applying'));
+  await page.waitForFunction(()=>demoUi.busy && demoUi.message.startsWith('Flowing'));
   await page.locator('#demo-pause').click();
   await page.waitForTimeout(16000);
   assert.equal(await page.evaluate(()=>demoUi.paused&&demoUi.busy),true);
@@ -219,7 +234,7 @@ test('Watch maps captions automatically and exposes the flow; cues follow real c
   await page.locator('.item-editor [name="title"]').fill('Keep my manual note');
   await page.locator('.item-editor button[type=submit]').click();
   await chapter(page,'speech-1AC');await page.locator('#demo-watch').click();
-  await page.waitForFunction(()=>demoUi.busy && demoUi.message.startsWith('Applying'));
+  await page.waitForFunction(()=>demoUi.busy && demoUi.message.startsWith('Flowing'));
   await chapter(page,'options');await page.waitForTimeout(1400);
   assert.equal(await page.evaluate(()=>L.atomicFlow.live(R.itemFlow).filter(e=>e.source==='transcript').length),0);
   await chapter(page,'speech-1AC');await page.locator('#demo-watch').click();
@@ -240,7 +255,7 @@ test('Flow leads to Round setup and lights both Policy locations before Begin',(
   const start = page.getByRole('button', {name:'Begin', exact:true});
   const round = page.locator('#nav [data-tab=setup].demo-target');
   await round.waitFor();
-  assert.equal(await page.locator('#demo-title').innerText(), 'Select your round type');
+  assert.equal(await page.locator('#demo-title').innerText(), 'Set up the round');
   const homeFlow = page.locator('#nav [data-tab=flow][aria-current=page]');
   const homeColor = await homeFlow.evaluate(el=>getComputedStyle(el).backgroundColor);
   assert.equal(await start.isVisible(), false);
@@ -272,12 +287,12 @@ test('Flow leads to Round setup and lights both Policy locations before Begin',(
   assert.match(await page.locator('#demo-body').innerText(), /blue highlight/);
   await start.click();
   await page.locator('[data-item-action="new"].demo-target').waitFor();
-  assert.equal(await page.locator('#demo-title').innerText(),'Add your first note');
+  assert.equal(await page.locator('#demo-title').innerText(),'Flow your first argument');
   assert.equal(await page.locator('#demo-next.demo-target').count(),0);
 }));
 
 // Why: the sequence is only useful when every cue points to the task and the active navigation tab stays recognizable.
-for (const width of [1280, 390]) test(`all thirteen Policy chapters guide the live task at ${width}px`, () => visit(async page => {
+for (const width of [1280, 390]) test(`all fourteen Policy chapters guide the live task at ${width}px`, () => visit(async page => {
   const small = width < 820;
   const target = selector => page.locator(selector).and(page.locator('.demo-target'));
   async function expectNavigation(tab, opening) {
@@ -371,12 +386,18 @@ for (const width of [1280, 390]) test(`all thirteen Policy chapters guide the li
   await expectCue('#demo-next', 'flow');
   await next(); await expectCue('#eval-go', 'decide'); await target('#eval-go').click();
   await expectCue('#demo-next', 'decide');
+  await next(); await expectCue('#lens-go', 'decide'); await target('#lens-go').click();
+  await expectCue('#impact-go', 'decide'); await target('#impact-go').click();
+  await expectCue('#map-go', 'decide'); await target('#map-go').click();
+  await expectCue('#demo-next', 'decide');
   await next(); await expectCue('#dp-go', 'decide'); await target('#dp-go').click();
   await expectCue('#rv-insert', 'decide');
   await next(); await expectCue('#rv-insert', 'decide'); await target('#rv-insert').click();
   await expectCue('#b-rfd', 'decide');
   await next(); await expectCue('#demo-plans', 'decide');
-  assert.equal(await page.locator('#demo-count').innerText(), 'Demo · 13 / 13');
+  // CHANGED 2026-12-01: 14 chapters with Map the round (item B). Old line:
+  //  assert.equal(await page.locator('#demo-count').innerText(), 'Demo · 13 / 13');
+  assert.equal(await page.locator('#demo-count').innerText(), 'Demo · 14 / 14');
   await page.locator('#nav [data-tab=log]').click();
   await expectNavigation('log');
 }, 'policy', width));
@@ -394,7 +415,7 @@ test('Round setup preserves edits when changing the sample and revisiting the ch
   await page.waitForFunction(() => new URLSearchParams(location.search).get('demo') === 'ld');
   assert.equal(await tournament.inputValue(), 'Practice Invitational');
   assert.equal(await page.locator('#format-cards input:checked').inputValue(), 'ld');
-  assert.equal(await page.locator('#demo-chapter option').filter({hasText:'AC · Speech to flow'}).count(), 1);
+  assert.equal(await page.locator('#demo-chapter option').filter({hasText:'AC · Live flow'}).count(), 1);
   await round.fill('Round 8');
   await aff.fill('Aff practice speaker');
   await neg.fill('Neg practice speaker');
@@ -420,3 +441,32 @@ test('Round setup preserves edits when changing the sample and revisiting the ch
   assert.equal(await history.getAttribute('data-tab'), 'log');
   assert.equal(await history.evaluate(el=>getComputedStyle(el).animationName), 'none');
 }));
+
+// Why: the tour's first-note chapter promises the keyboard workflow. If ? did nothing inside the tour, the promise would
+// be false at the one moment a judge tries it.
+test('? opens the shortcut sheet inside the tour, and the Details line names two flow keys', () => visit(async page => {
+  await chapter(page, 'manual');
+  await page.getByRole('button', {name:'Details', exact:true}).click();
+  assert.match(await page.locator('#demo-details').innerText(), /arrow keys move through the flow.*Shift\+→ extends an entry/s);
+  await page.locator('body').click({position:{x:2,y:2}});
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press('?');
+  await page.locator('#keys-sheet').waitFor({state:'visible'});
+}));
+
+// Why: Public Forum judges must reach the Public Forum sample. A Help link set once at load would still open the Policy
+// tour after the judge switched the round to Public Forum.
+test('the Help menu tour link follows the round format to Public Forum', async () => {
+  const context=await browser.newContext({viewport:{width:1280,height:900}});
+  const page=await context.newPage(); const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  try {
+    await page.goto(server.url+'/');
+    await page.waitForFunction(() => typeof R !== 'undefined' && Boolean(document.querySelector('#demo-link')));
+    // A format switch starts a new round and reloads the page (js/core.js startNewRound). Wait for the reloaded page.
+    await page.evaluate(() => { window.beforeSwitch = true; const card=[...document.querySelectorAll('#format-cards .fmt-card')].find(c=>/Public Forum/.test(c.textContent)); card.querySelector('input').click(); });
+    await page.waitForFunction(() => !window.beforeSwitch && document.readyState === 'complete' && typeof FMT === 'function' && FMT().id === 'pf');
+    await page.locator('#demo-link').dispatchEvent('focus');
+    assert.equal(new URL(await page.locator('#demo-link').evaluate(a => a.href)).searchParams.get('demo'), 'pf');
+    assert.deepEqual(errors,[]);
+  } finally { await context.close(); }
+});

@@ -209,3 +209,45 @@ ran `node --test events/demo.test.mjs events/demo-browser.test.mjs events/sw.tes
 Final gate results and frozen source hashes accompany the release handoff.
 No commit, push, or deployment was made by this chat. Production stays on
 hold for Connor's review of the combined staging preview.
+
+## Copy refresh, 2026-12-01
+
+The guide copy now leads with what Speech Events does. The sample is named once,
+in Details. Changes in `events/sample-guide/journey.js`, `scenario.js` and the
+sample label in `js/cleanup-view.js`:
+
+- Notes chapter matches the single Tags row (2026-11-30): the judge marks a tag
+  as a strength from its menu. The old copy named a Strength chip.
+- The last chapter ends on Save as PDF, the Review screen's final step. Copy all
+  and Print are in the page ⋯ menu. When the ballot is done, the cue moves to
+  Save as PDF.
+- Timer copy names grace and overtime tracking and Speaker view.
+- The ranking chapter states the product rule as a strength: the judge sets every
+  rank, Tabula never ranks speakers, and the over-grace rule is enforced.
+- AI clean-up copy says it keeps the judge's words and runs on the judge's own key.
+
+Still open: a chapter for the rest of the beta (Congress, Speaker view, Impromptu
+starters, My day and My season, offline install).
+
+## Apps refresh, 2026-12-01
+
+Spec: tabula-sites `docs/demo/APPS-DEMO-SPEC.md` (items D and E).
+
+Chapters, old → new:
+
+| # | Before | After |
+|---|---|---|
+| 1–5 | Set the room … Make your decision | Unchanged |
+| 6 | Finish the ballot | **More of the beta** (new) |
+| 7 | — | Finish the ballot |
+
+- **More of the beta.** In the practice room the cue runs the timer, opens Room options, picks Speaker view, then
+  Back to judge view. Three guide links then open My day, My season and Congress chambers (the screen title keeps its
+  Beta mark). Details names Install for offline use. Every feature named is in `docs/events/RELEASE-NOTES.md` "Beta".
+- **Not included: Impromptu sentence starters.** The spec asked for them, but the release notes' Beta section does not
+  list sentence starters, and the spec allows only listed features. The chapter leaves them out until the release
+  notes name them.
+- Menus and Speaker view open outside the room screen, so the guide also watches the page body for them while this
+  chapter is open.
+- Browser coverage: `events/demo-browser-test.mjs` walks the chapter at 320, 390 and 1280 px. `events/sw-files.js` was
+  regenerated with `node events/build-sw.mjs`.
