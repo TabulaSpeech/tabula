@@ -315,3 +315,12 @@ test('the Help menu link opens the demo for the round\'s format in a new tab, an
   for (const f of L.FORMAT_IDS) assert.equal(L.demoSample(SAMPLES, L.demoParamFor(SAMPLES, f)).format, f, 'the link and the demo agree for ' + f);
   assert.match(read('js/demo.js'), /a\.href = '\?demo=' \+ L\.demoParamFor\(window\.TabulaDemoRounds, FMT\(\)\.id\)/);
 });
+
+// Why: a flow entry is an argument or a card, not a reason; a judge told to "write one reason" in the flow learns the
+// wrong job for the flow, and the hint stops matching the step title "Flow your first argument".
+test('the first flow entry hints ask for an argument or card, never a reason', () => {
+  const manual = read('js/demo.js').match(/case 'manual':([\s\S]*?)break;/)[1];
+  assert.match(manual, /Type one argument or card in the note field, then tap Add\./);
+  assert.match(manual, /Type one argument or card\. Press Enter or choose Save\./);
+  assert.doesNotMatch(manual, /reason/i);
+});
