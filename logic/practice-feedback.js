@@ -77,7 +77,7 @@
       if(end!==c.account){tell(ERRORS.account_changed,'error');return;}
       if(!r.ok){tell(errorText(r),'error');return;}
       const students=(Array.isArray(r.data?.students)?r.data.students:[]).filter(s=>validId(s?.id)&&(s.name===null||typeof s.name==='string')&&typeof s.practiceBallots==='boolean');
-      state={...state,stage:'choose',students,season:r.data.season,retention:r.data.retention,message:!r.data.season?ERRORS.no_season:!retention(r.data.retention)?ERRORS.practice_policy_unavailable:students.length?'Choose one student.':'There are no current students in this program.'};emit();
+      state={...state,stage:'choose',students,season:r.data.season,retention:r.data.retention,message:!r.data.season?ERRORS.no_season:!retention(r.data.retention)?ERRORS.practice_policy_unavailable:students.length?'Choose one student.':'There are no current students on this team.'};emit();
     }
     function chooseStudent(student) {
       if(!c || state.stage==='sending')return;
