@@ -13,7 +13,8 @@
   "material": "memorized",
   "checks": [
     "memorized",
-    "noProps",
+    "noNotes",
+    "noAvAids",
     "noAiText"
   ],
   "prompts": [

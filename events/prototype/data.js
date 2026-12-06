@@ -136,7 +136,8 @@ window.TABULA_EVENTS_DATA = {
    "material": "noNotes",
    "checks": [
     "noNotes",
-    "answeredQuestion"
+    "answeredQuestion",
+    "noAiText"
    ],
    "prompts": [
     "Did the speaker answer the exact question?",
@@ -193,7 +194,8 @@ window.TABULA_EVENTS_DATA = {
    "material": "noNotes",
    "checks": [
     "noNotes",
-    "answeredQuestion"
+    "answeredQuestion",
+    "noAiText"
    ],
    "prompts": [
     "Did the speaker answer the exact question?",
@@ -487,7 +489,8 @@ window.TABULA_EVENTS_DATA = {
    "checks": [
     "noNotes",
     "answeredQuestion",
-    "seated"
+    "seated",
+    "noAiText"
    ],
    "prompts": [
     "Did the speaker answer the exact question?",
@@ -659,7 +662,8 @@ window.TABULA_EVENTS_DATA = {
    "material": "memorized",
    "checks": [
     "memorized",
-    "noProps",
+    "noNotes",
+    "noAvAids",
     "noAiText"
    ],
    "prompts": [
@@ -710,7 +714,8 @@ window.TABULA_EVENTS_DATA = {
    },
    "material": "noNotes",
    "checks": [
-    "noNotes"
+    "noNotes",
+    "noAiText"
    ],
    "prompts": [
     "Did the speech tie back to the topic?",
@@ -761,6 +766,8 @@ window.TABULA_EVENTS_DATA = {
    "material": "memorized",
    "checks": [
     "memorized",
+    "noNotes",
+    "noProps",
     "titleAuthor",
     "noAiText"
    ],
@@ -1040,10 +1047,9 @@ window.TABULA_EVENTS_DATA = {
    ],
    "notVerified": [
     "Grace length: the rule names a grace period past the 10:30 limit but does not say how long it is. The rules profile holds the grace (docs/events/VENN.md §6 item 17).",
-    "Material: 'read from a script' comes from our own summary in docs/events/EVENTS.md §4, not a second read of the rule.",
     "Whether Pro Con Challenge runs at Nationals 2027 (docs/events/CATALOG.md)."
    ],
-   "source": "NSDA High School Unified Manual v2027.1.2, 2026-27 season, Pro Con Challenge rules 1 to 3, as checked in docs/events/VENN.md §6: one 10:30 limit covers both runs; no minimum time for a run; the student picks the topic. Summarized in our own words; no rule text copied."
+   "source": "NSDA High School Unified Manual v2027.1.2, 2026-27 season, Pro Con Challenge rules 1 to 4, as checked in docs/events/VENN.md §6: one 10:30 limit covers both runs; no minimum time for a run; the student picks the topic; the student may read from pre-written text. Summarized in our own words; no rule text copied."
   }
  ],
  "profiles": [
@@ -1203,7 +1209,10 @@ window.TABULA_EVENTS_DATA = {
    "ranks": "all",
    "maxEntries": 12,
    "elim": {
-    "cx": true
+    "cx": true,
+    "timing": {
+     "cx": 120
+    }
    },
    "rating": "none",
    "ratingNoTies": false,
@@ -1213,7 +1222,7 @@ window.TABULA_EVENTS_DATA = {
     "effect": "noFirst"
    },
    "biasNote": "Judge the performance, not the person.",
-   "source": "Tabula preset (EXPERIENCE.md §2.4, §8.5), 2026-27 season. Not a league rule; not verified against any league. The judge picks it when the tab room asks for this ballot shape. Cross-ex length and who asks whom are not verified, so the rules give no cross-ex limit; the cap of 12 is a Tabula limit."
+   "source": "Tabula preset (EXPERIENCE.md §2.4, §8.5), 2026-27 season. Not a league rule; not verified against any league. The judge picks it when the tab room asks for this ballot shape. Cross-ex is 2:00, the National Tournament semifinal and final format in the NSDA High School Unified Manual 2026-27 extemp rule 9 (districts that use cross-ex must use it); the cap of 12 is a Tabula limit."
   }
  ],
  "checks": {
@@ -1228,6 +1237,7 @@ window.TABULA_EVENTS_DATA = {
   "answeredQuestion": "Answered the question drawn",
   "offStageFocus": "Off-stage focus",
   "seated": "Delivered seated",
-  "noAiText": "No sign of AI-written text"
+  "noAvAids": "No audio or visual aids",
+  "noAiText": "No sign of AI-written text (Nationals 2027 rule)"
  }
 };

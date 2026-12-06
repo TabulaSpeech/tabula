@@ -13,7 +13,8 @@
   "material": "noNotes",
   "checks": [
     "noNotes",
-    "answeredQuestion"
+    "answeredQuestion",
+    "noAiText"
   ],
   "prompts": [
     "Did the speaker answer the exact question?",

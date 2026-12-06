@@ -6,7 +6,10 @@
   "ranks": "all",
   "maxEntries": 12,
   "elim": {
-    "cx": true
+    "cx": true,
+    "timing": {
+      "cx": 120
+    }
   },
   "rating": "none",
   "ratingNoTies": false,
@@ -16,5 +19,5 @@
     "effect": "noFirst"
   },
   "biasNote": "Judge the performance, not the person.",
-  "source": "Tabula preset (EXPERIENCE.md §2.4, §8.5), 2026-27 season. Not a league rule; not verified against any league. The judge picks it when the tab room asks for this ballot shape. Cross-ex length and who asks whom are not verified, so the rules give no cross-ex limit; the cap of 12 is a Tabula limit."
+  "source": "Tabula preset (EXPERIENCE.md §2.4, §8.5), 2026-27 season. Not a league rule; not verified against any league. The judge picks it when the tab room asks for this ballot shape. Cross-ex is 2:00, the National Tournament semifinal and final format in the NSDA High School Unified Manual 2026-27 extemp rule 9 (districts that use cross-ex must use it); the cap of 12 is a Tabula limit."
 }

@@ -47,7 +47,7 @@ How to read the columns:
 | Storytelling | STO | Interp | SE | Yes | F1 | None | Supplemental, pattern B |
 | Declamation (middle school manual) | DEC | Interp / public address | SE | Yes | F1 | None | Also CHSSA, OSDA; NCFL Oratorical Declamation |
 | Mixed Extemp (middle school manual) | MX | Limited prep | SE | Yes | F2 | Drawn-question field | v1 file kept; see the note in §7 |
-| Pro Con Challenge | PCC | Public address | SE | Pack | F4 | Two runs in one entry | Not confirmed at Nationals 2027 |
+| Pro Con Challenge | PCC | Public address | SE | Yes (`defs/v2/pcc.v2.json`) | F4 | Two runs in one entry (built) | The 2026-27 manual gives its rules, with a National Tournament topic choice (PCC rule 1); still listed as not verified in the file |
 
 ## 3. Debate events (Tabula Debate app)
 
@@ -57,7 +57,7 @@ These have two sides and a flow. They stay in Tabula Debate, whatever day or sea
 |---|---|---|---|---|---|
 | Policy (CX) | Team debate, 2 v 2 | TD | **Live** (`formats/policy-hs.v1.js`) | Win or loss, speaker points, speaker ranks | — |
 | Lincoln-Douglas (LD) | Solo debate, 1 v 1 | TD | **Merged on main** (`formats/ld.v1.js`) | Win or loss, speaker points | — |
-| Public Forum (PF) | Team debate, 2 v 2 | TD | Next in the owner's order | Win or loss (points at Nationals not confirmed) | Coin-flip order, crossfire rows |
+| Public Forum (PF) | Team debate, 2 v 2 | TD | **Merged on main** (`formats/pf.v1.js`) | Win or loss (points at Nationals not confirmed) | Coin-flip order, crossfire rows |
 | World Schools (WSD) | Team debate, 3 speakers of 3–5 | TD | Not planned yet | Per-speaker scores for style, content and strategy (60–80 per speech, 30–40 for the reply, unverified for 2027); higher team total wins | Points of information, reply speech, prepared and impromptu motions |
 | Big Questions (BQ) | Solo or pair debate | TD | Not planned yet | Win or loss, speaker points | Question periods; one topic a year |
 | Extemp Debate (XDB) | Solo debate, 1 v 1 | TD | Not planned yet | Win or loss only, no comments | Short speeches; nearly data only |
@@ -135,7 +135,7 @@ College events (AFA, NFA) fit the same primitives as a league pack. They are not
 
 | The owner named | Covered? | Where it lives |
 |---|---|---|
-| Congress | **Not built.** Model ready (MODELS.md §4.6). | Speech Events |
+| Congress | **Built** (`events/congress/`; see CONGRESS.md). | Speech Events |
 | LD ("a Friday event during the spring") | Built in Tabula Debate. The spring part holds only in Texas UIL, Oklahoma and Missouri; the speech-event part holds nowhere. | Tabula Debate |
 | FX and DX | Data done (`ix`, `usx`). | Speech Events |
 | Impromptu | Data done (`imp`). | Speech Events |
