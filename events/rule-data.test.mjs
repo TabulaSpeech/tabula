@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { CHECK_LABELS } from './js/comments.js';
+import { CHECK_LABELS, toggleCheck } from './js/comments.js';
 import { DRAW_GAPS, DRAW_GAP_DEFAULT, drawGapOf, withSetting } from './js/settings.js';
 import { migrateSettings } from './js/migrate.js';
 import { cxLimit } from './js/cross-ex.js';
@@ -55,4 +55,13 @@ test('the elim-large preset gives cross-ex 2:00', () => {
   assert.equal(p.elim.cx, true);
   assert.equal(p.elim.timing.cx, 120);
   assert.equal(cxLimit(p), 120);
+});
+
+// A room saved before the label change holds the old flag line; unflagging must still take it out of the note.
+test('unflagging the AI check removes a note line saved under the old label', () => {
+  const old = { checks: { noAiText: 'flag' }, privateNote: 'Blue jacket.\nFlag: No sign of AI-written text' };
+  assert.equal(toggleCheck(old, 'noAiText').privateNote, 'Blue jacket.');
+  const now = toggleCheck({ checks: {}, privateNote: '' }, 'noAiText');
+  assert.equal(now.privateNote, 'Flag: No sign of AI-written text (Nationals 2027 rule)');
+  assert.equal(toggleCheck(now, 'noAiText').privateNote, '');
 });

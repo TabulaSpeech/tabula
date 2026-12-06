@@ -31,6 +31,9 @@ export const CHECK_LABELS = Object.freeze({
 export const checkLabel = (id) => CHECK_LABELS[id] || id;
 // The private-note line a flag adds.
 export const flagLine = (id) => 'Flag: ' + checkLabel(id);
+// Labels a check had before (renamed 2026-12-06). A note saved under an old label still loses its line on unflag.
+const OLD_LABELS = Object.freeze({ noAiText: ['No sign of AI-written text'] });
+const flagLines = (id) => [flagLine(id)].concat((OLD_LABELS[id] || []).map((l) => 'Flag: ' + l));
 
 export const KINDS = Object.freeze(['strength', 'toWork']);
 export const KIND_TITLE = Object.freeze({ strength: 'Strengths', toWork: 'To work on' });
@@ -113,8 +116,10 @@ export function toggleCheck(entry, checkId) {
   const lines = text === '' ? [] : text.split('\n');
   if (checks[checkId] === 'flag') {
     delete checks[checkId];
-    const i = lines.lastIndexOf(line);
-    if (i >= 0) lines.splice(i, 1);
+    for (const l of flagLines(checkId)) {
+      const i = lines.lastIndexOf(l);
+      if (i >= 0) { lines.splice(i, 1); break; }
+    }
     return Object.assign({}, entry, { checks, privateNote: lines.join('\n') });
   }
   checks[checkId] = 'flag';
