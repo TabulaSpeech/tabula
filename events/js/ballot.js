@@ -8,7 +8,7 @@
 // when every speaker in the room has a comment and it is copied, and the reason for rank (when written) is copied
 // too. A speaker with no comment keeps the room open: a ballot with an empty comment is not finished.
 import { ballotComment } from './comments.js';
-import { present, entryOf } from './room.js';
+import { present, entryOf, STATUS_LABEL } from './room.js';
 import { orderOf, ratingScale } from './rank.js';
 import { boardCtx, ranksOf, isOverGrace } from './board.js';
 import { clockText } from './timer.js';
@@ -22,6 +22,13 @@ import { ROOM_WORDS } from './state-words.js';
 export const overTime = isOverGrace;
 const ratingText = (e) => (e.rating == null || e.rating === '' ? '' : String(e.rating));
 
+// The word every output uses for an entry that did not come (the ballot's No-show box, docs/events/EVENTS.md §1).
+export const NO_SHOW = STATUS_LABEL.noShow;
+// The no-show entries, in roster order. room.js present() leaves them out of timing and ranks; the outputs (Copy
+// ranks, Copy all, the print sheet and Review) list them after the others, with no rank, so the judge's online ballot
+// is complete.
+export const noShows = (room) => (room && room.entries || []).filter((e) => e.status === 'noShow');
+
 // The entries in the order a card list shows them: 'speaking' (the order online ballots list them) or 'rank'.
 export function entriesIn(room, order) {
   const list = present(room);
@@ -30,7 +37,8 @@ export function entriesIn(room, order) {
 }
 
 // Stage 1: one row per entry, in speaking order. Returns { rows: [{ id, code, rank, rating, overTime, rubric }], text,
-// rated, ranked, rubric }.
+// rated, ranked, rubric, noShows: [{ id, code }] }. rows hold the present entries only (rank 1..N); the text adds one
+// "<code>\tNo show" line per no-show after them, with no rank.
 // Step S4 (profile layer, profile-layer.js): ranked is false under ranks 'off' and critiqueOnly (no Rank column);
 // under 'topN' a rank past N is '' and the copy text says "Not in top N"; a rubric adds each score and the total.
 export function ranksBlock(room) {
@@ -46,8 +54,10 @@ export function ranksBlock(room) {
   });
   const rankWord = (r) => (r.rank ? 'Rank ' + r.rank : layer.ranks === 'topN' ? notRankedText(room.profile) : 'Rank –');
   const rubricWords = (r) => (r.rubric ? rubricParts(r.rubric).concat(['Total ' + (r.rubric.total || '–') + ' of ' + r.rubric.max]).join('\t') : '');
-  const text = rows.map((r) => [r.code, ranked ? rankWord(r) : '', rated ? 'Rating ' + (r.rating || '–') : '', rubricWords(r), 'Over time: ' + (r.overTime ? 'Yes' : 'No')].filter(Boolean).join('\t')).join('\n');
-  return { rows, text, rated, ranked, rubric: rubric.length > 0 };
+  const absent = noShows(room).map((e) => ({ id: e.id, code: e.code }));
+  const text = rows.map((r) => [r.code, ranked ? rankWord(r) : '', rated ? 'Rating ' + (r.rating || '–') : '', rubricWords(r), 'Over time: ' + (r.overTime ? 'Yes' : 'No')].filter(Boolean).join('\t'))
+    .concat(absent.map((r) => r.code + '\t' + NO_SHOW)).join('\n');
+  return { rows, text, rated, ranked, rubric: rubric.length > 0, noShows: absent };
 }
 // One row's rubric scores in words: ['Content 4', 'Delivery –', ...] (ranksBlock, the print sheet, the Review table).
 const rubricParts = (rub) => rub.scores.map((x) => x.label + ' ' + (x.value || '–'));
@@ -56,7 +66,8 @@ export const rubricLine = (rub) => rubricParts(rub).join(', ') + ' · ' + (rub.t
 
 // Why the ranks cannot be copied yet ([] = they can): rank.js checkBoard's list, or the Rate checks under ranks 'off',
 // or nothing under critiqueOnly (profile-layer.js layerProblems).
-export const ranksProblems = (room) => layerProblems(room);
+// A room where every entry is a no-show has nothing to rank, but its "No show" lines still copy, so nothing blocks.
+export const ranksProblems = (room) => (!present(room).length && noShows(room).length ? [] : layerProblems(room));
 
 // The critique helper under each comment (N11, DESIGN.md §4.4): three quiet checks in words that tick themselves
 // from simple text checks. No score, and it never blocks copying. The word lists are a starting guess.
@@ -84,14 +95,19 @@ export function critique(text, opts) {
 // question: the drawn question (step E10, extemp events), '' when there is none. It is not part of the comment.
 // topic, runs: step S5 (F4, PCC): the student's topic and "Pro 4:12 · Con 3:58" ('' when none). Not part of the comment.
 // event (optional): the room's event file, for the run labels. rank and ranked follow the profile layer (step S4).
+// noShow: true on the no-show cards, which come last in either order, with no rank, no rating and no comment check. A
+// comment the judge wrote for a no-show still copies.
 export function cards(room, order, event) {
   const ranked = ranksShown(room.profile);
-  return entriesIn(room, order).map((e) => {
+  const card = (e, noShow) => {
     const comment = ballotComment(e);
-    return { id: e.id, code: e.code, name: e.name || '', piece: pieceLine(e), rank: shownRank(e.rank, room.profile), rating: ratingText(e), comment, copied: Boolean(e.commentCopiedAt), critique: critique(comment, { ranked }), question: questionOf(e), ranked,
-      topic: topicOf(e), runs: storedRunsLine(e, event) };
-  });
+    return { id: e.id, code: e.code, name: e.name || '', piece: pieceLine(e), rank: noShow ? '' : shownRank(e.rank, room.profile), rating: noShow ? '' : ratingText(e), comment, copied: Boolean(e.commentCopiedAt), critique: noShow ? [] : critique(comment, { ranked }), question: questionOf(e), ranked,
+      topic: topicOf(e), runs: storedRunsLine(e, event), noShow };
+  };
+  return entriesIn(room, order).map((e) => card(e, false)).concat(noShows(room).map((e) => card(e, true)));
 }
+// A card's heading on Copy all and the print sheet: "B07 (rank 4)", "C33 (No show)" or the bare code.
+const cardHead = (c, wrap) => c.code + (c.noShow ? wrap(NO_SHOW) : c.rank ? wrap('rank ' + c.rank) : '');
 
 // The checklist at the top, in words (DESIGN.md §4.7).
 // Step S4: under ranks 'off' the first line counts the rated entries; under critiqueOnly there is no ranks line and no
@@ -148,7 +164,9 @@ export function markCopied(room, what, now) {
 export function setComment(room, id, text, now) {
   // Keep AI provenance through later manual edits: a wording draft must not become original judging evidence.
   const r = Object.assign({}, room, { updatedAt: now, entries: room.entries.map((e) => (e.id === id ? Object.assign({}, e, e.commentSource === 'judgeEditedAi' ? { commentHadAi: true } : {}, { comment: String(text), commentSource: 'judge', commentCopiedAt: null }) : e)) });
-  if (r.state === 'done') { r.state = 'review'; r.copiedAt = null; }
+  // A no-show's comment never holds the room open (markCopied), so editing it keeps a 'done' room done.
+  const noShow = (entryOf(room, id) || {}).status === 'noShow';
+  if (r.state === 'done' && !noShow) { r.state = 'review'; r.copiedAt = null; }
   return r;
 }
 // The reason for rank changed on the Review screen: it must be copied again.
@@ -172,7 +190,8 @@ export function copyAllText(room, event) {
   const head = [event ? event.name : 'Custom event', room.round, room.tournament].filter(Boolean).join(' · ');
   const block = ranksBlock(room);
   const parts = [head].concat(hasRanksStage(room) ? ['', block.ranked ? 'Ranks' : 'Ratings', block.text] : []);
-  for (const c of cards(room, 'speaking', event)) parts.push('', c.code + (c.rank ? ' (rank ' + c.rank + ')' : ''), ...leadLines(c), c.comment || '(no comment)');
+  // A no-show with no comment is its heading only: there was no speech to comment on.
+  for (const c of cards(room, 'speaking', event)) parts.push('', cardHead(c, (w) => ' (' + w + ')'), ...leadLines(c), ...(c.comment || !c.noShow ? [c.comment || '(no comment)'] : []));
   if (String(room.reasonForRank || '').trim()) parts.push('', 'Reason for rank', room.reasonForRank.trim());
   return parts.join('\n');
 }
@@ -180,7 +199,7 @@ export function copyAllText(room, event) {
 // The print sheet model for core/sheets.js printSheetHtml: facts, the ranks table, one text section per entry, and
 // the reason for rank. The private note and rule-check flags are never on it.
 export function printModel(room, event, limit) {
-  const { rows, rated, ranked, rubric } = ranksBlock(room);
+  const { rows, rated, ranked, rubric, noShows: absent } = ranksBlock(room);
   const head = [{ text: 'Code' }].concat(ranked ? [{ text: 'Rank' }] : [], rated ? [{ text: 'Rating' }] : [], rubric ? [{ text: 'Rubric' }] : [], [{ text: 'Time' }, { text: 'Over time' }]);
   const tableRows = rows.map((r) => {
     const e = entryOf(room, r.id);
@@ -191,17 +210,20 @@ export function printModel(room, event, limit) {
       rubric ? [{ text: rubricLine(r.rubric) }] : [],
       [{ text: used ? clockText(used) : '–' }, { text: r.overTime ? 'Yes' : 'No' }]);
   });
+  // A no-show row after the others: "No show" in the first column after the code, a dash in the rest (no rank, no time).
+  for (const r of absent) tableRows.push([{ text: r.code }].concat(head.slice(1).map((h, i) => ({ text: i === 0 ? NO_SHOW : '–' }))));
   const facts = [['Event', event ? event.name : 'Custom event'], ['Round', room.round], ['Flight', room.flight], ['Tournament', room.tournament], ['Time limit', limit ? clockText(limit) : ''], ['Rules', room.profile && room.profile.name]].filter(([, v]) => v);
   return {
     title: 'Ballot · ' + [event ? event.short : 'Custom', room.round].filter(Boolean).join(' · '),
     landscape: false,
     sections: [{ kind: 'facts', items: facts }].concat(hasRanksStage(room) ? [{ kind: 'table', title: ranked ? 'Ranks' : 'Ratings', head, rows: tableRows }] : [])
-      .concat(cards(room, 'speaking', event).map((c) => ({ kind: 'text', title: [c.code + (c.rank ? ' · rank ' + c.rank : ''), c.piece].filter(Boolean).join(' · '), cls: 'ps-entry', text: entryLead(c) + c.comment })))
+      // Every no-show keeps its section, even with no comment: a comments-only sheet has no table to list it.
+      .concat(cards(room, 'speaking', event).map((c) => ({ kind: 'text', title: [cardHead(c, (w) => ' · ' + w), c.piece].filter(Boolean).join(' · '), cls: 'ps-entry', text: entryLead(c) + c.comment })))
       .concat([{ kind: 'text', title: 'Reason for rank', cls: 'ps-reason', text: room.reasonForRank || '' }]),
   };
 }
 
 (globalThis.TabulaEvents = globalThis.TabulaEvents || {}).ballot = Object.freeze({
-  overTime, entriesIn, ranksBlock, rubricLine, ranksProblems, critique, cards, checklist, hasRanksStage, statusText, markCopied, setComment, setReasonReview,
+  overTime, NO_SHOW, noShows, entriesIn, ranksBlock, rubricLine, ranksProblems, critique, cards, checklist, hasRanksStage, statusText, markCopied, setComment, setReasonReview,
   copyAllText, printModel,
 });
