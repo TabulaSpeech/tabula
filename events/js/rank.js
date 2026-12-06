@@ -174,9 +174,15 @@ export function ratingScale(profile) {
   return { kind: 'none' };
 }
 
-// The error for a points range the judge types in room settings (Custom profile), or ''. It is core/points.js
-// rangeError, given here so the rank screen gets every rating rule from this one module.
-export const customRangeError = rangeError;
+// The error for a profile's points range, or ''. It is '' when the profile has no points range (no rating, or a word
+// scale), so it only speaks when a range exists. The range comes from the profile file; no screen edits it. The check
+// is core/points.js rangeError, given here so the rank screen gets every rating rule from this one module. The name is
+// historical (it once meant a range typed for the Custom profile); it now checks any profile's range.
+export function customRangeError(profile) {
+  const r = profile && profile.rating;
+  if (!r || typeof r !== 'object' || Array.isArray(r.words) || !('min' in r || 'max' in r)) return '';
+  return rangeError(r.min, r.max);
+}
 
 // How good a rating is, as a number (higher is better), or NaN when it is empty or not on the scale.
 // Points: the number. Words: best word = words.length, worst = 1.
@@ -286,7 +292,12 @@ export function checkBoard(board, ctx) {
   // Ratings.
   const scale = ratingScale(ctx.profile);
   if (scale.bad) out.push("This rules profile's word scale is not valid. Check the profile's words.");
-  if (scale.kind === 'points' && scale.fellBack) out.push("This rules profile's points range is not valid, so " + scale.min + '–' + scale.max + ' is used. Check the range in room settings.');
+  if (scale.kind === 'points' && scale.fellBack) {
+    // The rules are picked under Round details when the room is set up; no screen edits a range.
+    const why = customRangeError(ctx.profile);
+    out.push("This rules profile's points range is not valid." + (why ? ' ' + why : '') + ' ' + scale.min + '–' + scale.max
+      + ' is used instead. This room keeps its rules. If the tournament uses other points, set up a new room and pick rules with its range under Round details.');
+  }
   if (scale.kind !== 'none') {
     for (const id of ids) {
       if (asText(ratings[id]) === '') out.push('Give ' + label(id) + ' a rating.');

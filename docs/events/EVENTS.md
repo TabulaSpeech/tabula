@@ -22,9 +22,9 @@ From the ballot research ([Tabroom judge guides](https://www.speechanddebate.org
 |---|---|---|
 | Entry code (sometimes name), title or topic | Who spoke and what | `code`, `title` |
 | Rank | 1 to N, no ties, no skipped ranks | `rank` |
-| Rating or points | Optional; scale set by the tournament (70–100, 90–100, 1–100, 1–25, 1–30, I–IV, word scales) | `rating` |
+| Rating or points | Optional; scale set by the tournament (70–100, 90–100, 1–100, 1–25, 1–30, I–IV, word scales). Ready profiles with ranks: 70–100, 6–10, 1–25, 1–30, 20–30 ([LEAGUES.md](LEAGUES.md) §16) | `rating` |
 | Overtime box | A flag; on Tabroom the tab room applies the penalty | `timing.overGrace` (and `overLimit`) |
-| No-show box | The entry did not come | `status: noShow` |
+| No-show box | The entry did not come. It gets no rank and never blocks the ranks; Copy ranks, Copy all, the print sheet and Review list it as "No show" after the ranked entries | `status: noShow` |
 | Comment per entry | Written for the student | `comment` |
 | Reason for rank | One box for the room on Tabroom; some leagues use a sheet | `reasonForRank` |
 
@@ -40,7 +40,7 @@ From the ballot research ([Tabroom judge guides](https://www.speechanddebate.org
 
 **Bias reminder.** NSDA district ballots must carry a short bias-awareness statement; online rounds add a note to disregard video and home setting [NSDA-HS]. The app shows the tournament's own wording if the judge pastes it, and a short neutral reminder otherwise.
 
-**AI-written material (2026-27).** NSDA bans AI-written text in original speeches and AI-written material in interp [NSDA-HS]. This becomes a check for original events ("Possible AI-written text: flag"). The judge only flags.
+**AI-written material (Nationals 2027 rule).** The rule applies at the 2027 National Tournament (National Tournament Operations rule 8) [NSDA-HS]. In the events where the speech must be the student's own work (OO, INF, USX, IX, Spoken Word/OSW, Extemp Commentary/COM, IMP and EXP), a student may not quote or paraphrase text from generative AI, and may not cite AI as a source. The exception: a speech about AI may quote AI to make its points about AI, inside the usual quoted-word limit. In interp events, a student may not perform material that generative AI created. Tournaments other than Nationals may or may not use the rule. The app shows one check, "No sign of AI-written text (Nationals 2027 rule)", on each of these events and on the interp events. The judge only flags.
 
 ## 3. NSDA main events (all v1)
 
@@ -50,7 +50,7 @@ All: 30 s grace, then no rank 1. Ballot: rank (+ optional rating), comment, reas
 |---|---|---|---|---|---|---|---|---|---|
 | Original Oratory | OO | Public address | 10:00 | None | Memorized | 1 | No visual aids; ≤150 quoted words; no AI text | Thesis, structure, evidence, appeal, delivery | **Yes** |
 | Informative | INF | Public address | 10:00 | None | Memorized | 1 | Aids allowed but no electronics, animals, helpers, costumes; ≤150 quoted words, cited aloud | Clarity, sources, aids, organization | **Yes** |
-| US Extemp | USX | Limited prep | 7:00 | Draw 3, keep 1, 30 min (outside the room; speakers arrive 7 min apart) | No notes (a district pilot allows one 4×6 card; not at Nationals) | 1 | Answered the question asked; sources cited | Answered the question, analysis, sources, organization | **Yes** (CX in elims: phase P3) |
+| US Extemp | USX | Limited prep | 7:00 | Draw 3, keep 1, 30 min (outside the room; speakers arrive 7 min apart) | No notes (a district pilot allows one 4×6 card; not at Nationals) | 1 | Answered the question asked; sources cited; no AI text | Answered the question, analysis, sources, organization | **Yes** (CX in elims: phase P3) |
 | International Extemp | IX | Limited prep | 7:00 | Same as USX | No notes | 1 | Same as USX | Same as USX | **Yes** |
 | Dramatic Interp | DI | Interp | 10:00 | None | Memorized | 1 | Title and author named; no objects or costumes; one published source; no AI material | Characters, emotional truth, cut, blocking, intro | **Yes** |
 | Humorous Interp | HI | Interp | 10:00 | None | Memorized | 1 | Same as DI | Characters, timing, pops, cut, intro | **Yes** |
@@ -68,9 +68,9 @@ All: 30 s grace, then no rank 1 (except where noted). Supplemental prelims use o
 | Extemp Commentary | COM | Limited prep | 5:00 | Draw 3, 20 min, outside the room | No notes; delivered seated | Seated delivery | **Yes** |
 | Prose | PRO | Interp | 5:00 (MS: 7:00) | None | Manuscript in a folder | No plays; title and author | **Yes** |
 | Poetry | POE | Interp | 5:00 (MS: 7:00) | None | Manuscript | Title and author | **Yes** |
-| Expository | EXP | Public address | 5:00 | None | Memorized; no cards or aids | No reused OO or INF material | **Yes** |
+| Expository | EXP | Public address | 5:00 | None | Memorized; no note cards, no audio or visual aids | No reused OO or INF material | **Yes** |
 | Impromptu | IMP | Limited prep | **7:00 total, prep and speech together** | Draw 3, keep 1, **in the room** | No notes | Others wait outside | **Yes** (needs the in-room prep phase, primitive N6) |
-| Storytelling | STO | Interp | 5:00 | None | Told from memory | One published story; a still chair allowed | **Yes** |
+| Storytelling | STO | Interp | 5:00 | None | Told from memory; no notes or props | One published story; a still chair allowed | **Yes** |
 | Original Spoken Word Poetry | OSW | Public address | 5:00 | None | Memorized | Original; ≤150 quoted words | **Yes** |
 | Declamation (MS) | DEC | Interp / public address | 10:00 | None | Memorized | A real public speech by someone else; intro gives title, author, date | **Yes** |
 | Mixed Extemp (MS) | MX | Limited prep | 7:00 | Draw, prep outside | No notes (pilot: one 4×6 card) | Answered the question | **Yes** |
@@ -141,17 +141,18 @@ Each event file picks from this list. A check is a two-state pill: "OK" or "Flag
 | Check id | Plain label | Events |
 |---|---|---|
 | `titleAuthor` | "Named the title and author" | DI, HI, DUO, POI, PRO, POE, STO, DEC |
-| `noProps` | "No props or costume" | DI, HI, DUO, EXP, OO |
+| `noProps` | "No props or costume" | DI, HI, DUO, OO, STO |
 | `noVisualAids` | "No visual aids" | OO |
 | `aidsOk` | "Aids within the rules" | INF |
 | `manuscript` | "Read from the binder" | POI, PRO, POE |
 | `memorized` | "Spoke from memory" | OO, INF, DI, HI, DUO, EXP, OSW, STO, DEC |
-| `noNotes` | "No notes" | USX, IX, COM, IMP, MX |
+| `noNotes` | "No notes" | USX, IX, COM, IMP, MX, EXP, STO |
 | `quoteLimit` | "Quoting looked within the limit" | OO, INF, OSW |
 | `answeredQuestion` | "Answered the question drawn" | USX, IX, COM, MX |
 | `offStageFocus` | "Off-stage focus" | DUO |
 | `seated` | "Delivered seated" | COM |
-| `noAiText` | "No sign of AI-written text" | OO, INF, EXP, OSW, interp |
+| `noAvAids` | "No audio or visual aids" | EXP |
+| `noAiText` | "No sign of AI-written text (Nationals 2027 rule)" | OO, INF, USX, IX, OSW, COM, IMP, EXP, interp (DI, HI, DUO, POI, PRO, POE, STO); not DEC or MX (middle school) |
 
 ## 8. Sources
 
