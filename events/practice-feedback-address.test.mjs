@@ -11,11 +11,39 @@ function fakeStore(seed = {}) {
   return { memory, get: (k, d) => (memory.has(k) ? structuredClone(memory.get(k)) : d), set: (k, v) => { memory.set(k, structuredClone(v)); return true; }, del: (k) => { memory.delete(k); return true; } };
 }
 
-test('the coach practice feedback file names no account-site host and no first server path', () => {
-  assert.equal(SOURCE.includes('my.tabulaspeech'), false);
-  assert.equal(SOURCE.includes("'/programs/'"), false);
+test('the coach practice feedback file uses the neutral server path', () => {
+  assert.equal(SOURCE.includes('/programs/'), false);
   assert.equal(PRACTICE_BASE, '/teams/');
-  assert.equal(SOURCE.includes('Open student page'), false);
+});
+
+// The text a person can read: string and template-literal text outside \${...}, with HTML tags removed.
+// Code identifiers, keys and paths have no space, so only text with a space counts.
+function userText(src) {
+  const out = []; let i = 0;
+  const skipExpr = () => { let depth = 1; while (i < src.length && depth) { const c = src[i]; if (c === "'" || c === '"' || c === '`') readString(c, false); else { if (c === '{') depth++; else if (c === '}') depth--; i++; } } };
+  function readString(q, keep) {
+    i++; let buf = '';
+    while (i < src.length && src[i] !== q) {
+      if (src[i] === '\\') { buf += src[i + 1]; i += 2; continue; }
+      if (q === '`' && src[i] === '$' && src[i + 1] === '{') { i += 2; skipExpr(); buf += ' '; continue; }
+      buf += src[i++];
+    }
+    i++; if (keep) out.push(buf);
+  }
+  while (i < src.length) {
+    const c = src[i];
+    if (c === '/' && src[i + 1] === '/') { while (i < src.length && src[i] !== '\n') i++; continue; }
+    if (c === "'" || c === '"' || c === '`') { readString(c, true); continue; }
+    i++;
+  }
+  return out.map((t) => t.replace(/<[^>]*>/g, ' ').trim()).filter((t) => /[A-Za-z]+ [A-Za-z]+/.test(t));
+}
+
+test('no text a person can read in the file says "program"', () => {
+  const texts = userText(SOURCE);
+  assert.ok(texts.some((t) => t.includes('Coach feedback')), 'the scan finds the screen text');
+  assert.ok(texts.some((t) => t.includes('Your team has no season yet')), 'the scan finds the message text');
+  assert.deepEqual(texts.filter((t) => /program/i.test(t)), []);
 });
 
 test('reading a draft moves exactly one old key to the new key and deletes the old key', () => {

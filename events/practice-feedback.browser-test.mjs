@@ -24,7 +24,7 @@ async function harness(browser, opts = {}) {
     }
     let data = {};
     if (path === '/api/v1/me') data = { id: 'coach_1234' };
-    else if (path === '/api/v1/me/profile') data = { programs: [{ id: 'program_1234', name: 'Pilot school', role: 'coach' }] };
+    else if (path === '/api/v1/me/profile') data = { programs: [{ id: 'program_1234', name: 'Synthetic school', role: 'coach' }] };
     else if (path.endsWith('/practice-feedback/students')) {
       if (opts.refused) return route.fulfill({ status: 403, json: { error: 'not_allowed' } });
       data = { students: [{ id: 'student_1234', name: 'Maya Chen', practiceBallots: opts.opted !== false }], season: opts.noSeason ? null : { id: 'season_1234', ...(opts.noRetention ? {} : { cleanupAt: Date.UTC(2027, 6, 15) }) }, retention: opts.noSeason || opts.noRetention ? null : { policyVersion: 1, accessEndsAt: Date.UTC(2027, 5, 15), purgeBy: Date.UTC(2027, 6, 15), previewToken: 'synthetic-local-preview' } };
@@ -97,7 +97,8 @@ test('permission and consent errors remain explicit and cannot send', { timeout:
       const { context, page, sent } = await harness(browser, opts);
       await page.goto(server.url + '/events/' + hash);
       await page.locator(opts.refused ? '#screen [role=alert]' : '#practice-status').waitFor();
-      assert.match(await page.locator(opts.refused ? '#screen [role=alert]' : '#practice-status').textContent(), opts.refused ? /Only an authorized coach/ : opts.noSeason ? /current season/ : opts.noRetention ? /retention schedule could not be loaded/ : /practice ballots are off/);
+      // CHANGED 2026-12-06 because the no-season and no-retention texts now use plain team words. Old line: assert.match(await page.locator(opts.refused ? '#screen [role=alert]' : '#practice-status').textContent(), opts.refused ? /Only an authorized coach/ : opts.noSeason ? /current season/ : opts.noRetention ? /retention schedule could not be loaded/ : /practice ballots are off/);
+      assert.match(await page.locator(opts.refused ? '#screen [role=alert]' : '#practice-status').textContent(), opts.refused ? /Only an authorized coach/ : opts.noSeason ? /Your team has no season yet\./ : opts.noRetention ? /We could not check how long Tabula keeps this\./ : /practice ballots are off/);
       if (!opts.refused) assert.equal(await page.getByRole('button', { name: 'Review before sending' }).isDisabled(), true);
       assert.equal(sent.length, 0); await context.close();
     }

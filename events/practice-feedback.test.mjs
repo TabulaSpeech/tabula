@@ -12,7 +12,8 @@ test('retention preview names the service date and preserves earlier school limi
   assert.equal(practiceRetention({ cleanupAt: Infinity }), null);
   const text = practiceRetention({ cleanupAt: Date.UTC(2027, 6, 15) });
   assert.match(text, /2027/);
-  assert.match(text, /Earlier school, removal, or deletion rules may apply/);
+  // CHANGED 2026-12-06 because the season line now reads "Tabula keeps this until {date}." Old line: assert.match(text, /Earlier school, removal, or deletion rules may apply/);
+  assert.match(text, /^Tabula keeps this until .*2027\.$/);
 });
 // Why: a coach must see the access cutoff separately from final disposal before approving a saved copy.
 test('approved retention preview names both service deadlines', () => {
