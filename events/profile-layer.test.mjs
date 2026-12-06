@@ -347,7 +347,10 @@ test('the F2 waiting line follows the draw gap setting and goes away when the ga
 // stay first, and the level and panel fields must be on the form so §2.6's frame has data.
 test('setup lists the ballot shapes in their own group and asks for the level and the panel', () => {
   assert.deepEqual(profileChoices(DATA).map((p) => p.id), ['nsda-district', 'nsda-invitational', 'custom']);
-  assert.deepEqual(shapeChoices(DATA).map((p) => p.id), ['top-three', 'rate-only', 'rubric-five', 'comments-only', 'elim-large']);
+  // CHANGED 2026-12-06 because the ranks-and-points presets (points-presets.test.mjs) are ballot shapes too. Old line:
+  //   assert.deepEqual(shapeChoices(DATA).map((p) => p.id), ['top-three', 'rate-only', 'rubric-five', 'comments-only', 'elim-large']);
+  assert.deepEqual(shapeChoices(DATA).map((p) => p.id), ['top-three', 'rate-only', 'rubric-five', 'comments-only', 'elim-large',
+    'ranks-points-6-10', 'ranks-points-1-25', 'ranks-points-1-30', 'ranks-points-20-30']);
   const html = setupHtml(DATA);
   assert.match(html, /<optgroup label="League rules">[\s\S]*<optgroup label="Other ballot shapes">[\s\S]*Rate only/);
   assert.match(html, /id="setup-level"[\s\S]*<option value="elim">Elim<\/option>/);

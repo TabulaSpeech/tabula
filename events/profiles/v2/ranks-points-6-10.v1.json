@@ -1,0 +1,20 @@
+{
+  "id": "ranks-points-6-10",
+  "version": 1,
+  "name": "Ranks and points 6–10",
+  "group": "shape",
+  "ranks": "all",
+  "rating": {
+    "min": 6,
+    "max": 10,
+    "step": 1
+  },
+  "ratingNoTies": false,
+  "rankRatingRule": false,
+  "overtime": {
+    "grace": 30,
+    "effect": "noFirst"
+  },
+  "biasNote": "Judge the performance, not the person.",
+  "source": "Tabula preset (EXPERIENCE.md §2.4, §8.5), 2026-27 season. Not a league rule; not verified against any league. The judge picks it when the tab room asks for ranks with points from 6 to 10. Points need not follow ranks."
+}

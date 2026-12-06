@@ -1223,6 +1223,86 @@ window.TABULA_EVENTS_DATA = {
    },
    "biasNote": "Judge the performance, not the person.",
    "source": "Tabula preset (EXPERIENCE.md §2.4, §8.5), 2026-27 season. Not a league rule; not verified against any league. The judge picks it when the tab room asks for this ballot shape. Cross-ex is 2:00, the National Tournament semifinal and final format in the NSDA High School Unified Manual 2026-27 extemp rule 9 (districts that use cross-ex must use it); the cap of 12 is a Tabula limit."
+  },
+  {
+   "id": "ranks-points-6-10",
+   "version": 1,
+   "name": "Ranks and points 6–10",
+   "group": "shape",
+   "ranks": "all",
+   "rating": {
+    "min": 6,
+    "max": 10,
+    "step": 1
+   },
+   "ratingNoTies": false,
+   "rankRatingRule": false,
+   "overtime": {
+    "grace": 30,
+    "effect": "noFirst"
+   },
+   "biasNote": "Judge the performance, not the person.",
+   "source": "Tabula preset (EXPERIENCE.md §2.4, §8.5), 2026-27 season. Not a league rule; not verified against any league. The judge picks it when the tab room asks for ranks with points from 6 to 10. Points need not follow ranks."
+  },
+  {
+   "id": "ranks-points-1-25",
+   "version": 1,
+   "name": "Ranks and points 1–25",
+   "group": "shape",
+   "ranks": "all",
+   "rating": {
+    "min": 1,
+    "max": 25,
+    "step": 1
+   },
+   "ratingNoTies": false,
+   "rankRatingRule": false,
+   "overtime": {
+    "grace": 30,
+    "effect": "noFirst"
+   },
+   "biasNote": "Judge the performance, not the person.",
+   "source": "Tabula preset (EXPERIENCE.md §2.4, §8.5), 2026-27 season. Not a league rule; not verified against any league. The judge picks it when the tab room asks for ranks with points from 1 to 25. Points need not follow ranks."
+  },
+  {
+   "id": "ranks-points-1-30",
+   "version": 1,
+   "name": "Ranks and points 1–30",
+   "group": "shape",
+   "ranks": "all",
+   "rating": {
+    "min": 1,
+    "max": 30,
+    "step": 1
+   },
+   "ratingNoTies": false,
+   "rankRatingRule": false,
+   "overtime": {
+    "grace": 30,
+    "effect": "noFirst"
+   },
+   "biasNote": "Judge the performance, not the person.",
+   "source": "Tabula preset (EXPERIENCE.md §2.4, §8.5), 2026-27 season. Not a league rule; not verified against any league. The judge picks it when the tab room asks for ranks with points from 1 to 30. Points need not follow ranks."
+  },
+  {
+   "id": "ranks-points-20-30",
+   "version": 1,
+   "name": "Ranks and points 20–30",
+   "group": "shape",
+   "ranks": "all",
+   "rating": {
+    "min": 20,
+    "max": 30,
+    "step": 1
+   },
+   "ratingNoTies": false,
+   "rankRatingRule": false,
+   "overtime": {
+    "grace": 30,
+    "effect": "noFirst"
+   },
+   "biasNote": "Judge the performance, not the person.",
+   "source": "Tabula preset (EXPERIENCE.md §2.4, §8.5), 2026-27 season. Not a league rule; not verified against any league. The judge picks it when the tab room asks for ranks with points from 20 to 30. Points need not follow ranks."
   }
  ],
  "checks": {
