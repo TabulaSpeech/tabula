@@ -31,7 +31,8 @@ test('account header on every team request; a changed account clears the practic
     await page.getByLabel('Next practice task', { exact: true }).fill('Repeat it.');
     await page.getByRole('button', { name: 'Review before sending', exact: true }).click();
     await page.locator('#practice-preview').waitFor({ state: 'visible' });
-    const keys = () => page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('tabulaEvents.programPractice.v1.')));
+    // CHANGED 2026-12-06 because saved drafts moved to a neutral key prefix. Old line: const keys = () => page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('tabulaEvents.programPractice.v1.')));
+    const keys = () => page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('tabulaEvents.practiceFeedback.v1.')));
     assert.ok((await keys()).length >= 2, 'the draft and its pointer are on the device');
     signedIn = 'coach_5678';
     await page.getByRole('button', { name: 'Send to your team', exact: true }).click();
