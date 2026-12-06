@@ -296,7 +296,7 @@ export function checkBoard(board, ctx) {
     // The rules are picked under Round details when the room is set up; no screen edits a range.
     const why = customRangeError(ctx.profile);
     out.push("This rules profile's points range is not valid." + (why ? ' ' + why : '') + ' ' + scale.min + '–' + scale.max
-      + ' is used instead. If the tournament uses other points, set up a new room and pick rules with its range under Round details.');
+      + ' is used instead. This room keeps its rules. If the tournament uses other points, set up a new room and pick rules with its range under Round details.');
   }
   if (scale.kind !== 'none') {
     for (const id of ids) {

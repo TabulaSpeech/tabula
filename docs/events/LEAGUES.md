@@ -287,7 +287,7 @@ Many tournaments ask for ranks plus speaker points. There is no screen to type a
 | ranks-points-20-30 | Ranks and points 20–30 | all | 20–30 | 1 | no |
 
 - Files: `events/profiles/v2/ranks-points-<min>-<max>.v1.json`, listed in `events/published.json`. Test: `events/points-presets.test.mjs`.
-- `rankRatingRule` is `false` in each: a better rank does not need equal or higher points. A "points follow ranks" variant needs a toggle; the profile layer has none, so it is a follow-up.
+- `rankRatingRule` is `false` in each: a better rank does not need equal or higher points. The field already exists, so a "points follow ranks" variant needs only more profile files, no new screen. It is left as a follow-up on purpose: a published file can never be removed, so its ids need an owner decision first.
 - Half points (for example 27.5 on 20–30) are not allowed: the step is 1. A tournament that uses half points needs a step 0.5 file (follow-up).
 - If a profile's range is not valid, the review says so, uses 70–100, and tells the judge to pick rules with the right range under Round details.
 

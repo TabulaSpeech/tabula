@@ -91,6 +91,8 @@ test('customRangeError speaks only when the profile has a points range', () => {
   assert.equal(customRangeError({ rating: 'none' }), '');
   assert.equal(customRangeError({ rating: { words: ['Superior', 'Excellent'] } }), '');
   assert.equal(customRangeError(DATA.profiles.get('nsda-district')), '');
+  assert.equal(customRangeError({ rating: { step: 1 } }), '', 'no min or max: no range to speak about');
+  assert.equal(customRangeError({ rating: { min: '20', max: '30', step: 1 } }), '', 'a range written as text is still valid');
   assert.equal(customRangeError({ rating: { min: 30, max: 20, step: 1 } }), 'The lowest score must be less than the highest.');
   assert.equal(customRangeError({ rating: { min: 0, max: 101, step: 1 } }), 'Use a number from 0 to 100.');
 });
@@ -104,7 +106,7 @@ test('the review text for a bad range is true: it names no room setting and says
   assert.ok(msg, out.join(' | '));
   assert.doesNotMatch(msg, /room settings/i, 'no screen sets a range in room settings');
   assert.match(msg, /The lowest score must be less than the highest\./);
-  assert.match(msg, /70–100 is used instead\./);
+  assert.match(msg, /70–100 is used instead\. This room keeps its rules\./);
   assert.match(msg, /pick rules with its range under Round details\./);
   assert.match(read('js/setup-screen.js'), /Round details/, 'the fold the message names is on the setup screen');
   assert.match(read('js/setup-screen.js'), /<span>Rules<\/span><select id="setup-profile">/, 'the Rules picker is in setup');
