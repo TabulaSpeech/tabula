@@ -285,7 +285,11 @@ test('cross-ex shows only for F2 in elims with a cx profile; it chains the asker
   assert.equal(cxOn(mk('ix', 'elim-large', 3), ix), false, 'not in a prelim');
   assert.equal(cxOn(mk('ix', 'nsda-district', 3, { level: 'elim' }), ix), false, 'not without elim.cx in the rules');
   assert.equal(cxOn(mk('oo', 'elim-large', 3, { level: 'elim' }), DATA.events.get('oo')), false, 'not for an F1 event');
-  assert.equal(cxLimit(r.profile), null, 'no cross-ex length is invented');
+  // CHANGED 2026-12-06 because the NSDA High School Unified Manual 2026-27 extemp rule 9 gives cross-ex 2:00, so the
+  // elim-large preset now holds elim.timing.cx = 120. Old line:
+  //   assert.equal(cxLimit(r.profile), null, 'no cross-ex length is invented');
+  assert.equal(cxLimit(r.profile), 120, 'cross-ex is 2:00 (extemp rule 9)');
+  assert.equal(cxLimit({ elim: { cx: true } }), null, 'a profile with no cross-ex length gets none invented');
   const [a, b, c] = r.entries.map((e) => e.id);
   assert.equal(askerOf(r, b).id, a, 'asked by the speaker before');
   assert.equal(askerOf(r, a).id, c, 'the first speaker is asked by the last');
@@ -331,7 +335,10 @@ test('the F2 waiting line follows the draw gap setting and goes away when the ga
   assert.equal(drawGapOf({ drawGapMin: 8 }), 7, 'an unknown gap reads as 7');
   assert.equal(migrateSettings({}).drawGapMin, 7);
   assert.equal(withSetting({}, 'drawGapMin', 10).drawGapMin, 10);
-  assert.equal(withSetting({}, 'drawGapMin', 8).drawGapMin, 7, 'only 7 or 10 can be saved');
+  // CHANGED 2026-12-06 because the draw gaps are now 6, 7, 10 or 12 (COM draws every 6 minutes, extemp with cross-ex
+  // every 12). Old line:
+  //   assert.equal(withSetting({}, 'drawGapMin', 8).drawGapMin, 7, 'only 7 or 10 can be saved');
+  assert.equal(withSetting({}, 'drawGapMin', 8).drawGapMin, 7, 'only 6, 7, 10 or 12 can be saved');
 });
 
 // ---------- setup ----------

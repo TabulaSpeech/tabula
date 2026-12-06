@@ -13,6 +13,8 @@
   "material": "memorized",
   "checks": [
     "memorized",
+    "noNotes",
+    "noProps",
     "titleAuthor",
     "noAiText"
   ],

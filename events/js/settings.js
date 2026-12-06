@@ -1,11 +1,11 @@
 // Speech Events step S2 (docs/events/EXPERIENCE.md §1.1, §7, §8.5): the device settings and the backup file. Pure: no
 // DOM, no storage, no clock. settings-screen.js draws the Settings screen; app.js saves.
 //
-// Step S4 adds drawGapMin, the F2 draw gap (7 or 10 minutes; DRAW_GAPS and drawGapOf below).
+// Step S4 adds drawGapMin, the F2 draw gap (6, 7, 10 or 12 minutes; DRAW_GAPS and drawGapOf below).
 // Deferred to later steps (EXPERIENCE.md §11.1), so not here yet: the league pack and default profile, the defaults
 // for each type (signals, grace), the Congress scale defaults (S6), and Shared device (S8).
 // Step S3 adds ranksDueMin (1 to 60 minutes) and recentEvents (up to 5 public event ids, for the picker).
-// Step S4 adds drawGapMin (the F2 draw gap, 7 or 10 minutes).
+// Step S4 adds drawGapMin (the F2 draw gap, 6, 7, 10 or 12 minutes).
 import { buildBackup, parseBackup } from '../../core/store.js';
 import { editDefaults } from './edit-options.js';
 import { normalizePreferences, cleanPreferenceText as roomPriorities } from '../../core/ai-preferences.js';
@@ -16,10 +16,13 @@ import { backupDue } from '../../core/keep-data.js';
 import { CONGRESS_KEY, congressToday, chamberSessions, sessionOnDay } from '../congress/store.js';
 import { handedIn } from '../congress/chamber.js';
 
-// The F2 draw gaps in minutes (step S4, EXPERIENCE.md §3: 7 or 10, not confirmed, so the judge picks) and the gap of a
-// settings record (an unknown value reads as the first, the migration default).
-export const DRAW_GAPS = Object.freeze([7, 10]);
-export const drawGapOf = (settings) => (settings && DRAW_GAPS.includes(settings.drawGapMin) ? settings.drawGapMin : DRAW_GAPS[0]);
+// The F2 draw gaps in minutes (step S4, EXPERIENCE.md §3) and the gap of a settings record. NSDA High School Unified
+// Manual 2026-27: Extemp draws about every 7 minutes, Extemp Commentary every 6, and Extemp with cross-ex every 12;
+// some tournaments use 10. Tournaments differ, so the judge picks. An unknown value reads as 7, the migration default
+// (migrate.js SETTINGS_DEFAULTS).
+export const DRAW_GAPS = Object.freeze([6, 7, 10, 12]);
+export const DRAW_GAP_DEFAULT = 7;
+export const drawGapOf = (settings) => (settings && DRAW_GAPS.includes(settings.drawGapMin) ? settings.drawGapMin : DRAW_GAP_DEFAULT);
 
 // The app name in a backup file. A file with another name (a Tabula Debate backup) is refused.
 export const BACKUP_APP = 'tabula-events';
@@ -276,5 +279,5 @@ export function feedbackMailto(v) {
   return 'mailto:' + FEEDBACK_TO + '?subject=' + encodeURIComponent(FEEDBACK_SUBJECT) + '&body=' + encodeURIComponent(body);
 }
 
-(globalThis.TabulaEvents = globalThis.TabulaEvents || {}).settings = Object.freeze({ keptText, lastChangeAt, congressDay, eventsDayOver, backupReminderDue, CLEAR_WHAT, BACKUP_APP, MODES, THEMES, RANKS_DUE_MAX, RECENT_MAX, DRAW_GAPS, drawGapOf, STARTERS_KEY, STARTERS_CHOICES, startersModeOf, validRanksDue, ranksDueMinOf, withRecentEvent, withSetting,
+(globalThis.TabulaEvents = globalThis.TabulaEvents || {}).settings = Object.freeze({ keptText, lastChangeAt, congressDay, eventsDayOver, backupReminderDue, CLEAR_WHAT, BACKUP_APP, MODES, THEMES, RANKS_DUE_MAX, RECENT_MAX, DRAW_GAPS, DRAW_GAP_DEFAULT, drawGapOf, STARTERS_KEY, STARTERS_CHOICES, startersModeOf, validRanksDue, ranksDueMinOf, withRecentEvent, withSetting,
   makeBackup, backupName, readBackup, restoreItems, releaseId, browserFamily, feedbackMailto, FEEDBACK_TO, FEEDBACK_SUBJECT, KNOWN_ISSUES_URL });

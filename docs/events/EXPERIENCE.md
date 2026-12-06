@@ -167,8 +167,8 @@ Notes:
 
 - **Phase bar.** F3, F4 and the F2 cross-ex use it. Done phases get a check. The current phase is filled. A "Next: Speak 5:00" line sits below.
 - **PCC has no minimum time for a run.** NSDA mandates none ([VENN.md](VENN.md) §6, item 1). The app shows the split time of each run, with no warning. The grace length is not stated, so the profile holds it.
-- **F2 draw gap** (7 or 10 minutes) is a setting, because the gap is not confirmed.
-- **Overtime is always a flag.** The app never blocks rank 1 by itself. Under a panel it shows "Panel: agree on overtime before you flag" **[crit]**. UIL disqualification is a flag plus a profile effect. The contest director applies it, not the app.
+- **F2 draw gap** (6, 7, 10 or 12 minutes; default 7) is a setting, because it differs by event and tournament: Extemp about 7, Commentary 6, Extemp with cross-ex 12.
+- **Overtime is always marked.** With the NSDA rule (`noFirst`), the app refuses a move that puts an over-grace speaker at rank 1 (events/js/rank.js); with `flagOnly` it only flags. Under a panel it shows "Panel: agree on overtime before you flag" **[crit]**. UIL disqualification is a flag plus a profile effect. The contest director applies it, not the app.
 
 ### 3.1 Students in two events **[crit]**
 

@@ -14,7 +14,8 @@
   "checks": [
     "noNotes",
     "answeredQuestion",
-    "seated"
+    "seated",
+    "noAiText"
   ],
   "prompts": [
     "Did the speaker answer the exact question?",
