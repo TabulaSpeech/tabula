@@ -234,7 +234,7 @@ These items are common, but **the profile decides them**. They are not in every 
 | 8 | LD reason for rank: Y | "-": LD has a reason for decision | [HS] |
 | 9 | Signals: Y for USX, IX, COM, MX, IMP | "opt" everywhere | [HS] extemp 7, COM 6, IMP 7 |
 | 10 | UIL overtime means disqualification | The director applies it. The judge still ranks. State final: last place. | [UIL-PP], [UIL-PR], [UIL-FAQ] |
-| 11 | Over-grace may not be ranked 1st (NSDA) | Always a flag. The app never blocks rank 1, because the panel must agree. | [HS] grace sentence |
+| 11 | Over-grace may not be ranked 1st (NSDA) | With `noFirst` the app refuses a move that puts an over-grace speaker at rank 1 (events/js/rank.js); with `flagOnly` it only flags. The panel must still agree. | [HS] grace sentence |
 | 12 | GRP rating only and rating scale: Y | "opt": not confirmed | Research gap |
 | 13 | Clock with grace and ranks shared by most | Marked as set by the profile | Internal |
 | 14 | Group Improv prep on the same clock | Probably two phases. Not certain. | Research |
@@ -267,7 +267,7 @@ The fact-check confirmed these, with no change:
 2. **District PO scale.** One line of the manual gives 1 to 8 for each speech and each full hour of presiding. Another reading gives 4 to 8 for the PO. Read District Congress Officials, scorers rule 1, before the profile is written.
 3. **PCC grace length.** The rule does not say.
 4. **Mixed Extemp question pool.** Only a 2015 guide and the event name say "mixed".
-5. **Extemp draw gap.** 7 or 10 minutes. Keep it as a setting.
+5. **Extemp draw gap.** 6, 7, 10 or 12 minutes (Commentary 6, Extemp 7, Extemp with cross-ex 12; some tournaments 10). Keep it as a setting; default 7.
 6. **Congress scorer rotation.** No NSDA rule found. UIL State requires it.
 7. **NCFL and CHSSA Congress scales.** Not verified.
 8. **Discussion ranks.** Do MSHSL judges rank as well as rate?

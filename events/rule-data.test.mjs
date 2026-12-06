@@ -7,6 +7,8 @@ import { CHECK_LABELS, toggleCheck } from './js/comments.js';
 import { DRAW_GAPS, DRAW_GAP_DEFAULT, drawGapOf, withSetting } from './js/settings.js';
 import { migrateSettings } from './js/migrate.js';
 import { cxLimit } from './js/cross-ex.js';
+import '../core/policy.js'; // the Settings screen reads globalThis.TabulaCore.policy
+import { settingsHtml } from './js/settings-screen.js';
 
 const at = (p) => new URL(p, import.meta.url);
 const readJson = (p) => JSON.parse(readFileSync(at(p), 'utf8'));
@@ -64,4 +66,16 @@ test('unflagging the AI check removes a note line saved under the old label', ()
   const now = toggleCheck({ checks: {}, privateNote: '' }, 'noAiText');
   assert.equal(now.privateNote, 'Flag: No sign of AI-written text (Nationals 2027 rule)');
   assert.equal(toggleCheck(now, 'noAiText').privateNote, '');
+});
+
+// The Settings dropdown lists every gap and shows the saved one; an unknown saved value shows 7.
+test('the draw-gap dropdown lists 6, 7, 10 and 12 and selects the saved gap', () => {
+  const page = (gap) => settingsHtml({ page: 'timer', settings: { theme: 'system', drawGapMin: gap }, ai: null, offline: null, kept: null });
+  const sel = (html) => (html.match(/<select id="set-gap"[\s\S]*?<\/select>/) || [''])[0];
+  assert.deepEqual([...sel(page(7)).matchAll(/<option value="(\d+)"/g)].map((m) => Number(m[1])), [6, 7, 10, 12]);
+  assert.match(sel(page(7)), /<label for="set-gap">|name="set-gap"/);
+  for (const [saved, shown] of [[6, 6], [7, 7], [10, 10], [12, 12], [8, 7], [undefined, 7]]) {
+    assert.match(sel(page(saved)), new RegExp(`<option value="${shown}" selected>`), 'saved ' + saved + ' shows ' + shown);
+    assert.equal((sel(page(saved)).match(/ selected>/g) || []).length, 1);
+  }
 });
