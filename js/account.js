@@ -12,7 +12,8 @@ const PROFILE_CACHE = L.STORE_KEYS.profile;
 // Set once the "copy your paradigm to your account" offer was shown on this device.
 const COPY_OFFERED = 'tabula.paradigmCopyOffered.v1';
 
-let acctProfile = L.parseProfile(store.get(PROFILE_CACHE, null)); // null = signed out (or never signed in here)
+// The cached copy starts with the ballot send switch off for every team (L.cachedProfile); only a fresh answer turns it on.
+let acctProfile = L.cachedProfile(store.get(PROFILE_CACHE, null)); // null = signed out (or never signed in here)
 let acctDirty = false; // the Settings paradigm box has changes not saved yet
 let acctCheckedAt = 0;
 // True only after the account server said "signed out" (401). Offline, or on a page with no account server (the local

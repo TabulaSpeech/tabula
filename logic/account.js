@@ -13,15 +13,23 @@
   // The server's program id rule. Another id would be ignored as "Just me".
   const PROGRAM_ID = /^[A-Za-z0-9_-]{8,64}$/;
 
-  // GET /api/v1/me/profile -> { displayName, paradigm, photo, programs: [{ id, name, role }] }. Returns a clean
-  // { displayName, paradigm, programs } or null when the body is not a profile. Bad program rows are dropped.
+  // GET /api/v1/me/profile -> { displayName, paradigm, photo, programs: [{ id, name, role, practiceSend }] }. Returns a
+  // clean { displayName, paradigm, programs } or null when the body is not a profile. Bad program rows are dropped.
+  // practiceSend is true only when the server sent exactly true (the team may send practice ballots now); else false.
   function parseProfile(j) {
     if (!j || typeof j !== 'object' || Array.isArray(j)) return null;
     const str = (v) => (typeof v === 'string' ? v : '');
     const programs = (Array.isArray(j.programs) ? j.programs : [])
       .filter((p) => p && typeof p.id === 'string' && PROGRAM_ID.test(p.id) && typeof p.name === 'string' && p.name.trim())
-      .map((p) => ({ id: p.id, name: p.name.trim(), role: str(p.role) }));
+      .map((p) => ({ id: p.id, name: p.name.trim(), role: str(p.role), practiceSend: p.practiceSend === true }));
     return { displayName: str(j.displayName), paradigm: str(j.paradigm), programs };
+  }
+
+  // The profile cached on this device, as the page starts with it. practiceSend is off for every team until the
+  // server answers again in this visit, so a failed or missing profile call never shows the ballot send sheet.
+  function cachedProfile(j) {
+    const p = parseProfile(j);
+    return p && { ...p, programs: p.programs.map((x) => ({ ...x, practiceSend: false })) };
   }
 
   // What a profile answer means. 200 with a profile: signed in. 401: signed out (forget the cached profile).
@@ -96,7 +104,7 @@
   const judgingId = (id) => (typeof id === 'string' && PROGRAM_ID.test(id) ? id : null);
 
   const api = {
-    PROFILE_URL, MAX_PARADIGM, parseProfile, profileOutcome, profileGet, profilePut, cleanParadigm, paradigmError,
+    PROFILE_URL, MAX_PARADIGM, parseProfile, cachedProfile, profileOutcome, profileGet, profilePut, cleanParadigm, paradigmError,
     activeParadigm, shouldOfferParadigmCopy, judgingOptions, judgingFor, judgingLocked, formatLocked, hostedAiBody,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

@@ -69,7 +69,7 @@ The server checks every hosted AI call again on its side. A call for a feature t
 
 | Route | What the app sends and gets |
 |---|---|
-| `GET /api/v1/me/profile` | `{ displayName, paradigm, photo, programs: [{ id, name, role }] }`. `401 signed_out` if not signed in. §5 rule 6 uses the programs list. |
+| `GET /api/v1/me/profile` | `{ displayName, paradigm, photo, programs: [{ id, name, role, practiceSend }] }`. `practiceSend`: true when this team may send practice ballots from the Debate app now; the app hides the send sheet otherwise. `401 signed_out` if not signed in. §5 rule 6 uses the programs list. |
 | `PUT /api/v1/me/profile` | The person's own display name and paradigm. Round content is never sent. |
 | `POST /api/v1/ai/<task>` | One hosted AI call for one round. Body: `{ callId, format, formatVersion, state, roundId, programId, resume? }`. `state` is the round text the task needs; it is not saved. The answer comes as server-sent events. The finished reply has the shape in [ai-replies-v1.json](ai-replies-v1.json). Errors are in the table below. |
 | `GET /api/v1/ai/round/limits` | `{ v: 1, now, limits: { timeLimitMin, idleMin, coverRounds }, round, roundsLeft }`: the round limits the app shows, the state of the current round, and the person's own rounds left. Optional query `roundId`. |
