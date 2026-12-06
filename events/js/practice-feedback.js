@@ -76,7 +76,7 @@ export const feedbackReady = (d) => ['worked', 'improve', 'nextTask'].every((k) 
 export function practiceRetention(season) {
   if (season && Number.isFinite(season.accessEndsAt) && Number.isFinite(season.purgeBy)) {
     const format = value => new Date(value).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
-    return 'Normal access ends by ' + format(season.accessEndsAt) + '. Final deletion is due by ' + format(season.purgeBy) + '. Earlier school, removal, or deletion rules may apply.';
+    return 'Tabula keeps this until ' + format(season.purgeBy) + '.';
   }
   if (!season || !Number.isFinite(season.cleanupAt)) return null;
   const date = new Date(season.cleanupAt);

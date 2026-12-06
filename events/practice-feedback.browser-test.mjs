@@ -55,7 +55,8 @@ test('coach opens real timer, previews, cancels, retries exact saved feedback an
       await page.getByLabel('One thing to improve', { exact: true }).fill('Pause before the example.');
       await page.getByLabel('Next practice task', { exact: true }).fill('Repeat the opening with a pause.');
       await page.getByRole('button', { name: 'Review before sending' }).click();
-      assert.match(await page.locator('#practice-retention').textContent(), /Earlier school, removal, or deletion rules may apply/);
+      // CHANGED 2026-12-06 because both retention lines now give one plain date. Old line: assert.match(await page.locator('#practice-retention').textContent(), /Earlier school, removal, or deletion rules may apply/);
+      assert.match(await page.locator('#practice-retention').textContent(), /^Tabula keeps this until .*2027\.$/);
       assert.equal(sent.length, 0);
       await page.getByRole('button', { name: 'Cancel', exact: true }).click();
       assert.equal(sent.length, 0);
