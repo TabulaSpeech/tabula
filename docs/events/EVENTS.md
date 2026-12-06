@@ -24,7 +24,7 @@ From the ballot research ([Tabroom judge guides](https://www.speechanddebate.org
 | Rank | 1 to N, no ties, no skipped ranks | `rank` |
 | Rating or points | Optional; scale set by the tournament (70–100, 90–100, 1–100, 1–25, 1–30, I–IV, word scales) | `rating` |
 | Overtime box | A flag; on Tabroom the tab room applies the penalty | `timing.overGrace` (and `overLimit`) |
-| No-show box | The entry did not come | `status: noShow` |
+| No-show box | The entry did not come. It gets no rank and never blocks the ranks; Copy ranks, Copy all, the print sheet and Review list it as "No show" after the ranked entries | `status: noShow` |
 | Comment per entry | Written for the student | `comment` |
 | Reason for rank | One box for the room on Tabroom; some leagues use a sheet | `reasonForRank` |
 
