@@ -110,12 +110,15 @@ test('copy marks: ranks first, then every comment and the reason; an edit means 
   let empty = updateEntry(base, idOf(base, 'C33'), (e) => setNotes(e, ''), 15);
   empty = ['ranks', 'reason'].concat(empty.entries.map((e) => e.id)).reduce((x, w) => markCopied(x, w, 16), empty);
   assert.equal(empty.state, 'review');
-  // A no-show is not on the ballot and does not hold the room open.
+  // A no-show does not hold the room open.
   let ns = rosterAction(base, 'noshow', idOf(base, 'C33'), 17);
   assert.equal(ns.refused, '');
   ns = ['ranks', 'reason'].concat(ns.room.entries.filter((e) => e.status !== 'noShow').map((e) => e.id)).reduce((x, w) => markCopied(x, w, 18), ns.room);
   assert.equal(ns.state, 'done');
-  assert.ok(!ranksBlock(ns).text.includes('C33'));
+  // CHANGED 2026-12-06 because a no-show that vanishes from the copied ranks leaves the online ballot's No-show box unset; it now copies as "C33\tNo show" after the ranked lines, with no rank. Old line:
+  //   assert.ok(!ranksBlock(ns).text.includes('C33'));
+  assert.match(ranksBlock(ns).text, /\nC33\tNo show$/);
+  assert.doesNotMatch(ranksBlock(ns).text, /C33\tRank/);
 });
 
 // Why: the critique helper nudges a lay judge toward kind, useful comments (DESIGN.md §4.4); it must tick from the
