@@ -10,7 +10,7 @@ import { icon, iconButton } from './icons.js';
 import { openSheet } from '../../core/sheet.js';
 import { createMenu } from '../../core/menu.js';
 import { statusPillHtml } from './status-pill.js';
-import { ranksBlock, ranksProblems, cards, checklist, statusText, markCopied, setComment, setReasonReview, copyAllText, printModel, hasRanksStage, rubricLine } from './ballot.js';
+import { ranksBlock, ranksProblems, cards, checklist, statusText, markCopied, setComment, setReasonReview, copyAllText, printModel, hasRanksStage, rubricLine, NO_SHOW } from './ballot.js';
 import { findRoom, roomEvent } from './room.js';
 import { roundLine } from './rooms.js';
 import { limitOf } from './timer.js';
@@ -29,7 +29,8 @@ import { mountReviewKit } from '../comment-kit/kit-view.js';
 export function nextCopy(room, list) {
   if (hasRanksStage(room) && ranksProblems(room).length) return '';
   if (hasRanksStage(room) && !room.ranksCopiedAt) return 'ranks';
-  const card = list.find((c) => c.comment.trim() && !c.copied);
+  // A no-show's comment can be copied, but it never holds the room open (ballot.js markCopied), so it is never the next step.
+  const card = list.find((c) => !c.noShow && c.comment.trim() && !c.copied);
   if (card) return card.id;
   if (String(room.reasonForRank || '').trim() && !room.reasonCopiedAt) return 'reason';
   return '';
@@ -49,7 +50,7 @@ export const copyLabel = (copied, word) => (copied ? `${icon('check')}Copied` : 
 // (bug 6; the summary says the rules are comments only).
 export function ranksStageHtml(room) {
   if (!hasRanksStage(room)) return '';
-  const { rows, rated, ranked, rubric } = ranksBlock(room);
+  const { rows, rated, ranked, rubric, noShows } = ranksBlock(room);
   const problems = ranksProblems(room);
   const sent = Boolean(room.ranksCopiedAt);
   const word = ranked ? 'ranks' : 'ratings';
@@ -57,7 +58,7 @@ export function ranksStageHtml(room) {
   // A top-N ballot: the rows past N say "Not in top N", as the copied text does, not a bare dash.
   const notRanked = layerOf(room.profile).ranks === 'topN' ? notRankedText(room.profile) : '';
   const overCell = (r) => (r.overTime ? statusPillHtml('err', OVER_GRACE_PILL) : '<span class="sr-only">No</span>');
-  const table = `<table class="ranks-table"><thead><tr><th>Code</th>${ranked ? '<th>Rank</th>' : ''}${rated ? '<th>Rating</th>' : ''}${rubric ? '<th>Rubric</th>' : ''}<th>Over time</th></tr></thead><tbody>${rows.map((r) => `<tr><td class="code">${esc(r.code)}</td>${ranked ? `<td class="preview-rank">${r.rank ? esc(r.rank) : notRanked ? `<span class="muted preview-out">${esc(notRanked)}</span>` : '–'}</td>` : ''}${rated ? `<td>${r.rating ? esc(r.rating) : statusPillHtml('caution', 'No rating')}</td>` : ''}${rubric ? `<td>${esc(rubricLine(r.rubric))}</td>` : ''}<td>${overCell(r)}</td></tr>`).join('')}</tbody></table>`;
+  const table = `<table class="ranks-table"><thead><tr><th>Code</th>${ranked ? '<th>Rank</th>' : ''}${rated ? '<th>Rating</th>' : ''}${rubric ? '<th>Rubric</th>' : ''}<th>Over time</th></tr></thead><tbody>${rows.map((r) => `<tr><td class="code">${esc(r.code)}</td>${ranked ? `<td class="preview-rank">${r.rank ? esc(r.rank) : notRanked ? `<span class="muted preview-out">${esc(notRanked)}</span>` : '–'}</td>` : ''}${rated ? `<td>${r.rating ? esc(r.rating) : statusPillHtml('caution', 'No rating')}</td>` : ''}${rubric ? `<td>${esc(rubricLine(r.rubric))}</td>` : ''}<td>${overCell(r)}</td></tr>`).join('')}${noShowRows(noShows, [ranked, rated, rubric].filter(Boolean).length)}</tbody></table>`;
   const copyBtn = problems.length ? ''
     : `<button class="${sent ? 'b quiet' : 'b primary'}" type="button" data-vact="copy" data-what="ranks" data-key="copy-ranks">${copyLabel(false, sent ? 'Copy ' + word + ' again' : 'Copy ' + word)}</button>`;
   // Top 10 #7: a blocked copy says "Not ready" in a caution box above the table, and "Back to Rank" (or Rate) is the
@@ -71,6 +72,12 @@ export function ranksStageHtml(room) {
     ${fix}${table}</section>`;
 }
 
+// The no-show rows after the others: the code, "No show" across the rank, rating and rubric cells (no rank), and an
+// empty over-time cell. cols: how many of those cells the table has.
+const noShowRows = (list, cols) => list.map((r) => `<tr class="no-show-row"><td class="code">${esc(r.code)}</td>${cols ? `<td class="muted" colspan="${cols}">${NO_SHOW}</td>` : ''}<td>${cols ? '<span class="sr-only">No</span>' : `<span class="muted">${NO_SHOW}</span>`}</td></tr>`).join('');
+// A card's meta words: "Rank 2 · Rating 90", "No rank", or "No show".
+const cardMeta = (c) => (c.noShow ? NO_SHOW : [c.ranked === false ? '' : c.rank ? 'Rank ' + c.rank : 'No rank', c.rating ? 'Rating ' + c.rating : ''].filter(Boolean).join(' · '));
+
 // One comment card as HTML text. editing: the card shows its edit box. ai: { button, panel } for clean-up (E13), or
 // nothing (AI off: no button and no empty space).
 export function cardHtml(c, editing, ai, next) {
@@ -79,14 +86,14 @@ export function cardHtml(c, editing, ai, next) {
     ? `<label class="sr-only" for="edit-${c.id}">Comment for ${esc(c.code)}</label><textarea id="edit-${c.id}" class="card-edit" data-vfield="comment" data-id="${c.id}" rows="6">${esc(c.comment)}</textarea>`
     : `<div class="card-text"${a.button ? ` data-ai-text="${esc(c.id)}"` : ''}>${c.comment ? esc(c.comment) : '<span class="muted">No comment yet.</span>'}</div>`;
   return `<li class="card" data-card="${c.id}">
-    <div class="card-head"><span class="code">${esc(c.code)}</span><span class="muted">${[c.ranked === false ? '' : c.rank ? 'Rank ' + esc(c.rank) : 'No rank', c.rating ? 'Rating ' + esc(c.rating) : ''].filter(Boolean).join(' · ')}</span>
+    <div class="card-head"><span class="code">${esc(c.code)}</span><span class="muted">${esc(cardMeta(c))}</span>
       ${a.button}<button class="b small quiet" type="button" data-vact="edit" data-id="${c.id}" data-key="edit-${c.id}" aria-expanded="${editing}">${editing ? 'Done' : icon('pencil') + 'Edit'}</button></div>
     ${c.name || c.piece ? `<p class="card-piece">${[c.name, c.piece].filter(Boolean).map(esc).join(' · ')}</p>` : ''}
     ${c.question ? `<p class="card-question"><span class="muted">Question:</span> ${esc(c.question)}</p>` : ''}
     ${c.topic ? `<p class="card-question card-topic"><span class="muted">Topic:</span> ${esc(c.topic)}</p>` : ''}
     ${c.runs ? `<p class="card-question card-runs"><span class="muted">Runs:</span> ${esc(c.runs)}</p>` : ''}
     ${body}${a.panel}
-    <ul class="critique" aria-label="Comment check for ${esc(c.code)}">${c.critique.map((k) => done(k.ok, k.label)).join('')}</ul>
+    ${c.critique.length ? `<ul class="critique" aria-label="Comment check for ${esc(c.code)}">${c.critique.map((k) => done(k.ok, k.label)).join('')}</ul>` : ''}
     ${c.comment.trim() ? `<button class="${copyClass(c.id, c.copied, next === undefined ? c.id : next)}" type="button" data-vact="copy" data-what="${c.id}" data-key="copy-${c.id}">${copyLabel(c.copied, 'Copy comment')}</button>` : ''}
   </li>`;
 }
@@ -98,23 +105,25 @@ export function firstLine(text, max = 90) {
 }
 
 // A row's status cue: one word per state. Copied (green: done), Empty (caution: nothing to copy yet), or Not copied.
-export function rowCueHtml(text, copied) {
-  if (!String(text || '').trim()) return statusPillHtml('caution', 'Empty', 'circle');
+// optional: an empty comment is fine (a no-show), so there is no cue.
+export function rowCueHtml(text, copied, optional) {
+  if (!String(text || '').trim()) return optional ? '' : statusPillHtml('caution', 'Empty', 'circle');
   return copied ? statusPillHtml('ok', 'Copied', 'circle-check') : statusPillHtml('', 'Not copied');
 }
 
 // One compact comment row as HTML text: a button that opens the detail sheet (code, rank, first line, status cue), the
 // AI edit buttons only when a key is connected (aiButton; '' otherwise: no button at all), and one Copy button. what:
 // the card id or 'reason'. head: the code (or the reason's title) as HTML text. next: nextCopy (the one solid Copy).
-function rowHtml(what, head, meta, text, copied, label, next, aiButton, none = 'No comment yet.') {
+function rowHtml(what, head, meta, text, copied, label, next, aiButton, none = 'No comment yet.', optional = false) {
   const line = firstLine(text);
   return `<li class="review-row" data-row="${esc(what)}">
-    <button class="review-open" type="button" data-vact="open" data-id="${esc(what)}" data-key="open-${esc(what)}" aria-haspopup="dialog">${head}${meta ? `<span class="rr-meta muted">${esc(meta)}</span>` : ''}<span class="rr-line${line ? '' : ' muted'}">${esc(line || none)}</span>${rowCueHtml(text, copied)}</button>
+    <button class="review-open" type="button" data-vact="open" data-id="${esc(what)}" data-key="open-${esc(what)}" aria-haspopup="dialog">${head}${meta ? `<span class="rr-meta muted">${esc(meta)}</span>` : ''}<span class="rr-line${line ? '' : ' muted'}">${esc(line || none)}</span>${rowCueHtml(text, copied, optional)}</button>
     ${aiButton || ''}${String(text || '').trim() ? `<button class="${copyClass(what, copied, next)} small" type="button" data-vact="copy" data-what="${esc(what)}" data-key="copy-${esc(what)}" aria-label="${esc((copied ? 'Copied: ' : 'Copy ') + label)}">${copyLabel(copied, 'Copy')}</button>` : '<span class="rr-none" aria-hidden="true"></span>'}
   </li>`;
 }
 
-export const cardRowHtml = (c, next, aiButton) => rowHtml(c.id, `<span class="code">${esc(c.code)}</span>`, [c.ranked === false ? '' : c.rank ? 'Rank ' + c.rank : 'No rank', c.rating ? 'Rating ' + c.rating : ''].filter(Boolean).join(' · '), c.comment, c.copied, 'comment for ' + c.code, next, aiButton);
+// A no-show row: "No show" for its meta, "No comment." when empty, and no Empty cue (it never holds the room open).
+export const cardRowHtml = (c, next, aiButton) => rowHtml(c.id, `<span class="code">${esc(c.code)}</span>`, cardMeta(c), c.comment, c.copied, 'comment for ' + c.code, next, aiButton, c.noShow ? 'No comment.' : undefined, Boolean(c.noShow));
 
 // Is the reason for rank part of this ballot? Comments only: no, unless one was written before the rules changed (it
 // still copies).
