@@ -205,6 +205,7 @@ Policy, LD, PF, World Schools, Big Questions, Extemp Debate and parli stay in Ta
    - It never removes or loosens a check for v1 files (the owner's test-immutability rule).
    - Its pull request description names this test change for review.
 2. **Old versions stay forever.** A field change means a new version file (`oo.v2.json`). Old rooms open with `oo.v1.json`.
+   - One exception: a change to an event's `checks` list may edit the v1 file in place. Rule checks are private notes and never reach a ballot, so old rooms keep their ranks and ballot text (decided 2026-12-06).
 3. **Congress files live in their own folder** (`events/congress/`) with their own schema test, so the v1 event schema stays small. Chamber files hold chamber facts only (times, roles). Scales and rank counts are tournament rules, so they live in a Congress profile: one source of truth. Both live under `events/congress/` (`chambers/`, `profiles/`), apart from `events/profiles/`, because the v1 profile test asserts the exact v1 profile fields on every file in that folder. Both kinds of file are listed in `events/published.json`.
 4. **Profiles grow by optional fields.** A profile without a P3 field behaves as v1.
 
