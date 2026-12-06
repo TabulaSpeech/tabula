@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { practiceCall, accountChanged, createPracticeFeedbackScreen, PRACTICE_BASE } from './js/practice-feedback.js';
 
 const ACCOUNT = 'coach_1234', PROGRAM = 'program_1234', STUDENT = 'student_1234';
-const BASE_KEY = 'tabulaEvents.programPractice.v1.' + ACCOUNT + '.' + PROGRAM + '.' + STUDENT + '.none';
+// CHANGED 2026-12-06 because saved drafts moved to a neutral key prefix. Old line: const BASE_KEY = 'tabulaEvents.programPractice.v1.' + ACCOUNT + '.' + PROGRAM + '.' + STUDENT + '.none';
+const BASE_KEY = 'tabulaEvents.practiceFeedback.v1.' + ACCOUNT + '.' + PROGRAM + '.' + STUDENT + '.none';
 const ROSTER = { students: [{ id: STUDENT, name: 'Synthetic student', practiceBallots: true }], season: { id: 'season_1234' },
   retention: { policyVersion: 1, accessEndsAt: Date.UTC(2027, 5, 15), purgeBy: Date.UTC(2027, 6, 15), previewToken: 'synthetic-preview' } };
 const reply = (status, data) => ({ ok: status >= 200 && status < 300, status, json: async () => data });
@@ -140,7 +141,8 @@ test('transport refuses a team call without a valid account id and never invents
 // Why: a coach who signs in on a shared device must never see, edit or send another account's saved feedback, and that account's older attempts must come back only when the same account signs in again.
 test('saved drafts are keyed by account id: another account never sees them, and the same account gets them back', async () => {
   const other = 'coach_5678';
-  const otherBase = 'tabulaEvents.programPractice.v1.' + other + '.' + PROGRAM + '.' + STUDENT + '.none';
+  // CHANGED 2026-12-06 because saved drafts moved to a neutral key prefix. Old line: const otherBase = 'tabulaEvents.programPractice.v1.' + other + '.' + PROGRAM + '.' + STUDENT + '.none';
+  const otherBase = 'tabulaEvents.practiceFeedback.v1.' + other + '.' + PROGRAM + '.' + STUDENT + '.none';
   const seed = { [BASE_KEY + '.current']: 'practice_1234', [BASE_KEY + '.practice_1234']: { eventId: 'practice_1234', roomId: 'practice_5678', worked: 'First account text', improve: 'x', nextTask: 'y' } };
   const h = harness({ seed, me: () => reply(200, { id: other }) });
   await h.screen.show();
@@ -204,4 +206,16 @@ test('403 team_data_not_enabled on send shows the same calm message', async () =
   const h = harness({ route: (path, init) => (init.method === 'POST' ? reply(403, { error: 'team_data_not_enabled' }) : null) });
   await h.screen.show(); h.fill(); await h.review(); await h.sendNow();
   assert.match(h.el.querySelector('#practice-status').textContent, /Team saving is not available yet\./);
+});
+
+// Why: a draft saved before the key rename must still open, or a coach loses feedback written on this device.
+test('a draft saved under the old key prefix opens and moves to the new prefix', async () => {
+  const OLD_BASE = 'tabulaEvents.programPractice.v1.' + ACCOUNT + '.' + PROGRAM + '.' + STUDENT + '.none';
+  const saved = { eventId: 'practice_old1234', roomId: 'practice_room1234', worked: 'Kept opening.', improve: '', nextTask: '' };
+  const h = harness({ seed: { [OLD_BASE + '.current']: saved.eventId, [OLD_BASE + '.' + saved.eventId]: saved } });
+  await h.screen.show();
+  assert.match(h.el.innerHTML, /Kept opening\./);
+  assert.equal(h.store.memory.get(BASE_KEY + '.current'), saved.eventId);
+  assert.deepEqual(h.store.memory.get(BASE_KEY + '.' + saved.eventId), saved);
+  assert.equal([...h.store.memory.keys()].some((k) => k.startsWith('tabulaEvents.programPractice.v1.')), false);
 });
