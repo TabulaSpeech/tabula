@@ -12,11 +12,31 @@ const PROFILE = { displayName: 'Sam', paradigm: 'Tech over truth.', photo: null,
 // Why: a malformed or hostile profile answer must not put a broken school in the picker or crash the page at start.
 test('parseProfile: keeps name, paradigm and valid schools; drops bad rows; refuses a non-profile', () => {
   const p = L.parseProfile({ ...PROFILE, programs: [...PROFILE.programs, { id: 'x', name: 'Too short id' }, { id: 'prog_noname1', name: '  ' }, null] });
-  assert.deepEqual(p, { displayName: 'Sam', paradigm: 'Tech over truth.', programs: [{ id: ID_A, name: 'Lincoln High', role: 'judge' }, { id: ID_B, name: 'Central', role: 'coach' }] });
+  assert.deepEqual(p, { displayName: 'Sam', paradigm: 'Tech over truth.', programs: [{ id: ID_A, name: 'Lincoln High', role: 'judge', practiceSend: false }, { id: ID_B, name: 'Central', role: 'coach', practiceSend: false }] });
   assert.deepEqual(L.parseProfile({ paradigm: null, programs: 'no' }), { displayName: '', paradigm: '', programs: [] });
   assert.equal(L.parseProfile(null), null);
   assert.equal(L.parseProfile([]), null);
   assert.equal(L.parseProfile('<html>'), null);
+});
+
+// Why: the ballot send sheet trusts this flag; only a real true may turn it on, and the parser must not drop it.
+test('parseProfile: practiceSend survives as a boolean and defaults to false', () => {
+  const p = L.parseProfile({ ...PROFILE, programs: [
+    { id: ID_A, name: 'Lincoln High', role: 'judge', practiceSend: true }, { id: ID_B, name: 'Central', role: 'coach', practiceSend: false },
+    { id: 'prog_missing1', name: 'Missing' }, { id: 'prog_string01', name: 'String', practiceSend: 'true' }, { id: 'prog_number01', name: 'Number', practiceSend: 1 },
+  ] });
+  assert.deepEqual(p.programs.map((x) => [x.id, x.practiceSend]), [[ID_A, true], [ID_B, false], ['prog_missing1', false], ['prog_string01', false], ['prog_number01', false]]);
+  for (const x of p.programs) assert.equal(typeof x.practiceSend, 'boolean');
+  assert.equal(L.profileOutcome(200, { ...PROFILE, programs: [{ id: ID_A, name: 'Lincoln High', role: 'judge', practiceSend: true }] }).profile.programs[0].practiceSend, true, 'kept through profileOutcome');
+});
+
+// Why: a cached profile is all the app has when the profile call fails; it must never turn the send sheet on by itself.
+test('cachedProfile: same profile as parseProfile, with practiceSend off for every team', () => {
+  const cached = { ...PROFILE, programs: PROFILE.programs.map((x) => ({ ...x, practiceSend: true })) };
+  const c = L.cachedProfile(cached);
+  assert.deepEqual(c, { ...L.parseProfile(cached), programs: L.parseProfile(cached).programs.map((x) => ({ ...x, practiceSend: false })) });
+  assert.equal(L.cachedProfile(null), null);
+  assert.equal(L.cachedProfile('<html>'), null);
 });
 
 // Why: only a 401 means signed out. If a network failure or a 500 signed the judge out, the picker and the account

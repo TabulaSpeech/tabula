@@ -73,8 +73,10 @@ function dropJudging() {
 }
 
 // ----- Practice slot: the send sheet on the Ballot -----
-// The one switch. On only on the test build's host (debate.tabulaspeech.dev), told apart by the same hostname check
-// js/flow.js and js/help.js use for staging links. Production and any other host: off, nothing below shows or is called.
+// Two switches. The host switch is on only on the test build's host (debate.tabulaspeech.dev), told apart by the same
+// hostname check js/flow.js and js/help.js use for staging links; there every team may send. On any other host a team
+// may send only when the server's profile marks it practiceSend (slotTeamOn). Missing, false, signed out, or no fresh
+// profile: off, nothing below shows or is called.
 const PRACTICE_SLOT_ON = typeof location !== 'undefined' && String(location.hostname || '').toLowerCase().endsWith('.tabulaspeech.dev');
 const SLOT_THEMES = [
   ['too_fast', 'Too fast'], ['no_signposting', 'No signposting'], ['time_use', 'Time use'], ['dropped_args', 'Dropped arguments'],
@@ -90,13 +92,20 @@ const freshSlot = () => ({ code: '', round: null, count: null, pts: {}, from: {}
 let slot = freshSlot();
 let slotDlg = null;
 
-// The switch is on and the judge is signed in.
-function slotSignedIn() { return PRACTICE_SLOT_ON && Boolean(acctProfile); }
-// Shown only while the switch is on and the judge is signed in and judging for a team.
-function slotShown() { return slotSignedIn() && Boolean(R.programId); }
+// The judge is signed in.
+function slotSignedIn() { return Boolean(acctProfile); }
+// A team the judge may send for: every team on the test build's host, else only one the profile marks practiceSend.
+function slotTeamOn(p) { return PRACTICE_SLOT_ON || Boolean(p && p.practiceSend === true); }
+// The judge's teams that may send now (none when signed out).
+function slotTeams() { return slotSignedIn() ? acctProfile.programs.filter(slotTeamOn) : []; }
+// Shown only while the judge is signed in and judging for a team, and the switch is on for that team.
+function slotShown() {
+  return slotSignedIn() && Boolean(R.programId) && slotTeamOn(acctProfile.programs.find((p) => p.id === R.programId));
+}
 // A "Just me" round never gets the send button; once the round is set (after the first speech) and the judge has a
-// team, this says why, in its place. Before that the picker can still change it; with no team there is nothing to send to.
-function slotJustMe() { return slotSignedIn() && !R.programId && L.judgingLocked(R) && acctProfile.programs.length > 0; }
+// team the switch is on for, this says why, in its place. Before that the picker can still change it; with no such
+// team there is nothing to send to.
+function slotJustMe() { return slotSignedIn() && !R.programId && L.judgingLocked(R) && slotTeams().length > 0; }
 
 // The one adapter for the two network calls. -> { status, body } (status 0 when the server could not be reached).
 async function slotCall(path, body) {
@@ -222,6 +231,7 @@ function slotPickTheme(userId, theme) {
 function drawSlotSheet() { const card = document.getElementById('slot-card'); if (card) card.innerHTML = slotSheetHtml(); }
 
 async function slotOpenRound() {
+  if (!slotShown()) return slotNotNow(); // the switch went off while the sheet was open: close, call nothing
   const code = String(slot.code || '').trim();
   if (!/^\S{8}$/.test(code)) { slot.msg = 'The round code has 8 characters.'; return drawSlotSheet(); }
   slot.busy = true; slot.msg = ''; drawSlotSheet();
@@ -233,6 +243,7 @@ async function slotOpenRound() {
 }
 
 async function slotSend() {
+  if (!slotShown()) return slotNotNow(); // the switch went off while the sheet was open: close, send nothing
   if (!slot.round || slot.busy || slot.sent) return;
   const b = slotBallot();
   if (b.err) { slot.msg = b.err; return drawSlotSheet(); }
@@ -275,13 +286,13 @@ function renderPracticeSlot() {
   save.after(b);
 }
 
-// The muted line in the send button's place, only while slotJustMe(). Names the judge's team when there is exactly one.
+// The muted line in the send button's place, only while slotJustMe(). Names the team when exactly one may send.
 function renderSlotJustMe() {
   const note = document.getElementById('slot-justme');
   if (!slotJustMe()) { if (note) note.remove(); return; }
   const save = document.getElementById('b-save');
   if (!save) return;
-  const teams = acctProfile.programs;
+  const teams = slotTeams();
   const team = teams.length === 1 && teams[0].name ? teams[0].name : 'a team';
   const el = note || document.createElement('span');
   el.textContent = 'This round is set to Just me, so it cannot go to a team. Start a new round and choose Judging for ' + team + ' before the first speech.';

@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import { createRequire } from 'node:module';
 
 const SRC = readFileSync(new URL('./js/judging.js', import.meta.url), 'utf8');
 const ROUND = { id: 'round_a', at: 'fixture', format: 'policy',
@@ -52,8 +53,14 @@ function load({ on = false, host = on ? TEST_HOST : PROD_HOST, profile = PROFILE
     + '\nglobalThis.T = { get on() { return PRACTICE_SLOT_ON; }, get slot() { return slot; }, slotBallotCount, renderPracticeSlot, openSlotSheet, slotOpenRound, slotSend, slotNotNow, slotToggleTheme, slotPickTheme, slotBallot, slotSheetHtml };';
   vm.runInNewContext(src, ctx);
   const card = () => doc.ids['slot-card'].innerHTML;
-  return { T: ctx.T, doc, calls, dlg, card };
+  return { T: ctx.T, ctx, doc, calls, dlg, card };
 }
+
+// Teams for the per-team server switch: practiceSend as the server's profile sends it.
+const teamProfile = (...programs) => ({ displayName: 'J', programs });
+const NORTH_ON = { id: 'prog_north', name: 'North High', role: 'judge', practiceSend: true };
+const NORTH_OFF = { id: 'prog_north', name: 'North High', role: 'judge', practiceSend: false };
+const SOUTH_ON = { id: 'prog_south', name: 'South High', role: 'judge', practiceSend: true };
 
 // Why: if the switch were on in production, every judge would see a send button and could post ballots before the server is open.
 test('hidden by default: on production the switch is off, no button is drawn, the sheet does not open, nothing is called', () => {
@@ -339,4 +346,82 @@ test('after sending, sentCount is used when present; else sentTo is counted', as
   const bad = load({ on: true, replies: [{ status: 200, body: ROUND }, { status: 200, body: { ok: true, sentCount: '2', sentTo: ['stu_ana', 'stu_cy', 'stu_di'] } }] });
   bad.T.openSlotSheet(); bad.T.slot.code = 'KQXWMRTZ'; await bad.T.slotOpenRound(); await bad.T.slotSend();
   assert.match(bad.card(), /Sent to 3 of 4 debaters\./, 'a non-integer sentCount falls back to sentTo');
+});
+
+// Why: the server now decides per team; a team it marks practiceSend gets the send button on the real site too.
+test('per-team switch: shown on a non-test host when the profile marks the round\'s team practiceSend', async () => {
+  const { T, doc, calls, dlg, card } = load({ profile: teamProfile(NORTH_ON), replies: [{ status: 200, body: ROUND }] });
+  T.renderPracticeSlot();
+  assert.equal(doc.getElementById('b-save').next, doc.getElementById('slot-btn'), 'after Save to History');
+  assert.equal(doc.getElementById('slot-btn').textContent, 'Send to students');
+  T.openSlotSheet();
+  assert.equal(dlg.opened, 1);
+  assert.match(card(), /Judging for North High/);
+  T.slot.code = 'KQXWMRTZ'; await T.slotOpenRound();
+  assert.equal(calls.length, 1); assert.deepEqual(calls[0].body, { programId: 'prog_north', code: 'KQXWMRTZ' });
+  assert.match(card(), /Both sides see your reason for decision\./);
+});
+
+// Why: fail closed; any doubt about the team's switch must keep the button off and send nothing.
+test('per-team switch: hidden when false, missing, on for another team only, signed out, or no fresh profile', () => {
+  const { cachedProfile } = createRequire(import.meta.url)('./logic.js');
+  const cases = {
+    false: teamProfile(NORTH_OFF),
+    missing: teamProfile({ id: 'prog_north', name: 'North High', role: 'judge' }),
+    'not exactly true': teamProfile({ ...NORTH_OFF, practiceSend: 'true' }),
+    'another team only': teamProfile(NORTH_OFF, SOUTH_ON),
+    'team not in the list': teamProfile(SOUTH_ON),
+    'profile call failed: only the cached copy': cachedProfile(teamProfile(NORTH_ON)),
+    'signed out': null,
+  };
+  for (const [why, profile] of Object.entries(cases)) {
+    const { T, doc, calls, dlg } = load({ profile });
+    T.renderPracticeSlot(); T.openSlotSheet();
+    assert.equal(doc.getElementById('slot-btn'), null, why);
+    assert.equal(doc.getElementById('slot-sheet'), null, why);
+    assert.equal(dlg.opened, 0, why); assert.equal(calls.length, 0, why);
+  }
+  const none = load({ profile: teamProfile(NORTH_ON), programId: null }); none.T.renderPracticeSlot();
+  assert.equal(none.doc.getElementById('slot-btn'), null, 'judging for no team');
+});
+
+// Why: the test site keeps working exactly as before, whatever the server's per-team field says.
+test('per-team switch: the test host still shows the button with practiceSend false or missing', () => {
+  for (const profile of [PROFILE, teamProfile(NORTH_OFF)]) {
+    const { T, doc } = load({ on: true, profile }); T.renderPracticeSlot();
+    assert.equal(doc.getElementById('slot-btn').textContent, 'Send to students');
+  }
+});
+
+// Why: the Just me line explains a missing send button, so it must show only where the sheet could show for a team.
+test('per-team switch: the Just me line follows the same rule and names only a team that may send', () => {
+  const LINE = (team) => 'This round is set to Just me, so it cannot go to a team. Start a new round and choose Judging for ' + team + ' before the first speech.';
+  const just = (profile, extra = {}) => { const p = load({ profile, programId: null, locked: true, ...extra }); p.T.renderPracticeSlot(); return p.doc.getElementById('slot-justme'); };
+  assert.equal(just(teamProfile(NORTH_ON)).textContent, LINE('North High'), 'non-test host, team on');
+  assert.equal(just(teamProfile(NORTH_OFF, SOUTH_ON)).textContent, LINE('South High'), 'names the one team that may send');
+  assert.equal(just(teamProfile(NORTH_ON, SOUTH_ON)).textContent, LINE('a team'), 'two teams may send: no name');
+  assert.equal(just(teamProfile(NORTH_OFF)), null, 'false');
+  assert.equal(just(teamProfile({ id: 'prog_north', name: 'North High', role: 'judge' })), null, 'missing');
+  assert.equal(just(null), null, 'signed out');
+  assert.equal(just(teamProfile(NORTH_ON), { locked: false }), null, 'before the first speech');
+  assert.equal(just(teamProfile(NORTH_OFF, SOUTH_ON), { on: true }).textContent, LINE('a team'), 'test host: every team, as before');
+});
+
+// Why: when a fresh profile turns the team off or the judge signs out, the button must go and an open sheet must call nothing.
+test('per-team switch: a later profile without the switch removes the button, and an open sheet sends nothing', async () => {
+  for (const next of [teamProfile(NORTH_OFF), null]) {
+    const { T, ctx, doc, calls, dlg } = load({ profile: teamProfile(NORTH_ON), replies: [{ status: 200, body: ROUND }] });
+    T.renderPracticeSlot(); T.openSlotSheet();
+    assert.ok(doc.getElementById('slot-btn'));
+    ctx.acctProfile = next; T.renderPracticeSlot();
+    assert.equal(doc.getElementById('slot-btn'), null, 'button removed');
+    T.slot.code = 'KQXWMRTZ'; await T.slotOpenRound(); await T.slotSend();
+    assert.equal(calls.length, 0, 'nothing called'); assert.equal(dlg.closed >= 1, true, 'sheet closed');
+  }
+});
+
+// Why: the fail-closed start depends on the page reading its device copy through cachedProfile, not parseProfile.
+test('per-team switch: the page starts from the cached profile with the switch off', () => {
+  const acct = readFileSync(new URL('./js/account.js', import.meta.url), 'utf8');
+  assert.match(acct, /let acctProfile = L\.cachedProfile\(store\.get\(PROFILE_CACHE, null\)\);/);
 });
