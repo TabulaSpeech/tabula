@@ -6,21 +6,25 @@ import { parseRoute } from './js/routes.js';
 const p = { program: 'program_1234', student: 'student_1234', task: null, attempt: null };
 const d = { eventId: 'practice_1234', roomId: 'round_1234', worked: 'Clear opening', improve: 'Slow down', nextTask: 'Repeat the opening', privateNote: 'PRIVATE' };
 // Why: sending needs a real destination cleanup schedule, rather than an invented keep period.
-test('retention preview names the service date and preserves earlier school limits', () => {
+// CHANGED 2026-12-06 because the retention line now gives one plain date. Old line: test('retention preview names the service date and preserves earlier school limits', () => {
+test('retention preview names the service date', () => {
   assert.equal(practiceRetention(null), null);
   assert.equal(practiceRetention({ id: 'season_1234' }), null);
   assert.equal(practiceRetention({ cleanupAt: Infinity }), null);
   const text = practiceRetention({ cleanupAt: Date.UTC(2027, 6, 15) });
   assert.match(text, /2027/);
-  assert.match(text, /Earlier school, removal, or deletion rules may apply/);
+  // CHANGED 2026-12-06 because the season line now reads "Tabula keeps this until {date}." Old line: assert.match(text, /Earlier school, removal, or deletion rules may apply/);
+  assert.match(text, /^Tabula keeps this until .*2027\.$/);
 });
-// Why: a coach must see the access cutoff separately from final disposal before approving a saved copy.
-test('approved retention preview names both service deadlines', () => {
+// CHANGED 2026-12-06 because both retention lines now give one plain date. Old line: // Why: a coach must see the access cutoff separately from final disposal before approving a saved copy.
+// Why: a coach must see the date the saved copy is deleted before approving it.
+// CHANGED 2026-12-06 because both retention lines now give one plain date. Old line: test('approved retention preview names both service deadlines', () => {
+test('approved retention preview names the deletion date', () => {
   const proof = { accessEndsAt: Date.UTC(2027, 2, 15), purgeBy: Date.UTC(2027, 3, 14), policyVersion: 1, previewToken: 'sealed-preview' };
   const text = practiceRetention(proof);
-  assert.match(text, /Normal access ends by/);
-  assert.match(text, /Final deletion is due by/);
-  assert.match(text, /Earlier school, removal, or deletion rules may apply/);
+  // CHANGED 2026-12-06 because both retention lines now give one plain date. Old lines: assert.match(text, /Normal access ends by/); assert.match(text, /Final deletion is due by/); assert.match(text, /Earlier school, removal, or deletion rules may apply/);
+  assert.match(text, /^Tabula keeps this until .*2027\.$/);
+  assert.equal(text, practiceRetention({ cleanupAt: proof.purgeBy }), 'both retention lines read the same for the same date');
   assert.equal(text.includes(proof.previewToken), false);
   const payload = feedbackPayload(d, p, proof);
   assert.deepEqual(payload.retention, proof);

@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { practiceCall, accountChanged, createPracticeFeedbackScreen, PRACTICE_BASE } from './js/practice-feedback.js';
 
 const ACCOUNT = 'coach_1234', PROGRAM = 'program_1234', STUDENT = 'student_1234';
-const BASE_KEY = 'tabulaEvents.programPractice.v1.' + ACCOUNT + '.' + PROGRAM + '.' + STUDENT + '.none';
+// CHANGED 2026-12-06 because saved drafts moved to a neutral key prefix. Old line: const BASE_KEY = 'tabulaEvents.programPractice.v1.' + ACCOUNT + '.' + PROGRAM + '.' + STUDENT + '.none';
+const BASE_KEY = 'tabulaEvents.practiceFeedback.v1.' + ACCOUNT + '.' + PROGRAM + '.' + STUDENT + '.none';
 const ROSTER = { students: [{ id: STUDENT, name: 'Synthetic student', practiceBallots: true }], season: { id: 'season_1234' },
   retention: { policyVersion: 1, accessEndsAt: Date.UTC(2027, 5, 15), purgeBy: Date.UTC(2027, 6, 15), previewToken: 'synthetic-preview' } };
 const reply = (status, data) => ({ ok: status >= 200 && status < 300, status, json: async () => data });
@@ -140,7 +141,8 @@ test('transport refuses a team call without a valid account id and never invents
 // Why: a coach who signs in on a shared device must never see, edit or send another account's saved feedback, and that account's older attempts must come back only when the same account signs in again.
 test('saved drafts are keyed by account id: another account never sees them, and the same account gets them back', async () => {
   const other = 'coach_5678';
-  const otherBase = 'tabulaEvents.programPractice.v1.' + other + '.' + PROGRAM + '.' + STUDENT + '.none';
+  // CHANGED 2026-12-06 because saved drafts moved to a neutral key prefix. Old line: const otherBase = 'tabulaEvents.programPractice.v1.' + other + '.' + PROGRAM + '.' + STUDENT + '.none';
+  const otherBase = 'tabulaEvents.practiceFeedback.v1.' + other + '.' + PROGRAM + '.' + STUDENT + '.none';
   const seed = { [BASE_KEY + '.current']: 'practice_1234', [BASE_KEY + '.practice_1234']: { eventId: 'practice_1234', roomId: 'practice_5678', worked: 'First account text', improve: 'x', nextTask: 'y' } };
   const h = harness({ seed, me: () => reply(200, { id: other }) });
   await h.screen.show();
@@ -178,7 +180,8 @@ test('409 account_changed on an attempt opened by link leaves the account’s ot
 test('403 team_data_not_enabled on the roster shows the calm team saving message', async () => {
   const h = harness({ route: (path) => (path.endsWith('/students') ? reply(403, { error: 'team_data_not_enabled' }) : null) });
   await h.screen.show();
-  assert.match(h.el.innerHTML, /Team saving is not available yet\./);
+  // CHANGED 2026-12-06 because all team-saving answers now share one plain text. Old line: assert.match(h.el.innerHTML, /Team saving is not available yet\./);
+  assert.match(h.el.innerHTML, /Saving to your team is off\. You can still practice here\./);
   assert.doesNotMatch(h.el.innerHTML, /Sign in|Only an authorized coach|could not verify/);
 });
 
@@ -186,7 +189,8 @@ test('403 team_data_not_enabled on the roster shows the calm team saving message
 test('503 team_data_off on the roster shows the same calm team saving message', async () => {
   const h = harness({ route: (path) => (path.endsWith('/students') ? reply(503, { error: 'team_data_off' }) : null) });
   await h.screen.show();
-  assert.match(h.el.innerHTML, /Team saving is not available yet\./);
+  // CHANGED 2026-12-06 because all team-saving answers now share one plain text. Old line: assert.match(h.el.innerHTML, /Team saving is not available yet\./);
+  assert.match(h.el.innerHTML, /Saving to your team is off\. You can still practice here\./);
   assert.doesNotMatch(h.el.innerHTML, /Sign in|Only an authorized coach|could not verify/);
 });
 
@@ -195,7 +199,8 @@ test('403 team_data_not_enabled on the review roster read shows the same calm me
   let reads = 0;
   const h = harness({ route: (path) => (path.endsWith('/students') && ++reads === 2 ? reply(403, { error: 'team_data_not_enabled' }) : null) });
   await h.screen.show(); h.fill(); await h.review();
-  assert.match(h.el.querySelector('#practice-status').textContent, /Team saving is not available yet\./);
+  // CHANGED 2026-12-06 because all team-saving answers now share one plain text. Old line: assert.match(h.el.querySelector('#practice-status').textContent, /Team saving is not available yet\./);
+  assert.match(h.el.querySelector('#practice-status').textContent, /Saving to your team is off\. You can still practice here\./);
   assert.equal(h.calls.filter((c) => c.method === 'POST').length, 0);
 });
 
@@ -203,5 +208,42 @@ test('403 team_data_not_enabled on the review roster read shows the same calm me
 test('403 team_data_not_enabled on send shows the same calm message', async () => {
   const h = harness({ route: (path, init) => (init.method === 'POST' ? reply(403, { error: 'team_data_not_enabled' }) : null) });
   await h.screen.show(); h.fill(); await h.review(); await h.sendNow();
-  assert.match(h.el.querySelector('#practice-status').textContent, /Team saving is not available yet\./);
+  // CHANGED 2026-12-06 because all team-saving answers now share one plain text. Old line: assert.match(h.el.querySelector('#practice-status').textContent, /Team saving is not available yet\./);
+  assert.match(h.el.querySelector('#practice-status').textContent, /Saving to your team is off\. You can still practice here\./);
+});
+
+// Why: a draft saved before the key rename must still open, or a coach loses feedback written on this device.
+test('a draft saved under the old key prefix opens and moves to the new prefix', async () => {
+  const OLD_BASE = 'tabulaEvents.programPractice.v1.' + ACCOUNT + '.' + PROGRAM + '.' + STUDENT + '.none';
+  const saved = { eventId: 'practice_old1234', roomId: 'practice_room1234', worked: 'Kept opening.', improve: '', nextTask: '' };
+  const h = harness({ seed: { [OLD_BASE + '.current']: saved.eventId, [OLD_BASE + '.' + saved.eventId]: saved } });
+  await h.screen.show();
+  assert.match(h.el.innerHTML, /Kept opening\./);
+  assert.equal(h.store.memory.get(BASE_KEY + '.current'), saved.eventId);
+  assert.deepEqual(h.store.memory.get(BASE_KEY + '.' + saved.eventId), saved);
+  assert.equal([...h.store.memory.keys()].some((k) => k.startsWith('tabulaEvents.programPractice.v1.')), false);
+});
+
+// Why: a draft still under the old key prefix must also be dropped when the account changes, or the next person on the device could reopen it.
+test('409 account_changed while opening discards a draft saved under the old key prefix', async () => {
+  const OLD_BASE = 'tabulaEvents.programPractice.v1.' + ACCOUNT + '.' + PROGRAM + '.' + STUDENT + '.none';
+  const seed = { [OLD_BASE + '.current']: 'practice_1234', [OLD_BASE + '.practice_1234']: { eventId: 'practice_1234', roomId: 'practice_5678', worked: 'Old text', improve: 'x', nextTask: 'y' } };
+  const h = harness({ seed, route: (path) => (path.endsWith('/students') ? reply(409, { error: 'account_changed' }) : null) });
+  await h.screen.show();
+  assert.equal(h.store.memory.size, 0);
+  assert.match(h.el.innerHTML, /different account/);
+});
+
+// Why: the student page link must come only from the server, so a sent screen never points at a guessed or unsafe address.
+test('after a send, the student page link shows only for an https address from the roster', async () => {
+  const cases = [['https://example.test/student/1', true], [undefined, false], ['http://example.test/student/1', false], ['javascript:alert(1)', false]];
+  for (const [url, shown] of cases) {
+    const roster = { ...ROSTER, students: [{ ...ROSTER.students[0], ...(url === undefined ? {} : { studentPageUrl: url }) }] };
+    const h = harness({ route: (path) => (path.endsWith('/practice-feedback/students') ? reply(200, roster) : null) });
+    await h.screen.show(); h.fill(); await h.review(); await h.sendNow();
+    assert.match(h.el.innerHTML, /id="practice-new"/, 'the sent state is drawn');
+    assert.equal(/Open Synthetic student’s page/.test(h.el.innerHTML), shown, String(url));
+    if (shown) assert.match(h.el.innerHTML, /href="https:\/\/example\.test\/student\/1"/);
+    else assert.doesNotMatch(h.el.innerHTML, /<a [^>]*href="(?!#)/, 'no outside link');
+  }
 });

@@ -5,8 +5,24 @@ import { escapeHtml as esc } from '../../core/sheets.js';
 import { createRoom, findRoom, newId } from './room.js';
 
 const BASE = '/api/v1';
-// Server path for this feature; switches to a neutral alias later.
-export const PRACTICE_BASE = '/programs/';
+// Server path for this feature: the neutral /teams/ alias.
+export const PRACTICE_BASE = '/teams/';
+// Saved drafts on this device. Keys under the first prefix move to the current one the first time they are read.
+export const DRAFT_PREFIX = 'tabulaEvents.practiceFeedback.v1.';
+const OLD_DRAFT_PREFIX = 'tabulaEvents.programPractice.v1.';
+const oldDraftKey = (k) => (k.startsWith(DRAFT_PREFIX) ? OLD_DRAFT_PREFIX + k.slice(DRAFT_PREFIX.length) : null);
+// Read a saved draft value. If only the old key holds it, move it to the new key and delete the old key.
+export function readDraft(store, k, d = null) {
+  const v = store.get(k, undefined);
+  if (v !== undefined) return v;
+  const old = oldDraftKey(k);
+  const prior = old ? store.get(old, undefined) : undefined;
+  if (prior === undefined) return d;
+  if (store.set(k, prior)) store.del(old);
+  return prior;
+}
+// Delete a saved draft value under the new key and under the old key.
+function dropDraft(store, k) { store.del(k); const old = oldDraftKey(k); if (old) store.del(old); }
 const ID = /^[A-Za-z0-9_-]{8,64}$/;
 // The screen address is always #/practice-feedback: the team and student ids never sit in a query string, where they
 // would stay in history, bookmarks and shared links. The selection lives in this tab only, in sessionStorage so a
@@ -60,26 +76,26 @@ export const feedbackReady = (d) => ['worked', 'improve', 'nextTask'].every((k) 
 export function practiceRetention(season) {
   if (season && Number.isFinite(season.accessEndsAt) && Number.isFinite(season.purgeBy)) {
     const format = value => new Date(value).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
-    return 'Normal access ends by ' + format(season.accessEndsAt) + '. Final deletion is due by ' + format(season.purgeBy) + '. Earlier school, removal, or deletion rules may apply.';
+    return 'Tabula keeps this until ' + format(season.purgeBy) + '.';
   }
   if (!season || !Number.isFinite(season.cleanupAt)) return null;
   const date = new Date(season.cleanupAt);
   if (!Number.isFinite(date.getTime())) return null;
-  return 'The destination season is scheduled for cleanup by ' + date.toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' }) + '. Earlier school, removal, or deletion rules may apply.';
+  return 'Tabula keeps this until ' + date.toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' }) + '.';
 }
 const ERROR = {
-  practice_ballots_off: 'This student’s practice ballots are off. They can turn them on in Who sees what, then reload.',
-  no_season: 'Your program needs a current season before you can send feedback.',
+  practice_ballots_off: 'This student’s practice ballots are off. They can turn them on in their Tabula settings, then reload.',
+  no_season: 'Your team has no season yet. Ask a team admin to start one.',
   not_allowed: 'Only an authorized coach can open this practice.',
-  not_a_student: 'This student is no longer in this program.',
+  not_a_student: 'This student is no longer on the team.',
   no_such_task: 'The source task is no longer available for this student.',
   idempotency_conflict: 'This send has a conflicting receipt. Keep this draft and ask support for help.',
   delivery_removed: 'The saved feedback or next task was removed from this student’s Feedback. This receipt will not create it again.',
   bad_feedback: 'Check the feedback fields. Use up to 3,000 characters for comments and 200 for the next task.',
-  team_data_closed: 'Team saving is not open yet. Your local practice remains available.',
-  team_data_off: 'Team saving is not available yet. Your local practice remains available.',
-  team_data_not_enabled: 'Team saving is not available yet. Your local practice remains available.',
-  practice_policy_unavailable: 'Saved practice needs your school’s approved data settings. You can still run practice.',
+  team_data_closed: 'Saving to your team is off. You can still practice here.',
+  team_data_off: 'Saving to your team is off. You can still practice here.',
+  team_data_not_enabled: 'Saving to your team is off. You can still practice here.',
+  practice_policy_unavailable: 'Your team admin must turn on team data first. You can still practice.',
   retention_preview_changed: 'The approved preview changed or expired. Keep this draft and check the student page before starting another send.',
   account_changed: 'You signed in with a different account. Start again.',
 };
@@ -125,11 +141,11 @@ export function createPracticeFeedbackScreen(env) {
   // The service says a different account is now signed in. The roster and this account's draft are discarded from
   // memory and from this device, and nothing is retried with the old id. `held` names the draft the failed call used.
   function discardForAccountChange(held) {
-    const pointer = held.baseKey ? env.store.get(held.baseKey + '.current', null) : null;
+    const pointer = held.baseKey ? readDraft(env.store, held.baseKey + '.current', null) : null;
     const attempt = held.key || (ID.test(pointer || '') ? held.baseKey + '.' + pointer : null);
-    if (attempt && held.baseKey && attempt.startsWith(held.baseKey + '.')) env.store.del(attempt);
+    if (attempt && held.baseKey && attempt.startsWith(held.baseKey + '.')) dropDraft(env.store, attempt);
     // The pointer goes only if it names the discarded attempt; any other attempt of that account keeps its place.
-    if (held.baseKey && attempt === held.baseKey + '.' + pointer) env.store.del(held.baseKey + '.current');
+    if (held.baseKey && attempt === held.baseKey + '.' + pointer) dropDraft(env.store, held.baseKey + '.current');
     // Memory is cleared only if it still holds this call's screen or draft, never a newer one opened since.
     if (held.n !== generation && !(held.key && key === held.key)) return;
     generation++; previewRevision++;
@@ -147,14 +163,14 @@ export function createPracticeFeedbackScreen(env) {
       <p class="muted">Live practice with your coach. Feedback is shared only after you review and send it.</p>
       <div class="setup practice-feedback">
       ${sent ? '' : `<section class="preview"><h2>Run the practice</h2><p>Use the Original Oratory timer and take notes. Return here to write focused feedback.</p><button class="b" type="button" id="practice-room" ${pending ? 'disabled aria-describedby="practice-status"' : ''}>${room ? 'Open practice timer' : 'Start practice timer'}</button></section>`}
-      <form class="setup" id="practice-form"><fieldset class="piece" ${locked ? 'disabled' : ''}><legend>Focused coaching feedback</legend>
+      <form class="setup" id="practice-form"><fieldset class="piece" ${locked ? 'disabled' : ''}><legend>Coach feedback</legend>
       ${[['worked','What worked'],['improve','One thing to improve'],['nextTask','Next practice task']].map(([id,label]) => `<label class="field" for="practice-${id}">${label}<textarea id="practice-${id}" name="${id}" rows="3" maxlength="${id === 'nextTask' ? 200 : 3000}" required>${esc(draft[id] || '')}</textarea></label>`).join('')}
       </fieldset>
-      <p class="muted">These three fields go to the student and authorized coaches in ${esc(program.name)}. Private room notes are excluded. Reflection is optional.</p>
-      <p id="practice-status" role="status" aria-live="polite">${sent ? 'Sent. This student and the team’s coaches can see the feedback and the next task.' : pending ? 'Delivery has not been confirmed. Retry sends the same saved feedback without making a second copy.' : enabled ? 'Draft stays on this device until you send it.' : ERROR.practice_ballots_off}</p>
+      <p class="muted">These three boxes go to the student and the team’s coaches. Room notes stay here.</p>
+      <p id="practice-status" role="status" aria-live="polite">${sent ? 'Sent. This student and the team’s coaches can see the feedback and the next task.' : pending ? 'We are not sure it was sent. Press Retry. It will not send twice.' : enabled ? 'Draft stays on this device until you send it.' : ERROR.practice_ballots_off}</p>
       ${sent ? '' : `<button class="b primary" type="submit" ${!enabled ? 'disabled aria-describedby="practice-status"' : ''}>${pending ? 'Review and retry' : 'Review before sending'}</button>`}
       </form>
-      ${sent ? `<div class="cleanup-btns"><a class="b" href="${esc(teamUrl(params.program, params.student))}">Open student page</a><button class="b" type="button" id="practice-new">New practice</button></div>` : ''}
+      ${sent ? `<div class="cleanup-btns">${studentPageUrl(person) ? `<a class="b" href="${esc(studentPageUrl(person))}">Open ${esc(person.name || 'student')}’s page</a>` : ''}<button class="b" type="button" id="practice-new">New practice</button></div>` : ''}
       <section class="preview" id="practice-preview" hidden aria-labelledby="practice-preview-title"><h2 id="practice-preview-title" tabindex="-1">Send to your team?</h2><p>${esc(person.name || 'Student')} · ${esc(program.name)}</p><p>Includes: what worked, one improvement, and the next practice task.</p><p>This student and the team’s coaches will see this. Teammates won’t.</p><p id="practice-retention">${esc(retention || '')}</p><dl id="practice-preview-fields"></dl><div class="cleanup-btns"><button class="b primary" type="button" id="practice-send">Send to your team</button><button class="b" type="button" id="practice-cancel">Cancel</button></div></section></div>`;
     if ($('#practice-new')) $('#practice-new').onclick = () => {
       const next = { eventId: newId('practice'), roomId: newId('practice'), worked: '', improve: '', nextTask: '' };
@@ -230,17 +246,17 @@ export function createPracticeFeedbackScreen(env) {
     params = practiceParams(location.hash);
     // Drop an old query from the address (and its history entry) once its selection is held in this tab.
     if (OLD_LINK.test(location.hash)) globalThis.history?.replaceState?.(null, '', location.pathname + location.search + PRACTICE_HASH);
-    if (!params) { fail('Open this practice from the student page with a valid student selection.'); return; }
-    env.el.innerHTML = '<h1 id="screen-title" tabindex="-1">Original Oratory practice</h1><p role="status">Checking your program and student…</p>';
+    if (!params) { fail('Open this from the student’s page.'); return; }
+    env.el.innerHTML = '<h1 id="screen-title" tabindex="-1">Original Oratory practice</h1><p role="status">Checking your team and student…</p>';
     const unverified = (r) => fail(ERROR[r.data?.error] || (r.status === 401 ? 'Sign in to open this practice from the student page.' : 'We could not verify this practice. Check your connection and try again.'));
     // The account id comes first: no team call is sent until GET /me has named a valid account.
     account = null; key = null; baseKey = null; draft = null;
     const me = await call('/me', null, null);
     if (!active || n !== generation) return;
     if (!me.ok) { unverified(me); return; }
-    if (!ID.test(me.data?.id || '')) { fail('This practice needs a current coach and student in the same program.'); return; }
+    if (!ID.test(me.data?.id || '')) { fail('Open this from the student’s page in your team.'); return; }
     account = me.data.id;
-    const accountBase = 'tabulaEvents.programPractice.v1.' + account + '.' + params.program + '.' + params.student + '.' + (params.task || 'none');
+    const accountBase = DRAFT_PREFIX + account + '.' + params.program + '.' + params.student + '.' + (params.task || 'none');
     const [profile, roster] = await Promise.all([call('/me/profile', null, account), call(PRACTICE_BASE + params.program + '/practice-feedback/students' + (params.task ? '?sourceTaskId=' + encodeURIComponent(params.task) : ''), null, account)]);
     if ([profile, roster].some(accountChanged)) {
       const attempt = params.attempt && ID.test(params.attempt) ? accountBase + '.' + params.attempt : null;
@@ -251,14 +267,14 @@ export function createPracticeFeedbackScreen(env) {
     if (bad) { unverified(bad); return; }
     program = profile.data.programs?.find((p) => p.id === params.program && p.role === 'coach');
     person = roster.data.students?.find((s) => s.id === params.student);
-    if (!program || !person) { fail('This practice needs a current coach and student in the same program.'); return; }
+    if (!program || !person) { fail('Open this from the student’s page in your team.'); return; }
     retentionProof = roster.data.retention;
     retention = practiceRetention(retentionProof);
     enabled = person.practiceBallots && Boolean(retentionProof?.previewToken) && Boolean(retention);
     baseKey = accountBase;
-    const attempt = params.attempt || env.store.get(baseKey + '.current', null);
+    const attempt = params.attempt || readDraft(env.store, baseKey + '.current', null);
     key = attempt && ID.test(attempt) ? baseKey + '.' + attempt : null;
-    draft = key ? env.store.get(key, null) : null;
+    draft = key ? readDraft(env.store, key, null) : null;
     if (params.attempt && !draft) { fail('This practice is not saved for this account on this device. Open it from the student page.'); return; }
     if (!draft) {
       draft = { eventId: newId('practice'), roomId: newId('practice'), worked: '', improve: '', nextTask: '' };
@@ -268,11 +284,14 @@ export function createPracticeFeedbackScreen(env) {
     params = { ...params, attempt: draft.eventId };
     render();
     if (!roster.data.season) message(ERROR.no_season, true);
-    else if (!retention) message('The destination retention schedule could not be loaded. Reload before sending. You can still run practice.', true);
+    else if (!retention) message('We could not check how long Tabula keeps this. Reload before you send.', true);
   }
   return { scope: 'setup', show, hide() { active = false; generation++; } };
 }
-function teamUrl(program, student) {
-  const host = location.hostname.endsWith('.dev') ? 'https://my.tabulaspeech.dev' : 'https://my.tabulaspeech.com';
-  return host + '/team/?p=' + encodeURIComponent(program) + '#feedback/' + encodeURIComponent(student);
+// The student's page address comes only from the roster answer (students[i].studentPageUrl). It is used only if it is
+// an https URL; otherwise no link shows. This file holds no address of its own.
+export function studentPageUrl(student) {
+  const raw = student?.studentPageUrl;
+  if (typeof raw !== 'string') return null;
+  try { const url = new URL(raw); return url.protocol === 'https:' ? url.href : null; } catch { return null; }
 }
