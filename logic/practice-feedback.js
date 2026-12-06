@@ -42,7 +42,7 @@
   }
   // A school without the feature answers 403 team_data_not_enabled: shown like team_data_off. Every other 403 keeps its own text.
   const notEnabled = r => r?.status===403 && r?.data?.error==='team_data_not_enabled';
-  const errorText = r => (notEnabled(r) ? ERRORS.team_data_off : ERRORS[r?.data?.error]) || (r?.status===401 ? 'Sign in, then reopen focused feedback.' : r?.status===403 ? 'Only the team’s coaches can send this.' : 'Could not confirm the send. Keep your draft and try again.');
+  const errorText = r => (notEnabled(r) ? ERRORS.team_data_off : ERRORS[r?.data?.error]) || (r?.status===401 ? 'Sign in, then reopen coach feedback.' : r?.status===403 ? 'Only the team’s coaches can send this.' : 'Could not confirm the send. Keep your draft and try again.');
   function create(options) {
     const { getContext, store, changed, fetcher = root.fetch } = options;
     let generation=0, signature='', c=null, draft=null, draftKey=null;

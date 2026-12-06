@@ -69,7 +69,7 @@ test('other 403 answers, and the code on other statuses, keep their current stat
     const f=refusing(403,data);await f.controller.open();f.controller.purpose(true);await f.controller.chooseProgram(ids.program);
     assert.equal(f.controller.getState().message,want,JSON.stringify(data));assert.equal(P.errorText({status:403,data}),want);
   }
-  assert.equal(P.errorText({status:401,data:{error:'team_data_not_enabled'}}),'Sign in, then reopen focused feedback.','the code only counts on a 403');
+  assert.equal(P.errorText({status:401,data:{error:'team_data_not_enabled'}}),'Sign in, then reopen coach feedback.','the code only counts on a 403');
   assert.equal(P.errorText({status:500,data:{error:'team_data_not_enabled'}}),'Could not confirm the send. Keep your draft and try again.','the code only counts on a 403');
 });
 // Why: if the feature is turned off for the school between review and send, the coach must see why, with the draft kept for a retry.
