@@ -75,7 +75,7 @@ test('with the switch off there is no account menu, Help is not in the apps menu
   for (const href of ['https://events.tabulaspeech.com/', 'https://events.tabulaspeech.dev/?demo=events#/round/demo-hi/judge']) {
     for (const html of [anyNavigationHtml(href), anyNavigationHtml(href, { accountOn: false })]) {
       assert.doesNotMatch(html, /id="account-menu"|sr-only">Account|#i-user-circle|data-events-signin/);
-      for (const label of ['Sign in', 'School access', 'Your data', 'Profile', 'Sign-in settings']) assert.equal(html.includes('>' + label + '<'), false, label);
+      for (const label of ['Sign in', 'Your teams', 'Your data', 'Profile', 'Sign-in settings']) assert.equal(html.includes('>' + label + '<'), false, label);
       assert.doesNotMatch(html, /Sign in from Tabula home|\/signin\/|\/profile\/|\/teams\/|\/data\/|\/settings\//);
       assert.doesNotMatch(html, />Help<span class="sr-only"> \(opens a new tab\)<\/span><\/a>/);
       assert.match(html, /<nav class="account-nav-panel" aria-label="Tabula apps">[\s\S]*>Learn<span class="sr-only"> \(opens a new tab\)<\/span><\/a>[\s\S]*<\/nav>/);

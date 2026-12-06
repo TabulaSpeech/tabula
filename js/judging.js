@@ -90,8 +90,13 @@ const freshSlot = () => ({ code: '', round: null, count: null, pts: {}, from: {}
 let slot = freshSlot();
 let slotDlg = null;
 
+// The switch is on and the judge is signed in.
+function slotSignedIn() { return PRACTICE_SLOT_ON && Boolean(acctProfile); }
 // Shown only while the switch is on and the judge is signed in and judging for a team.
-function slotShown() { return PRACTICE_SLOT_ON && Boolean(acctProfile) && Boolean(R.programId); }
+function slotShown() { return slotSignedIn() && Boolean(R.programId); }
+// A "Just me" round never gets the send button; once the round is set (after the first speech) and the judge has a
+// team, this says why, in its place. Before that the picker can still change it; with no team there is nothing to send to.
+function slotJustMe() { return slotSignedIn() && !R.programId && L.judgingLocked(R) && acctProfile.programs.length > 0; }
 
 // The one adapter for the two network calls. -> { status, body } (status 0 when the server could not be reached).
 async function slotCall(path, body) {
@@ -111,8 +116,9 @@ function slotErrorText(status, body) {
   if (status === 409) return 'This round already has a ballot. Nothing was sent.';
   if (status === 403 && code === 'not_your_round') return 'This round code is for a different judge.';
   if (status === 401) return 'You are signed out. Sign in, then try again.';
-  if (status === 403) return 'Sending is not available right now.';
-  if (status === 400) return 'The server did not accept this ballot. Check the points (0 to 30), up to 4 themes each, and the reason for decision.';
+  if (status === 403 && code === 'team_data_not_enabled') return 'Team saving is not on for this team yet. Nothing was sent.';
+  if (status === 403) return 'You cannot send for this team. Ask its coach. Nothing was sent.';
+  if (status === 400) return 'Tabula could not send this. Check the points (0 to 30), at most 4 themes each, and the reason for decision.';
   if (status === 0) return 'Could not reach the server. Check your connection and try again. Nothing was sent.';
   return 'Something went wrong. Nothing was sent. Try again in a minute.';
 }
@@ -188,9 +194,9 @@ function slotBallot() {
 function slotSheetHtml() {
   const team = ((acctProfile && acctProfile.programs.find((p) => p.id === R.programId)) || {}).name || '';
   const msg = slot.msg ? `<p class="warn" role="alert">${escapeHtml(slot.msg)}</p>` : '';
-  const head = `<h2 id="slot-title">Send sheet</h2><button class="iconbtn ask-x" type="button" data-slot="no" aria-label="Close">×</button>
-    <p class="muted">Judging for ${escapeHtml(team)}. Practice slot: nothing is sent unless you choose Send to both teams.</p>`;
-  if (slot.sent) return head + `<p role="status">Sent to ${slot.sent.n} of ${slot.sent.of}.</p><div class="ask-btns"><button class="b primary" type="button" data-slot="no">Done</button></div>`;
+  const head = `<h2 id="slot-title">Send this ballot to the debaters</h2><button class="iconbtn ask-x" type="button" data-slot="no" aria-label="Close">×</button>
+    <p class="muted">Judging for ${escapeHtml(team)}. Nothing is sent until you press Send.</p>`;
+  if (slot.sent) return head + `<p role="status">Sent to ${slot.sent.n} of ${slot.sent.of} debaters.</p><div class="ask-btns"><button class="b primary" type="button" data-slot="no">Done</button></div>`;
   const code = `<label for="slot-code">Round code</label><div class="row"><input id="slot-code" data-slot-code maxlength="8" autocomplete="off" spellcheck="false" value="${escapeHtml(slot.code)}"${slot.round ? ' readonly' : ''}>
     <button class="b" type="button" data-slot="open"${slot.busy || slot.round ? ' disabled' : ''}>Open</button></div>`;
   if (!slot.round) return head + code + msg + `<div class="ask-btns"><button class="b" type="button" data-slot="no">Not now</button></div>`;
@@ -198,11 +204,11 @@ function slotSheetHtml() {
     <label class="row">Points <input type="number" min="0" max="30" step="0.1" class="w-auto" data-slot-pts="${escapeHtml(s.id)}" value="${escapeHtml(slot.pts[s.id] ?? '')}">${slot.from[s.id] ? ` <span class="muted">from the ballot: ${escapeHtml(slot.from[s.id])}</span>` : ''}</label>
     <div class="row">${SLOT_THEMES.map(([v, label]) => { const on = (slot.themes[s.id] || []).includes(v); return `<button class="b small" type="button" id="${slotChipId(s.id, v)}" aria-pressed="${on}" data-slot-theme="${v}" data-slot-for="${escapeHtml(s.id)}">${escapeHtml(label)}</button>`; }).join('')}</div></div>`;
   const side = (label, list) => `<fieldset class="dlg-set mt-3"><legend>${label}</legend>${list.map(student).join('')}</fieldset>`;
-  return head + code + `<p data-slot-count>Ballot goes to ${slot.count.n} of ${slot.count.of}.</p>` + side('Aff', slot.round.aff) + side('Neg', slot.round.neg)
+  return head + code + `<p data-slot-count>${slot.count.n} of ${slot.count.of} debaters get this ballot.</p>` + side('Aff', slot.round.aff) + side('Neg', slot.round.neg)
     + `<p class="muted">Pick 0 to 4 themes for each student.</p>`
     + `<p class="muted">Both sides see your reason for decision.</p>`
     + `<label class="row check-row mt-3"><input type="checkbox" data-slot-name${slot.showName ? ' checked' : ''}> Show my name</label>` + msg
-    + `<div class="ask-btns"><button class="b" type="button" data-slot="no">Not now</button><button class="b primary" type="button" data-slot="send"${slot.busy ? ' disabled' : ''}>Send to both teams</button></div>`;
+    + `<div class="ask-btns"><button class="b" type="button" data-slot="no">Not now</button><button class="b primary" type="button" data-slot="send"${slot.busy ? ' disabled' : ''}>Send to both sides</button></div>`;
 }
 
 const slotChipId = (userId, theme) => 'slot-th-' + slotStudents().findIndex((x) => x.id === userId) + '-' + theme;
@@ -258,14 +264,30 @@ function openSlotSheet() {
 
 // The bar button sits after Save to History. It is only on the page while slotShown().
 function renderPracticeSlot() {
+  renderSlotJustMe();
   const btn = document.getElementById('slot-btn');
   if (!slotShown()) { if (btn) btn.remove(); return; }
   if (btn) return;
   const save = document.getElementById('b-save');
   if (!save) return;
   const b = document.createElement('button');
-  b.className = 'b'; b.id = 'slot-btn'; b.type = 'button'; b.textContent = 'Practice slot';
+  b.className = 'b'; b.id = 'slot-btn'; b.type = 'button'; b.textContent = 'Send to students';
   save.after(b);
+}
+
+// The muted line in the send button's place, only while slotJustMe(). Names the judge's team when there is exactly one.
+function renderSlotJustMe() {
+  const note = document.getElementById('slot-justme');
+  if (!slotJustMe()) { if (note) note.remove(); return; }
+  const save = document.getElementById('b-save');
+  if (!save) return;
+  const teams = acctProfile.programs;
+  const team = teams.length === 1 && teams[0].name ? teams[0].name : 'a team';
+  const el = note || document.createElement('span');
+  el.textContent = 'This round is set to Just me, so it cannot go to a team. Start a new round and choose Judging for ' + team + ' before the first speech.';
+  if (note) return;
+  el.className = 'muted'; el.id = 'slot-justme';
+  save.after(el);
 }
 
 document.addEventListener('click', (e) => {

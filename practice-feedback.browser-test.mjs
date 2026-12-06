@@ -64,7 +64,7 @@ for(const mode of ['signedout','role','refused','noseason','policy','optout'])te
   await page.locator('#pp-open').click();
   if(['signedout','role'].includes(mode)){await page.locator('#pp-open').waitFor();}
   else{await page.locator('#pp-program').waitFor();await page.locator('#pp-purpose').check();await page.locator('#pp-program').selectOption(program);if(mode!=='refused')await page.locator('#pp-student').selectOption(student);}
-  const expected=mode==='signedout'?'Sign in':mode==='role'?'no current coach':mode==='refused'?'authorized coach':mode==='noseason'?'season':mode==='policy'?'approved data':'practice ballots are off';
+  const expected=mode==='signedout'?'Sign in':mode==='role'?'do not coach a team':mode==='refused'?'team’s coaches':mode==='noseason'?'season':mode==='policy'?'approved data':'practice ballots are off';
   await page.waitForFunction(expected=>document.querySelector('#pp-status').textContent.includes(expected),expected);
   await page.locator('#practice-feedback-panel').screenshot({path:join(scratch,'evidence',`${mode}.png`)});
   assert.ok((await page.locator('#pp-status').innerText()).includes(expected));
@@ -127,7 +127,7 @@ test('switched off as shipped: panel hidden, no feedback request',async()=>{
   }finally{await context.close();}
 });
 
-// WHY: if this breaks, the switch has hidden more than the school feature: a signed-out judge loses Sign in, School access or Your data.
+// WHY: if this breaks, the switch has hidden more than the school feature: a signed-out judge loses Sign in, Your teams or Your data.
 test('switched off as shipped: the global sign-in entry points stay',async()=>{
   const context=await browser.newContext({viewport:{width:1440,height:960}});
   await context.addInitScript(()=>{localStorage.setItem('policyJudge.settings.v1',JSON.stringify({setupDone:true,tourOffered:true,d2NoteShown:true}));});

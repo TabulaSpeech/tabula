@@ -65,11 +65,11 @@ test('503 team_data_off shows the not-available state',async()=>{const f=refusin
 test('403 team_data_not_enabled shows the not-available state',async()=>{const f=refusing(403,{error:'team_data_not_enabled'});await f.controller.open();f.controller.purpose(true);await f.controller.chooseProgram(ids.program);assert.equal(f.controller.getState().message,NOT_AVAILABLE);assert.equal(P.errorText({status:403,data:{error:'team_data_not_enabled'}}),NOT_AVAILABLE);});
 // Why: a real permission refusal must keep its own message, so a coach is never told "not available yet" when the account is not allowed.
 test('other 403 answers, and the code on other statuses, keep their current state',async()=>{
-  for(const [data,want] of [[{error:'not_allowed'},'Only an authorized coach can send this feedback.'],[{error:'something_else'},'This account cannot send feedback for this program.'],[{},'This account cannot send feedback for this program.'],[null,'This account cannot send feedback for this program.']]){
+  for(const [data,want] of [[{error:'not_allowed'},'Only the team’s coaches can send this feedback.'],[{error:'something_else'},'Only the team’s coaches can send this.'],[{},'Only the team’s coaches can send this.'],[null,'Only the team’s coaches can send this.']]){
     const f=refusing(403,data);await f.controller.open();f.controller.purpose(true);await f.controller.chooseProgram(ids.program);
     assert.equal(f.controller.getState().message,want,JSON.stringify(data));assert.equal(P.errorText({status:403,data}),want);
   }
-  assert.equal(P.errorText({status:401,data:{error:'team_data_not_enabled'}}),'Sign in, then reopen focused feedback.','the code only counts on a 403');
+  assert.equal(P.errorText({status:401,data:{error:'team_data_not_enabled'}}),'Sign in, then reopen coach feedback.','the code only counts on a 403');
   assert.equal(P.errorText({status:500,data:{error:'team_data_not_enabled'}}),'Could not confirm the send. Keep your draft and try again.','the code only counts on a 403');
 });
 // Why: if the feature is turned off for the school between review and send, the coach must see why, with the draft kept for a retry.
