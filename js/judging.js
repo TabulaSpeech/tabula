@@ -231,6 +231,7 @@ function slotPickTheme(userId, theme) {
 function drawSlotSheet() { const card = document.getElementById('slot-card'); if (card) card.innerHTML = slotSheetHtml(); }
 
 async function slotOpenRound() {
+  if (!slotShown()) return slotNotNow(); // the switch went off while the sheet was open: close, call nothing
   const code = String(slot.code || '').trim();
   if (!/^\S{8}$/.test(code)) { slot.msg = 'The round code has 8 characters.'; return drawSlotSheet(); }
   slot.busy = true; slot.msg = ''; drawSlotSheet();
@@ -242,6 +243,7 @@ async function slotOpenRound() {
 }
 
 async function slotSend() {
+  if (!slotShown()) return slotNotNow(); // the switch went off while the sheet was open: close, send nothing
   if (!slot.round || slot.busy || slot.sent) return;
   const b = slotBallot();
   if (b.err) { slot.msg = b.err; return drawSlotSheet(); }

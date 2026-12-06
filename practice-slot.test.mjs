@@ -53,7 +53,7 @@ function load({ on = false, host = on ? TEST_HOST : PROD_HOST, profile = PROFILE
     + '\nglobalThis.T = { get on() { return PRACTICE_SLOT_ON; }, get slot() { return slot; }, slotBallotCount, renderPracticeSlot, openSlotSheet, slotOpenRound, slotSend, slotNotNow, slotToggleTheme, slotPickTheme, slotBallot, slotSheetHtml };';
   vm.runInNewContext(src, ctx);
   const card = () => doc.ids['slot-card'].innerHTML;
-  return { T: ctx.T, doc, calls, dlg, card };
+  return { T: ctx.T, ctx, doc, calls, dlg, card };
 }
 
 // Teams for the per-team server switch: practiceSend as the server's profile sends it.
@@ -405,4 +405,23 @@ test('per-team switch: the Just me line follows the same rule and names only a t
   assert.equal(just(null), null, 'signed out');
   assert.equal(just(teamProfile(NORTH_ON), { locked: false }), null, 'before the first speech');
   assert.equal(just(teamProfile(NORTH_OFF, SOUTH_ON), { on: true }).textContent, LINE('a team'), 'test host: every team, as before');
+});
+
+// Why: when a fresh profile turns the team off or the judge signs out, the button must go and an open sheet must call nothing.
+test('per-team switch: a later profile without the switch removes the button, and an open sheet sends nothing', async () => {
+  for (const next of [teamProfile(NORTH_OFF), null]) {
+    const { T, ctx, doc, calls, dlg } = load({ profile: teamProfile(NORTH_ON), replies: [{ status: 200, body: ROUND }] });
+    T.renderPracticeSlot(); T.openSlotSheet();
+    assert.ok(doc.getElementById('slot-btn'));
+    ctx.acctProfile = next; T.renderPracticeSlot();
+    assert.equal(doc.getElementById('slot-btn'), null, 'button removed');
+    T.slot.code = 'KQXWMRTZ'; await T.slotOpenRound(); await T.slotSend();
+    assert.equal(calls.length, 0, 'nothing called'); assert.equal(dlg.closed >= 1, true, 'sheet closed');
+  }
+});
+
+// Why: the fail-closed start depends on the page reading its device copy through cachedProfile, not parseProfile.
+test('per-team switch: the page starts from the cached profile with the switch off', () => {
+  const acct = readFileSync(new URL('./js/account.js', import.meta.url), 'utf8');
+  assert.match(acct, /let acctProfile = L\.cachedProfile\(store\.get\(PROFILE_CACHE, null\)\);/);
 });
