@@ -44,7 +44,7 @@ Column codes:
 | Prep inside the room | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | Y | opt | - | - | opt | - | Y |
 | Prep outside the room, after a draw | - | - | - | - | - | - | - | - | opt | - | - | - | Y | Y | Y | Y | - | - | - | Y | - | - ? | - |
 | Drawn question or topic | - | - | - | - | - | - | - | - | opt | - | - | - | Y | Y | Y | Y | Y | - | - | opt | - | Y | - |
-| Title, author, piece | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | opt | - | - | - | - | - | - | - | - | Y | - | - |
+| Title, author, piece | - | - | Y | Y | Y | Y | Y | Y | Y | Y | Y | opt | - | - | - | - | - | - | - | - | Y | - | - |
 | Two or more performers | - | - | - | - | Y | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | Y | - | - |
 | Rank, no ties | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | opt | opt | opt ? | - |
 | Rating scale | opt | opt | opt | opt | opt | opt | opt | opt | opt | opt | opt | opt | opt | opt | opt | opt | opt | opt | Y | opt | opt | Y | Y |
@@ -68,7 +68,7 @@ Column codes:
 **Grace and overtime**
 
 - NSDA grace is 30 seconds for every timed event in the main list. The manual says "all must agree": every judge on a panel must agree before overtime has an effect.
-- The app holds one judge's ballot only. So over-grace is **always a flag**. The app never blocks rank 1 by itself. It shows the line "Panel must agree on overtime" next to the flag. This one rule applies everywhere in this file.
+- The app holds one judge's ballot only. Over-grace is always marked on the row. With the NSDA rule (`noFirst`, the default), the app refuses a move that puts an over-grace speaker at rank 1, and says "Can't be ranked 1st." A speaker already at rank 1 before the move (the first in the speaking order) does not block other moves; the board reports it until the judge moves it (events/js/rank.js). A profile with `flagOnly` only flags. It shows the line "Panel must agree on overtime" next to the flag. This one rule applies everywhere in this file.
 - UIL Prose and Poetry: overtime can mean disqualification. The **contest director** applies it, not the judge. The judge still ranks the speaker. In the final round of the UIL State Meet, overtime means last place, not disqualification. The app stores a flag and a profile effect. It never disqualifies a speaker by itself.
 - UIL Extemp has no grace. The speaker may only finish the current sentence.
 - Radio: IHSA may use a time window of 4:50 to 5:05, with "ranked last" outside it. This is **not verified**. Check the Radio Speaking section of the IHSA terms and conditions.
@@ -159,12 +159,12 @@ These items are common, but **the profile decides them**. They are not in every 
 - **OO, INF and OSW have a quote limit.** At most 150 quoted words. EXP does **not** have this rule. EXP instead bans a made-up topic and bans reuse of parts of the student's own OO or INF.
 - **F1c and F7 have more than one performer in one entry.** F1c has 2 names. F7 has a range that each event sets (for example 3 or more for Performance in the Round), or a group name with no student names.
 - **F2, F3 and F1r have a topic for each entry.** It is drawn or handed out. Prep is outside the room in F2 and F1r, and inside the room in F3.
-- **F2 has a staggered roster.** Speakers arrive about every 7 minutes (6 for COM, 12 with cross-ex). Some tournaments may use 10. So the gap is a setting. The screen shows a "waiting for next speaker" state.
+- **F2 has a staggered roster.** Speakers arrive about every 7 minutes (6 for COM, 12 with cross-ex). Some tournaments may use 10. So the gap is a setting with the choices 6, 7, 10 and 12 (default 7). The screen shows a "waiting for next speaker" state.
 - **IMP and recorded PCC put prep on the same clock as the speech.** Group Improv has 2 minutes of prep, then 5:00. That looks like two separate phases, not one clock. This is not certain.
 - **F2x, F6 and LD have questions.**
 - **F4, F6 and LD have more than one run for each entry.**
 - **Interp source rules apply to DI, HI, DUO, POI, PRO and POE.** The intro must name the author and title.
-- **The no-props rule applies to DI, HI, DUO and STO.**
+- **The no-props rule applies to DI, HI, DUO and STO.** STO also bans notes (STO rule 1). The app also shows "No props or costume" on OO, next to "No visual aids" (EVENTS.md §7). EXP bans note cards and audio or visual aids (EXP rule 3), so EXP shows "No notes" and "No audio or visual aids", not the props check.
 - **USX, IX, COM and MX all cite sources.** A citations checklist fits all four.
 - **The profile layer can apply to F1, F2, F3, F1r and F7:** rating only, critique only, top-N ranks and rubrics.
 

@@ -23,7 +23,10 @@ export const CHECK_LABELS = Object.freeze({
   answeredQuestion: 'Answered the question drawn',
   offStageFocus: 'Off-stage focus',
   seated: 'Delivered seated',
-  noAiText: 'No sign of AI-written text',
+  noAvAids: 'No audio or visual aids',
+  // One shared label for every event. The rule applies at the 2027 National Tournament (NSDA High School Unified
+  // Manual 2026-27, National Tournament Operations rule 8); a speech about AI may quote AI.
+  noAiText: 'No sign of AI-written text (Nationals 2027 rule)',
 });
 export const checkLabel = (id) => CHECK_LABELS[id] || id;
 // The private-note line a flag adds.
