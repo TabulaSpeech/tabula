@@ -170,7 +170,7 @@ export function createPracticeFeedbackScreen(env) {
       <p id="practice-status" role="status" aria-live="polite">${sent ? 'Sent. This student and the team’s coaches can see the feedback and the next task.' : pending ? 'We are not sure it was sent. Press Retry. It will not send twice.' : enabled ? 'Draft stays on this device until you send it.' : ERROR.practice_ballots_off}</p>
       ${sent ? '' : `<button class="b primary" type="submit" ${!enabled ? 'disabled aria-describedby="practice-status"' : ''}>${pending ? 'Review and retry' : 'Review before sending'}</button>`}
       </form>
-      ${sent ? `<div class="cleanup-btns"><a class="b" href="${esc(teamUrl(params.program, params.student))}">Open student page</a><button class="b" type="button" id="practice-new">New practice</button></div>` : ''}
+      ${sent ? `<div class="cleanup-btns">${studentPageUrl(person) ? `<a class="b" href="${esc(studentPageUrl(person))}">Open ${esc(person.name || 'student')}’s page</a>` : ''}<button class="b" type="button" id="practice-new">New practice</button></div>` : ''}
       <section class="preview" id="practice-preview" hidden aria-labelledby="practice-preview-title"><h2 id="practice-preview-title" tabindex="-1">Send to your team?</h2><p>${esc(person.name || 'Student')} · ${esc(program.name)}</p><p>Includes: what worked, one improvement, and the next practice task.</p><p>This student and the team’s coaches will see this. Teammates won’t.</p><p id="practice-retention">${esc(retention || '')}</p><dl id="practice-preview-fields"></dl><div class="cleanup-btns"><button class="b primary" type="button" id="practice-send">Send to your team</button><button class="b" type="button" id="practice-cancel">Cancel</button></div></section></div>`;
     if ($('#practice-new')) $('#practice-new').onclick = () => {
       const next = { eventId: newId('practice'), roomId: newId('practice'), worked: '', improve: '', nextTask: '' };
@@ -288,7 +288,10 @@ export function createPracticeFeedbackScreen(env) {
   }
   return { scope: 'setup', show, hide() { active = false; generation++; } };
 }
-function teamUrl(program, student) {
-  const host = location.hostname.endsWith('.dev') ? 'https://my.tabulaspeech.dev' : 'https://my.tabulaspeech.com';
-  return host + '/team/?p=' + encodeURIComponent(program) + '#feedback/' + encodeURIComponent(student);
+// The student's page address comes only from the roster answer (students[i].studentPageUrl). It is used only if it is
+// an https URL; otherwise no link shows. This file holds no address of its own.
+export function studentPageUrl(student) {
+  const raw = student?.studentPageUrl;
+  if (typeof raw !== 'string') return null;
+  try { const url = new URL(raw); return url.protocol === 'https:' ? url.href : null; } catch { return null; }
 }

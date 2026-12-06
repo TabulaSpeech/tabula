@@ -233,3 +233,17 @@ test('409 account_changed while opening discards a draft saved under the old key
   assert.equal(h.store.memory.size, 0);
   assert.match(h.el.innerHTML, /different account/);
 });
+
+// Why: the student page link must come only from the server, so a sent screen never points at a guessed or unsafe address.
+test('after a send, the student page link shows only for an https address from the roster', async () => {
+  const cases = [['https://example.test/student/1', true], [undefined, false], ['http://example.test/student/1', false], ['javascript:alert(1)', false]];
+  for (const [url, shown] of cases) {
+    const roster = { ...ROSTER, students: [{ ...ROSTER.students[0], ...(url === undefined ? {} : { studentPageUrl: url }) }] };
+    const h = harness({ route: (path) => (path.endsWith('/practice-feedback/students') ? reply(200, roster) : null) });
+    await h.screen.show(); h.fill(); await h.review(); await h.sendNow();
+    assert.match(h.el.innerHTML, /id="practice-new"/, 'the sent state is drawn');
+    assert.equal(/Open Synthetic student’s page/.test(h.el.innerHTML), shown, String(url));
+    if (shown) assert.match(h.el.innerHTML, /href="https:\/\/example\.test\/student\/1"/);
+    else assert.doesNotMatch(h.el.innerHTML, /<a [^>]*href="(?!#)/, 'no outside link');
+  }
+});

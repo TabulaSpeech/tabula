@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { PRACTICE_BASE, DRAFT_PREFIX, readDraft } from './js/practice-feedback.js';
+import { PRACTICE_BASE, DRAFT_PREFIX, readDraft, studentPageUrl } from './js/practice-feedback.js';
 
 const SOURCE = readFileSync(new URL('./js/practice-feedback.js', import.meta.url), 'utf8');
 const OLD = 'tabulaEvents.programPractice.v1.';
@@ -11,9 +11,19 @@ function fakeStore(seed = {}) {
   return { memory, get: (k, d) => (memory.has(k) ? structuredClone(memory.get(k)) : d), set: (k, v) => { memory.set(k, structuredClone(v)); return true; }, del: (k) => { memory.delete(k); return true; } };
 }
 
-test('the coach practice feedback file uses the neutral server path', () => {
+test('the coach practice feedback file names no account-site host and uses the neutral server path', () => {
+  assert.equal(SOURCE.includes('my.tabulaspeech'), false);
+  assert.equal(SOURCE.includes('/team/?'), false);
   assert.equal(SOURCE.includes('/programs/'), false);
   assert.equal(PRACTICE_BASE, '/teams/');
+});
+
+test('the student page address is used only when the roster gives an https URL', () => {
+  assert.equal(studentPageUrl({ studentPageUrl: 'https://example.test/student/1' }), 'https://example.test/student/1');
+  for (const bad of [undefined, null, '', 42, {}, 'http://example.test/student/1', 'javascript:alert(1)', '/student/1', 'not a url', 'data:text/html,x'])
+    assert.equal(studentPageUrl({ studentPageUrl: bad }), null, String(bad));
+  assert.equal(studentPageUrl({}), null);
+  assert.equal(studentPageUrl(null), null);
 });
 
 // The text a person can read: string and template-literal text outside \${...}, with HTML tags removed.
