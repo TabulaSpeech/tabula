@@ -72,9 +72,10 @@ export function ranksStageHtml(room) {
     ${fix}${table}</section>`;
 }
 
-// The no-show rows after the others: the code, "No show" across the rank, rating and rubric cells (no rank), and an
-// empty over-time cell. cols: how many of those cells the table has.
-const noShowRows = (list, cols) => list.map((r) => `<tr class="no-show-row"><td class="code">${esc(r.code)}</td>${cols ? `<td class="muted" colspan="${cols}">${NO_SHOW}</td>` : ''}<td>${cols ? '<span class="sr-only">No</span>' : `<span class="muted">${NO_SHOW}</span>`}</td></tr>`).join('');
+// The no-show rows after the others: the code, "No show" across the rank, rating and rubric cells (no rank), and a
+// dash for over time (as on the print sheet). A table with none of those cells says "No show" in the over-time cell.
+// The no-show-row class is a test hook. cols: how many of those cells the table has.
+const noShowRows = (list, cols) => list.map((r) => `<tr class="no-show-row"><td class="code">${esc(r.code)}</td>${cols ? `<td class="muted" colspan="${cols}">${NO_SHOW}</td>` : ''}<td>${cols ? '–' : `<span class="muted">${NO_SHOW}</span>`}</td></tr>`).join('');
 // A card's meta words: "Rank 2 · Rating 90", "No rank", or "No show".
 const cardMeta = (c) => (c.noShow ? NO_SHOW : [c.ranked === false ? '' : c.rank ? 'Rank ' + c.rank : 'No rank', c.rating ? 'Rating ' + c.rating : ''].filter(Boolean).join(' · '));
 
@@ -153,7 +154,7 @@ export function commentsStageHtml(room, view) {
   const next = nextCopy(room, list);
   const reasonOn = showsReason(room, view.editing);
   return `<section class="review-stage" aria-labelledby="stage2"><h2 id="stage2" tabindex="-1">${hasRanksStage(room) ? '2. ' : ''}Comments</h2>
-    <ol class="review-rows">${list.map((c) => cardRowHtml(c, next, view.ai ? (view.ai(c) || {}).button : '')).join('')}
+    <ol class="review-rows">${list.map((c) => cardRowHtml(c, next, view.ai && !c.noShow ? (view.ai(c) || {}).button : '')).join('')}
     ${reasonOn ? rowHtml('reason', `<span class="rr-reason"><span>${title}</span></span>`, '', reason, Boolean(room.reasonCopiedAt), title.toLowerCase(), next, '', 'No ' + title.toLowerCase() + ' yet.') : ''}</ol>
     ${reasonOn ? `<p class="muted review-hint">The ${title.toLowerCase()} goes to every student in the room.</p>` : ''}
   </section>`;
@@ -260,7 +261,7 @@ export function createReviewScreen(env) {
       el.innerHTML = c ? `<ol class="cards review-sheet-card">${cardHtml(c, view.editing === id, null, next)}</ol>` : '';
       // A selection in the comment text offers the AI toolbar (edit-selection.js reads data-ai-text), with a key only.
       const text = el.querySelector('.card-text');
-      if (text && cleanup && cleanupShown(cleanup.path())) text.dataset.aiText = id;
+      if (text && cleanup && cleanupShown(cleanup.path()) && !c.noShow) text.dataset.aiText = id; // clean-up skips no-shows
     }
     el.insertAdjacentHTML('beforeend', '<div class="review-sheet-ai" id="review-sheet-ai" data-ai-layer></div>');
     drawEditor();

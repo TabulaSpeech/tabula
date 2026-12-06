@@ -9,7 +9,7 @@ import { loadEventData } from './js/data.js';
 import { createRoom, rosterAction, updateEntry } from './js/room.js';
 import { openBoard, withRanks, withRating } from './js/board.js';
 import { setNotes } from './js/comments.js';
-import { ranksBlock, ranksProblems, cards, checklist, markCopied, copyAllText, printModel } from './js/ballot.js';
+import { ranksBlock, ranksProblems, cards, checklist, markCopied, setComment, copyAllText, printModel } from './js/ballot.js';
 import { ranksStageHtml, commentsStageHtml, cardHtml, nextCopy } from './js/review-screen.js';
 import { printSheetHtml } from '../core/sheets.js';
 
@@ -98,7 +98,7 @@ test('print sheet: one "No show" row after the ranked rows, and a "No show" comm
 test('Review: a "No show" row in the ranks table and in the comment rows, and it never holds the room open', () => {
   const r = withNoShow('nsda-district', false);
   const stage = ranksStageHtml(r);
-  assert.match(stage, /<tr class="no-show-row"><td class="code">C33<\/td><td class="muted" colspan="1">No show<\/td><td><span class="sr-only">No<\/span><\/td><\/tr><\/tbody>/);
+  assert.match(stage, /<tr class="no-show-row"><td class="code">C33<\/td><td class="muted" colspan="1">No show<\/td><td>–<\/td><\/tr><\/tbody>/);
   assert.match(stage, /data-what="ranks"/, 'the no-show does not block Copy ranks');
   const rows = commentsStageHtml(r, { order: 'rank' });
   const row = rows.slice(rows.indexOf('data-row="' + idOf(r, 'C33') + '"'));
@@ -108,4 +108,35 @@ test('Review: a "No show" row in the ranks table and in the comment rows, and it
   const done = ['ranks', 'reason', ...['A12', 'B07', 'D41'].map((c) => idOf(withComment, c))].reduce((x, w) => markCopied(x, w, 9), withComment);
   assert.equal(nextCopy(done, cards(done, 'rank')), '');
   assert.equal(done.state, 'done');
+});
+
+test('editing a no-show comment keeps a finished room done; a room of only no-shows can still copy its ranks', () => {
+  const r = withNoShow('nsda-district');
+  const done = ['ranks', 'reason', ...['A12', 'B07', 'D41'].map((c) => idOf(r, c))].reduce((x, w) => markCopied(x, w, 9), r);
+  assert.equal(done.state, 'done');
+  assert.equal(setComment(done, idOf(r, 'C33'), 'Did not come.', 10).state, 'done');
+  assert.equal(setComment(done, idOf(r, 'A12'), 'New words.', 10).state, 'review', 'a present entry still reopens the room');
+  let all = createRoom({ event: EXP, profile: prof('nsda-district'), entries: [{ code: 'A1' }, { code: 'B2' }], round: 'Round 1', now: 1 });
+  for (const e of all.entries) all = rosterAction(all, 'noshow', e.id, 2).room;
+  assert.deepEqual(ranksProblems(all), []);
+  assert.equal(ranksBlock(all).text, 'A1\tNo show\nB2\tNo show');
+  assert.match(ranksStageHtml(all), /data-what="ranks"/);
+});
+
+test('top-N and rubric rounds: the no-show line and row carry no rank and no scores', () => {
+  for (const id of ['top-three', 'rubric-five']) {
+    const r = withNoShow(id);
+    assert.equal(ranksBlock(r).text.split('\n').pop(), 'C33\tNo show', id);
+    const table = printModel(r, EXP, 300).sections.find((s) => s.kind === 'table');
+    const row = table.rows[table.rows.length - 1].map((c) => c.text);
+    assert.deepEqual(row, ['C33', 'No show'].concat(Array(table.head.length - 2).fill('–')), id);
+    assert.match(ranksStageHtml(r), /<td class="code">C33<\/td><td class="muted" colspan="\d">No show<\/td><td>–<\/td><\/tr><\/tbody>/, id);
+  }
+});
+
+test('the AI edit button is not offered on a no-show row', () => {
+  const r = withNoShow('nsda-district');
+  const html = commentsStageHtml(r, { order: 'rank', ai: (c) => ({ button: '<button data-test-ai="' + c.code + '"></button>' }) });
+  assert.match(html, /data-test-ai="A12"/);
+  assert.doesNotMatch(html, /data-test-ai="C33"/);
 });
