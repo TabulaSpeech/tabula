@@ -176,7 +176,8 @@ export function ratingScale(profile) {
 
 // The error for a profile's points range, or ''. It is '' when the profile has no points range (no rating, or a word
 // scale), so it only speaks when a range exists. The range comes from the profile file; no screen edits it. The check
-// is core/points.js rangeError, given here so the rank screen gets every rating rule from this one module.
+// is core/points.js rangeError, given here so the rank screen gets every rating rule from this one module. The name is
+// historical (it once meant a range typed for the Custom profile); it now checks any profile's range.
 export function customRangeError(profile) {
   const r = profile && profile.rating;
   if (!r || typeof r !== 'object' || Array.isArray(r.words) || !('min' in r || 'max' in r)) return '';
