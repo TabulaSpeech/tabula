@@ -215,8 +215,12 @@ test('a points range that is not valid falls back to the default and the review 
   assert.deepEqual(s, { kind: 'points', min: POINTS_FALLBACK.min, max: POINTS_FALLBACK.max, step: 1, fellBack: true });
   const ctx = ctxFor(bad);
   assert.ok(checkBoard({ ranks: startRanks(ctx), ratings: { a: 90, b: 89, c: 88, d: 87 } }, ctx).some((m) => /points range is not valid/.test(m)));
-  assert.equal(customRangeError('100', '70'), 'The lowest score must be less than the highest.');
-  assert.equal(customRangeError('70', '100'), '');
+  // CHANGED 2026-12-06 because customRangeError now takes the profile and speaks only when it has a points range
+  // (no screen edits a range; the presets are profile files). Old lines:
+  //   assert.equal(customRangeError('100', '70'), 'The lowest score must be less than the highest.');
+  //   assert.equal(customRangeError('70', '100'), '');
+  assert.equal(customRangeError(bad), 'The lowest score must be less than the highest.');
+  assert.equal(customRangeError(INVITATIONAL), '');
 });
 
 // Why: the fallback copies the invitational range by hand; if the profile changes and the fallback does not, a broken profile shows a stale range.

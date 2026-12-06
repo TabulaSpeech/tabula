@@ -22,7 +22,7 @@ From the ballot research ([Tabroom judge guides](https://www.speechanddebate.org
 |---|---|---|
 | Entry code (sometimes name), title or topic | Who spoke and what | `code`, `title` |
 | Rank | 1 to N, no ties, no skipped ranks | `rank` |
-| Rating or points | Optional; scale set by the tournament (70–100, 90–100, 1–100, 1–25, 1–30, I–IV, word scales) | `rating` |
+| Rating or points | Optional; scale set by the tournament (70–100, 90–100, 1–100, 1–25, 1–30, I–IV, word scales). Ready profiles with ranks: 70–100, 6–10, 1–25, 1–30, 20–30 ([LEAGUES.md](LEAGUES.md) §16) | `rating` |
 | Overtime box | A flag; on Tabroom the tab room applies the penalty | `timing.overGrace` (and `overLimit`) |
 | No-show box | The entry did not come. It gets no rank and never blocks the ranks; Copy ranks, Copy all, the print sheet and Review list it as "No show" after the ranked entries | `status: noShow` |
 | Comment per entry | Written for the student | `comment` |
