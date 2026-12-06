@@ -12,7 +12,8 @@
   },
   "material": "noNotes",
   "checks": [
-    "noNotes"
+    "noNotes",
+    "noAiText"
   ],
   "prompts": [
     "Did the speech tie back to the topic?",

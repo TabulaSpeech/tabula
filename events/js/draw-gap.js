@@ -1,6 +1,6 @@
 // Speech Events step S4 (docs/events/EXPERIENCE.md §3): the F2 draw gap. Pure: no DOM, no storage, no clock.
 // An extemp speaker draws a question and preps outside, so the next speaker comes in some minutes after the last one.
-// The gap (7 or 10 minutes) is not confirmed, so it is a setting (settings.js DRAW_GAPS, drawGapOf); the caller
+// The gap (6, 7, 10 or 12 minutes) differs by event and tournament, so it is a setting (settings.js DRAW_GAPS, drawGapOf); the caller
 // passes the gap in minutes.
 import { familyOf } from './data.js';
 import { entryOf } from './room.js';

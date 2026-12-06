@@ -16,7 +16,7 @@ import { statusPillHtml } from './status-pill.js';
 import { foldSummaryHtml } from './fold.js';
 import { downloadFile } from '../../core/store.js';
 import { isMacPlatform } from '../../core/keys.js';
-import { THEMES, RANKS_DUE_MAX, DRAW_GAPS, STARTERS_KEY, STARTERS_CHOICES, startersModeOf, withSetting, validRanksDue, ranksDueMinOf, makeBackup, backupName, readBackup, restoreItems, keptText, CLEAR_WHAT, releaseId, feedbackMailto, KNOWN_ISSUES_URL } from './settings.js';
+import { THEMES, RANKS_DUE_MAX, DRAW_GAPS, drawGapOf, STARTERS_KEY, STARTERS_CHOICES, startersModeOf, withSetting, validRanksDue, ranksDueMinOf, makeBackup, backupName, readBackup, restoreItems, keptText, CLEAR_WHAT, releaseId, feedbackMailto, KNOWN_ISSUES_URL } from './settings.js';
 import { PREFIX, BACKUP_AT_KEY, storageKept } from './store.js';
 import { isStandalone } from '../../core/install-hint.js';
 import { KEYS_KEY } from './ai-key.js';
@@ -28,7 +28,7 @@ import { askConnectKey, askForgetKey } from './ai-connect.js';
 import { mountTipsPart } from './help/help-view.js';
 import { openShortcutSheet } from './help-menu.js';
 import { openSheet } from '../../core/sheet.js';
-import { settingsPage, settingsRootHtml, subHeadHtml, itemHtml, segHtml, timerValue, backupValue, aiValue } from './settings-pages.js';
+import { settingsPage, settingsRootHtml, subHeadHtml, itemHtml, timerValue, backupValue, aiValue } from './settings-pages.js';
 import { EDIT_MODES, editDefaults } from './edit-options.js';
 import { PREFERENCE_LIMIT, cleanPreferenceText as roomPriorities } from '../../core/ai-preferences.js';
 import { preferencesHtml, bindPreferences } from '../../core/ai-preferences.js';
@@ -165,7 +165,7 @@ function timerPageHtml(v) {
   <div class="set-list">
     ${timerCueSettingsHtml(s, Boolean(v.vibrate))}
     ${itemHtml('<label for="set-due">Ranks due</label>', `<span class="set-due"><input id="set-due" type="number" inputmode="numeric" min="1" max="${RANKS_DUE_MAX}" step="1" value="${esc(ranksDueMinOf(s))}" aria-describedby="set-due-help"> <span aria-hidden="true">min</span></span>`, '<span id="set-due-help">Minutes after the last speaker. My day counts down to this time.</span>')}
-    ${itemHtml('<span class="set-label" id="set-gap-l">Extemp draw gap</span>', segHtml('set-gap', DRAW_GAPS.map((n) => ({ id: String(n), label: n + ' min' })), String(s.drawGapMin)), 'How long the room shows "Waiting for next speaker" between Extemp speakers.', { attrs: 'role="group" aria-labelledby="set-gap-l"' })}
+    ${itemHtml('<label for="set-gap">Extemp draw gap</label>', `<select id="set-gap" name="set-gap" aria-describedby="set-gap-help">${DRAW_GAPS.map((n) => `<option value="${n}"${n === drawGapOf(s) ? ' selected' : ''}>${n} min</option>`).join('')}</select>`, '<span id="set-gap-help">How long the room shows "Waiting for next speaker" between Extemp speakers. Usually 7; Commentary 6; with cross-ex 12.</span>')}
     ${itemHtml('<label for="set-starters">Sentence starters</label>', `<select id="set-starters">${STARTERS_CHOICES.map((c) => `<option value="${c.id}"${c.id === startersModeOf(s) ? ' selected' : ''}>${esc(c.label)}</option>`).join('')}</select>`, 'Under the comment box.')}
     ${itemHtml('<span class="set-label">Keyboard</span>', '<button class="b" type="button" id="set-keys-open" aria-haspopup="dialog">Shortcuts</button>', '', { cls: 'set-keys' })}
   </div>`;

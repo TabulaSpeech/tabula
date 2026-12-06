@@ -2,7 +2,7 @@
 
 What changes for judges in each Speech Events release, newest first.
 
-**Status:** the beta is live at events.tabulaspeech.com. The live release is `7624f06 2026-11-30`.
+**Status:** the beta is live at events.tabulaspeech.com. The live release is the current release; Settings → About shows its id.
 
 ## How a release is named
 
