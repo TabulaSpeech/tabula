@@ -95,7 +95,7 @@ test('Apps and Account menus fit desktop and small phones in both themes', { tim
 // Why: changing apps must not lose an unsaved setup draft or send its contents to another service.
 test('account and app exits retain the setup draft without session or network writes', { timeout: 60000 }, async (t) => {
   const { context, page, requests } = await fixture(t, { accountOn: true });
-  for (const exit of [{ menu: 'apps-menu', label: 'Tabula home', path: '/' }, { menu: 'account-menu', label: 'Profile', path: '/profile/' }, { menu: 'account-menu', label: 'School access', path: '/teams/' }]) {
+  for (const exit of [{ menu: 'apps-menu', label: 'Tabula home', path: '/' }, { menu: 'account-menu', label: 'Profile', path: '/profile/' }, { menu: 'account-menu', label: 'Your teams', path: '/teams/' }]) {
     await ready(page, '#/new/hi');
     await page.locator('#setup-paste').fill('A12\tExample speaker\tExample title');
     await page.locator('#setup-round').fill('Round draft');
@@ -258,7 +258,7 @@ test('with the switch off there is no account menu and the Apps links are reacha
     await page.setViewportSize({ width, height });
     assert.equal(await page.locator('#account-menu').count(), 0);
     assert.equal(await page.locator('#account-navigation details').count(), 1);
-    for (const label of ['Sign in', 'School access', 'Your data', 'Profile', 'Sign-in settings']) assert.equal(await page.getByRole('link', { name: label, exact: false }).count(), 0, label);
+    for (const label of ['Sign in', 'Your teams', 'Your data', 'Profile', 'Sign-in settings']) assert.equal(await page.getByRole('link', { name: label, exact: false }).count(), 0, label);
     assert.equal(await page.getByText('Sign in from Tabula home').count(), 0);
     const summary = page.locator('#apps-menu > summary');
     await summary.focus(); await page.keyboard.press('Enter');

@@ -60,7 +60,7 @@ export function navigationHtml(href, { accountOn = SCHOOL_ACCOUNT_ON } = {}) {
       ${sample ? link('Tabula home', sites.home + '/') : link('Sign in', signinFor(href), ' data-events-signin')}
       ${sample ? '<p class="account-nav-note">Sign in from Tabula home. Keep this tab open to keep your sample.</p>' : ''}
       ${link('Profile', sites.home + '/profile/')}
-      ${link('School access', sites.home + '/teams/')}
+      ${link('Your teams', sites.home + '/teams/')}
       ${link('Your data', sites.home + '/data/')}
       ${link('Sign-in settings', sites.home + '/settings/')}
     </nav>

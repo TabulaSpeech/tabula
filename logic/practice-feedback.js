@@ -20,15 +20,15 @@
     return { eventId:d.eventId, worked:d.worked, improve:d.improve, nextTask:d.nextTask, ...(d.pending ? {pending:JSON.parse(JSON.stringify(d.pending))} : {}), ...(d.receipt ? {receipt:{id:d.receipt.id,taskId:d.receipt.taskId,studentId:c.student}} : {}) };
   }
   const ERRORS = Object.freeze({
-    practice_ballots_off:'This student’s practice ballots are off. They can turn them on in Who sees what, then reload.',
-    no_season:'Your program needs a current season. Practice is still available.',
+    practice_ballots_off:'This student’s practice ballots are off. They can turn them on in their Tabula settings, then reload.',
+    no_season:'Your team has no season yet. You can still practice.',
     practice_policy_unavailable:'Your school’s approved data settings are not available. Practice is still available.',
     account_changed:'The signed-in account changed. Reopen feedback to check your account.',
-    not_allowed:'Only an authorized coach can send this feedback.',
-    not_a_student:'This student is no longer in this program.',
-    retention_preview_changed:'The approved preview changed or expired. This send stays frozen. Check the student page before starting another attempt.',
+    not_allowed:'Only the team’s coaches can send this feedback.',
+    not_a_student:'This student is no longer on the team.',
+    retention_preview_changed:'Something changed since you checked. Review it again before you send.',
     delivery_removed:'The saved feedback was removed. This retry cannot create it again.',
-    idempotency_conflict:'This send has a conflicting receipt. Keep the draft and ask support for help.',
+    idempotency_conflict:'Something went wrong with this send. Keep this page open and email support.',
     team_data_closed:'Team saving is not open yet. Practice is still available.',
     team_data_off:'Team saving is not available yet. Practice is still available.',
   });
@@ -42,7 +42,7 @@
   }
   // A school without the feature answers 403 team_data_not_enabled: shown like team_data_off. Every other 403 keeps its own text.
   const notEnabled = r => r?.status===403 && r?.data?.error==='team_data_not_enabled';
-  const errorText = r => (notEnabled(r) ? ERRORS.team_data_off : ERRORS[r?.data?.error]) || (r?.status===401 ? 'Sign in, then reopen focused feedback.' : r?.status===403 ? 'This account cannot send feedback for this program.' : 'Could not confirm the send. Keep your draft and try again.');
+  const errorText = r => (notEnabled(r) ? ERRORS.team_data_off : ERRORS[r?.data?.error]) || (r?.status===401 ? 'Sign in, then reopen focused feedback.' : r?.status===403 ? 'Only the team’s coaches can send this.' : 'Could not confirm the send. Keep your draft and try again.');
   function create(options) {
     const { getContext, store, changed, fetcher = root.fetch } = options;
     let generation=0, signature='', c=null, draft=null, draftKey=null;
@@ -66,7 +66,7 @@
       if(end!==me.data.id){tell(ERRORS.account_changed,'error');return;}
       if(!profile.ok){tell(errorText(profile),'error');return;}
       const programs=(Array.isArray(profile.data?.programs)?profile.data.programs:[]).filter(p=>p?.role==='coach'&&validId(p.id)&&typeof p.name==='string');
-      c={account:me.data.id,...context()};state={...state,stage:programs.length?'choose':'error',programs,message:programs.length?'Choose Practice, your program, and one student.':'This account has no current coach program. Practice is still available.'};emit();
+      c={account:me.data.id,...context()};state={...state,stage:programs.length?'choose':'error',programs,message:programs.length?'Tick Practice, then pick a team and a student.':'You do not coach a team yet. You can still practice.'};emit();
     }
     async function chooseProgram(program) {
       if(!c || !state.programs.some(p=>p.id===program)||state.stage==='sending')return;
@@ -107,7 +107,7 @@
       let r=state.retention;
       if(!draft.pending){const answer=await call(PRACTICE_BASE+expected.program+'/practice-feedback/students',null,expected.account,fetcher);if(!same(n))return;if(!answer.ok){tell(errorText(answer),'edit');return;}const person=answer.data.students?.find(s=>s.id===expected.student);if(!person?.practiceBallots){tell(ERRORS.practice_ballots_off,'edit');return;}r=answer.data.retention;if(!retention(r)){tell(ERRORS.practice_policy_unavailable,'edit');return;}}
       if(await account()!==expected.account){if(same(n))tell(ERRORS.account_changed,'error');return;}if(!same(n))return;
-      const p=draft.pending||payload(draft,expected,r);state={...state,stage:'preview',preview:JSON.parse(JSON.stringify(p)),message:'Review the exact copy below. Nothing is sent until you choose Send to your team.'};emit();
+      const p=draft.pending||payload(draft,expected,r);state={...state,stage:'preview',preview:JSON.parse(JSON.stringify(p)),message:'Review the exact copy below. Nothing is sent until you press Send.'};emit();
     }
     function cancel(){if(state.stage==='sending')return;state={...state,stage:draft?.pending?'uncertain':'edit',preview:null,message:'Preview closed. Nothing new was sent.'};emit();}
     async function send(){
