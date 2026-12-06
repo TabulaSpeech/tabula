@@ -274,6 +274,23 @@ Sources: [STOA-PR] Persuasive Rules (rev 2025-07-14); [STOA-JR] Judging Reminder
 - **Radio windows, group events, Discussion, video events.** Later or not planned (EVENTS.md §5.2).
 - **A shareable profile link.** Separate P3 step.
 
+## 16. Ready profiles for ranks with points
+
+Many tournaments ask for ranks plus speaker points. There is no screen to type a range. The judge picks one of these profiles in the setup **Rules** list (New room, Round details), under "Other ballot shapes". They are Tabula presets, not league rules, so each `source` says "not verified".
+
+| Profile id | Name in the list | Ranks | Points | Step | Points follow ranks |
+|---|---|---|---|---|---|
+| nsda-invitational | NSDA-style invitational | all | 70–100 | 1 | no |
+| ranks-points-6-10 | Ranks and points 6–10 | all | 6–10 | 1 | no |
+| ranks-points-1-25 | Ranks and points 1–25 | all | 1–25 | 1 | no |
+| ranks-points-1-30 | Ranks and points 1–30 | all | 1–30 | 1 | no |
+| ranks-points-20-30 | Ranks and points 20–30 | all | 20–30 | 1 | no |
+
+- Files: `events/profiles/v2/ranks-points-<min>-<max>.v1.json`, listed in `events/published.json`. Test: `events/points-presets.test.mjs`.
+- `rankRatingRule` is `false` in each: a better rank does not need equal or higher points. A "points follow ranks" variant needs a toggle; the profile layer has none, so it is a follow-up.
+- Half points (for example 27.5 on 20–30) are not allowed: the step is 1. A tournament that uses half points needs a step 0.5 file (follow-up).
+- If a profile's range is not valid, the review says so, uses 70–100, and tells the judge to pick rules with the right range under Round details.
+
 ## Sources
 
 - [CHSSA-27] CHSSA Rules and Regulations 2026-27: https://chssa.org/wp-content/uploads/2026/11/2026-27.RandR_.pdf
