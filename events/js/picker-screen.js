@@ -17,6 +17,7 @@ import { routeHash } from './routes.js';
 import { withRecentEvent } from './settings.js';
 import { statusPillHtml } from './status-pill.js';
 import { mountDebateHandoff } from './handoff.js';
+import { mountPracticeRow } from '../practice/practice-row.js';
 
 // One row: one button. The name, the short code in muted text, and the time chip on the right. full (a search hit)
 // adds the plain line and the rule chips under the name. The chips are grey pills in normal case.
@@ -82,6 +83,7 @@ export function createPickerScreen(env) {
   function drawList() {
     $('#pk-list').innerHTML = pickerListHtml(pickerSections(rows, recent, $('#pk-search').value, todayIds));
     mountDebateHandoff($('#pk-list'), $('#pk-search').value);
+    mountPracticeRow($('#pk-list'), $('#pk-search').value);
   }
 
   function openConfirm(id, opener) {

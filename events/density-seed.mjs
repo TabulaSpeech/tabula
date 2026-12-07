@@ -8,6 +8,7 @@ import { createChamber, newSession } from './congress/chamber.js';
 import { startSpeech, endSpeech } from './congress/speech.js';
 import { congressProfile } from './congress/profiles.js';
 import { CONGRESS_KEY } from './congress/store.js';
+import { createPracticeStore, PRACTICE_KEY } from './practice/practice-api.js';
 
 const MIN = 60000;
 const SPEAKERS = [
@@ -90,8 +91,24 @@ export function densitySeed(DATA, now) {
   cards.push(makeCard({ day, event: hi, tournament, round: 'Round 3', flight: '', level: 'prelim', roomLabel: '214', now, makeId }));
 
   const rounds = [rate, review, room, ...older, twoRun, prepRoom];
+  // Practice on your own: two pieces and 5 runs last week, no draft (the store over a plain memory store, nav null, so
+  // no keep-data ask is written).
+  const practiceMem = new Map();
+  let practiceAt = ago(9 * 24 * 60 * MIN);
+  const practice = createPracticeStore({ get: (k, f) => (practiceMem.has(k) ? structuredClone(practiceMem.get(k)) : f), set: (k, v) => { practiceMem.set(k, structuredClone(v)); return true; }, del: (k) => practiceMem.delete(k) }, { now: () => practiceAt, nav: null });
+  const quiet = practice.addPiece({ label: 'A Quiet Room', event: 'hi', partnerCode: '', versionLabel: 'Starting cut' });
+  practiceAt += 24 * 60 * MIN;
+  const secondCut = practice.addVersion(quiet.id, { label: 'Second cut' });
+  practice.setFinal(quiet.id, secondCut.id);
+  const boats = practice.addPiece({ label: 'Paper Boats', event: 'duo', partnerCode: 'B07', versionLabel: 'First version' });
+  for (let i = 0; i < 5; i++) {
+    const p = practice.piece(i % 2 ? boats.id : quiet.id);
+    const at = ago((7 - i % 3) * 24 * 60 * MIN + i * 60 * MIN);
+    const dur = (560 + i * 13) * 1000;
+    practice.saveRun({ event: p.event, pieceId: p.id, versionId: p.currentVersionId, startedAt: at, endedAt: at + dur, durationMs: dur, prepMs: null, firstLabel: '', marks: [{ atMs: 150000, label: '' }, { atMs: 330000, label: '' }], note: '', customLimit: null });
+  }
   return {
-    storage: { [ROOMS_KEY]: rounds, [DAYS_KEY]: [day], [CARDS_KEY]: cards, [CONGRESS_KEY]: { v: 1, chambers: [chamber], sessions: [session], prefs: {} } },
+    storage: { [ROOMS_KEY]: rounds, [DAYS_KEY]: [day], [CARDS_KEY]: cards, [CONGRESS_KEY]: { v: 1, chambers: [chamber], sessions: [session], prefs: {} }, [PRACTICE_KEY]: practiceMem.get(PRACTICE_KEY) },
     rounds: cards.length,
     // ready: an element only that screen draws, so a round that fails to open (the app falls back to My day) is
     // never measured under the wrong name. speakers: the speaker chips the screen shows (the room and Review budgets
@@ -116,6 +133,12 @@ export function densitySeed(DATA, now) {
       { name: 'room-imp', hash: '#/round/' + prepRoom.id + '/judge', ready: '#timer-card', speakers: prepRoom.entries.length },
       { name: 'congress', hash: '#/round/' + session.id + '/log', ready: '.cg-screen', speakers: chamber.legislators.length },
       { name: 'congress-setup', hash: '#/chamber/new', ready: '#cg-setup' },
+      // Practice on your own (events/practice/).
+      { name: 'practice', hash: '#/practice', ready: '#pr-start' },
+      { name: 'practice-room', hash: '#/practice/hi', ready: '#pr-timer' },
+      { name: 'practice-runs', hash: '#/practice/runs', ready: '#pr-runs' },
+      { name: 'practice-pieces', hash: '#/practice/pieces', ready: '#pr-pieces' },
+      { name: 'practice-piece', hash: '#/practice/pieces/' + quiet.id, ready: '#pr-versions' },
     ],
   };
 }
@@ -137,6 +160,7 @@ export const BUDGETS = Object.freeze({
   myday: Object.freeze({ base: 10, perExtraRound: 2 }),
   'room-pcc': Object.freeze({ base: 17, perSpeaker: 1 }), 'room-imp': Object.freeze({ base: 17, perSpeaker: 1 }),
   'congress-setup': 9, // Congress setup: the back link plus 8 form controls (the rules sit in one closed fold).
+  practice: 6, 'practice-room': 6, 'practice-runs': 10, 'practice-pieces': 8, 'practice-piece': 8, // Practice on your own
 });
 // screen: a seed screen ({ name, speakers? }); rounds: the rounds on the day (My day).
 export function budgetFor(screen, rounds) {

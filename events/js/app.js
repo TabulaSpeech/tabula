@@ -42,6 +42,7 @@ import { SCHOOL_ACCOUNT_ON } from './account-flags.js';
 import { createHistoryScreen } from './history-screen.js';
 import { createSettingsScreen } from './settings-screen.js';
 import { createSeasonScreen } from '../season/season-screen.js';
+import { createPracticeScreen } from '../practice/practice-screen.js';
 import { createPalette } from './palette-screen.js';
 import { mountHelpMenu, singleKeysOn } from './help-menu.js';
 import { mountSprite } from './icons.js';
@@ -222,6 +223,7 @@ function boot(data) {
   // School-account screen: not registered while the switch is off, so its address shows My day and it never calls the team service.
   if (SCHOOL_ACCOUNT_ON) screens['practice-feedback'] = createPracticeFeedbackScreen(env);
   screens.season = createSeasonScreen(env); // My season (#/season), reached from History
+  screens.practice = createPracticeScreen(env); // Practice on your own (#/practice, events/practice/)
   screens.start = { scope: 'setup', show: (cardId) => screens.setup.show(null, { cardId }), run: (a) => screens.setup.run(a) }; // #/start/<cardId>: setup filled from the card
   // The room workspace's stages are the shipped screens, made once here (only app.js makes screens).
   // Step S4: the F2 cross-ex part under the timer, and the Rate screen for a profile with ranks off (room-workspace.js).

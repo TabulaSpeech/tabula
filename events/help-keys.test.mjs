@@ -32,7 +32,9 @@ test('with the switch off no single key acts, and ⌘K still does', () => {
 });
 
 test('the keyboard sheet groups follow GROUP_ORDER; Space is in Timer and the palette in Anywhere', () => {
-  assert.deepEqual([...GROUP_ORDER], ['Timer', 'Room', 'Rate', 'Congress', 'Setup', 'Anywhere']);
+  // CHANGED 2026-12-07 because the practice room adds a 'Practice' group after 'Room' (events/practice/). Old line:
+  // assert.deepEqual([...GROUP_ORDER], ['Timer', 'Room', 'Rate', 'Congress', 'Setup', 'Anywhere']);
+  assert.deepEqual([...GROUP_ORDER], ['Timer', 'Room', 'Practice', 'Rate', 'Congress', 'Setup', 'Anywhere']);
   const groups = sheetKeymap.shortcutRows(true, true).map((g) => g.group);
   assert.deepEqual(groups, GROUP_ORDER.filter((g) => groups.includes(g)), 'the groups the sheet shows, in order');
   assert.equal(new Set(groups).size, groups.length, 'each group once');
