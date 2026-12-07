@@ -107,8 +107,9 @@ test('the footer says "Ranks not set" with the open icon; Review\'s checklist le
   assert.deepEqual(ballotProgress(set, 'rank'), { word: 'All ranked', open: null });
   assert.match(ballotFootHtml(set, 'rank'), /i-circle-check/);
   assert.deepEqual(checklist(set)[0], { label: '4 of 4 ranked', ok: true });
-  // Copy ranks without "Keep this order": the line clears after the copy (Review never blocks the copy).
-  assert.deepEqual(checklist(markCopied(r, 'ranks', 4))[0], { label: '4 of 4 ranked', ok: true });
+  // Copy ranks without "Keep this order": Review never blocks the copy, and the line stays true to the board.
+  assert.equal(markCopied(r, 'ranks', 4).state, 'review');
+  assert.deepEqual(checklist(markCopied(r, 'ranks', 4))[0], { label: 'Ranks not set', ok: false });
   // Other problems come first: the count words do not change.
   const inv = openBoard(mk(profile('nsda-invitational')), 2).room;
   assert.equal(ballotProgress(inv, 'rank').word, '0 of 4 rated');
@@ -160,9 +161,13 @@ test('the orderSet rule: the stored flag, else read from the ranks; never throws
   assert.equal(orderSet(bare(openBoard(mk(undefined, ['A12']), 2).room)), true, '1 speaker');
   assert.equal(orderSet({ id: 'r2' }), true, 'no entries: never throws');
   assert.equal(orderSet(Object.assign(moved(r), { orderSet: false })), false, 'the stored flag wins over the ranks');
-  // A stored false never outlives a copy, and a 1-speaker room never asks.
-  assert.equal(orderSet(Object.assign({}, r, { orderSet: false, ranksCopiedAt: 9 })), true, 'copied: set even with a stored false');
-  assert.equal(orderSet(Object.assign({}, r, { orderSet: false, state: 'done' })), true, 'done: set even with a stored false');
+  // "Start again" after a copy: the stored false wins, so no false Ready. A 1-speaker room never asks.
+  const copied = markCopied(withOrderSet(moved(r), 3), 'ranks', 4);
+  const restarted = startAgain(copied, 5);
+  assert.equal(restarted.state, 'review');
+  assert.equal(orderSet(restarted), false, 'a board back in speaking order after a copy is not set');
+  assert.doesNotMatch(problemsHtml(restarted, {}), /Ready/);
+  assert.deepEqual(checklist(restarted)[0], { label: 'Ranks not set', ok: false });
   const one = openBoard(mk(undefined, ['A12']), 2).room;
   assert.equal(orderSet(one), true, '1 speaker: never asks to keep the order');
   assert.doesNotMatch(problemsHtml(one, {}), /keep-order/);

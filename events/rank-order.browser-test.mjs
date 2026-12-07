@@ -41,7 +41,8 @@ async function fixture(t) {
   await page.evaluate((items) => { localStorage.clear(); for (const [k, v] of Object.entries(items)) localStorage.setItem(k, JSON.stringify(v)); }, seed.storage);
   // The prepared-event HI room: 6 speakers, 3 with time, state 'judging'.
   const roomId = seed.screens.find((s) => s.name === 'room').hash.split('/')[2];
-  return { page, errors, roomId };
+  const rateId = seed.screens.find((s) => s.name === 'rate').hash.split('/')[2];
+  return { page, errors, roomId, rateId };
 }
 
 // The saved room, as the app stored it (the rooms list may sit in a wrapper object).
@@ -126,6 +127,44 @@ test('Rank: no Ready in speaking order; Keep this order, a tap or a move sets it
   await page.locator('#tap-toggle').click();
   await ready(page).waitFor();
   assert.equal(await caution(page).count(), 0, 'one tap sets the order');
+
+  // Start again, tap one speaker and tap them again to clear, then Done tapping: not set.
+  const restart = async () => { await page.locator('#restart').click(); await page.locator('#ask-card').getByRole('button', { name: 'Start again' }).click(); await caution(page).waitFor(); };
+  await restart();
+  await page.locator('#tap-toggle').click();
+  await page.locator('#board [data-ract="tap"]').nth(2).click();
+  await page.locator('#board [data-ract="tap"]', { hasText: 'tap to clear' }).click();
+  await page.locator('#tap-toggle').click();
+  await caution(page).waitFor();
+  assert.equal(await keep(page).isVisible(), true, 'a cleared tap is no tap');
+
+  // Tap in order, then Undo: the board and the flag go back (not set here).
+  await page.locator('#tap-toggle').click();
+  await page.locator('.toast-act', { hasText: 'Undo' }).click();
+  await caution(page).waitFor();
+  assert.equal(await keep(page).isVisible(), true, 'Undo of Tap in order restores the flag');
+
+  // Tap every speaker in reverse: the last tap ends tap mode and sets the order; a reload keeps it.
+  await page.locator('#tap-toggle').click();
+  const ids = await page.locator('#board [data-ract="tap"]').evaluateAll((els) => els.map((el) => el.dataset.id));
+  for (const id of ids.reverse()) await page.locator(`#board [data-ract="tap"][data-id="${id}"]`).click();
+  await ready(page).waitFor();
+  assert.equal(await page.locator('#tap-toggle').innerText(), 'Tap in order', 'the last tap ends tap mode');
+  await openRank(page, roomId);
+  assert.equal(await ready(page).count(), 1, 'a full tap-through sets the order');
+  assert.equal(await caution(page).count(), 0);
+  assert.deepEqual(errors, []);
+});
+
+test('Rate: opening it keeps the saved state', { timeout: 120000 }, async (t) => {
+  const { page, errors, rateId } = await fixture(t);
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.equal((await savedRoom(page, rateId)).state, 'judging');
+  await page.goto(HOST + '/#/round/' + rateId + '/rank');
+  await page.locator('html[data-ready="true"]').waitFor();
+  await page.locator('.rate-row').first().waitFor();
+  assert.equal((await savedRoom(page, rateId)).state, 'judging', 'opening Rate never writes the state');
+  assert.equal(await keep(page).count(), 0, 'a Rate round has no order to set');
   assert.deepEqual(errors, []);
 });
 
