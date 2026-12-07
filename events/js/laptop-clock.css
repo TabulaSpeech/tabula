@@ -1,0 +1,24 @@
+/* The timer's sticky bar on a wide screen (timer-view.js placeBar). On a phone app.css pins the bar across the top
+   while the big card is out of view. On a laptop the judge scrolls down to type comments, so the bar shows there too:
+   pinned to the top of the right pane (#stage), with the left edge and width that placeBar sets. Every rule names
+   #timer-box >, so the Congress bar (.cg-mini) and the practice bar (#pr-mini) keep their own look. Linked from
+   events/index.html after js/adjust-time.css. Tokens only. */
+
+/* While cross-ex runs, the bar shows the cross-ex clock. Its buttons act on the speech, so they hide at every width;
+   Stop for cross-ex stays in the cross-ex block. */
+#timer-box > .timer-mini.is-cx .b { display: none; }
+
+@media (min-width: 821px) {
+  #timer-box > .timer-mini.is-on { display: flex; align-items: center; gap: var(--s2); position: fixed; top: 0; left: var(--tm-left, 0); width: var(--tm-width, 100%); z-index: var(--z-bar); padding: var(--s2) var(--s3); background: var(--panel); border: 1px solid var(--border); box-shadow: 0 6px 18px rgb(0 0 0 / .14); }
+  #timer-box > .timer-mini.stage-last { border-color: var(--text); }
+  #timer-box > .timer-mini.stage-grace { background: var(--caution-tint); border-color: var(--caution); }
+  #timer-box > .timer-mini.stage-over { background: var(--error-tint); border-color: var(--error); }
+  #timer-box > .timer-mini.stage-stopped { background: var(--sunk); }
+  #timer-box > .timer-mini .tm-word { flex: none; font-size: var(--fs-2); font-weight: var(--fw-4); max-width: 34%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #timer-box > .timer-mini .tm-digits { flex: none; font-family: var(--font-display); font-size: var(--fs-4); font-variant-numeric: tabular-nums; }
+  #timer-box > .timer-mini .tm-track { flex: 1 1 auto; min-width: 2.5rem; display: flex; }
+  #timer-box > .timer-mini .tm-track .track-mini { max-width: none; }
+  #timer-box > .timer-mini .b { flex: none; min-height: 44px; }
+  /* Focus and the caret stop below the bar: its button (44px), its padding and its border, plus a gap. */
+  html:has(#timer-box > .timer-mini.is-on) { scroll-padding-top: calc(44px + 2 * var(--s2) + 2px + var(--s3)); }
+}
