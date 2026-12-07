@@ -32,7 +32,7 @@ test('no AI, settings or comparison module is reachable from the practice screen
 });
 
 // The modules a file in events/practice/ may import directly. icons.js and status-pill.js are plain HTML helpers
-// (the icon sprite and the status pill) with no imports of their own beyond core/sheets.js.
+// (the icon sprite and the status pill); they import only core/sheets.js and icons.js.
 const ALLOWED = new Set(['timer.js', 'timer-card-html.js', 'time-track.js', 'timer-cue.js', 'adjust-time.js', 'speaker-view.js', 'wake-lock.js',
   'picker.js', 'rooms.js', 'store.js', 'icons.js', 'status-pill.js'].map((n) => 'events/js/' + n).concat(['events/season/season.js']));
 test('each file in events/practice/ imports only from the allowed list', () => {
