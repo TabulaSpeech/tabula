@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { loadEventData } from './js/data.js';
 import { createRoom, rosterAction, updateEntry } from './js/room.js';
-import { openBoard, withRanks, withRating } from './js/board.js';
+import { openBoard, withRanks, withRating, withOrderSet } from './js/board.js';
 import { setNotes } from './js/comments.js';
 import { ranksBlock, ranksProblems, cards, checklist, markCopied, setComment, copyAllText, printModel } from './js/ballot.js';
 import { ranksStageHtml, commentsStageHtml, cardHtml, nextCopy } from './js/review-screen.js';
@@ -35,7 +35,8 @@ test('Copy ranks: the ranked lines keep their order, then one "<code>\\tNo show"
   assert.deepEqual(ranksBlock(r).rows.map((x) => x.code), ['A12', 'B07', 'D41'], 'rank 1..N covers present entries only');
   assert.deepEqual(ranksBlock(r).noShows.map((x) => x.code), ['C33']);
   assert.deepEqual(ranksProblems(r), [], 'a no-show never blocks the ranks');
-  assert.deepEqual(checklist(r)[0], { label: '3 of 3 ranked', ok: true });
+  // CHANGED 2026-12-07 because the order must be set before Ready. Old line: assert.deepEqual(checklist(r)[0], { label: '3 of 3 ranked', ok: true });
+  assert.deepEqual(checklist(withOrderSet(r))[0], { label: '3 of 3 ranked', ok: true });
 });
 
 test('Copy ranks on a Rate round: the no-show line has no rating', () => {
