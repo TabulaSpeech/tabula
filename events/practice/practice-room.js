@@ -4,7 +4,9 @@
 // timer.js, timer-card-html.js cardTrack, time-track.js, timer-cue.js, adjust-time.js, speaker-view.js, wake-lock.js).
 // One draft (practice-draft.js) holds the run until Save run. It is saved on each change, so a reload brings it back
 // (timer.js restoreTiming), and leaving the room keeps the clock running. A room for another event asks first while
-// the draft holds time: "Save or discard the run for HI?". Cancel goes back to the draft's room.
+// the draft holds time: "Save or discard the run for HI?". Cancel goes back to the draft's room. Leaving practice
+// with a stopped run that is not saved asks "Save this run?" (Cancel goes back to the room).
+// The practice clock has no grace: it counts up to the limit, and over it only the digits tint (practice-track.js).
 // Prep and two-run events time one clock on the full limit for now.
 // The builders at the top are pure (Node tests call them); createPracticeRoom does the DOM.
 import { escapeHtml as esc } from '../../core/sheets.js';
@@ -14,17 +16,20 @@ import { createDriver, leftAt } from '../../core/clock.js';
 import { icon, iconButton } from '../js/icons.js';
 import { pickerRows } from '../js/picker.js';
 import {
-  limitOf, graceOf, clockText, parseClock, usedAt, timerFace, startLeft, stoppedTiming, adjustTiming, setUsedTiming,
+  limitOf, clockText, parseClock, usedAt, timerFace, startLeft, stoppedTiming, adjustTiming, setUsedTiming,
   resetTiming, restoreTiming, signalPoints, crossedSignal,
 } from '../js/timer.js';
-import { trackParts, trackHtml, miniTrackHtml } from '../js/time-track.js';
+import { miniTrackHtml } from '../js/time-track.js';
 import { openAdjustSheet } from '../js/adjust-time.js';
-import { createSpeakerView, speakerModel } from '../js/speaker-view.js';
+import { createSpeakerView } from '../js/speaker-view.js';
 import { createWakeLock } from '../js/wake-lock.js';
 import { NOTE_MAX, MARKS_MAX, LIMIT_MAX, currentVersion } from './practice-api.js';
 import { newDraft, draftBusy } from './practice-draft.js';
-import { practiceHash } from './practice-routes.js';
-import { practiceFace, practiceTrack, clockCardHtml, adjustPrimary, practiceCue, patchTrack, createStickyWatch } from './practice-track.js';
+import { practiceHash, parsePracticeRoute } from './practice-routes.js';
+import {
+  practiceFace, practiceTrack, practiceTrackHtml, practiceTrackParts, practiceSpeakerModel, clockCardHtml, adjustPrimary, practiceCue, patchTrack,
+  createStickyWatch,
+} from './practice-track.js';
 import { openNewPieceSheet } from './practice-pieces-view.js';
 import { newestFirst } from './practice-runs-view.js';
 
@@ -34,8 +39,8 @@ export const STORED_LINE = 'Your runs are stored on this device. They leave it o
 export const practiceEvents = (data) => pickerRows(data).filter((r) => r.group !== 'custom').map((r) => ({ id: r.id, name: r.name, short: r.short, time: r.time }));
 // The time limit of a draft (seconds): its own, else the event's.
 export const draftLimit = (draft, event) => (draft && Number(draft.customLimit) > 0 ? Number(draft.customLimit) : limitOf(event));
-// The grace of a practice clock: the default grace (timer.js graceOf with no room).
-export const practiceGrace = () => graceOf(null);
+// The grace of a practice clock: none. The clock counts up to the limit; there is no grace zone, word or signal.
+export const practiceGrace = () => 0;
 // The time of a draft's last stop (ms), or null.
 export const lastStop = (timing) => { const runs = (timing && timing.runs) || []; return runs.length ? runs[runs.length - 1].stoppedAt : null; };
 
@@ -104,6 +109,7 @@ export function createPracticeRoom(shared) {
   let speaker = null;
   let warned = false;
   let asking = false;
+  let leaving = false; // a "Save this run?" ask is queued or open (its own flag: hide never closes it)
   const sticky = createStickyWatch();
   const awake = createWakeLock();
   const grace = practiceGrace();
@@ -212,7 +218,7 @@ export function createPracticeRoom(shared) {
     set('#pr-mini-word', f.word); set('#pr-mini-digits', f.digits);
     for (const sel of ['#pr-digits', '#pr-mini-digits']) { const el = $(sel); if (el) el.classList.toggle('is-over', f.over); }
     const track = practiceTrack(draft.timing, draft.event, f, limit(), grace, now());
-    patchTrack($('#pr-track'), trackParts(track.model, {}));
+    patchTrack($('#pr-track'), practiceTrackParts(track.model));
     const mt = $('#pr-mini-track');
     if (mt) mt.innerHTML = miniTrackHtml(track.model);
     const chip = $('#pr-chip');
@@ -303,19 +309,19 @@ export function createPracticeRoom(shared) {
     const lim = limit();
     const tf = timerFace({ timing: draft.timing }, lim, grace, now());
     const ev = shared.eventOf(draft.event);
-    return { model: speakerModel(tf, { points: signalPoints(lim, grace), grace, code: ev ? ev.short : draft.event }), track: practiceTrack(draft.timing, draft.event, tf, lim, grace, now()).model };
+    return { model: practiceSpeakerModel(tf, face(), { limit: lim, code: ev ? ev.short : draft.event }), track: practiceTrack(draft.timing, draft.event, tf, lim, grace, now()).model };
   }
   function openSpeaker() {
     if (!draft) return;
     if (!speaker) speaker = createSpeakerView({ onMain: () => { mainAction(); paintSpeaker(); }, escLayer: env.ui.escLayer, onClose: () => { if (!active) return; const b = $('[data-key="pr-go"]'); if (b) b.focus(); } });
     const s = speakerParts();
-    speaker.open(s.model, trackHtml(s.track, { id: 'sv-track' }));
+    speaker.open(s.model, practiceTrackHtml(s.track, 'sv-track'));
   }
   function paintSpeaker() {
     if (!speakerOpen() || !draft) return;
     const s = speakerParts();
     speaker.update(s.model);
-    patchTrack(speaker.trackEl(), trackParts(s.track, {}));
+    patchTrack(speaker.trackEl(), practiceTrackParts(s.track));
   }
   function openEvents(opener) {
     sheet = openSheet({
@@ -398,6 +404,8 @@ export function createPracticeRoom(shared) {
   }
   async function show(event) {
     const no = ++showNo;
+    // A "Save this run?" ask left open by a Back to a room: close it (its address has gone, so its answer is dropped).
+    if (leaving) closeLeaveAsk();
     let d = drafts.draft();
     if (d && d.event !== event && draftBusy(d)) {
       const ev = shared.eventOf(d.event);
@@ -437,7 +445,8 @@ export function createPracticeRoom(shared) {
   }
   function hide() {
     // A "Save or discard" ask still open belongs to a room that is going: close it (its answer is then dropped).
-    if (asking && env.ui.askIsOpen && env.ui.askIsOpen()) { const x = document.getElementById('ask-x'); if (x) x.click(); }
+    if (asking && !leaveAskOpen() && env.ui.askIsOpen && env.ui.askIsOpen()) { const x = document.getElementById('ask-x'); if (x) x.click(); }
+    const wasActive = active;
     showNo++;
     active = false;
     env.el.removeEventListener('click', onClick);
@@ -450,6 +459,73 @@ export function createPracticeRoom(shared) {
     driver.follow();
     awake.release();
     sticky.stop();
+    if (wasActive) queueLeaveAsk();
+  }
+
+  // ---- "Save this run?" on leave ----
+  // app.js route() hides the room before it draws the next screen, and the new address is already set. The ask is for
+  // a stopped run with time only: a running clock runs on, the next room asks for itself (show), and the same room
+  // (the app stopped the screen without a move) asks nothing.
+  // leaveAskOpen and closeLeaveAsk read core/ui.js ask markup (#ask-title, #ask-x), as hide() already does for #ask-x.
+  const LEAVE_TITLE = 'Save this run?';
+  const leaveAskOpen = () => Boolean(leaving && env.ui.askIsOpen && env.ui.askIsOpen() && (document.getElementById('ask-title') || {}).textContent === LEAVE_TITLE);
+  const stoppedWithTime = (d) => Boolean(d && draftBusy(d) && !d.timing.run);
+  function closeLeaveAsk() { if (leaveAskOpen()) { const x = document.getElementById('ask-x'); if (x) x.click(); } }
+  const routeOf = (hash) => parsePracticeRoute(hash, shared.events().map((e) => e.id));
+  function nextIsRoom() { const r = routeOf(location.hash); return Boolean(r && r.view === 'room'); }
+  // An address in one form: practice-screen.js cleans "#/practice/" or "#/practice?x" to "#/practice" with
+  // replaceState (no hashchange), so the leave token is compared in this form.
+  const placeOf = (hash) => { const r = routeOf(hash); return r ? practiceHash(r.view, r.arg) : String(hash || ''); };
+  const stillAt = (place) => placeOf(location.hash) === place;
+  function queueLeaveAsk() {
+    if (leaving) return;
+    const d = drafts.draft();
+    if (!stoppedWithTime(d) || nextIsRoom()) return;
+    const leftTo = placeOf(location.hash);
+    leaving = true;
+    setTimeout(() => { leaveAsk(leftTo).finally(() => { leaving = false; }); }, 0);
+  }
+  // The app drew the waiting view (another tab holds the data) or the recovery view: no ask over them.
+  const appBlocked = () => { const ds = document.documentElement.dataset; return ds.writer !== 'held' || ds.recovery === 'blocked'; };
+  async function leaveAsk(leftTo) {
+    const d = drafts.draft();
+    // Another ask is open (it would queue this one behind it, to open later over another screen): none.
+    if (!stillAt(leftTo) || appBlocked() || active || !stoppedWithTime(d) || (env.ui.askIsOpen && env.ui.askIsOpen())) return;
+    // Closes the ask when the address moves on while it is open (Back): the answer is then dropped.
+    const onMove = () => { if (!stillAt(leftTo)) closeLeaveAsk(); };
+    window.addEventListener('hashchange', onMove);
+    let choice;
+    try {
+      choice = await env.ui.ask({ title: LEAVE_TITLE, body: 'Stays on this device.',
+        buttons: [{ label: 'Cancel', value: null }, { label: 'Discard', value: 'discard', kind: 'danger' }, { label: 'Save run', value: 'save', kind: 'primary' }], cancelValue: null });
+    } finally { window.removeEventListener('hashchange', onMove); }
+    // The address moved on while the ask was open: the draft stays, and the address is not touched.
+    if (!stillAt(leftTo)) return;
+    const piece = d.pieceId ? practice.piece(d.pieceId) : null;
+    const empty = () => Object.assign(newDraft(d.event, piece), { customLimit: d.customLimit });
+    if (!choice) { location.hash = practiceHash('room', d.event); return; }
+    if (choice === 'save') {
+      if (!saveAsRun(d)) { env.ui.toast('The run was not saved. The device storage is full or blocked.', { kind: 'error', key: 'pr-save' }); return; }
+      save(empty());
+      env.ui.toast('Run saved.', { key: 'pr-save' });
+      refreshKeepFocus();
+      return;
+    }
+    save(empty());
+    env.ui.toast('Run discarded.', { key: 'pr-save', action: { label: 'Undo', name: 'Undo: discard run', run: () => {
+      const now2 = drafts.draft();
+      // The same guard as the Undo of Reset time: only while the draft holds no new time, and only on its own event.
+      if (!now2 || draftBusy(now2) || (active && draft && draft.event !== d.event)) { env.ui.toast('The run was not put back: practice has moved on.', { key: 'pr-save' }); return; }
+      save(d);
+      if (active) { cue = null; prevLeft = null; drawStage(false); } else refreshKeepFocus();
+    } } });
+    refreshKeepFocus();
+  }
+  // Redraw the open view (it shows the new run), and give the focus to its title when the redraw took it away.
+  function refreshKeepFocus() {
+    shared.refresh();
+    const f = document.activeElement;
+    if (!f || f === document.body || !document.contains(f)) { const t = document.getElementById('screen-title'); if (t) t.focus(); }
   }
 
   return {

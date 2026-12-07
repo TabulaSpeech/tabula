@@ -211,6 +211,12 @@ test('pieces: the shelf, the page, the new piece form; Duo alone has a partner f
   assert.ok(page.indexOf('Second cut') < page.indexOf('Starting cut'), 'newest version first');
   assert.match(page, /Current/);
   assert.match(page, /Final/);
+  // A version that is both current and final shows "Final" only (one word per row).
+  practice.setFinal(piece.id, practice.piece(piece.id).currentVersionId);
+  const both = pieceHtml(practice.piece(piece.id), eventOf);
+  assert.match(both, /<strong>Final<\/strong>/);
+  assert.doesNotMatch(both, /Current/);
+  practice.setFinal(piece.id, piece.versions[0].id);
   assert.match(page, /Practice this/);
   assert.match(page, /New version/);
   assert.match(newPieceHtml(EVENTS, 'duo'), /id="pr-new-partner-box">/);

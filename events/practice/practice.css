@@ -1,5 +1,6 @@
 /* Practice on your own (events/practice/): Practice home, the solo room, the runs and the pieces. Tokens only, neutral
-   chrome (black, white and grey); the only tint is the error colour on the digits once a run is over its limit. No
+   chrome (black, white and grey); the only tint is the error colour on the digits once a run is over its limit (the
+   card, the sticky bar and the speaker view; never the track or a fill). No
    stripes: rows are full boxes, the chosen row in a sheet is a solid fill. 44 px targets under 820 px. Linked from
    events/index.html after app.css. The sticky bar reuses the room's .timer-mini look (app.css). */
 
@@ -41,6 +42,8 @@
 
 .pr-card .pr-digits { font-family: var(--font-display); font-size: var(--fs-clock); line-height: 1; font-variant-numeric: tabular-nums; margin: var(--s2) 0 var(--s1); }
 .pr-digits.is-over, .pr-mini .tm-digits.is-over { color: var(--error); }
+/* The speaker view of a practice clock past its limit (practice-track.js practiceSpeakerModel): the digits only. */
+.speaker-view.stage-practice-over .sv-digits { color: var(--error); }
 .pr-card .pr-sub { color: var(--text-2); font-size: var(--fs-2); margin-bottom: var(--s3); }
 .pr-btns { display: flex; flex-wrap: wrap; gap: var(--s2); justify-content: center; margin: 0; }
 .pr-go { min-width: 8rem; min-height: var(--h-lg); font-size: var(--fs-3); }

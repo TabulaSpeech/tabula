@@ -1,6 +1,7 @@
 // Practice on your own: the pieces. #/practice/pieces is the shelf (one row per piece: its label, its event and
 // current version, and "Final" when one version is marked final), with "+ New piece". #/practice/pieces/<id> is one
-// piece: "Practice this", its versions newest first ("Current", "Final"), each with a small menu, and "+ New version".
+// piece: "Practice this", its versions newest first ("Current" or "Final"; a version that is both shows "Final" only),
+// each with a small menu, and "+ New version".
 // A piece's label is never in the address: only its opaque id. There is no text area anywhere: a label, a code and a
 // version name are one line each.
 // The builders at the top are pure (Node tests call them); the DOM is in createPiecesView and openNewPieceSheet.
@@ -40,7 +41,8 @@ export function pieceHtml(piece, eventOf) {
   const ev = eventOf(piece.event);
   const fin = finalVersion(piece);
   const versions = piece.versions.slice().sort((a, b) => b.createdAt - a.createdAt).map((v) => {
-    const words = [v.id === piece.currentVersionId ? 'Current' : '', fin && fin.id === v.id ? 'Final' : ''].filter(Boolean);
+    // One word per row: a version that is both current and final shows "Final" only.
+    const words = [fin && fin.id === v.id ? 'Final' : v.id === piece.currentVersionId ? 'Current' : ''].filter(Boolean);
     return `<li class="pr-row pr-version"><div class="pr-version-text">
         <span class="pr-run-main">${esc(v.label)}</span>
         <span class="pr-run-sub">${esc(dateText(v.createdAt))}${words.length ? ' · ' + words.map((w) => `<strong>${esc(w)}</strong>`).join(' · ') : ''}</span></div>
