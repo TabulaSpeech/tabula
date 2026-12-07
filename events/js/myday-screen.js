@@ -13,7 +13,9 @@ import { escapeHtml as esc } from '../../core/sheets.js';
 import { icon, iconButton } from './icons.js';
 import { statusPillHtml } from './status-pill.js';
 import { eventPillHtml } from './event-pill.js';
-import { mydayModel, cardEvent, cardEventId, duePill, roomText, upNextItem, cancelCard, moveRoom, submitCard, findById, undoFields, ROOM_MAX } from './cards.js';
+import { mydayModel, cardEvent, cardEventId, duePill, roomText, upNextItem, cancelCard, moveRoom, findById, ROOM_MAX } from './cards.js';
+import { CARD_TOAST_KEY, cardChange, markSubmitted } from './card-change.js';
+import { goStep } from './round-links.js';
 import { roomEvent, present, CUSTOM_EVENT } from './room.js';
 import { dayOf } from './rooms.js';
 import { routeHash } from './routes.js';
@@ -27,7 +29,7 @@ import { KEEP_BANNER_KEY, pageHint, sheetDue, backupChipDue, backupChipHtml, bac
 import { openSheet } from '../../core/sheet.js';
 import { createMenu } from '../../core/menu.js';
 
-export const MD_TOAST_KEY = 'md-card';
+export const MD_TOAST_KEY = CARD_TOAST_KEY; // card-change.js owns the toast; the same key, so one toast shows at a time
 
 // "just now", "12 min ago", "1 h 5 min ago": the time since check-in.
 export function sinceText(from, now) {
@@ -64,8 +66,8 @@ export function itemView(it, events) {
     title, meta, facts, tournament: tournamentOf(it), status: it.status, word: it.word, shortWord: CARD_SHORT_WORDS[it.status] || it.word, due: it.due,
     progress: here.length ? here.filter((e) => e.status === 'done').length + ' of ' + here.length + ' done' : '',
     startHash, openHash,
-    goHash: startHash || openHash,
-    goWord: startHash ? 'Start' : it.status === 'judging' ? 'Continue' : 'Open',
+    goHash: goStep(it).hash, // round-links.js: Start, Continue, Rank (or Rate) the room, or Review and copy
+    goWord: goStep(it).word,
     canEdit: live && it.status !== 'submitted',
     canSubmit: it.status === 'judging' || it.status === 'ranksIn',
   };
@@ -346,21 +348,9 @@ export function createMydayScreen(env) {
     return c;
   }
 
-  // Save a changed card, with a toast whose Undo puts back the card as it was. Focus stays on the card.
-  function change(before, after, message, what) {
-    if (!env.day.saveCard(after)) return;
-    const key = 'c:' + after.id;
-    env.ui.dismissToast(MD_TOAST_KEY);
-    env.ui.toast(message, { key: MD_TOAST_KEY, action: { label: 'Undo', name: 'Undo: ' + what, run: () => {
-      env.ui.dismissToast(MD_TOAST_KEY);
-      const cur = findById(env.day.cards(), before.id);
-      const back = cur ? Object.assign({}, cur, undoFields(before, after)) : before;
-      if (!env.day.saveCard(back)) { env.ui.toast('The change did not go back. The device storage is full or blocked.', { kind: 'error', key: MD_TOAST_KEY }); return; }
-      if (showing) draw(key);
-      env.ui.toast('Change undone.', { key: MD_TOAST_KEY });
-    } } });
-    draw(key);
-  }
+  // Save a changed card, with a toast whose Undo puts back the card as it was (card-change.js). Focus stays on the card.
+  const redrawFor = (card) => () => { if (showing) draw('c:' + card.id); };
+  const change = (before, after, message, what) => cardChange(env, before, after, message, what, redrawFor(after));
 
   function onClick(e) {
     const t = e.target;
@@ -382,7 +372,7 @@ export function createMydayScreen(env) {
     const c = cardFor(key);
     if (!c) { draw(); return; }
     const name = [c.round || 'the round', c.tournament].filter(Boolean).join(', ');
-    if (what === 'submit') change(c, submitCard(c, env.now()), 'Marked submitted: ' + name + '.', 'submitted ' + name);
+    if (what === 'submit') markSubmitted(env, c, redrawFor(c));
     if (what === 'cancel') change(c, cancelCard(c, env.now()), 'Cancelled ' + name + '.', 'cancel ' + name);
     if (what === 'room') {
       const label = await env.ui.ask({ title: 'Moved to another room?', input: { label: 'Room', value: c.roomLabel || '', maxLength: ROOM_MAX, emptyError: 'Type the room, for example 204.' },

@@ -20,6 +20,8 @@ import { createRoomComparison } from './room-comparison-view.js';
 import { rankStageLabel, ranksShown, layerOf, notRankedText, reasonLabel } from './profile-layer.js';
 import { OVER_GRACE_PILL } from './rank.js';
 import { mountReviewKit } from '../comment-kit/kit-view.js';
+import { findCard, cancelledCard, roundCard, markSubmitted } from './card-change.js';
+import { dayOf } from './rooms.js';
 
 // A met check is a check circle, an open one an empty circle (§5.3: icons, not the "✓" and "○" characters); the word
 // and the hidden "(not yet)" carry the meaning.
@@ -173,6 +175,27 @@ export function summaryHtml(room) {
     ${hasRanksStage(room) ? '' : '<p class="muted review-note">Comments only. No ranks to submit.</p>'}`;
 }
 
+// The finish line after the copy (the ballot card's "Mark submitted", the same step as on My day). Pure.
+//   'ready':  the ranks are copied (ranksCopiedAt, or state 'done'; a comments-only round once it is 'done'), the round
+//             has a live card or was made today (a tap makes its card), and the card is not marked submitted yet.
+//   'done':   the card is marked submitted.
+//   'hidden': anything else (no card store, a cancelled card, a round from another day with no card, ranks not copied).
+// card: the round's card (card-change.js findCard, or its cancelled card), or null. hasDay: the page keeps cards.
+export function submitState(room, card, now, hasDay = true) {
+  if (!hasDay || !room) return 'hidden';
+  if (card && card.status === 'cancelled') return 'hidden';
+  if (card && card.submittedAt) return 'done';
+  if (!(room.ranksCopiedAt || room.state === 'done')) return 'hidden';
+  return card || dayOf(room.createdAt) === dayOf(now) ? 'ready' : 'hidden';
+}
+// The finish line as HTML text. Never a primary button: the next copy step (nextCopy) or Save as PDF keeps the one
+// solid fill. 'done' is a line focus can land on after the tap (tabindex -1), with no button.
+export function submitLineHtml(state) {
+  if (state === 'ready') return `<div class="review-submit-line"><p>Copied. Paste into Tabroom and submit there.</p><button class="b" type="button" data-vact="submit" data-key="mark-submitted">Mark submitted</button></div>`;
+  if (state === 'done') return `<div class="review-submit-line is-done"><p tabindex="-1" data-key="submitted-line">${icon('circle-check')}<span>Marked submitted.</span></p></div>`;
+  return '';
+}
+
 // The page "⋯" menu items (core/menu.js): Copy all, Print, and the comment order. Pure: run is attached by the screen.
 export function menuItems(room, order) {
   const items = [{ label: 'Copy all', value: 'copyall', group: 'out' }, { label: 'Print', value: 'print', group: 'out' }];
@@ -311,11 +334,24 @@ export function createReviewScreen(env) {
     focusOn(focusKey);
   }
 
+  // The finish line's state: read only (findCard never writes a card).
+  const submitNow = (r) => (env.day ? submitState(r, findCard(env, r) || cancelledCard(env, r), env.now()) : 'hidden');
+  // Mark submitted: the card is made on the tap for a round made today (roundCard). The redraw is guarded: an Undo
+  // after the judge left this room saves the card back and draws nothing. Focus: the "Marked submitted." line, and
+  // after Undo the button again.
+  function submit() {
+    const r = room();
+    if (!r || submitNow(r) !== 'ready') { draw(); return; }
+    const id = roomId;
+    markSubmitted(env, roundCard(env, r, env.now()), (undone) => { if (roomId === id) draw(undone ? 'mark-submitted' : 'submitted-line'); });
+  }
+
   function draw(focusKey) {
     const r = room();
     if (!r) return;
     $('#review-top').innerHTML = summaryHtml(r);
     $('#review-ranks').innerHTML = ranksStageHtml(r);
+    $('#review-submit').innerHTML = submitLineHtml(submitNow(r));
     $('#review-comments').innerHTML = commentsStageHtml(r, viewNow());
     $('#review-save').innerHTML = saveStageHtml(r, nextCopy(r, cards(r, order(), event(r))));
     if (comparison) { comparison.invalidate(); drawComparison(); }
@@ -375,6 +411,7 @@ export function createReviewScreen(env) {
       return;
     }
     if (act === 'print') return print();
+    if (act === 'submit') return submit();
   }
 
   // Editing a comment or the reason (in the sheet): saved on every keystroke; a changed text must be copied again
@@ -390,6 +427,7 @@ export function createReviewScreen(env) {
     const now = room();
     const list = cards(now, order(), event(now));
     $('#review-top').innerHTML = summaryHtml(now);
+    $('#review-submit').innerHTML = submitLineHtml(submitNow(now));
     $('#review-comments').innerHTML = commentsStageHtml(now, viewNow());
     $('#review-save').innerHTML = saveStageHtml(now, nextCopy(now, list));
     const id = f === 'reason' ? 'reason' : ev.target.dataset.id;
@@ -422,7 +460,7 @@ export function createReviewScreen(env) {
       const back = hasRanksStage(r) ? `<a class="b quiet back" href="#/rank/${encodeURIComponent(id)}">${icon('chevron-left')}${rankStageLabel(r.profile)}</a>` : `<a class="b quiet back" href="#/room/${encodeURIComponent(id)}">${icon('chevron-left')}Room</a>`;
       env.el.innerHTML = `<div class="screen-head">${back}
           <h1 id="screen-title" tabindex="-1">Review · ${esc([ev ? ev.short : 'Custom', roundLine(r, false)].filter(Boolean).join(' · '))}</h1><span id="review-compare-action"></span>${iconButton('ellipsis', 'More review actions', 'b quiet review-more', 'id="review-more" data-key="review-more"')}</div>
-        <div id="review-room-comparison"></div><div id="review-top"></div><div id="review-ranks"></div><div id="review-comments"></div><div id="review-save"></div><div id="review-ai-layer" data-ai-layer></div>`;
+        <div id="review-room-comparison"></div><div id="review-top"></div><div id="review-ranks"></div><div id="review-submit"></div><div id="review-comments"></div><div id="review-save"></div><div id="review-ai-layer" data-ai-layer></div>`;
       env.el.addEventListener('click', onClick);
       env.el.addEventListener('input', onInput);
       env.el.addEventListener('keydown', onKey);

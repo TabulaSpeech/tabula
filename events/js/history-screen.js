@@ -15,6 +15,7 @@ import { historyRows, filterChoices, filterRows, historyColumns, exportTable, to
   readExportKind, saveExportKind } from './history.js';
 import { dayOf } from './rooms.js';
 import { routeHash } from './routes.js';
+import { rowHref } from './round-links.js';
 import { ROOM_WORDS, ROOM_SHORT_WORDS, saysCommentsOpen } from './state-words.js';
 
 const option = (value, label, picked) => `<option value="${esc(value)}"${value === picked ? ' selected' : ''}>${esc(label)}</option>`;
@@ -30,7 +31,7 @@ const stateHtml = (row) => { const [tone, ic] = STATE_PILL[row.state] || ['', ''
 // One cell of the table as HTML text. The round cell is the row's one control (a click anywhere on the row opens the
 // round too). The event is plain text: its type page opens from the round's "About this event".
 function cellHtml(row, key) {
-  if (key === 'round') return `<a href="${esc(routeHash('round', row.id))}">${esc(row.round || 'Untitled round')}</a>`;
+  if (key === 'round') return `<a href="${esc(rowHref(row))}">${esc(row.round || 'Untitled round')}</a>`;
   if (key === 'state') return stateHtml(row);
   return esc(row[key]);
 }
@@ -46,7 +47,7 @@ export function historyTableHtml(rows, columns, noRoundsAtAll) {
   if (!rows.length) return historyEmptyHtml(noRoundsAtAll);
   return `<table class="hist-table"><caption class="sr-only">Your rounds, newest first</caption>
     <thead><tr>${columns.map((c) => `<th scope="col">${esc(c.label)}</th>`).join('')}</tr></thead>
-    <tbody>${rows.map((r) => `<tr data-id="${esc(r.id)}">${columns.map((c) => `<td data-col="${c.key}">${cellHtml(r, c.key)}</td>`).join('')}</tr>`).join('')}</tbody>
+    <tbody>${rows.map((r) => `<tr data-id="${esc(r.id)}" data-href="${esc(rowHref(r))}">${columns.map((c) => `<td data-col="${c.key}">${cellHtml(r, c.key)}</td>`).join('')}</tr>`).join('')}</tbody>
   </table>`;
 }
 
@@ -62,7 +63,7 @@ export function rowName(r) {
 function listRowHtml(r) {
   const id = r.stateId || 'setup';
   const short = ROOM_SHORT_WORDS[id] || r.state;
-  return `<li><a class="hist-row" href="${esc(routeHash('round', r.id))}" aria-label="${esc(rowName(r))}">`
+  return `<li><a class="hist-row" href="${esc(rowHref(r))}" aria-label="${esc(rowName(r))}">`
     + `<span class="hist-row-main"><span class="hist-row-title">${esc(rowTitle(r))}</span><span class="hist-row-sub">${esc(r.tournament || r.eventName || '')}</span></span>`
     + `<span class="hist-row-state${id === 'done' ? ' is-done' : ''}"><span class="hist-word-long">${esc(r.state)}</span><span class="hist-word-short">${esc(short)}</span></span>`
     + `${icon('chevron-right', 20)}</a></li>`;
@@ -249,7 +250,7 @@ export function createHistoryScreen(env) {
     if (t.closest('[data-clear]')) { setFilter({}, '#hist-filter'); return; }
     // A click on a table row itself (not on its link) opens the round. The round link stays the keyboard path.
     const row = t.closest('tr[data-id]');
-    if (row && !t.closest('a, button, input, select, label')) location.hash = routeHash('round', row.dataset.id);
+    if (row && !t.closest('a, button, input, select, label')) location.hash = row.dataset.href || routeHash('round', row.dataset.id); // a copied round opens Review (round-links.js)
   }
 
   return {

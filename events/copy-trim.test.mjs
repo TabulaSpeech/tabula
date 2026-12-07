@@ -157,8 +157,13 @@ test('setup, picker and My day: no vendor names, no "(optional)", short empty st
   assert.match(read('index.html'), /id="pal-empty" hidden>No match\.<\/p>/);
   const md = read('js/myday-screen.js');
   assert.equal((md.match(/data-act="submit">Mark submitted<\/button>/g) || []).length, 2);
-  assert.match(md, /'Marked submitted: ' \+ name/);
-  assert.doesNotMatch(md, />I submitted in Tabroom<|'Marked submitted in Tabroom/);
+  // CHANGED 2026-12-07 because the submit toast moved to card-change.js. Old line:
+  //   assert.match(md, /'Marked submitted: ' \+ name/);
+  const cc = read('js/card-change.js');
+  assert.match(cc, /'Marked submitted: ' \+ name/);
+  // CHANGED 2026-12-07 because the submit toast moved to card-change.js. Old line:
+  //   assert.doesNotMatch(md, />I submitted in Tabroom<|'Marked submitted in Tabroom/);
+  assert.doesNotMatch(cc, />I submitted in Tabroom<|'Marked submitted in Tabroom/);
 });
 
 // Why: a judge with no rounds and a judge whose filter hides all rounds need different words, or the first thinks
