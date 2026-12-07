@@ -17,6 +17,7 @@
 // Its student selection is never in the address; an old address with a query still opens it, and the screen clears it.
 // Every events/js file is an ES module with named exports; only app.js boots the page.
 import { SCHOOL_ACCOUNT_ON } from './account-flags.js';
+import { parsePracticeRoute } from '../practice/practice-routes.js';
 
 export const SCREENS = Object.freeze(['rooms', 'setup', 'room', 'rank', 'review', 'round', 'history', 'settings', 'pick', 'start', 'type', 'chamber', 'practice-feedback', 'season']
   .filter((screen) => SCHOOL_ACCOUNT_ON || screen !== 'practice-feedback'));
@@ -35,6 +36,7 @@ const ALIAS_STAGE = Object.freeze({ room: 'judge', rank: 'rank', review: 'review
 // (or a room screen with a bad id) is the Rooms list. accountOn is a test seam; the page always uses the switch.
 export function parseRoute(hash, { accountOn = SCHOOL_ACCOUNT_ON } = {}) {
   if (/^#\/practice-feedback(\?|$)/.test(String(hash || ''))) return { screen: accountOn ? 'practice-feedback' : 'rooms', id: null };
+  { const practice = parsePracticeRoute(hash); if (practice) return practice; } // #/practice and its views (events/practice/)
   const parts = String(hash || '').replace(/^#\/?/, '').split('/').filter(Boolean);
   if (!parts.length) return { screen: 'rooms', id: null };
   if (parts[0] === 'new' && parts.length === 1) return { screen: 'setup', id: null };

@@ -27,6 +27,16 @@ export function tagKeyKind(ev) {
 }
 // ---------- end of the tag keys ----------
 
+// ---------- the practice keys (events/practice/, the solo practice room) ----------
+// Space starts and stops the practice clock (noFocus: on a button Space presses it); M marks a new section while the
+// clock runs. Their scope shows only on the practice screens, so they never clash with the room keys.
+export const PRACTICE_SCOPE = 'practice';
+const PRACTICE_SHORTCUTS = [
+  { id: 'practiceStartStop', keys: { mac: 'Space', other: 'Space' }, single: true, noFocus: true, scope: PRACTICE_SCOPE, action: 'startStop', label: 'Start or stop the practice clock', group: 'Practice' },
+  { id: 'practiceMark', keys: { mac: 'm', other: 'm' }, single: true, scope: PRACTICE_SCOPE, action: 'markSection', label: 'Mark a new section', group: 'Practice' },
+];
+// ---------- end of the practice keys ----------
+
 const digit = (n) => ({ id: 'pick' + n, keys: { mac: String(n), other: String(n) }, single: true, scope: 'room', action: 'pick' + n, label: 'Pick speaker ' + n, group: 'Room' });
 
 export const SHORTCUTS = Object.freeze([
@@ -44,6 +54,7 @@ export const SHORTCUTS = Object.freeze([
   // combo, so it never types a character). ⌘K on Mac, Ctrl+K elsewhere; core/keys.js accepts either.
   { id: 'palette', keys: { mac: 'Meta+k', other: 'Meta+k' }, typing: true, scope: 'global', action: 'palette', label: 'Search and commands', group: 'Anywhere' },
   ...TAG_SHORTCUTS,
+  ...PRACTICE_SHORTCUTS,
   { id: 'setupStart', keys: { mac: 'Meta+Enter', other: 'Meta+Enter' }, typing: true, scope: 'setup', action: 'setupStart', label: 'Start the room', group: 'Setup' },
 ]);
 
@@ -81,7 +92,7 @@ export const rateKeymap = createKeymap(RATE_SHORTCUTS);
 export const rateDigit = (action) => (/^rate[0-9]$/.test(action || '') ? Number(action.slice(4)) : null);
 
 // The keyboard sheet's group order. A group that is not on the list goes last, never first.
-export const GROUP_ORDER = Object.freeze(['Timer', 'Room', 'Rate', 'Congress', 'Setup', 'Anywhere']);
+export const GROUP_ORDER = Object.freeze(['Timer', 'Room', 'Practice', 'Rate', 'Congress', 'Setup', 'Anywhere']);
 const groupRank = (group) => { const i = GROUP_ORDER.indexOf(group); return i < 0 ? GROUP_ORDER.length : i; };
 // The list in GROUP_ORDER, a stable sort: rows keep their order inside a group.
 export const byGroup = (list) => list.map((e, i) => [e, i]).sort((a, b) => groupRank(a[0].group) - groupRank(b[0].group) || a[1] - b[1]).map((x) => x[0]);

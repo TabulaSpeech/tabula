@@ -174,7 +174,11 @@ test('sticky bar: no new driver, tick or key in the code, no data-key on its but
   assert.equal((src.match(/createDriver\(/g) || []).length, 2, 'the speech driver and the prep driver, as before');
   assert.doesNotMatch(src, /setInterval|requestAnimationFrame|addEventListener\('keydown'/);
   const keys = read('js/keys.js');
-  assert.equal((keys.match(/action: 'startStop'/g) || []).length, 1, 'Space stays the one startStop entry');
+  // CHANGED 2026-12-07 because the practice room (events/practice/) has its own Space entry in its own 'practice'
+  // scope, which never shows with the room. Old line:
+  //   assert.equal((keys.match(/action: 'startStop'/g) || []).length, 1, 'Space stays the one startStop entry');
+  assert.equal((keys.match(/action: 'startStop'/g) || []).length, 2, 'Space stays one startStop entry in the room, plus the practice one');
+  assert.equal((keys.match(/action: 'startStop'[^\n]*scope: 'room'|scope: 'room'[^\n]*action: 'startStop'/g) || []).length, 1, 'one startStop entry in the room scope');
   const e = done(room('hi').entries[0], 300);
   const face = timerFace(e, 600, 30, T);
   const html = stickyBarHtml(face, cardTrack(e, ev('hi'), face, 600, 30, T));
