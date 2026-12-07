@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { loadEventData } from './js/data.js';
 import { createRoom, rosterAction, updateEntry } from './js/room.js';
-import { openBoard, withRating, withRanks } from './js/board.js';
+import { openBoard, withRating, withRanks, withOrderSet } from './js/board.js';
 import { setNotes, setPrivateNote, toggleCheck } from './js/comments.js';
 import {
   ranksBlock, ranksProblems, critique, cards, checklist, statusText, markCopied, setComment, setReasonReview, copyAllText, printModel,
@@ -130,7 +130,8 @@ test('the critique checklist ticks from the text, and the top checklist counts i
   const base = judged('nsda-district');
   const html = cardHtml(cards(updateEntry(base, idOf(base, 'A12'), (e) => setNotes(e, 'You spoke.'), 1), 'speaking')[0], false);
   assert.match(html, />Copy comment</, 'unticked checks never hide the copy button');
-  const r = updateEntry(base, idOf(base, 'C33'), (e) => setNotes(e, ''), 1);
+  // CHANGED 2026-12-07 because the order must be set before Ready. Old line: const r = updateEntry(base, idOf(base, 'C33'), (e) => setNotes(e, ''), 1);
+  const r = withOrderSet(updateEntry(base, idOf(base, 'C33'), (e) => setNotes(e, ''), 1));
   assert.deepEqual(checklist(r).map((c) => [c.label, c.ok]), [['4 of 4 ranked', true], ['3 of 4 comments', false], ['Reason for rank written', true]]);
   // CHANGED 2026-11-30 because the owner approved the Review simplification (compact rows, detail sheet, page "⋯" menu). Old lines (Copy all and Print are in the "⋯" menu; the top shows what is still open):
   //   assert.match(summaryHtml(r), />Copy all</);

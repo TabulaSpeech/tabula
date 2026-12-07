@@ -43,6 +43,7 @@ export function densitySeed(DATA, now) {
   const review = createRoom({ event: di, profile: district, entries: entries(6), tournament, round: 'Round 1', now: ago(2 * 60 * MIN), makeId });
   review.entries = review.entries.map((e, i) => Object.assign(spoke(e, 580 + i * 5, 'Thoughtful cutting; work on pacing.'), { rank: String(i + 1) }));
   review.state = 'ranking';
+  review.orderSet = true; // the judge kept the speaking order
   review.reasonForRank = 'The top two held the room from start to finish.';
   review.updatedAt = ago(60 * MIN);
 

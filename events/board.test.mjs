@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { loadEventData } from './js/data.js';
 import { createRoom, rosterAction } from './js/room.js';
-import { boardCtx, ranksOf, withRanks, withRating, openBoard, fillRest, restoreRanks, stepRating } from './js/board.js';
+import { boardCtx, ranksOf, withRanks, withRating, openBoard, fillRest, restoreRanks, stepRating, withOrderSet } from './js/board.js';
 import { dropPlace } from './js/rank-drag.js';
 import { stepPoints } from '../core/points.js';
 import { boardHtml, problemsHtml } from './js/rank-screen.js';
@@ -56,7 +56,8 @@ test('flagOnly: the note shows and an over-grace entry may be ranked 1st', () =>
 test('the board opens in speaking order once, keeps ranks after, and drops a no-show from the board', () => {
   const first = openBoard(mk(profile('nsda-district')), 2);
   assert.ok(first.started);
-  assert.equal(first.room.state, 'ranking');
+  // CHANGED 2026-12-07 because the order must be set before Ready. Old line: assert.equal(first.room.state, 'ranking');
+  assert.equal(first.room.state, 'judging', 'opening Rank never changes the state');
   assert.equal(order(first.room), 'A12,B07,C33,D41');
   const moved = withRanks(first.room, moveTo(ranksOf(first.room), first.room.entries[3].id, 1, boardCtx(first.room)).ranks, 3);
   const again = openBoard(moved, 4);
@@ -121,7 +122,8 @@ test('rank-rating conflicts show on the row with a Fix button; the checklist nam
   assert.match(problems, /Give C33 a rating\./);
   assert.match(problems, /B07 ranks below A12 but has a higher rating/);
   const done = ['85', '84', '83', '82'].reduce((x, v, i) => withRating(x, x.entries[i].id, v, 4), r);
-  assert.match(problemsHtml(done), /Ready<\/span> Every speaker has a rank and a rating\./);
+  // CHANGED 2026-12-07 because the order must be set before Ready. Old line: assert.match(problemsHtml(done), /Ready<\/span> Every speaker has a rank and a rating\./);
+  assert.match(problemsHtml(withOrderSet(done)), /Ready<\/span> Every speaker has a rank and a rating\./);
   assert.match(boardHtml(r, Object.assign({}, view, { tapMode: true })), /Rank 1 · tap to clear/);
 });
 

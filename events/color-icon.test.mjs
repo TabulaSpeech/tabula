@@ -10,7 +10,7 @@ import { ICONS, ICON_ONLY, icon, iconButton, spriteHtml } from './js/icons.js';
 import { loadEventData } from './js/data.js';
 import { createRoom, updateEntry } from './js/room.js';
 import { dayOf } from './js/rooms.js';
-import { openBoard, withRanks, withRating } from './js/board.js';
+import { openBoard, withRanks, withRating, withOrderSet } from './js/board.js';
 import { setNotes } from './js/comments.js';
 import { markCopied, cards } from './js/ballot.js';
 import { makeDay, makeCard, mydayModel } from './js/cards.js';
@@ -291,7 +291,8 @@ test('Rank: "Before you review" is a caution list whose items jump to the named 
   assert.equal(problemTarget(r, 'Give A12 a rating.'), idOf(r, 'A12'));
   assert.equal(problemTarget(r, 'Add the speakers in this room.'), null);
   // A district HI board opens fully ranked in speaking order and has no rating scale: it is ready.
-  const ready = problemsHtml(openBoard(room('hi', 'nsda-district', ['A1', 'B2']), NOW).room);
+  // CHANGED 2026-12-07 because the order must be set before Ready. Old line: const ready = problemsHtml(openBoard(room('hi', 'nsda-district', ['A1', 'B2']), NOW).room);
+  const ready = problemsHtml(withOrderSet(openBoard(room('hi', 'nsda-district', ['A1', 'B2']), NOW).room));
   assert.match(ready, /^<p class="problems ok" role="status"><span class="pill ok"><svg[^>]*><use href="#i-circle-check"\/><\/svg>Ready<\/span> Every speaker has a rank/);
 });
 
@@ -581,7 +582,8 @@ test('ballot footer: the progress word and one primary; while work is open it po
   r = withRating(withRating(r, idOf(r, 'B07'), '6', NOW), idOf(r, 'C33'), '9', NOW);
   assert.deepEqual(ballotProgress(r, 'rate'), { word: 'All rated', open: null });
   assert.doesNotMatch(ballotFootHtml(r, 'rate'), /data-open/, 'all done: the button goes to Review');
-  const ranked = openBoard(room('hi', 'nsda-district', ['A1', 'B2']), NOW).room;
+  // CHANGED 2026-12-07 because the order must be set before Ready. Old line: const ranked = openBoard(room('hi', 'nsda-district', ['A1', 'B2']), NOW).room;
+  const ranked = withOrderSet(openBoard(room('hi', 'nsda-district', ['A1', 'B2']), NOW).room);
   assert.deepEqual(ballotProgress(ranked, 'rank'), { word: 'All ranked', open: null });
   // A rubric counts speakers with every part scored.
   const rub = Object.assign(prof('nsda-district'), { rubric: [{ id: 'v', label: 'Voice', min: 1, max: 5 }, { id: 'b', label: 'Body', min: 1, max: 5 }] });

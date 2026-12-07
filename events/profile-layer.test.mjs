@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { loadEventData } from './js/data.js';
 import { createRoom, addEntry, setupError, entryCap, nextWaiting, present, updateEntry, entryOf, MAX_ENTRIES, STATUS_LABEL } from './js/room.js';
-import { openBoard, withRanks, withRating } from './js/board.js';
+import { openBoard, withRanks, withRating, withOrderSet } from './js/board.js';
 import { layerOf, stagesOf, rankStageLabel, shownRank, layerProblems, rubricTotal, stepRubric, withRubric, rubricOf } from './js/profile-layer.js';
 import { ranksBlock, checklist, markCopied, statusText, cards, copyAllText, printModel } from './js/ballot.js';
 import { stages, mount, rankModel } from './js/room-workspace.js';
@@ -243,7 +243,8 @@ test('level and panel: the round keeps them, the frame shows them, and a panel a
   let r = ranked(el);
   r = updateEntry(r, r.entries[1].id, (x) => Object.assign({}, x, { timing: Object.assign({}, x.timing, { overGrace: true, usedMs: 700000 }) }), 1);
   assert.match(boardHtml(r, { tapMode: false, limit: 600, now: 1 }), /Panel: agree on overtime before you flag\./);
-  assert.match(problemsHtml(r), /Ready/, 'an over-grace entry at rank 2 is fine: the note is a reminder, not a block');
+  // CHANGED 2026-12-07 because the order must be set before Ready. Old line: assert.match(problemsHtml(r), /Ready/, 'an over-grace entry at rank 2 is fine: the note is a reminder, not a block');
+  assert.match(problemsHtml(withOrderSet(r)), /Ready/, 'an over-grace entry at rank 2 is fine: the note is a reminder, not a block');
 });
 
 // ---------- cross-entry ----------
