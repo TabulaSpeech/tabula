@@ -58,14 +58,16 @@ export function practiceTrackLabel(model) {
 // The track parts with the practice label (for patchTrack each tick).
 export const practiceTrackParts = (model) => Object.assign(trackParts(model, {}), { label: practiceTrackLabel(model) });
 
-// The full practice track: the markup of time-track.js trackHtml, with the practice label.
+// The full practice track: copied from events/js/time-track.js trackHtml (keep in sync; a test checks the markup), with
+// the practice label (trackHtml takes no label).
 export function practiceTrackHtml(model, id) {
   const p = practiceTrackParts(model);
   return `<div class="track"${id ? ` id="${esc(id)}"` : ''}><div class="track-img" role="img" aria-label="${esc(p.label)}">`
     + `${p.bar}<span class="track-ticks" aria-hidden="true">${p.ticks}</span></div></div>`;
 }
 
-// The speaker view's model for a practice clock. tf: timer.js timerFace (grace 0); pf: practiceFace; opts: { limit,
+// The speaker view's model for a practice clock (the practice clock has no grace: practice-room.js practiceGrace is 0,
+// and this model assumes it). tf: timer.js timerFace (grace 0); pf: practiceFace; opts: { limit,
 // code }. The phase words stay ("1:00 left", "Time", "Over time": the live region speaks them), every phase is
 // neutral, the digits and the line under them are the card's ("7:48", "of 10:00"), and past the limit the stage is
 // 'practice-over' (practice.css tints the digits only). 'ready', 'speaking', 'last' and 'stopped' stay as they are.
@@ -110,7 +112,8 @@ export function stickyHtml(face, track) {
 
 // One cue step for the practice clock (timer-cue.js): the buzz and the spoken line at a signal point, once each.
 // state: the last state (or null). Returns { state, cue }. At the limit the cue says "Time" with two taps (not "Over
-// time" with three): nothing fires after the limit.
+// time" with three): nothing fires after the limit. kind 'time' is a practice-only kind (timer-cue.js has 'point',
+// 'grace' and 'over'); the room reads only text and pattern.
 export function practiceCue(state, face, limit, grace) {
   const res = cueStep(state, { id: 'practice', running: face.running, left: face.left, points: signalPoints(limit, grace), grace });
   if (res.cue && res.cue.at === 0) return { state: res.state, cue: Object.assign({}, res.cue, { kind: 'time', text: 'Time', pattern: PATTERNS.grace }) };

@@ -466,6 +466,7 @@ export function createPracticeRoom(shared) {
   // app.js route() hides the room before it draws the next screen, and the new address is already set. The ask is for
   // a stopped run with time only: a running clock runs on, the next room asks for itself (show), and the same room
   // (the app stopped the screen without a move) asks nothing.
+  // leaveAskOpen and closeLeaveAsk read core/ui.js ask markup (#ask-title, #ask-x), as hide() already does for #ask-x.
   const LEAVE_TITLE = 'Save this run?';
   const leaveAskOpen = () => Boolean(leaving && env.ui.askIsOpen && env.ui.askIsOpen() && (document.getElementById('ask-title') || {}).textContent === LEAVE_TITLE);
   const stoppedWithTime = (d) => Boolean(d && draftBusy(d) && !d.timing.run);
