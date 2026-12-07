@@ -59,7 +59,7 @@
 .pr-limit-btns { display: flex; flex-wrap: wrap; gap: var(--s2); }
 .pr-form { display: grid; gap: var(--s3); }
 .pr-form .field { display: grid; gap: var(--s1); min-width: 0; }
-.pr-form select, .pr-form input { width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box; }
+.pr-form select, .pr-form input:not([type="checkbox"]) { width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box; }
 .pr-partner[hidden] { display: none; }
 .pr-partner label { font-size: var(--fs-2); font-weight: var(--fw-4); }
 .pr-partner input { font: inherit; font-size: var(--fs-3); min-height: var(--h-lg); padding: 0 var(--s3); border: 1px solid var(--border-ctl); border-radius: var(--r-md); background: var(--panel); color: var(--text); }
