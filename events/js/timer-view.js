@@ -202,7 +202,7 @@ export function createTimerView(opts) {
       if (cxRunning(e)) {
         const cx = cxFace(e, cxLimit(r.profile), now);
         mini.className = 'timer-mini is-cx stage-' + (cx.over ? 'over' : 'speaking') + on;
-        $('#tm-word').textContent = 'Cross-ex';
+        $('#tm-word').textContent = cx.over ? 'Cross-ex over' : 'Cross-ex'; // in words, not by the tint alone
         $('#tm-digits').textContent = cx.digits;
         $('#tm-track').innerHTML = '';
       } else {
@@ -233,6 +233,7 @@ export function createTimerView(opts) {
   let seen = null;
   let sized = null;
   let barOn = false;
+  // The same breakpoint as laptop-clock.css (min-width: 821px) and app.css (max-width: 820px): change all three together.
   const wide = () => typeof matchMedia === 'function' && matchMedia('(min-width: 821px)').matches;
   function unwatch() { if (seen) { seen.disconnect(); seen = null; } if (sized) { sized.disconnect(); sized = null; } }
   // Wide screen: the bar takes the right pane's left edge and width (#stage, room-screen.js), as CSS variables.
@@ -264,7 +265,7 @@ export function createTimerView(opts) {
     // watched too: a window that grows past the page's widest layout moves the pane without changing its width.
     const stage = $('#stage');
     if (stage && typeof ResizeObserver === 'function') {
-      sized = new ResizeObserver(() => placeBar());
+      sized = new ResizeObserver(() => { if (barOn) placeBar(); }); // off: the card observer places it when it turns on
       sized.observe(stage);
       sized.observe(document.documentElement);
     }

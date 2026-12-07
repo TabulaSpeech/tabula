@@ -104,7 +104,7 @@ export function createCrossExView() {
         bar.classList.toggle('stage-speaking', !face.over);
         const w = bar.querySelector('#tm-word');
         const g = bar.querySelector('#tm-digits');
-        if (w) w.textContent = 'Cross-ex';
+        if (w) w.textContent = face.over ? 'Cross-ex over' : 'Cross-ex';
         if (g) g.textContent = face.digits;
       }
       const w = env().el.querySelector('#waiting-line');

@@ -93,7 +93,7 @@ async function edgesMatch(page, label) {
   assert.ok(Math.abs(bar.right - stage.right) <= 1, `${label}: right ${bar.right} vs ${stage.right}`);
   assert.ok(bar.top >= 0, `${label}: top ${bar.top}`);
 }
-const menuLabels = (page, name) => page.getByRole('menu', { name }).locator('.menu-label').allTextContents();
+const menuLabels = async (page, name) => { const m = page.getByRole('menu', { name }); await m.waitFor(); return m.locator('.menu-label').allTextContents(); };
 
 test('laptop: the small clock stays at the top of the right pane while the judge types; it ticks, clears the caret and follows the pane', { timeout: 180000 }, async (t) => {
   const f = await fixture(t);
@@ -117,6 +117,16 @@ test('laptop: the small clock stays at the top of the right pane while the judge
     const caret = await page.evaluate(() => { const n = document.querySelector('#notes'); const r = n.getBoundingClientRect(); const lh = parseFloat(getComputedStyle(n).lineHeight) || 20; return r.bottom - lh; });
     const barBox = await box(page, '#timer-mini');
     assert.ok(caret >= barBox.bottom, `${scheme}: the last line (${caret}) is at or below the bar (${barBox.bottom})`);
+    // The caret going up: put the box's top under the bar, then Ctrl+Home. The page scrolls the caret into view below
+    // the bar (scroll-padding-top), not under it.
+    // Room below the page, so the box's top can scroll up under the bar (the page ends close below the comment box).
+    await page.evaluate(() => { document.body.style.paddingBottom = '100vh'; const r = document.querySelector('#notes').getBoundingClientRect(); window.scrollBy(0, r.top - 10); });
+    assert.ok((await box(page, '#notes')).top < 20, 'the box top is under the bar before Ctrl+Home');
+    await page.locator('#timer-mini.is-on').waitFor({ state: 'visible' });
+    await page.keyboard.press('Control+Home');
+    const top = await page.evaluate(() => { const n = document.querySelector('#notes'); return n.getBoundingClientRect().top + parseFloat(getComputedStyle(n).paddingTop); });
+    assert.ok(top >= (await box(page, '#timer-mini')).bottom, `${scheme}: the first line (${top}) is below the bar after Ctrl+Home`);
+    await page.evaluate(() => { document.body.style.paddingBottom = ''; });
     assert.equal(await noSideScroll(page), true, `${scheme}: no sideways scroll`);
     await shot(page, `clock-typing-1280-${scheme}`);
 
@@ -194,6 +204,19 @@ test('cross-ex: the bar shows the cross-ex clock, with no buttons, and stays on 
     else assert.equal((await box(page, '#timer-mini')).left, 0);
     assert.equal(await noSideScroll(page), true);
     await shot(page, `clock-crossex-${width}-${scheme}`);
+    if (width === 1280) {
+      // A reload while cross-ex runs: the bar shows the cross-ex clock at once.
+      await page.reload();
+      await page.locator('#timer-card').waitFor();
+      await scrollPastCard(page);
+      assert.equal(await page.locator('#tm-word').textContent(), 'Cross-ex', 'after a reload');
+      assert.equal(await bar.evaluate((n) => n.classList.contains('is-cx')), true, 'is-cx after a reload');
+      // Over the 2:00 limit: the error tint and the word say so.
+      await page.clock.runFor(121000);
+      assert.equal(await bar.evaluate((n) => n.classList.contains('stage-over') && !n.classList.contains('stage-speaking') && n.classList.contains('is-on')), true, 'over: stage-over, still on');
+      assert.equal(await page.locator('#tm-word').textContent(), 'Cross-ex over');
+      await shot(page, `clock-crossex-over-1280-${scheme}`);
+    }
     // Stop cross-ex in its own block: the bar goes back to the speech.
     await page.locator('#crossex [data-cxact="startstop"]').click();
     await page.waitForFunction(() => !document.querySelector('#timer-mini').classList.contains('is-cx'));
@@ -241,6 +264,16 @@ test('menus: no "About this event" and no "Guide for this event" while a clock r
   await page.getByRole('menuitem', { name: 'About this event' }).click();
   await page.getByText('Stop the clock first.').first().waitFor();
   assert.equal(await page.evaluate(() => location.hash), hash, 'still in the room');
+  // The same for the Help menu's guide row.
+  await open(f, 'room', 1280, 800);
+  await page.locator('#help-btn').click();
+  assert.equal((await menuLabels(page, 'Help'))[0], 'Guide for this event');
+  await page.evaluate(() => document.activeElement.blur());
+  await page.keyboard.press('Space');
+  assert.notEqual(await page.locator('#timer-word').textContent(), 'Ready', 'Space started the clock');
+  await page.getByRole('menuitem', { name: 'Guide for this event' }).click();
+  await page.getByText('Stop the clock first.').first().waitFor();
+  assert.equal(await page.evaluate(() => location.hash), hash, 'still in the room after Guide');
 
   // A clock saved in another room does not hide the guide here.
   await open(f, 'room', 1280, 800);
@@ -263,13 +296,13 @@ test('the Congress bar and the practice bar stay hidden on a wide screen', { tim
     await open(f, 'congress', 1280, 800, scheme);
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
     await page.clock.runFor(500);
-    assert.equal(await page.evaluate(() => [...document.querySelectorAll('.cg-mini')].every((n) => getComputedStyle(n).display === 'none')), true, `${scheme}: the Congress bar`);
+    // Turn the bar on by hand, as its own screen does on a phone: on a wide screen it stays hidden.
+    // The chamber draws its bar while a speech is live; with none live, add one the way congress/views.js draws it.
+    await page.evaluate(() => { if (!document.querySelector('.cg-mini')) document.querySelector('.cg-screen').insertAdjacentHTML('beforeend', '<div class="timer-mini cg-mini" id="timer-mini"><span class="tm-word">Speaking</span><button class="b" type="button">Stop</button></div>'); });
+    assert.equal(await page.evaluate(() => [...document.querySelectorAll('.cg-mini')].every((n) => { n.classList.add('is-on', 'is-cx'); return getComputedStyle(n).display === 'none'; })), true, `${scheme}: the Congress bar`);
     await open(f, 'practice-room', 1280, 800, scheme);
-    const start = page.locator('#pr-timer button').first();
-    if (await start.count()) await start.click();
-    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-    await page.clock.runFor(500);
-    assert.equal(await page.evaluate(() => [...document.querySelectorAll('#pr-mini')].every((n) => getComputedStyle(n).display === 'none')), true, `${scheme}: the practice bar`);
+    assert.equal(await page.locator('#pr-mini').count(), 1, 'the practice screen has its bar');
+    assert.equal(await page.evaluate(() => [...document.querySelectorAll('#pr-mini')].every((n) => { n.classList.add('is-on', 'is-cx'); return getComputedStyle(n).display === 'none'; })), true, `${scheme}: the practice bar`);
   }
   assert.deepEqual(f.errors, []);
 });
