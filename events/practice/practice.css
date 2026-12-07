@@ -75,6 +75,8 @@
 /* ---- the picker row (#/pick) ---- */
 .pk-practice { display: grid; gap: 2px; min-height: 44px; margin-bottom: var(--s3); padding: var(--s2) var(--s4); border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--panel); color: var(--text); text-decoration: none; }
 .pk-practice:hover { background: var(--sunk); }
+.pk-practice .pk-name { font-weight: var(--fw-3); }
+.pk-practice-line { font-size: var(--fs-2); color: var(--text-2); }
 
 /* ---- the version rows ---- */
 .pr-version { padding-left: var(--s4); }

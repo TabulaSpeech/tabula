@@ -10,7 +10,7 @@ export function practiceRowShows(query) {
 }
 
 export const practiceRowHtml = () => `<a class="pk-practice" href="#/practice"><span class="pk-name">Practice</span>
-    <span class="pk-line">Practice on your own, with real signals.</span></a>`;
+    <span class="pk-practice-line">Practice on your own, with real signals.</span></a>`;
 
 // Add the row to the picker list (el) for this search. Call it each time the list is drawn.
 export function mountPracticeRow(el, query) {
