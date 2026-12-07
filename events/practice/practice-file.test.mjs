@@ -147,6 +147,20 @@ test('fileSavedAt is set only after the download call returns', () => {
   assert.equal(r.practice.read().fileSavedAt, DAY2);
 });
 
+test('practice from a newer version stays out of the file, the rounds still save, and the toast says so', () => {
+  for (const future of [{ v: 2, pieces: [null] }, { v: 2, pieces: [{ id: 'a', versions: {} }] }, { v: 2, runs: [{ id: 'r', marks: {} }] }]) {
+    const r = rig({ rooms: [room()] });
+    r.local.setItem(PRACTICE_KEY, JSON.stringify(future));
+    withPage(() => {
+      const file = savePracticeSeasonFile(r.env, {});
+      assert.equal(file.rounds.length, 1);
+      assert.equal('practice' in file, false);
+      assert.match(r.ui.toasts[0], /could not be read/);
+      assert.equal(r.local.getItem(PRACTICE_KEY), JSON.stringify(future), 'the newer data is kept as it is');
+    });
+  }
+});
+
 test('a store that cannot be read still saves the rounds', () => {
   const r = rig({ rooms: [room()] });
   const blocked = Object.assign({}, r.env, { store: { get() { throw new Error('recovery pending'); }, set: () => false, del: () => false } });

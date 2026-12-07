@@ -107,8 +107,29 @@ test('a damaged run or piece is left out and the rest stay', () => {
   assert.equal('selfFilmed' in six, false);
   assert.equal('script' in six, false);
   assert.deepEqual(p.practice.pieces.map((x) => x.id), ['pp1', 'pp3']);
-  assert.deepEqual(p.practice.pieces[1].versions, [{ id: 'pv8', date: '2026-01-01', final: true }, { id: 'pv7', date: '2026-01-02' }]);
+  assert.deepEqual(p.practice.pieces[1].versions, [{ id: 'pv8', date: '2026-01-01' }, { id: 'pv7', date: '2026-01-02', final: true }], 'the last final keeps it, as on the device');
   assert.equal(parse(JSON.stringify({ kind: 'tabula-season', version: 1, app: 'events', rounds: [], practice: 'junk' })).practice, null);
+});
+
+test('a run keeps only a piece and a version that are in the file', () => {
+  const p = practice();
+  p.runs = [
+    { id: 'r1', date: '2026-11-02', event: 'oo', piece: 'ghost', version: 'ghost-v', lengthSec: 1, marksSec: [] },
+    { id: 'r2', date: '2026-11-02', event: 'oo', piece: 'pp1', version: 'zzz', lengthSec: 1, marksSec: [] },
+    { id: 'r3', date: '2026-11-02', event: 'oo', piece: 'pp1', version: 'pv1', lengthSec: 1, marksSec: [] },
+  ];
+  const runs = parse(JSON.stringify(build([], { app: 'events', now: NOW, practice: p }))).practice.runs;
+  assert.deepEqual(runs.map((r) => [r.id, r.piece, r.version]), [['r1', undefined, undefined], ['r2', 'pp1', undefined], ['r3', 'pp1', 'pv1']], 'same day: by id');
+});
+
+test('an event is an event id, never free text', () => {
+  const p = practice();
+  p.runs[0].event = 'My speech about grandma';
+  p.pieces[0].event = 'Secret title';
+  const f = build([], { app: 'events', now: NOW, practice: p });
+  assert.doesNotMatch(JSON.stringify(f), /grandma|Secret/);
+  assert.deepEqual(f.practice.pieces, []);
+  assert.deepEqual(f.practice.runs.map((r) => r.id), ['pr2']);
 });
 
 test('runs above MAX_PRACTICE_RUNS are cut, in build and in parse', () => {

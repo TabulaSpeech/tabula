@@ -61,12 +61,15 @@ export function savePracticeSeasonFile(env, opts) {
   const includeNotes = o.includeNotes === true;
   const rounds = speechSeasonRounds(env.rooms(), env.data.events, { includeComments });
   const practiceStore = createPracticeStore(env.store, { now: env.now, nav: null });
-  const practice = practiceForFile(practiceStore.read(), { includeNotes });
+  // A state this copy cannot read (a recovery is pending, or a newer version saved it) stays out of the file, and
+  // the toast says so, so the file never looks complete when it is not.
+  const state = practiceStore.read();
+  const practice = state.readOnly ? null : practiceForFile(state, { includeNotes });
   if (!rounds.length && !practice) { env.ui.toast('There is nothing to save yet.', { key: 'season' }); return null; }
   const now = env.now();
   const file = build(rounds, { app: APP, now, includeComments, practice, includeNotes });
   downloadFile(fileName(APP, dayOf(now)), JSON.stringify(file, null, 2), 'application/json');
   if (practice) practiceStore.noteFileSaved(now);
-  env.ui.toast('The season file is in your downloads.', { key: 'season' });
+  env.ui.toast(state.readOnly ? 'The season file is in your downloads. Practice on this device could not be read, so it is not in the file.' : 'The season file is in your downloads.', { key: 'season' });
   return file;
 }

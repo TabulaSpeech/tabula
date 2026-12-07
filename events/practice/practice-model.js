@@ -38,6 +38,10 @@ export const MAX_VERSIONS = 50;
 
 const EVENT_MAX = 40;
 const DAY_MS = 24 * 60 * 60 * 1000;
+// The latest time kept: the end of the year 9999, so every kept time has a real YYYY-MM-DD day.
+const TIME_MAX = 253402300799999;
+// An event id as the event files name them ('oo', 'duo', 'custom'): no free text.
+const EVENT_RE = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const ID_RE = /^[A-Za-z0-9_-]{1,40}$/;
 // The entry code rule of events/js/room.js (CODE_RE and normCode), copied so this file stays pure.
 const CODE_RE = /^[A-Za-z0-9][A-Za-z0-9-]{0,11}$/;
@@ -47,9 +51,9 @@ const isObj = (x) => Boolean(x) && typeof x === 'object' && !Array.isArray(x);
 // One line of text: line breaks and tabs become spaces, then trim and cut (the rule of line() in core/season-file.js).
 const line = (v, max) => (typeof v === 'string' || (typeof v === 'number' && Number.isFinite(v)) ? String(v).replace(/[\r\n\t]+/g, ' ').trim().slice(0, max) : '');
 const idOf = (v) => (typeof v === 'string' && ID_RE.test(v) ? v : '');
-const time = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : 0);
+const time = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= TIME_MAX ? v : 0);
 const span = (v, max) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.min(Math.round(v), max) : null);
-const eventOf = (v) => line(v, EVENT_MAX) || 'custom';
+const eventOf = (v) => { const e = line(v, EVENT_MAX).toLowerCase(); return EVENT_RE.test(e) ? e : 'custom'; };
 
 // A random id with a prefix, as newId in events/js/room.js makes it. It holds no name, code or label.
 function randomId(prefix) {

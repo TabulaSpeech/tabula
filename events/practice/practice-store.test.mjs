@@ -264,6 +264,20 @@ test('makeBackup includes the practice key and restoreItems brings it back', () 
   assert.deepEqual(fresh.practice.read(), r.practice.read());
 });
 
+test('a bad or repeated id from makeId never clashes or leaves a half write', () => {
+  const r = rig();
+  const fixed = createPracticeStore(r.events, { nav: null, now: () => 1, makeId: (p) => (p === 'pv' ? 'bad id!' : p + 'same') });
+  const p = fixed.addPiece({ label: 'One', event: 'oo', versionLabel: 'A' });
+  const q = fixed.addPiece({ label: 'Two', event: 'oo', versionLabel: 'B' });
+  assert.notEqual(p.id, q.id);
+  assert.match(p.currentVersionId, /^pv[0-9a-f]{12}$/);
+  const v = fixed.addVersion(p.id, { label: 'C' });
+  assert.equal(fixed.piece(p.id).currentVersionId, v.id);
+  const a = fixed.saveRun(input()), b = fixed.saveRun(input());
+  assert.notEqual(a.id, b.id);
+  assert.equal(fixed.allRuns().length, 2);
+});
+
 test('recentRuns gives at most 3, newest first', () => {
   const r = rig();
   for (let i = 0; i < 5; i++) r.practice.saveRun(input({ startedAt: 10000 * (i + 1) }));

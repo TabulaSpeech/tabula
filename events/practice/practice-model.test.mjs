@@ -208,6 +208,21 @@ test('time fields: durationMs is kept as given, prepMs is null unless a time', (
   assert.equal(cleanPractice(state({ runs: [run({ endedAt: 5 })] })).runs[0].endedAt, 1000, 'an end before the start is the start');
 });
 
+test('an event is an event id; free text becomes custom', () => {
+  const s = cleanPractice(state({ pieces: [piece({ event: 'My speech about grandma' })], runs: [run({ event: 'DUO' }), run({ id: 'pr2', event: 'a\nb' })] }));
+  assert.equal(s.pieces[0].event, 'custom');
+  assert.deepEqual(s.runs.map((r) => r.event).sort(), ['custom', 'duo']);
+});
+
+test('a time past the year 9999, NaN or below 0 becomes 0, so every kept time has a real day', () => {
+  for (const bad of [9e15, 1e300, NaN, -1, Infinity, '5']) {
+    const s = cleanPractice(state({ runs: [run({ startedAt: bad, endedAt: bad })], pieces: [piece({ createdAt: bad, updatedAt: bad, versions: [version({ createdAt: bad })] })] }));
+    assert.equal(s.runs[0].startedAt, 0, String(bad));
+    assert.equal(s.pieces[0].versions[0].createdAt, 0);
+    assert.deepEqual(cleanPractice(s), s);
+  }
+});
+
 test('ids: made with the given makeId and prefixes pp, pv and pr; the default is random hex', () => {
   const seen = [];
   const make = (prefix) => { seen.push(prefix); return prefix + 'x' + seen.length; };

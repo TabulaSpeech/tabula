@@ -44,6 +44,13 @@ export function createPracticeStore(store, opts = {}) {
   const now = typeof opts.now === 'function' ? opts.now : () => Date.now();
   const nav = 'nav' in opts ? opts.nav : globalThis.navigator;
   const makeId = typeof opts.makeId === 'function' ? opts.makeId : randomId;
+  // A new id that is valid and not taken; a bad or repeated one from makeId falls back to a random one.
+  const freshId = (prefix, taken) => {
+    let id = makeId(prefix);
+    while (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,40}$/.test(id) || taken.has(id)) id = randomId(prefix);
+    return id;
+  };
+  const allIds = (s) => new Set([...s.pieces.flatMap((p) => [p.id, ...p.versions.map((v) => v.id)]), ...s.runs.map((r) => r.id)]);
   let asked = false;
 
   function read() {
@@ -99,7 +106,8 @@ export function createPracticeStore(store, opts = {}) {
     addPiece(input) {
       return write((s) => {
         if (s.pieces.length >= MAX_PIECES) return null;
-        const p = newPiece(input, now(), makeId);
+        const taken = allIds(s);
+        const p = newPiece(input, now(), (prefix) => freshId(prefix, taken));
         if (!p) return null;
         s.pieces.push(p);
         return p;
@@ -123,7 +131,7 @@ export function createPracticeStore(store, opts = {}) {
         const label = line(o.label, LABEL_MAX);
         if (!p || !label || p.versions.length >= MAX_VERSIONS) return null;
         const at = now();
-        const v = { id: makeId('pv'), label, note: line(o.note, NOTE_MAX), createdAt: at, final: false };
+        const v = { id: freshId('pv', allIds(s)), label, note: line(o.note, NOTE_MAX), createdAt: at, final: false };
         p.versions.push(v);
         p.currentVersionId = v.id;
         p.updatedAt = Math.max(p.updatedAt, at);
@@ -184,7 +192,8 @@ export function createPracticeStore(store, opts = {}) {
     saveRun(input) {
       const o = input || {};
       const saved = write((s) => {
-        const run = newRun(o, now(), makeId);
+        const taken = allIds(s);
+        const run = newRun(o, now(), (prefix) => freshId(prefix, taken));
         const l = link(s, o.pieceId == null ? null : o.pieceId, o.versionId == null ? null : o.versionId);
         if (!l) return null;
         Object.assign(run, l);

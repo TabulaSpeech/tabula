@@ -87,6 +87,8 @@ function cleanRound(r, fallbackApp, withComments) {
 // ---------- the practice part ----------
 const PRACTICE_ID = /^[A-Za-z0-9_-]{1,40}$/;
 const PARTNER_CODE = /^[A-Za-z0-9][A-Za-z0-9-]{0,11}$/;
+const EVENT_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
+const eventId = (v) => { const e = line(v, 40).toLowerCase(); return EVENT_ID.test(e) ? e : ''; };
 const pid = (v) => (typeof v === 'string' && PRACTICE_ID.test(v) ? v : '');
 const isObj = (x) => Boolean(x) && typeof x === 'object' && !Array.isArray(x);
 // Seconds: a number from 0 to one day, to one tenth of a second.
@@ -109,13 +111,14 @@ function cleanVersion(v, withNotes) {
 function cleanPiece(p, withNotes) {
   if (!isObj(p)) return null;
   const id = pid(p.id);
-  const event = line(p.event, 40);
+  const event = eventId(p.event);
   if (!id || !event) return null;
   const seen = new Set();
   const versions = (Array.isArray(p.versions) ? p.versions : []).map((v) => cleanVersion(v, withNotes))
-    .filter((v) => v && !seen.has(v.id) && seen.add(v.id)).slice(0, MAX_VERSIONS);
-  let final = false;
-  for (const v of versions) if (v.final) { if (final) delete v.final; final = true; }
+    .filter((v) => v && !seen.has(v.id) && seen.add(v.id)).slice(-MAX_VERSIONS);
+  // At most one final version: the last one marked final keeps it (the same rule as the device).
+  const finals = versions.filter((v) => v.final);
+  for (const v of finals.slice(0, -1)) delete v.final;
   const out = { id, event };
   const label = withNotes ? line(p.label, 60) : '';
   if (label) out.label = label;
@@ -130,7 +133,7 @@ function cleanRun(r, withNotes) {
   if (!isObj(r)) return null;
   const id = pid(r.id);
   const date = line(r.date, 20);
-  const event = line(r.event, 40);
+  const event = eventId(r.event);
   const lengthSec = secs(r.lengthSec);
   if (!id || !realDay(date) || !event || lengthSec == null) return null;
   const out = { id, date, event };
@@ -155,8 +158,13 @@ function cleanPractice(p, withNotes) {
   if (!isObj(p)) return null;
   const once = (list) => { const seen = new Set(); return list.filter((x) => x && !seen.has(x.id) && seen.add(x.id)); };
   const pieces = once((Array.isArray(p.pieces) ? p.pieces : []).map((x) => cleanPiece(x, withNotes))).slice(0, MAX_PIECES);
-  const runs = once((Array.isArray(p.runs) ? p.runs : []).map((x) => cleanRun(x, withNotes)))
-    .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0)).slice(0, MAX_PRACTICE_RUNS);
+  // A run keeps its piece only when the piece is in the file, and its version only when it is that piece's.
+  const byId = new Map(pieces.map((x) => [x.id, x]));
+  const runs = once((Array.isArray(p.runs) ? p.runs : []).map((x) => cleanRun(x, withNotes))).map((r) => {
+    const piece = byId.get(r.piece);
+    if (!piece) { delete r.piece; delete r.version; } else if (r.version && !piece.versions.some((v) => v.id === r.version)) delete r.version;
+    return r;
+  }).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).slice(0, MAX_PRACTICE_RUNS);
   return pieces.length || runs.length ? { pieces, runs } : null;
 }
 
