@@ -10,7 +10,7 @@
 import { ballotComment } from './comments.js';
 import { present, entryOf, STATUS_LABEL } from './room.js';
 import { orderOf, ratingScale } from './rank.js';
-import { boardCtx, ranksOf, isOverGrace } from './board.js';
+import { boardCtx, ranksOf, isOverGrace, orderSet } from './board.js';
 import { clockText } from './timer.js';
 import { pieceLine } from './piece.js';
 import { questionOf } from './question.js';
@@ -128,7 +128,9 @@ export function checklist(room) {
     const ranked = list.filter((e) => e.rank).length;
     first = { label: ranked + ' of ' + n + ' ranked', ok: ranked === n };
   }
-  return [first, comments, { label: reasonLabel(room.profile) + ' written', ok: Boolean(String(room.reasonForRank || '').trim()) }];
+  const lines = [first, comments, { label: reasonLabel(room.profile) + ' written', ok: Boolean(String(room.reasonForRank || '').trim()) }];
+  // A board still in speaking order (board.js orderSet): the first line says so, so Review never says "All checks met".
+  return layer.ranks !== 'off' && !orderSet(room) ? [{ label: 'Ranks not set', ok: false }].concat(lines) : lines;
 }
 
 // Does this round copy ranks at all? Not under critiqueOnly (step S4): its ballot is comments only.

@@ -21,7 +21,7 @@ export function sampleRoom(data, id = 'events-watch', frame = 0) {
   if (frame >= 1) room = updateEntry(room, room.current, e => ({...e, timing:setUsedTiming(e.timing, 24, 0, 600, 30), status:'done'}), 0);
   if (frame >= 2) room = applyInput(room, 'notes', manualNote, 0);
   if (frame >= 3) room = updateEntry(room, 'sample-2', e => ({...e, status:'done', notes:'The quiet-bench example made your listening proposal clear. Explain who would maintain the space.', timing:setUsedTiming(e.timing, 28, 0, 600, 30)}), 0);
-  if (frame >= 4) room = {...withRanks(room, {'sample-1':'1','sample-2':'2'}, 0), reasonForRank:'Sample judge decision: Maya addressed a safety limit. Jordan left the maintenance question open.'};
+  if (frame >= 4) room = {...withRanks(room, {'sample-1':'1','sample-2':'2'}, 0), reasonForRank:'Sample judge decision: Maya addressed a safety limit. Jordan left the maintenance question open.', orderSet:true};
   return room;
 }
 // One cancellable playback clock. Manual advance remains available under reduced motion.

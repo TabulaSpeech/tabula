@@ -13,7 +13,7 @@ import {
   orderOf, moveTo, moveUp, moveDown, tapRank, nextRank, overtimeRow, ratingScale, ratingError, rankRatingConflicts,
   ratingFix, ratingTies, RANK_RATING_ROW, graceLineText,
 } from './rank.js';
-import { boardCtx, ranksOf, ratingsOf, withRanks, withRating, openBoard, fillRest, restoreRanks } from './board.js';
+import { boardCtx, ranksOf, ratingsOf, withRanks, withRating, openBoard, fillRest, restoreRanks, orderSet, withOrderSet, ORDER_LINE } from './board.js';
 import { attachDrag } from './rank-drag.js';
 import { entryOf, findRoom, roomEvent, present } from './room.js';
 import { roundLine } from './rooms.js';
@@ -22,7 +22,7 @@ import { rowTrackHtml } from './time-track.js';
 import { totalUsedAt } from './prep.js';
 import { setReason, ballotComment, firstSentence } from './comments.js';
 import { pieceLine } from './piece.js';
-import { layerOf, layerProblems, notRankedText, cutLineText } from './profile-layer.js';
+import { layerOf, layerProblems, notRankedText, cutLineText, ranksShown } from './profile-layer.js';
 import { ratingHtml, rubricHtml, scoreClick, scoreInput, scoreKey, isScoreBox } from './score-view.js';
 import { overtimeNote } from './round-frame.js';
 import { rankHelpHtml } from './help/help.js';
@@ -90,11 +90,24 @@ export function boardHtml(room, view) {
 }
 
 // The checklist under the board ("Before you review"), from rank.js checkBoard (with the rubric scores, step S4:
-// profile-layer.js layerProblems).
-export function problemsHtml(room) {
+// profile-layer.js layerProblems). A board still in speaking order is not ready (board.js orderSet): its first item is
+// "Still in speaking order." with "Keep this order", so the judge says the order is theirs. Not while tapping.
+// view: { tapMode }.
+export function problemsHtml(room, view = {}) {
   const list = layerProblems(room);
+  const unset = ranksShown(room.profile) && !orderSet(room) && !view.tapMode;
+  if (unset) return problemsListHtml(room, list, `${esc(ORDER_LINE)} <button class="b small quiet" type="button" id="keep-order">Keep this order</button>`);
   return list.length ? problemsListHtml(room, list)
     : readyHtml('Every speaker has a rank' + (ratingScale(room.profile).kind === 'none' ? '.' : ' and a rating.'));
+}
+
+// "3 speakers have no time yet." under the board: the same test as a row's "No time" (totalUsedAt is 0). A quiet
+// line, not a problem: it does not block the copy. view: { now, limit }; '' with no view or when every speaker has time.
+export function noTimeHtml(room, view) {
+  if (!view) return '';
+  const n = present(room).filter((e) => !totalUsedAt(e.timing, view.now, view.limit)).length;
+  if (!n) return '';
+  return `<p class="muted">${icon('circle-alert', 14)}${n === 1 ? '1 speaker has' : n + ' speakers have'} no time yet. Set the time in the room.</p>`;
 }
 
 // env: { el, ui, data, now, rooms(), saveRoom(room), go(screen, id) }.
@@ -113,7 +126,8 @@ export function createRankScreen(env) {
     const r = room();
     if (!r) return;
     $('#board-box').innerHTML = boardHtml(r, { tapMode, limit: limitOf(event(r)), event: event(r), now: env.now(), openRub: folds.open() });
-    $('#problems').innerHTML = problemsHtml(r);
+    $('#no-time').innerHTML = noTimeHtml(r, { now: env.now(), limit: limitOf(event(r)) });
+    $('#problems').innerHTML = problemsHtml(r, { tapMode });
     $('#ballot-foot').innerHTML = ballotFootHtml(r, 'rank'); // the sticky footer (top 10 #6) follows every change
     $('#tap-toggle').textContent = tapMode ? 'Done tapping' : 'Tap in order';
     $('#tap-toggle').setAttribute('aria-pressed', String(tapMode));
@@ -129,7 +143,8 @@ export function createRankScreen(env) {
       draw(focusKey);
       return false;
     }
-    save(withRanks(r, res.ranks, env.now()));
+    const next = withRanks(r, res.ranks, env.now());
+    save(tapMode ? next : withOrderSet(next)); // a move sets the order; in "Tap in order" the end of tapping decides
     draw(focusKey);
     const e = entryOf(room(), id);
     if (e) env.ui.announce(e.code + (e.rank ? ' is rank ' + e.rank + '.' : ' has no rank.'));
@@ -150,6 +165,7 @@ export function createRankScreen(env) {
   function onClick(ev) {
     if (ev.target.closest('#tap-toggle')) return tapMode ? endTap() : startTap();
     if (ev.target.closest('#restart')) return restart();
+    if (ev.target.closest('#keep-order')) return keepOrder();
     if (ballotNavClick(env.el, ev, env.ui.announce)) return; // a "Before you review" item, or the footer while work is open
     const sc = scoreClick(ev.target, room(), env.now()); // a rating word, a rating − or +, or a rubric stepper
     if (sc) { save(sc.room); draw(sc.focusKey); return; }
@@ -165,7 +181,7 @@ export function createRankScreen(env) {
       const ctx = boardCtx(r);
       const res = ranks[id] ? tapRank(ranks, id, '', ctx) : tapRank(ranks, id, nextRank(ranks, ctx), ctx);
       apply(res, id, 'tap-' + id);
-      if (!nextRank(ranksOf(room()), boardCtx(room()))) { tapMode = false; draw(); env.ui.announce('Every speaker has a rank.'); $('#tap-toggle').focus(); }
+      if (!nextRank(ranksOf(room()), boardCtx(room()))) { tapMode = false; save(tapped(room())); draw(); env.ui.announce('Every speaker has a rank.'); $('#tap-toggle').focus(); }
       return;
     }
     if (act === 'fix') {
@@ -252,13 +268,25 @@ export function createRankScreen(env) {
     draw();
     env.ui.toast('Tap the speakers from best to last.', { action: { label: 'Undo', name: 'Undo: tap in order', run: () => { tapMode = false; save(restoreRanks(room(), before, env.now())); draw(); } } });
   }
+  // The end of "Tap in order" decides the flag once: set when at least one speaker has a rank from a tap (taken
+  // before fillRest), not set with no tap (or every tap cleared).
+  const tapped = (r) => Object.assign({}, r, { orderSet: Object.values(ranksOf(r)).some((v) => v !== ''), updatedAt: env.now() });
   function endTap() {
-    const r = room();
+    const r = tapped(room());
     const ranks = ranksOf(r);
     const ctx = boardCtx(r);
     tapMode = false;
     if (nextRank(ranks, ctx)) { save(withRanks(r, fillRest(ranks, ctx), env.now())); env.ui.announce('Speakers you did not tap follow in speaking order.'); }
+    else save(r);
     draw();
+  }
+
+  // "Keep this order": the judge says the speaking order is their order. No Undo: a move or Start again clears it.
+  function keepOrder() {
+    save(withOrderSet(room(), env.now()));
+    draw();
+    env.ui.announce('Order kept.');
+    $('#tap-toggle').focus();
   }
 
   async function restart() {
@@ -290,6 +318,7 @@ export function createRankScreen(env) {
         <p class="muted" id="tap-help" hidden>Tap best to last. Tap again to undo.</p>
         <p class="muted board-help">Best first. Alt+Up and Alt+Down move a row.${layerOf(r.profile).ranks === 'topN' ? ' Only the top ' + layerOf(r.profile).topN + ' are ranked on the ballot.' : ''}</p>
         <div id="board-box"></div>
+        <div id="no-time"></div>
         <div id="problems"></div>
         <label class="field" for="rank-reason"><span>Reason for rank</span></label>
         <textarea id="rank-reason" rows="3">${esc(r.reasonForRank || '')}</textarea>
