@@ -8,7 +8,8 @@ import { icon } from './icons.js';
 import { statusPillHtml } from './status-pill.js';
 import { present } from './room.js';
 import { ratingError, ratingScale } from './rank.js';
-import { rubricScores, rubricTotal, rubricMax, rubricError, layerOf, layerProblems } from './profile-layer.js';
+import { rubricScores, rubricTotal, rubricMax, rubricError, layerOf, layerProblems, ranksShown } from './profile-layer.js';
+import { orderSet } from './board.js';
 
 const blank = (v) => v == null || String(v).trim() === '';
 // The one answer to "is this row done?" that the row pills and the footer count share.
@@ -24,13 +25,16 @@ export function problemTarget(room, text) {
 }
 
 // "Before you review" as HTML text: a caution panel (a full 1 px edge in --caution, never a side bar) with a word in
-// its heading. An item about one speaker is a button that takes the judge to that row (data-jump).
-export function problemsListHtml(room, list) {
+// its heading. An item about one speaker is a button that takes the judge to that row (data-jump). leadHtml: an
+// optional first item, as HTML text the caller built and escaped (trusted HTML only; the Rank board's
+// "Still in speaking order." line).
+export function problemsListHtml(room, list, leadHtml) {
   const items = list.map((p) => {
     const id = problemTarget(room, p);
     return id ? `<li><button class="prob-jump" type="button" data-jump="${esc(id)}">${esc(p)}${icon('arrow-right')}</button></li>` : `<li>${esc(p)}</li>`;
   }).join('');
-  return `<div class="problems caution" role="status"><h2>${statusPillHtml('caution', 'Not ready', 'circle-alert')} Before you review</h2><ul>${items}</ul></div>`;
+  const lead = leadHtml ? `<li>${leadHtml}</li>` : '';
+  return `<div class="problems caution" role="status"><h2>${statusPillHtml('caution', 'Not ready', 'circle-alert')} Before you review</h2><ul>${lead}${items}</ul></div>`;
 }
 
 // The ready line: green, a check and the word, then the plain sentence.
@@ -63,10 +67,12 @@ export function rateRowPill(e, rating, scale, rubric) {
 // How far the ballot is, for the sticky footer (top 10 #6). Returns { word, open } where word is the progress in words
 // ("2 of 3 rated", "4 of 5 scored", "All ranked", "All rated") and open is the id of the first row still to fix, or
 // null when there is nothing to fix (or the problem names no speaker). stage: 'rank' or 'rate'.
+// A ranked board still in speaking order (board.js orderSet) is not "All ranked": { word: 'Ranks not set', todo: true }.
 export function ballotProgress(room, stage) {
   const list = present(room);
   const problems = layerProblems(room);
   const open = problems.map((p) => problemTarget(room, p)).find(Boolean) || null;
+  if (!problems.length && stage === 'rank' && ranksShown(room.profile) && !orderSet(room)) return { word: 'Ranks not set', open: null, todo: true };
   if (!problems.length) return { word: stage === 'rate' ? 'All rated' : 'All ranked', open: null };
   const rubric = layerOf(room.profile).rubric;
   const scale = ratingScale(room.profile);
@@ -96,7 +102,7 @@ export function ballotFootHtml(room, stage) {
     return `<span class="bf-left"><span class="bf-progress" id="bf-progress" role="status">${icon('circle', 14)}${esc(p.word)}</span><button class="bf-go" type="button" data-rate="${esc(todo.id)}">${esc(todo.label)}${icon('arrow-right', 14)}</button></span>
     <a class="b primary" id="go-review" href="#/review/${encodeURIComponent(room.id)}" data-open="${esc(todo.id)}">Review and copy${icon('arrow-right', 20)}</a>`;
   }
-  return `<span class="bf-progress" id="bf-progress" role="status">${p.open ? icon('circle', 14) : icon('circle-check', 14)}${esc(p.word)}</span>
+  return `<span class="bf-progress" id="bf-progress" role="status">${p.open || p.todo ? icon('circle', 14) : icon('circle-check', 14)}${esc(p.word)}</span>
     <a class="b primary" id="go-review" href="#/review/${encodeURIComponent(room.id)}"${p.open ? ` data-open="${esc(p.open)}"` : ''}>Review and copy${icon('arrow-right', 20)}</a>`;
 }
 
