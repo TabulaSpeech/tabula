@@ -26,7 +26,8 @@ export function problemTarget(room, text) {
 
 // "Before you review" as HTML text: a caution panel (a full 1 px edge in --caution, never a side bar) with a word in
 // its heading. An item about one speaker is a button that takes the judge to that row (data-jump). leadHtml: an
-// optional first item, as HTML text the caller built (the Rank board's "Still in speaking order." line).
+// optional first item, as HTML text the caller built and escaped (trusted HTML only; the Rank board's
+// "Still in speaking order." line).
 export function problemsListHtml(room, list, leadHtml) {
   const items = list.map((p) => {
     const id = problemTarget(room, p);

@@ -53,15 +53,16 @@ export function openBoard(room, now) {
 }
 
 // Did the judge set the order? The one rule every reader uses (the Rank board, its footer, the Review checklist).
-// The stored flag (room.orderSet) when there is one. A room with no flag (saved before it, or a test fixture) reads
-// from its ranks, so it needs no migration: 1 speaker or fewer, a copy, or a room in review or done is set; a board
-// with no rank or still in speaking order (no-shows skipped) is not; any other board was moved by the judge.
+// 1 speaker or fewer (no order to choose), a copy, or a room in review or done is always set, whatever is stored, so
+// the line clears once the ranks are copied. Else the stored flag (room.orderSet) when there is one. A room with no
+// flag (saved before it, or a test fixture) reads from its ranks, so it needs no migration: a board with no rank or
+// still in speaking order (no-shows skipped) is not set; any other board was moved by the judge.
 export const ORDER_LINE = 'Still in speaking order.';
 export function orderSet(room) {
   if (!room) return false;
-  if (typeof room.orderSet === 'boolean') return room.orderSet;
   const ctx = boardCtx(room);
   if (ctx.ids.length <= 1 || room.ranksCopiedAt || room.state === 'review' || room.state === 'done') return true;
+  if (typeof room.orderSet === 'boolean') return room.orderSet;
   const ranks = ranksOf(room);
   if (ctx.ids.every((id) => ranks[id] === '')) return false;
   const start = startRanks(ctx);

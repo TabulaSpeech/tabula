@@ -130,7 +130,7 @@ export function checklist(room) {
   }
   const lines = [first, comments, { label: reasonLabel(room.profile) + ' written', ok: Boolean(String(room.reasonForRank || '').trim()) }];
   // A board still in speaking order (board.js orderSet): the first line says so, so Review never says "All checks met".
-  return layer.ranks !== 'off' && !orderSet(room) ? [{ label: 'Ranks not set', ok: false }].concat(lines) : lines;
+  return ranksShown(room.profile) && !orderSet(room) ? [{ label: 'Ranks not set', ok: false }].concat(lines) : lines;
 }
 
 // Does this round copy ranks at all? Not under critiqueOnly (step S4): its ballot is comments only.

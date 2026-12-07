@@ -10,7 +10,7 @@ import { boardCtx, ranksOf, withRanks, openBoard, restoreRanks, orderSet, withOr
 import { moveTo } from './js/rank.js';
 import { problemsHtml, noTimeHtml } from './js/rank-screen.js';
 import { ballotProgress, ballotFootHtml, problemsListHtml } from './js/ballot-status.js';
-import { checklist } from './js/ballot.js';
+import { checklist, markCopied } from './js/ballot.js';
 import { listenOpen } from './js/help/help.js';
 
 const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
@@ -107,6 +107,8 @@ test('the footer says "Ranks not set" with the open icon; Review\'s checklist le
   assert.deepEqual(ballotProgress(set, 'rank'), { word: 'All ranked', open: null });
   assert.match(ballotFootHtml(set, 'rank'), /i-circle-check/);
   assert.deepEqual(checklist(set)[0], { label: '4 of 4 ranked', ok: true });
+  // Copy ranks without "Keep this order": the line clears after the copy (Review never blocks the copy).
+  assert.deepEqual(checklist(markCopied(r, 'ranks', 4))[0], { label: '4 of 4 ranked', ok: true });
   // Other problems come first: the count words do not change.
   const inv = openBoard(mk(profile('nsda-invitational')), 2).room;
   assert.equal(ballotProgress(inv, 'rank').word, '0 of 4 rated');
@@ -157,7 +159,14 @@ test('the orderSet rule: the stored flag, else read from the ranks; never throws
   assert.equal(orderSet(bare(withRanks(ns, { [idOf(r, 'A12')]: '2', [idOf(r, 'C33')]: '1', [idOf(r, 'D41')]: '3' }, 5))), true);
   assert.equal(orderSet(bare(openBoard(mk(undefined, ['A12']), 2).room)), true, '1 speaker');
   assert.equal(orderSet({ id: 'r2' }), true, 'no entries: never throws');
-  assert.equal(orderSet(Object.assign(moved(r), { orderSet: false })), false, 'the stored flag wins');
+  assert.equal(orderSet(Object.assign(moved(r), { orderSet: false })), false, 'the stored flag wins over the ranks');
+  // A stored false never outlives a copy, and a 1-speaker room never asks.
+  assert.equal(orderSet(Object.assign({}, r, { orderSet: false, ranksCopiedAt: 9 })), true, 'copied: set even with a stored false');
+  assert.equal(orderSet(Object.assign({}, r, { orderSet: false, state: 'done' })), true, 'done: set even with a stored false');
+  const one = openBoard(mk(undefined, ['A12']), 2).room;
+  assert.equal(orderSet(one), true, '1 speaker: never asks to keep the order');
+  assert.doesNotMatch(problemsHtml(one, {}), /keep-order/);
+  assert.deepEqual(checklist(one)[0], { label: '1 of 1 ranked', ok: true });
   assert.equal(orderSet(Object.assign(bare(r), { orderSet: true })), true);
 });
 
