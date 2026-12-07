@@ -26,3 +26,14 @@
   .rr-none { min-width: 44px; }
   .review-row .ai-edit-actions > .b { min-width: 44px; min-height: 44px; }
 }
+/* Review: the finish line after the copy (#review-submit): one line of text and a plain "Mark submitted" button, then
+   "Marked submitted." with a green check. No fill: the next copy step keeps the one solid button. Tokens only. */
+#review-submit:empty { display: none; }
+.review-submit-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); margin: 0 0 var(--s3); padding: var(--s2) var(--s3); border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--panel); }
+.review-submit-line p { flex: 1 1 14rem; min-width: 0; margin: 0; display: inline-flex; align-items: center; gap: var(--s1); font-size: var(--fs-2); color: var(--text-2); }
+.review-submit-line.is-done p { color: var(--text); }
+.review-submit-line.is-done svg.i { color: var(--ok); }
+.review-submit-line p:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: var(--r-md); }
+@media (max-width: 820px) {
+  .review-submit-line .b { min-height: 44px; }
+}

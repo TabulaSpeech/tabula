@@ -145,12 +145,26 @@ export function roomText(label) {
   return /^\d+[a-z]?$/i.test(t) ? 'Room ' + t : t;
 }
 
-// The "Up next" item on My day (owner decision OD2 A): the round being judged now, else one whose ranks are copied,
-// else the first round of Later today. null when none of those exists. m: mydayModel(...).
+// The "Up next" item on My day: the room the judge is most likely in. It reads the card status and the present
+// speakers, never the room state 'ranking'. In order: (a) a Now round with a clock running (speech or prep); (b1) a Now
+// round still judging (card status) with a present speaker not done; (b2) a Now round still judging with every present
+// speaker done (its ranks are not copied); (c) the Now round whose ranks are due first; (d) any other Now round; (e)
+// the first round of Later today. In (a), (b1) and (b2) the round changed last wins a tie. null when none exists.
+// m: mydayModel(...).
 export function upNextItem(m) {
   const now = (m && m.sections && m.sections[0] && m.sections[0].items) || [];
   const later = (m && m.sections && m.sections[1] && m.sections[1].items) || [];
-  return now.find((x) => x.status === 'judging') || now[0] || later[0] || null;
+  const here = (it) => (it.round ? present(it.round) : []);
+  const latest = (list) => list.reduce((best, it) => (!best || (Number(it.round.updatedAt) || 0) > (Number(best.round.updatedAt) || 0) ? it : best), null);
+  const running = latest(now.filter((it) => here(it).some((e) => e.timing && (e.timing.run || e.timing.prepRun))));
+  if (running) return running;
+  const judging = now.filter((it) => it.status === 'judging'); // card status: the ranks are not copied yet
+  const speaking = latest(judging.filter((it) => here(it).some((e) => e.status !== 'done')));
+  if (speaking) return speaking;
+  const toRank = latest(judging.filter((it) => here(it).length));
+  if (toRank) return toRank;
+  const dueFirst = now.filter((it) => Number.isFinite(it.due)).sort((a, b) => a.due - b.due)[0];
+  return dueFirst || now[0] || later[0] || null;
 }
 
 // The next round name: the last card's round with its last number plus one ("Round 2" -> "Round 3"). With no card
