@@ -85,7 +85,7 @@ for (const width of [390, 1280]) {
     await page.locator('[data-key="copy-ranks"]').click();
     const btn = page.locator('#review-submit [data-key="mark-submitted"]');
     await btn.waitFor();
-    assert.match(await page.locator('#review-submit').innerText(), /Copied\. Paste into Tabroom and submit there\./);
+    assert.match(await page.locator('#review-submit').innerText(), /Copied\. Paste it into the tournament site and submit there\./);
     assert.equal(await primaries(page), 1, 'one solid button after the ranks copy (comments open)');
     assert.doesNotMatch(await btn.getAttribute('class'), /primary/);
     assert.ok(await controls(page) <= n0 + 1, 'at most 1 control more after the copy');

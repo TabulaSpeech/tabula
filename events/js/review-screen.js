@@ -191,7 +191,7 @@ export function submitState(room, card, now, hasDay = true) {
 // The finish line as HTML text. Never a primary button: the next copy step (nextCopy) or Save as PDF keeps the one
 // solid fill. 'done' is a line focus can land on after the tap (tabindex -1), with no button.
 export function submitLineHtml(state) {
-  if (state === 'ready') return `<div class="review-submit-line"><p>Copied. Paste into Tabroom and submit there.</p><button class="b" type="button" data-vact="submit" data-key="mark-submitted">Mark submitted</button></div>`;
+  if (state === 'ready') return `<div class="review-submit-line"><p>Copied. Paste it into the tournament site and submit there.</p><button class="b" type="button" data-vact="submit" data-key="mark-submitted">Mark submitted</button></div>`;
   if (state === 'done') return `<div class="review-submit-line is-done"><p tabindex="-1" data-key="submitted-line">${icon('circle-check')}<span>Marked submitted.</span></p></div>`;
   return '';
 }

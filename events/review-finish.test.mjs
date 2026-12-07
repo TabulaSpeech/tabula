@@ -161,7 +161,7 @@ test('submitState and submitLineHtml: ready, done, hidden, and never a primary b
   assert.equal(submitState(copied, null, NOW), 'ready');
   assert.equal(submitState(Object.assign({}, copied, { createdAt: YESTERDAY }), null, NOW), 'hidden');
   const ready = submitLineHtml('ready');
-  assert.match(ready, /Copied\. Paste into Tabroom and submit there\./);
+  assert.match(ready, /Copied\. Paste it into the tournament site and submit there\./);
   assert.match(ready, /<button class="b" type="button" data-vact="submit" data-key="mark-submitted">Mark submitted<\/button>/);
   assert.doesNotMatch(ready, /primary/);
   const done = submitLineHtml('done');
