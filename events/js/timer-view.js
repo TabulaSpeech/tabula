@@ -22,6 +22,8 @@ import { createWakeLock } from './wake-lock.js';
 import { createSpeakerView, speakerModel, showSpeakerButton, speakerButtonHtml } from './speaker-view.js';
 import { createDriver } from '../../core/clock.js';
 import { cueTick, cueMount, resetSpeechCues } from './timer-cue-view.js';
+import { cxRunning, cxLimit } from './cross-ex.js';
+import { cxFace } from './cross-ex-view.js';
 import {
   limitOf, graceOf, clockText, parseClock, usedAt, timerFace, startLeft, stoppedTiming, adjustTiming, setUsedTiming,
   clearedTiming, resetTiming, restoreRoom, signalPoints, crossedSignal,
@@ -194,10 +196,21 @@ export function createTimerView(opts) {
     patchTrack($('#timer-track'), trackParts(track.model, { phases: track.phases }));
     const mini = $('#timer-mini');
     if (mini) {
-      mini.className = 'timer-mini stage-' + face.stage + (mini.classList.contains('is-on') ? ' is-on' : '');
-      $('#tm-word').textContent = face.word;
-      $('#tm-digits').textContent = cardFace(face).digits;
-      $('#tm-track').innerHTML = miniTrackHtml(track.model);
+      const on = mini.classList.contains('is-on') ? ' is-on' : '';
+      // While cross-ex runs, the bar shows the cross-ex clock (cross-ex-view.js ticks its word and digits each second).
+      // Its buttons act on the speech, so the CSS hides them (laptop-clock.css .is-cx); Stop stays in the cross-ex block.
+      if (cxRunning(e)) {
+        const cx = cxFace(e, cxLimit(r.profile), now);
+        mini.className = 'timer-mini is-cx stage-' + (cx.over ? 'over' : 'speaking') + on;
+        $('#tm-word').textContent = 'Cross-ex';
+        $('#tm-digits').textContent = cx.digits;
+        $('#tm-track').innerHTML = '';
+      } else {
+        mini.className = 'timer-mini stage-' + face.stage + on;
+        $('#tm-word').textContent = face.word;
+        $('#tm-digits').textContent = cardFace(face).digits;
+        $('#tm-track').innerHTML = miniTrackHtml(track.model);
+      }
     }
     const chip = $('#signal-chip');
     if (chip && now >= chipUntil) chip.hidden = true;
@@ -213,20 +226,48 @@ export function createTimerView(opts) {
     // Screen readers hear each signal point once from cueTick (timer-cue-view.js), not every second.
   }
 
-  // The sticky bar shows while the big card is out of view (the CSS shows it on a narrow screen only). One observer
-  // at a time; a redraw of the stage makes a new card, so it watches the new one.
+  // The sticky bar shows while the big card is out of view, above the top. On a phone app.css pins it across the top;
+  // on a wide screen laptop-clock.css pins it over the right pane, so the judge sees the clock while typing comments.
+  // One observer at a time; a redraw of the stage makes a new card, so it watches the new one.
   // A redraw keeps the bar on when it was on, so a tap in the bar does not make it blink off and on.
   let seen = null;
+  let sized = null;
   let barOn = false;
-  function unwatch() { if (seen) { seen.disconnect(); seen = null; } }
+  const wide = () => typeof matchMedia === 'function' && matchMedia('(min-width: 821px)').matches;
+  function unwatch() { if (seen) { seen.disconnect(); seen = null; } if (sized) { sized.disconnect(); sized = null; } }
+  // Wide screen: the bar takes the right pane's left edge and width (#stage, room-screen.js), as CSS variables.
+  function placeBar() {
+    if (!ctx || !active) return;
+    const mini = $('#timer-mini');
+    const stage = $('#stage');
+    if (!mini || !stage) return;
+    if (!wide()) { mini.style.removeProperty('--tm-left'); mini.style.removeProperty('--tm-width'); return; }
+    const box = stage.getBoundingClientRect();
+    mini.style.setProperty('--tm-left', box.left + 'px');
+    mini.style.setProperty('--tm-width', box.width + 'px');
+  }
   function watchCard() {
     unwatch();
     const card = $('#timer-card');
     const mini = $('#timer-mini');
     if (!card || !mini || typeof IntersectionObserver !== 'function') return;
     mini.classList.toggle('is-on', barOn);
-    seen = new IntersectionObserver((list) => { const it = list[list.length - 1]; barOn = !it.isIntersecting && it.boundingClientRect.top < 0; mini.classList.toggle('is-on', barOn); });
+    placeBar();
+    seen = new IntersectionObserver((list) => {
+      const it = list[list.length - 1];
+      barOn = !it.isIntersecting && it.boundingClientRect.top < 0;
+      if (barOn) placeBar();
+      mini.classList.toggle('is-on', barOn);
+    });
     seen.observe(card);
+    // The pane moves or changes width with the window, the roster toggle and font loads. The page's own box is
+    // watched too: a window that grows past the page's widest layout moves the pane without changing its width.
+    const stage = $('#stage');
+    if (stage && typeof ResizeObserver === 'function') {
+      sized = new ResizeObserver(() => placeBar());
+      sized.observe(stage);
+      sized.observe(document.documentElement);
+    }
   }
 
   // Only one clock runs in a room: stop the one running for another entry (speech or prep), with a toast.
@@ -477,6 +518,10 @@ export function createTimerView(opts) {
       const box = $('#timer-box'); if (box) box.addEventListener('click', onClick);
       const sv = $('[data-sv="open"]'); if (sv) sv.addEventListener('click', openSpeaker);
       watchCard();
+      // A redraw during cross-ex: the bar shows the cross-ex clock at once, not the speech's last face.
+      const r = room();
+      const e = r && entryOf(r, r.current);
+      if (e && cxRunning(e)) paint(env().now());
       cueMount(env(), box);
     },
     show(c) {

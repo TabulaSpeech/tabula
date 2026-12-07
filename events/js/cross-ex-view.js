@@ -93,7 +93,20 @@ export function createCrossExView() {
       if (!r) return stopTick();
       const e = entryOf(r, r.current);
       const d = env().el.querySelector('#cx-digits');
-      if (d && e) d.textContent = cxFace(e, cxLimit(r.profile), env().now()).digits;
+      const face = e && cxFace(e, cxLimit(r.profile), env().now());
+      if (d && e) d.textContent = face.digits;
+      // The timer's sticky bar (timer-view.js paint sets its class) shows the same cross-ex clock: the word, the
+      // digits and the over tint, in place. No className here, so the bar keeps is-on.
+      const bar = env().el.querySelector('#timer-box > #timer-mini');
+      if (bar && e && face.running) {
+        bar.classList.add('is-cx');
+        bar.classList.toggle('stage-over', face.over);
+        bar.classList.toggle('stage-speaking', !face.over);
+        const w = bar.querySelector('#tm-word');
+        const g = bar.querySelector('#tm-digits');
+        if (w) w.textContent = 'Cross-ex';
+        if (g) g.textContent = face.digits;
+      }
       const w = env().el.querySelector('#waiting-line');
       if (w) { const line = waitingLine(r, event(r), env().now(), gap()); if (line) w.textContent = line; else w.remove(); }
     }, 1000);
