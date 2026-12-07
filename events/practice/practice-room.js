@@ -470,12 +470,17 @@ export function createPracticeRoom(shared) {
   const leaveAskOpen = () => Boolean(leaving && env.ui.askIsOpen && env.ui.askIsOpen() && (document.getElementById('ask-title') || {}).textContent === LEAVE_TITLE);
   const stoppedWithTime = (d) => Boolean(d && draftBusy(d) && !d.timing.run);
   function closeLeaveAsk() { if (leaveAskOpen()) { const x = document.getElementById('ask-x'); if (x) x.click(); } }
-  function nextIsRoom() { const r = parsePracticeRoute(location.hash, shared.events().map((e) => e.id)); return Boolean(r && r.view === 'room'); }
+  const routeOf = (hash) => parsePracticeRoute(hash, shared.events().map((e) => e.id));
+  function nextIsRoom() { const r = routeOf(location.hash); return Boolean(r && r.view === 'room'); }
+  // An address in one form: practice-screen.js cleans "#/practice/" or "#/practice?x" to "#/practice" with
+  // replaceState (no hashchange), so the leave token is compared in this form.
+  const placeOf = (hash) => { const r = routeOf(hash); return r ? practiceHash(r.view, r.arg) : String(hash || ''); };
+  const stillAt = (place) => placeOf(location.hash) === place;
   function queueLeaveAsk() {
     if (leaving) return;
     const d = drafts.draft();
     if (!stoppedWithTime(d) || nextIsRoom()) return;
-    const leftTo = location.hash;
+    const leftTo = placeOf(location.hash);
     leaving = true;
     setTimeout(() => { leaveAsk(leftTo).finally(() => { leaving = false; }); }, 0);
   }
@@ -483,9 +488,10 @@ export function createPracticeRoom(shared) {
   const appBlocked = () => { const ds = document.documentElement.dataset; return ds.writer !== 'held' || ds.recovery === 'blocked'; };
   async function leaveAsk(leftTo) {
     const d = drafts.draft();
-    if (location.hash !== leftTo || appBlocked() || active || !stoppedWithTime(d)) return;
+    // Another ask is open (it would queue this one behind it, to open later over another screen): none.
+    if (!stillAt(leftTo) || appBlocked() || active || !stoppedWithTime(d) || (env.ui.askIsOpen && env.ui.askIsOpen())) return;
     // Closes the ask when the address moves on while it is open (Back): the answer is then dropped.
-    const onMove = () => { if (location.hash !== leftTo) closeLeaveAsk(); };
+    const onMove = () => { if (!stillAt(leftTo)) closeLeaveAsk(); };
     window.addEventListener('hashchange', onMove);
     let choice;
     try {
@@ -493,7 +499,7 @@ export function createPracticeRoom(shared) {
         buttons: [{ label: 'Cancel', value: null }, { label: 'Discard', value: 'discard', kind: 'danger' }, { label: 'Save run', value: 'save', kind: 'primary' }], cancelValue: null });
     } finally { window.removeEventListener('hashchange', onMove); }
     // The address moved on while the ask was open: the draft stays, and the address is not touched.
-    if (location.hash !== leftTo) return;
+    if (!stillAt(leftTo)) return;
     const piece = d.pieceId ? practice.piece(d.pieceId) : null;
     const empty = () => Object.assign(newDraft(d.event, piece), { customLimit: d.customLimit });
     if (!choice) { location.hash = practiceHash('room', d.event); return; }
@@ -501,7 +507,7 @@ export function createPracticeRoom(shared) {
       if (!saveAsRun(d)) { env.ui.toast('The run was not saved. The device storage is full or blocked.', { kind: 'error', key: 'pr-save' }); return; }
       save(empty());
       env.ui.toast('Run saved.', { key: 'pr-save' });
-      shared.refresh();
+      refreshKeepFocus();
       return;
     }
     save(empty());
@@ -510,10 +516,15 @@ export function createPracticeRoom(shared) {
       // The same guard as the Undo of Reset time: only while the draft holds no new time, and only on its own event.
       if (!now2 || draftBusy(now2) || (active && draft && draft.event !== d.event)) { env.ui.toast('The run was not put back: practice has moved on.', { key: 'pr-save' }); return; }
       save(d);
-      if (active) { cue = null; prevLeft = null; drawStage(false); }
-      shared.refresh();
+      if (active) { cue = null; prevLeft = null; drawStage(false); } else refreshKeepFocus();
     } } });
+    refreshKeepFocus();
+  }
+  // Redraw the open view (it shows the new run), and give the focus to its title when the redraw took it away.
+  function refreshKeepFocus() {
     shared.refresh();
+    const f = document.activeElement;
+    if (!f || f === document.body || !document.contains(f)) { const t = document.getElementById('screen-title'); if (t) t.focus(); }
   }
 
   return {

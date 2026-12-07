@@ -6,6 +6,7 @@ import { loadEventData } from './js/data.js';
 import { speakerViewHtml } from './js/speaker-view.js';
 import { timerFace, signalPoints } from './js/timer.js';
 import { PATTERNS } from './js/timer-cue.js';
+import { trackHtml } from './js/time-track.js';
 import {
   practiceFace, practiceTrack, practiceTrackLabel, practiceTrackHtml, practiceSpeakerModel, practiceCue, clockCardHtml, stickyHtml,
 } from './practice/practice-track.js';
@@ -149,4 +150,14 @@ test('pieces: a row both current and final shows "Final" only; a row only curren
   page = pieceHtml(practice.piece(p.id), eventOf);
   assert.match(rowOf(page, 'Second cut'), /<strong>Current<\/strong>/);
   assert.match(rowOf(page, 'Starting cut'), /<strong>Final<\/strong>/);
+});
+
+test('track markup: practiceTrackHtml is trackHtml with the practice label', () => {
+  for (const tm of [running(0), stopped(468), stopped(639)]) {
+    const m = track(tm).model;
+    const label = (h) => /aria-label="([^"]*)"/.exec(h)[1];
+    const mine = practiceTrackHtml(m, 'pr-track');
+    const theirs = trackHtml(m, { id: 'pr-track' });
+    assert.equal(mine.replace(label(mine), 'L'), theirs.replace(label(theirs), 'L'));
+  }
 });

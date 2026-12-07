@@ -111,10 +111,33 @@ for (const width of [390, 1280]) {
     assert.equal((await draftOf(page)).timing.usedMs, 20000);
     assert.equal(await runsOf(page), 0);
 
-    // Leave again, Save run: one more run, no time in the draft, the limit kept.
+    // Esc on the ask is Cancel: back to the room, the draft kept.
     await go(page, '#/practice');
+    await leaveAsk(page).waitFor();
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => location.hash === '#/practice/hi');
+    await page.locator('#pr-timer').waitFor();
+    assert.equal((await draftOf(page)).timing.usedMs, 20000);
+
+    // A save the device refuses: the error toast, the draft kept, the address not touched.
+    await go(page, '#/practice');
+    await page.evaluate((k) => { const set = Storage.prototype.setItem; Storage.prototype.setItem = function (key, v) { if (key === k) throw new Error('full'); return set.call(this, key, v); }; window.__unblock = () => { Storage.prototype.setItem = set; }; }, PRACTICE_KEY);
+    await leaveAsk(page).getByRole('button', { name: 'Save run' }).click();
+    await page.locator('#toasts').getByText('The run was not saved. The device storage is full or blocked.').waitFor();
+    await page.evaluate(() => window.__unblock());
+    assert.equal(await runsOf(page), 0);
+    assert.equal((await draftOf(page)).timing.usedMs, 20000);
+    assert.equal(await page.evaluate(() => location.hash), '#/practice');
+
+    // A cleaned address ("#/practice/" becomes "#/practice") still asks.
+    await open(page, '#/practice/hi');
+    await page.locator('#pr-timer').waitFor();
+    await go(page, '#/practice/');
+    await leaveAsk(page).waitFor();
+    // Save run: one more run, no time in the draft, the limit kept; the focus stays on the page.
     await leaveAsk(page).getByRole('button', { name: 'Save run' }).click();
     await page.locator('#toasts').getByText('Run saved.').waitFor();
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'screen-title', 'the focus goes to the title of the redrawn page');
     assert.equal(await runsOf(page), 1);
     let d = await draftOf(page);
     assert.equal(d.timing.usedMs, 0);
@@ -136,6 +159,15 @@ for (const width of [390, 1280]) {
     d = await draftOf(page);
     assert.equal(d.timing.usedMs, 5000);
     assert.equal(d.customLimit, 420);
+
+    // The waiting view (another tab holds the data) marks the page: no ask over it.
+    await open(page, '#/practice/hi');
+    await page.locator('#pr-timer').waitFor();
+    await page.evaluate(() => { document.documentElement.dataset.writer = 'waiting'; location.hash = '#/practice'; });
+    await page.clock.runFor(200);
+    assert.equal(await anyAsk(page).count(), 0, 'no ask over the waiting view');
+    await page.evaluate(() => { document.documentElement.dataset.writer = 'held'; });
+    assert.equal((await draftOf(page)).timing.usedMs, 5000);
 
     // The header link My day asks too (on a phone the header link may sit in a menu: follow its address).
     await open(page, '#/practice/hi');

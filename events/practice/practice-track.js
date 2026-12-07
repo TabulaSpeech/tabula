@@ -113,7 +113,7 @@ export function stickyHtml(face, track) {
 // time" with three): nothing fires after the limit.
 export function practiceCue(state, face, limit, grace) {
   const res = cueStep(state, { id: 'practice', running: face.running, left: face.left, points: signalPoints(limit, grace), grace });
-  if (res.cue && res.cue.at === 0) return { state: res.state, cue: Object.assign({}, res.cue, { kind: 'grace', text: 'Time', pattern: PATTERNS.grace }) };
+  if (res.cue && res.cue.at === 0) return { state: res.state, cue: Object.assign({}, res.cue, { kind: 'time', text: 'Time', pattern: PATTERNS.grace }) };
   return res;
 }
 
