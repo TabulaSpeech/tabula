@@ -4,10 +4,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { loadEventData } from './js/data.js';
 import { adjustModel, adjustSheetHtml } from './js/adjust-time.js';
-import { speakerModel, speakerViewHtml } from './js/speaker-view.js';
+import { speakerViewHtml } from './js/speaker-view.js';
 import { timerFace, signalPoints } from './js/timer.js';
-import { practiceFace, practiceTrack, clockCardHtml, stickyHtml, adjustPrimary } from './practice/practice-track.js';
-import { roomHtml, chipsHtml, eventSheetHtml, pieceSheetHtml, practiceEvents, readLimit, STORED_LINE } from './practice/practice-room.js';
+import { practiceFace, practiceTrack, practiceTrackHtml, practiceSpeakerModel, clockCardHtml, stickyHtml, adjustPrimary } from './practice/practice-track.js';
+import { roomHtml, chipsHtml, eventSheetHtml, pieceSheetHtml, practiceEvents, readLimit, STORED_LINE, practiceGrace } from './practice/practice-room.js';
 import { homeHtml } from './practice/practice-home.js';
 import { groupRuns, runsPageHtml, runBodyHtml, runRowHtml, homeSub, runsPageSub } from './practice/practice-runs-view.js';
 import { shelfHtml, pieceHtml, newPieceHtml } from './practice/practice-pieces-view.js';
@@ -64,16 +64,20 @@ function everyScreen() {
   ];
   for (const tm of timings) {
     for (const limit of [600, 420]) {
-      const f = practiceFace(tm, limit, 30, NOW);
-      const track = practiceTrack(tm, 'hi', f, limit, 30, NOW);
+      // CHANGED 2026-12-07 because practice shows no grace. Old line: const f = practiceFace(tm, limit, 30, NOW);
+      const f = practiceFace(tm, limit, practiceGrace(), NOW);
+      // CHANGED 2026-12-07 because practice shows no grace. Old line: const track = practiceTrack(tm, 'hi', f, limit, 30, NOW);
+      const track = practiceTrack(tm, 'hi', f, limit, practiceGrace(), NOW);
       const piece = practice.piece(hi.id);
       for (const canMark of [true, false]) {
         out.push(roomHtml({ title: 'Practice Humorous Interpretation', chips: chipsHtml({ event: eventOf('hi'), limit, custom: limit !== 600, piece, version: piece.versions[0], running: f.running }), card: clockCardHtml({ face: f, track, canMark, note: 'Hold the pause', noteMax: 140 }), intro: true }));
       }
       out.push(stickyHtml(f, track));
       out.push(adjustSheetHtml(adjustModel({ title: 'Adjust time', limit, used: () => f.used, nudge: false, primary: { label: () => adjustPrimary(f.stage) } })));
-      const tf = timerFace({ timing: tm }, limit, 30, NOW);
-      out.push(speakerViewHtml(speakerModel(tf, { points: signalPoints(limit, 30), grace: 30, code: 'HI' }), ''));
+      // CHANGED 2026-12-07 because practice shows no grace. Old line: const tf = timerFace({ timing: tm }, limit, 30, NOW);
+      const tf = timerFace({ timing: tm }, limit, practiceGrace(), NOW);
+      // CHANGED 2026-12-07 because practice shows no grace. Old line: out.push(speakerViewHtml(speakerModel(tf, { points: signalPoints(limit, 30), grace: 30, code: 'HI' }), ''));
+      out.push(speakerViewHtml(practiceSpeakerModel(tf, f, { limit, code: 'HI' }), practiceTrackHtml(track.model, 'sv-track')));
     }
   }
   return out;
@@ -87,7 +91,8 @@ function readable(html) {
 }
 
 const SCREENS = everyScreen().map(readable);
-const BANNED = ['late', 'overdue', 'behind', 'missing', 'streak', 'rank', 'leaderboard', 'score', 'grade', 'owed', 'registration', 'drill'];
+// CHANGED 2026-12-07 because practice shows no grace. Old line: const BANNED = ['late', 'overdue', 'behind', 'missing', 'streak', 'rank', 'leaderboard', 'score', 'grade', 'owed', 'registration', 'drill'];
+const BANNED = ['late', 'overdue', 'behind', 'missing', 'streak', 'rank', 'leaderboard', 'score', 'grade', 'owed', 'registration', 'drill', 'grace', 'lap'];
 // A bare number: digits that are not part of a clock time ("7:48") or a date range.
 const NUM = String.raw`(?<![\d:])\d+(?![\d:])`;
 const COUNTED = ['runs?', 'days?', 'in a row', 'total', 'average', 'versions?', 'marks?', 'sections?', 'pieces?'];
