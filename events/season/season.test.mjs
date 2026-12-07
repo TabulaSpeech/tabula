@@ -8,7 +8,8 @@ import { createRoom } from '../js/room.js';
 import { dayOf } from '../js/rooms.js';
 import { parse, build } from '../../core/season-file.js';
 import { speechSeasonRounds, seasonCounts, groupByTournament, NO_TOURNAMENT } from './season.js';
-import { seasonSaveHtml, saveSeasonFile, seasonHtml, openedHtml, createSeasonScreen } from './season-screen.js';
+import { seasonSaveHtml, seasonHtml, openedHtml, createSeasonScreen } from './season-screen.js';
+import { savePracticeSeasonFile } from '../practice/practice-file.js';
 import { parseRoute, routeHash } from '../js/routes.js';
 
 const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
@@ -81,7 +82,9 @@ test('Save my season file: the Settings part has the button, the tick off, and s
   assert.match(settings, /id === 'set-season'\) \{ const f = savePracticeSeasonFile\(env, \{ includeComments: \$\('#set-season-comments'\)\.checked, includeNotes: false \}\);/);
 });
 
-test('saveSeasonFile downloads a file that parse reads back, and says so', () => {
+// CHANGED 2026-12-07 because saveSeasonFile was removed (Settings uses savePracticeSeasonFile, which also writes practice); the same checks now run through it with no practice on the device. Old line:
+//   test('saveSeasonFile downloads a file that parse reads back, and says so', () => {
+test('the season file save downloads a file that parse reads back, and says so', () => {
   const saved = [];
   const toasts = [];
   globalThis.document = { createElement: () => ({ click() {}, set href(v) {}, set download(v) { saved.push(v); } }), body: { appendChild() {}, removeChild() {} } };
@@ -89,16 +92,23 @@ test('saveSeasonFile downloads a file that parse reads back, and says so', () =>
   globalThis.setTimeout = () => 0; // the helper frees the file link later; the test does not wait for it
   globalThis.URL = Object.assign(function (...a) { return new oldURL(...a); }, oldURL, { createObjectURL: () => 'blob:x', revokeObjectURL() {} });
   try {
-    const env = { rooms: () => [ranked(room('oo', { tournament: 'Lakeside' }))], data: DATA, now: () => DAY2, ui: { toast: (t) => toasts.push(t) } };
-    const file = saveSeasonFile(env, false);
+    // A device with no practice saved: the store answers every read with its default.
+    const store = { get: (k, d) => d, set: () => true, del: () => true };
+    const env = { rooms: () => [ranked(room('oo', { tournament: 'Lakeside' }))], data: DATA, now: () => DAY2, ui: { toast: (t) => toasts.push(t) }, store };
+    // CHANGED 2026-12-07 because saveSeasonFile was removed. Old line:
+    //   const file = saveSeasonFile(env, false);
+    const file = savePracticeSeasonFile(env, { includeComments: false });
     assert.equal(saved[0], 'tabula-events-season-' + dayOf(DAY2) + '.json');
     assert.match(toasts[0], /in your downloads/);
     const back = parse(JSON.stringify(file));
     assert.equal(back.app, 'events');
     assert.equal(back.includesComments, false);
     assert.deepEqual(back.rounds[0].myRanks, ['B7', 'A12', 'C3']);
-    assert.equal(saveSeasonFile({ rooms: () => [], data: DATA, now: () => DAY2, ui: { toast: (t) => toasts.push(t) } }, false), null);
-    assert.match(toasts[1], /no rounds/);
+    // CHANGED 2026-12-07 because saveSeasonFile was removed and the empty toast now says "There is nothing to save yet.". Old lines:
+    //   assert.equal(saveSeasonFile({ rooms: () => [], data: DATA, now: () => DAY2, ui: { toast: (t) => toasts.push(t) } }, false), null);
+    //   assert.match(toasts[1], /no rounds/);
+    assert.equal(savePracticeSeasonFile({ rooms: () => [], data: DATA, now: () => DAY2, ui: { toast: (t) => toasts.push(t) }, store }, { includeComments: false }), null);
+    assert.match(toasts[1], /nothing to save/);
   } finally { delete globalThis.document; globalThis.URL = oldURL; globalThis.setTimeout = oldTimeout; }
 });
 
