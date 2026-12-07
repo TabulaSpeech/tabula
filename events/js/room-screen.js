@@ -26,6 +26,7 @@ import { createNumberPicker, crossEntryAction } from './room-actions.js';
 import { frameHtml } from './round-frame.js';
 import { mountRoomHelp, openListenSheet } from './help/help-view.js';
 import { typedTimeParts } from './typed-time-view.js';
+import { clockRunning } from './update-gate.js';
 
 // The status pill in words (DESIGN.md §4.1) with a shape (§5.3) and a tint (D2-A): Waiting is plain words with an
 // empty circle, Speaking a quiet tint with a play circle, Done green with a check. A Done speech over grace keeps a
@@ -125,7 +126,8 @@ export function speakerDetailsValue(entry, event) {
 // The fold's shell as HTML text (the body is filled by moving the piece fields and the "Just for you" part into it).
 export const speakerDetailsHtml = (value, open) => `<details class="fold speaker-details" id="speaker-details"${open ? ' open' : ''}>${foldSummaryHtml('Speaker details', foldValueHtml(value, 'speaker-details-value'))}<div class="speaker-details-body" id="speaker-details-body"></div></details>`;
 
-// The "Room options" menu items (pure; Node tests call it). s: { narrow, rosterOpen, speakerOn, noClock, aboutHref };
+// The "Room options" menu items (pure; Node tests call it). s: { narrow, rosterOpen, speakerOn, noClock, aboutHref,
+// running (a clock runs in this room: no "About this event", so the judge does not leave a live round) };
 // extra: the items the views give (menuItems hook; for example the round's timing), put after Add entry.
 // Each item has an id the screen maps to its action. Speaker view shows, off with a hint, while no speaker is up, so
 // the menu keeps the same shape; Roster shows only on a phone (on a wide screen the roster is always in the left pane).
@@ -138,7 +140,7 @@ export function roomMenuItems(s, extra) {
   if (o.narrow) out.push({ id: 'roster', label: o.rosterOpen ? 'Hide roster' : 'Show roster', group: 'room' });
   out.push({ id: 'add', label: 'Add entry', group: 'room' });
   for (const it of extra || []) out.push(Object.assign({ group: 'room' }, it));
-  if (o.aboutHref) out.push({ id: 'about', label: 'About this event', group: 'about' });
+  if (o.aboutHref && !o.running) out.push({ id: 'about', label: 'About this event', group: 'about' });
   // Delete (moved here from History's rows): last, in a group of its own, in body colour. It has Undo in its toast.
   if (o.canDelete) out.push({ id: 'delete', label: 'Delete round', group: 'delete' });
   return out;
@@ -322,6 +324,7 @@ export function createRoomScreen(env, parts) {
   // A recorded round types each time (typed-time-view.js): no clock, so no Speaker view (the item is left out).
   const recorded = () => Boolean($('#stage #typed-box'));
   const aboutHref = (r) => routeHash('type', r.customEvent ? 'custom' : r.eventId); // the type page, as the event pill had it
+  const live = () => clockRunning([room()], null); // a speech, prep or cross-ex clock runs in this room
   function menuItems() {
     const r = room();
     if (!r) return [];
@@ -330,13 +333,13 @@ export function createRoomScreen(env, parts) {
       roster: toggleRoster,
       listen: () => openListenSheet(env, room()),
       add: () => act('add'),
-      about: () => { const h = aboutHref(room()); if (h) location.hash = h; },
+      about: () => { if (live()) { env.ui.toast('Stop the clock first.', { key: 'about' }); return; } const h = aboutHref(room()); if (h) location.hash = h; },
       // The round goes, with Undo in the toast; the judge lands on History, where the round was listed.
       // replace(): browser Back must not reopen the deleted round's address.
       delete: () => { const id = roomId; if (id) env.deleteRound(id, () => location.replace(routeHash('history'))); },
     };
     const extra = views.flatMap((v) => (v.menuItems ? v.menuItems(r, ctx) : []));
-    return roomMenuItems({ narrow: narrow(), rosterOpen, speakerOn: Boolean(speakerButton()), noClock: recorded(), aboutHref: aboutHref(r), canDelete: typeof env.deleteRound === 'function' }, extra)
+    return roomMenuItems({ narrow: narrow(), rosterOpen, speakerOn: Boolean(speakerButton()), noClock: recorded(), aboutHref: aboutHref(r), running: live(), canDelete: typeof env.deleteRound === 'function' }, extra)
       .map((it) => (it.run ? it : Object.assign({}, it, { run: run[it.id] })));
   }
   // Speaker view: the timer card keeps its own button (timer-view.js) and the code behind it; the room hides that
