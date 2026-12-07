@@ -102,6 +102,7 @@ export function createPracticeRoom(shared) {
   let sheet = null;
   let speaker = null;
   let warned = false;
+  let asking = false;
   const sticky = createStickyWatch();
   const awake = createWakeLock();
   const grace = practiceGrace();
@@ -145,12 +146,16 @@ export function createPracticeRoom(shared) {
   function mark() {
     if (!draft || !draft.timing.run || draft.marks.length >= MARKS_MAX) return;
     const sec = usedAt(draft.timing, now(), limit());
+    // A second tap in the same second makes no empty section: the clock has not moved since the last mark.
+    const last = draft.marks[draft.marks.length - 1];
+    if (sec < 1 || (last && last.atMs >= sec * 1000)) return;
     const m = { atMs: sec * 1000, label: '' };
     save(Object.assign({}, draft, { marks: draft.marks.concat([m]) }));
-    if (draft.marks.length >= MARKS_MAX) drawStage(false);
+    // At the most marks the button goes; the focus moves to Stop (no number on screen).
+    if (draft.marks.length >= MARKS_MAX) drawStage(true);
     env.ui.toast('Marked ' + clockText(sec), { key: 'pr-mark', action: { label: 'Undo', name: 'Undo: mark at ' + clockText(sec), run: () => {
       if (!draft) return;
-      const i = draft.marks.lastIndexOf(m) >= 0 ? draft.marks.lastIndexOf(m) : draft.marks.findIndex((x) => x.atMs === m.atMs);
+      const i = draft.marks.lastIndexOf(m);
       if (i < 0) return;
       save(Object.assign({}, draft, { marks: draft.marks.filter((_, j) => j !== i) }));
       if (active) drawStage(false);
@@ -246,7 +251,7 @@ export function createPracticeRoom(shared) {
   // ---- the menu, the sheets and the speaker view ----
   function menuItems() {
     if (!draft) return [];
-    const items = [{ label: 'Adjust time', run: openAdjust }, { label: 'Speaker view', run: openSpeaker }];
+    const items = [{ label: 'Adjust', run: openAdjust }, { label: 'Speaker view', run: openSpeaker }];
     if (!draft.timing.run && draft.timing.usedMs > 0) items.push({ label: 'Resume', run: start });
     return items;
   }
@@ -257,8 +262,8 @@ export function createPracticeRoom(shared) {
       limit: limit(),
       used: () => (draft ? usedAt(draft.timing, now(), limit()) : 0),
       nudge: false,
-      onAdjust: (d) => { if (!draft) return; setTiming(adjustTiming(draft.timing, d, now(), limit(), grace)); prevLeft = null; drawStage(false); },
-      onSet: (sec) => { if (!draft) return; setTiming(setUsedTiming(draft.timing, sec, now(), limit(), grace)); prevLeft = null; drawStage(false); },
+      onAdjust: (d) => { if (draft) fixTime(adjustTiming(draft.timing, d, now(), limit(), grace)); },
+      onSet: (sec) => { if (draft) fixTime(setUsedTiming(draft.timing, sec, now(), limit(), grace)); },
       onReset: () => resetTime(),
       onError: (msg) => env.ui.toast(msg, { kind: 'error', key: 'pr-settime' }),
       primary: { label: () => (draft ? adjustPrimary(face().stage) : ''), run: () => mainAction() },
@@ -269,12 +274,28 @@ export function createPracticeRoom(shared) {
   }
   function resetTime() {
     if (!draft) return;
-    if (draft.timing.run) driver.stop();
+    // Taken before the stop, so Undo brings a running clock back running (its end time is on the wall clock).
     const before = { timing: draft.timing, marks: draft.marks, startedAt: draft.startedAt };
+    const event = draft.event;
+    if (draft.timing.run) driver.stop();
     save(Object.assign({}, draft, { timing: resetTiming(draft.timing), marks: [], startedAt: null }));
     cue = null; prevLeft = null;
     drawStage(false);
-    env.ui.toast('Time reset.', { key: 'pr-reset', action: { label: 'Undo', name: 'Undo: reset time', run: () => { if (!draft) return; save(Object.assign({}, draft, before)); if (draft.timing.run) driver.follow(); if (active) drawStage(false); } } });
+    // Undo only puts the time back on the same event's draft, and only while that draft has no new time.
+    env.ui.toast('Time reset.', { key: 'pr-reset', action: { label: 'Undo', name: 'Undo: reset time', run: () => {
+      const d = drafts.draft();
+      if (!d || d.event !== event || draftBusy(d)) { env.ui.toast('The time was not put back: this run has moved on.', { key: 'pr-reset' }); return; }
+      draft = Object.assign({}, d, before);
+      save(draft);
+      if (active) { driver.follow(); if (draft.timing.run) awake.request(); drawStage(false); }
+    } } });
+  }
+  // A fix to the time (Adjust): marks past the new time used go, so the sections stay on one timeline.
+  function fixTime(timing) {
+    const cut = usedAt(timing, now(), limit()) * 1000;
+    save(Object.assign({}, draft, { timing, marks: draft.marks.filter((m) => m.atMs < cut) }));
+    prevLeft = null;
+    drawStage(false);
   }
   const speakerOpen = () => Boolean(speaker && speaker.isOpen());
   function speakerParts() {
@@ -380,8 +401,10 @@ export function createPracticeRoom(shared) {
     if (d && d.event !== event && draftBusy(d)) {
       const ev = shared.eventOf(d.event);
       env.el.innerHTML = `<div class="screen-head pr-head"><a class="b quiet back" href="#/practice">${icon('chevron-left')}Practice</a><h1 id="screen-title" tabindex="-1">Practice</h1></div>`;
+      asking = true;
       const choice = await env.ui.ask({ title: 'Save or discard the run for ' + (ev ? ev.short : d.event.toUpperCase()) + '?', body: 'Only one run waits at a time. Save it, or discard it to start a new one.',
         buttons: [{ label: 'Cancel', value: null }, { label: 'Discard', value: 'discard', kind: 'danger' }, { label: 'Save run', value: 'save', kind: 'primary' }], cancelValue: null });
+      asking = false;
       if (no !== showNo) return;
       if (!choice) { location.hash = practiceHash('room', d.event); return; }
       if (choice === 'save' && !saveAsRun(d)) { env.ui.toast('The run was not saved. The device storage is full or blocked.', { kind: 'error', key: 'pr-save' }); location.hash = practiceHash('room', d.event); return; }
@@ -405,10 +428,15 @@ export function createPracticeRoom(shared) {
     env.el.addEventListener('keydown', onKey);
     driver.follow();
     if (draft.timing.run) awake.request();
-    $('#screen-title').focus();
+    // The focus goes to the one primary (Start, Stop or Save run), so Space presses it at once; a screen reader reads
+    // its name, and the title is the next stop up.
+    const go = $('[data-key="pr-go"]');
+    if (go) go.focus({ preventScroll: true }); else $('#screen-title').focus();
     if (shared.pending.speaker) { shared.pending.speaker = false; openSpeaker(); }
   }
   function hide() {
+    // A "Save or discard" ask still open belongs to a room that is going: close it (its answer is then dropped).
+    if (asking && env.ui.askIsOpen && env.ui.askIsOpen()) { const x = document.getElementById('ask-x'); if (x) x.click(); }
     showNo++;
     active = false;
     env.el.removeEventListener('click', onClick);
@@ -434,6 +462,6 @@ export function createPracticeRoom(shared) {
       return false;
     },
     // Delete my practice data: the clock stops and the draft goes. Returns nothing.
-    forget() { draft = null; driver.follow(); awake.release(); cue = null; },
+    forget() { if (active && draft && draft.timing.run) driver.stop(); draft = null; driver.follow(); awake.release(); cue = null; },
   };
 }

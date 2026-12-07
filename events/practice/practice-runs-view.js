@@ -162,7 +162,7 @@ export function openRunSheet(shared, runId, list, opener, after) {
     const before = practice.updateRun(r.id, { versionId: res.choice });
     if (!before) { env.ui.toast('The run was not moved. The device storage is full or blocked.', { kind: 'error', key: 'pr-move' }); return; }
     sheet.refresh();
-    env.ui.toast('Run moved.', { key: 'pr-move', action: { label: 'Undo', name: 'Undo: move run', run: () => { practice.putBackRun(before); if (sheet.isOpen()) sheet.refresh(); if (after) after(); } } });
+    env.ui.toast('Run moved.', { key: 'pr-move', action: { label: 'Undo', name: 'Undo: move run', run: () => { practice.putBackRun(before); if (sheet.isOpen()) sheet.refresh(); shared.refresh(); } } });
   }
   function remove() {
     const r = cur();
@@ -170,7 +170,7 @@ export function openRunSheet(shared, runId, list, opener, after) {
     const gone = practice.removeRun(r.id);
     if (!gone) { env.ui.toast('The run was not deleted. The device storage is full or blocked.', { kind: 'error', key: 'pr-del' }); return; }
     sheet.close(false);
-    env.ui.toast('Run deleted.', { key: 'pr-del', action: { label: 'Undo', name: 'Undo: delete run', run: () => { practice.putBackRun(gone); if (after) after(); } } });
+    env.ui.toast('Run deleted.', { key: 'pr-del', action: { label: 'Undo', name: 'Undo: delete run', run: () => { practice.putBackRun(gone); shared.refresh(); } } });
     const back = document.querySelector('#screen-title');
     if (back) back.focus();
   }

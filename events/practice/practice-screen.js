@@ -11,7 +11,7 @@ import { createPracticeRoom, practiceEvents } from './practice-room.js';
 import { createRunsView } from './practice-runs-view.js';
 import { createPiecesView } from './practice-pieces-view.js';
 
-export const PRACTICE_SCOPE = 'practice';
+export const PRACTICE_SCOPE = 'practice'; // a copy of keys.js PRACTICE_SCOPE (this folder does not import keys.js); keep in sync
 
 // env: the page's env (app.js): { el, ui, data, store, now(), settings(), rooms() }.
 export function createPracticeScreen(env) {
@@ -39,6 +39,11 @@ export function createPracticeScreen(env) {
       const r = route && route.screen === 'practice' && route.view ? route : parsePracticeRoute(location.hash, shared.events().map((e) => e.id)) || { view: 'home', arg: null };
       // A room for a code that is not an event is home (a label slug also looks like a code).
       const v = r.view === 'room' && !shared.eventOf(r.arg) ? 'home' : r.view;
+      // A fallback to home cleans the address, so text typed after #/practice/ does not stay in the bar.
+      if (v === 'home' && location.hash !== '#/practice') history.replaceState(null, '', location.pathname + location.search + '#/practice');
+      // The one-shot asks from home and a piece page (open the speaker view, practice this piece) count for the next
+      // room only.
+      if (v !== 'room') { shared.pending.pieceId = null; shared.pending.speaker = false; }
       if (view && view.hide) view.hide();
       if (v === 'room') { view = room; room.show(r.arg); return; }
       if (v === 'runs') { view = views.runs; view.show(); return; }

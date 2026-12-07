@@ -92,9 +92,12 @@ for (const width of [390, 1280]) {
     await page.clock.runFor(30500);
     assert.ok(await ownControls(page) <= 6, 'running controls');
     assert.equal(await page.locator('#pr-word').innerText(), 'Running');
-    await page.evaluate(() => document.activeElement && document.activeElement.blur());
+    // M works with the focus on the Stop button (no blur needed).
     await page.keyboard.press('m');
     await page.locator('#toasts').getByText('Marked 0:30').waitFor();
+    // A second tap in the same second adds no empty section.
+    await page.keyboard.press('m');
+    assert.equal((await page.evaluate((k) => JSON.parse(localStorage.getItem(k)).marks.length, DRAFT_KEY)), 1);
     // Undo takes the mark off again.
     await page.locator('#toasts').getByRole('button', { name: 'Undo: mark at 0:30' }).click();
     assert.equal((await page.evaluate((k) => JSON.parse(localStorage.getItem(k)).marks.length, DRAFT_KEY)), 0);
@@ -139,7 +142,17 @@ test('practice: a reload mid-run resumes; Space starts and stops; a signal shows
   const { page, errors } = await fixture(t, { clock: true });
   await open(page, '#/practice/hi', 390);
   await page.locator('#pr-timer').waitFor();
-  // A short limit of 1:30, so the 1:00 signal comes after 30 s.
+  // Space works at once: the room opens with the focus on its one primary.
+  await page.keyboard.press('Space');
+  assert.equal(await page.locator('#pr-word').innerText(), 'Running');
+  await page.clock.runFor(2000);
+  await page.keyboard.press('Space');
+  assert.equal(await page.locator('#pr-word').innerText(), 'Stopped');
+  await screen(page).getByRole('button', { name: 'Practice options' }).click();
+  await page.getByRole('menuitem', { name: 'Adjust', exact: true }).click();
+  await page.locator('.adjust-sheet').getByRole('button', { name: 'Reset time' }).click();
+  await page.keyboard.press('Escape');
+  // A short limit of 1:30, so the 1:00 signal comes after 30 s. (The chip keeps the focus, so blur before Space.)
   await screen(page).locator('[data-pr="event"]').click();
   await page.locator('#pr-limit').fill('1:30');
   await page.getByRole('button', { name: 'Set limit' }).click();
@@ -232,7 +245,7 @@ test('practice: with an AI key saved, no AI and no other host; no "rank" anywher
   await open(page, '#/practice/hi');
   await page.locator('#pr-timer').waitFor();
   await screen(page).getByRole('button', { name: 'Practice options' }).click();
-  await page.getByRole('menuitem', { name: 'Adjust time' }).click();
+  await page.getByRole('menuitem', { name: 'Adjust', exact: true }).click();
   await page.locator('.adjust-sheet').waitFor();
   texts.push(await readable(page, '.sheet'));
   assert.ok(['Start', 'Stop', 'Resume'].includes((await page.locator('[data-adjust="primary"]').innerText()).trim()));
@@ -263,5 +276,80 @@ test('practice: with an AI key saved, no AI and no other host; no "rank" anywher
     assert.doesNotMatch(s, /\bAI\b/);
   }
   assert.deepEqual(requests.filter((u) => new URL(u).origin !== HOST && !u.startsWith('about:')), []);
+  assert.deepEqual(errors, []);
+});
+
+test('practice: Undo after leaving, Reset Undo on the same run only, Adjust drops late marks, no label in the address', { timeout: 120000 }, async (t) => {
+  const { page, errors, urls } = await fixture(t, { seed: true, clock: true });
+  // Delete a run from the runs page, leave for the room, then Undo: the room stays drawn and the run is back.
+  await open(page, '#/practice/runs', 390);
+  const before = await page.evaluate((k) => JSON.parse(localStorage.getItem(k)).runs.length, PRACTICE_KEY);
+  await screen(page).locator('button[data-run]').first().click();
+  const sheet = page.locator('.sheet');
+  await sheet.waitFor();
+  // Next and Previous walk the runs with no "N of M" anywhere.
+  await sheet.getByRole('button', { name: 'Next' }).click();
+  await sheet.getByRole('button', { name: 'Previous' }).click();
+  await page.clock.runFor(200);
+  assert.doesNotMatch(await sheet.innerText(), BARE_OF);
+  assert.doesNotMatch(await page.locator('#sr-status').innerText(), BARE_OF);
+  await sheet.getByRole('button', { name: 'Run options' }).click();
+  await page.getByRole('menuitem', { name: 'Delete run' }).click();
+  await page.evaluate(() => { location.hash = '#/practice/hi'; });
+  await page.locator('#pr-timer').waitFor();
+  await page.locator('#toasts').getByRole('button', { name: 'Undo: delete run' }).click();
+  assert.equal(await page.locator('#pr-timer').count(), 1, 'the room is still on screen');
+  assert.equal(await page.evaluate((k) => JSON.parse(localStorage.getItem(k)).runs.length, PRACTICE_KEY), before);
+
+  // Adjust down drops the marks past the new time.
+  await btn(page, 'Start').click();
+  await page.clock.runFor(30200);
+  await btn(page, 'Mark section').click();
+  await page.clock.runFor(30000);
+  await btn(page, 'Mark section').click();
+  await screen(page).getByRole('button', { name: 'Practice options' }).click();
+  await page.getByRole('menuitem', { name: 'Adjust', exact: true }).click();
+  const adjust = page.locator('.adjust-sheet');
+  await adjust.getByRole('textbox').fill('0:45');
+  await adjust.getByRole('button', { name: 'Set', exact: true }).click();
+  assert.deepEqual(await page.evaluate((k) => JSON.parse(localStorage.getItem(k)).marks.map((m) => m.atMs), DRAFT_KEY), [30000]);
+  // Reset time while running, then Undo: the clock runs again with its time and marks.
+  await adjust.getByRole('button', { name: 'Reset time' }).click();
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('#pr-word').innerText(), 'Ready');
+  await page.locator('#toasts').getByRole('button', { name: 'Undo: reset time' }).click();
+  await page.clock.runFor(1000);
+  assert.equal(await page.locator('#pr-word').innerText(), 'Running');
+  assert.equal((await page.evaluate((k) => JSON.parse(localStorage.getItem(k)).marks.length, DRAFT_KEY)), 1);
+  // Reset again, go to another event, then Undo: nothing lands on the other event's run.
+  await screen(page).getByRole('button', { name: 'Practice options' }).click();
+  await page.getByRole('menuitem', { name: 'Adjust', exact: true }).click();
+  await page.locator('.adjust-sheet').getByRole('button', { name: 'Reset time' }).click();
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => { location.hash = '#/practice/oo'; });
+  await page.locator('#pr-timer').waitFor();
+  await page.locator('#toasts').getByRole('button', { name: 'Undo: reset time' }).click();
+  assert.equal(await page.locator('#pr-digits').innerText(), '0:00');
+  assert.equal(await page.evaluate((k) => JSON.parse(localStorage.getItem(k)).event, DRAFT_KEY), 'oo');
+
+  // "Practice this" and a new piece: the address holds event codes and ids, never a label.
+  await open(page, '#/practice/pieces');
+  await screen(page).getByRole('link', { name: /A Quiet Room/ }).click();
+  await page.locator('#pr-versions').waitFor();
+  await btn(page, 'Practice this').click();
+  await page.locator('#pr-timer').waitFor();
+  assert.match(await screen(page).innerText(), /A Quiet Room/);
+  await open(page, '#/practice/pieces');
+  await btn(page, 'New piece').click();
+  const form = page.getByRole('dialog', { name: 'New piece' });
+  await form.getByLabel('Label', { exact: true }).fill('Small Hours');
+  await form.getByRole('button', { name: 'Save piece' }).click();
+  await page.locator('#pr-versions').waitFor();
+  // A label typed after #/practice/ falls back to home, and the address is cleaned.
+  await page.evaluate(() => { location.hash = '#/practice/small-hours'; });
+  await page.locator('#pr-start').waitFor();
+  assert.equal(new URL(page.url()).hash, '#/practice');
+  const seen = urls.filter((u) => !u.includes('small-hours'));
+  for (const u of seen) for (const l of LABELS.concat(['Small Hours'])) assert.ok(!decodeURIComponent(u).toLowerCase().includes(l.toLowerCase()), 'a label in ' + u);
   assert.deepEqual(errors, []);
 });

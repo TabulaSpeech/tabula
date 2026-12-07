@@ -92,7 +92,11 @@ export function openNewPieceSheet(shared, event, opener, done) {
       q('#pr-new-event').addEventListener('change', () => { q('#pr-new-partner-box').hidden = !hasPartner(q('#pr-new-event').value); });
       q('#pr-new-form').addEventListener('submit', (e) => {
         e.preventDefault();
-        const err = (msg, at) => { q('#pr-new-err').textContent = msg; if (at) at.focus(); };
+        const err = (msg, at) => {
+          for (const f of el.querySelectorAll('[aria-invalid]')) f.removeAttribute('aria-invalid');
+          q('#pr-new-err').textContent = msg;
+          if (at) { at.setAttribute('aria-invalid', 'true'); at.focus(); }
+        };
         const label = q('#pr-new-label').value.trim();
         const ev = q('#pr-new-event').value;
         const code = hasPartner(ev) ? q('#pr-new-partner').value.trim() : '';

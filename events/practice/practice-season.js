@@ -1,6 +1,6 @@
 // Practice on your own: "Save my season file" from Practice home. A small sheet with one tick ("Include my notes", off)
 // and "Save file". The file is the season file (core/season-file.js) with this device's rounds and practice pieces
-// and runs; practice-file.js builds and saves it (savePracticeSeasonFile). The draft run is never in it.
+// and runs; the data module behind practice-api.js builds and saves it (savePracticeSeasonFile). The draft run is never in it.
 import { openSheet } from '../../core/sheet.js';
 import { savePracticeSeasonFile } from './practice-api.js';
 

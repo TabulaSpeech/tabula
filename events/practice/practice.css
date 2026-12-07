@@ -40,7 +40,7 @@
 .pr-word { font-size: var(--fs-3); font-weight: var(--fw-4); }
 
 .pr-card .pr-digits { font-family: var(--font-display); font-size: var(--fs-clock); line-height: 1; font-variant-numeric: tabular-nums; margin: var(--s2) 0 var(--s1); }
-.pr-digits.is-over, .tm-digits.is-over { color: var(--error); }
+.pr-digits.is-over, .pr-mini .tm-digits.is-over { color: var(--error); }
 .pr-card .pr-sub { color: var(--text-2); font-size: var(--fs-2); margin-bottom: var(--s3); }
 .pr-btns { display: flex; flex-wrap: wrap; gap: var(--s2); justify-content: center; margin: 0; }
 .pr-go { min-width: 8rem; min-height: var(--h-lg); font-size: var(--fs-3); }
@@ -52,13 +52,14 @@
 
 /* ---- sheets ---- */
 .pr-ev-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s2); }
-.pk-pick[aria-current="true"] { background: var(--text); color: var(--canvas); }
-.pk-pick[aria-current="true"] .muted, .pk-pick[aria-current="true"] .pr-run-time { color: inherit; }
+.pr-ev-sheet .pk-pick[aria-current="true"], .pr-pc-sheet .pk-pick[aria-current="true"] { background: var(--text); color: var(--canvas); }
+.pr-ev-sheet .pk-pick[aria-current="true"] :is(.muted, .pr-run-time, .pk-line), .pr-pc-sheet .pk-pick[aria-current="true"] :is(.muted, .pr-run-time, .pk-line) { color: inherit; }
 .pr-limit { display: grid; gap: var(--s2); margin-top: var(--s4); }
 .pr-limit .field { display: grid; gap: var(--s1); }
 .pr-limit-btns { display: flex; flex-wrap: wrap; gap: var(--s2); }
 .pr-form { display: grid; gap: var(--s3); }
-.pr-form .field { display: grid; gap: var(--s1); }
+.pr-form .field { display: grid; gap: var(--s1); min-width: 0; }
+.pr-form select, .pr-form input { width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box; }
 .pr-partner[hidden] { display: none; }
 .pr-partner label { font-size: var(--fs-2); font-weight: var(--fw-4); }
 .pr-partner input { font: inherit; font-size: var(--fs-3); min-height: var(--h-lg); padding: 0 var(--s3); border: 1px solid var(--border-ctl); border-radius: var(--r-md); background: var(--panel); color: var(--text); }
