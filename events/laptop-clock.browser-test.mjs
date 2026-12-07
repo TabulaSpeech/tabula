@@ -93,7 +93,21 @@ async function edgesMatch(page, label) {
   assert.ok(Math.abs(bar.right - stage.right) <= 1, `${label}: right ${bar.right} vs ${stage.right}`);
   assert.ok(bar.top >= 0, `${label}: top ${bar.top}`);
 }
-const menuLabels = async (page, name) => { const m = page.getByRole('menu', { name }); await m.waitFor(); return m.locator('.menu-label').allTextContents(); };
+// The labels of the open menu. A late scroll after a redraw closes a menu (core/menu.js); then it is opened again.
+const TRIGGER = { 'Room options': '#room-more', Help: '#help-btn' };
+async function menuLabels(page, name) {
+  for (let i = 0; i < 3; i++) {
+    const m = page.getByRole('menu', { name });
+    if (await m.count()) {
+      const labels = await m.locator('.menu-label').allTextContents();
+      if (labels.length) return labels;
+    }
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    if (!(await m.count())) await page.locator(TRIGGER[name]).click();
+    await m.waitFor();
+  }
+  return page.getByRole('menu', { name }).locator('.menu-label').allTextContents();
+}
 
 test('laptop: the small clock stays at the top of the right pane while the judge types; it ticks, clears the caret and follows the pane', { timeout: 180000 }, async (t) => {
   const f = await fixture(t);
