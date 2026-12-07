@@ -343,7 +343,7 @@ export function createReviewScreen(env) {
     const r = room();
     if (!r || submitNow(r) !== 'ready') { draw(); return; }
     const id = roomId;
-    markSubmitted(env, roundCard(env, r, env.now()), (undone) => { if (roomId === id) draw(undone ? 'mark-submitted' : 'submitted-line'); });
+    markSubmitted(env, roundCard(env, r, env.now()), (undone) => { if (roomId !== id) return false; draw(undone ? 'mark-submitted' : 'submitted-line'); return true; });
   }
 
   function draw(focusKey) {

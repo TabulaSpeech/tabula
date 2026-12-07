@@ -118,6 +118,17 @@ for (const width of [390, 1280]) {
     assert.match(await row.first().getAttribute('aria-label'), /, Submitted$/);
     assert.equal((await cards(page)).filter((c) => c.roundId === review.id).length, 1);
     assert.equal((await cards(page)).length, before);
+    // Back on Review, copy every comment and the reason: still one solid button (Save as PDF).
+    await open(page, '#/round/' + review.id + '/review', '#review-status', width);
+    for (let i = 0; i < 20; i++) {
+      const key = await page.evaluate(() => { const b = document.querySelector('#review-comments [data-vact="copy"].primary'); return b ? b.dataset.key : ''; });
+      if (!key) break;
+      await page.locator(`[data-key="${key}"]`).evaluate((b) => b.click()); // a row button can sit under the toast
+      await page.waitForFunction((k) => !document.querySelector(`[data-key="${k}"].primary`), key);
+    }
+    assert.equal(await primaries(page), 1, 'one solid button after all copies');
+    assert.equal(await page.locator('[data-key="print-save"].primary').count(), 1);
+    assert.equal(await page.locator('[data-key="submitted-line"]').count(), 1);
     assert.deepEqual(errors, []);
   });
 }
@@ -133,6 +144,9 @@ test('Mark submitted on Review, then Undo from My day: no error, the card is bac
   await page.locator('.toast .toast-act', { hasText: 'Undo' }).click();
   await page.locator('.toast', { hasText: 'Change undone.' }).waitFor();
   assert.equal((await cards(page)).find((c) => c.roundId === review.id).submittedAt, null);
+  // My day redraws: the row no longer says Submitted.
+  const row = page.locator('[data-item]', { has: page.locator('.md-row-main', { hasText: 'Round 1' }) }).filter({ hasText: 'DI' });
+  assert.doesNotMatch(await row.first().getAttribute('aria-label'), /Submitted/);
   assert.deepEqual(errors, []);
 });
 

@@ -9,7 +9,9 @@ const NOT_SAVED = 'This change was not saved. The device storage is full or bloc
 
 // Save a changed card, with a toast whose Undo puts back only the fields this change set (cards.js undoFields), so a
 // change made since (a room moved, a round linked) is kept. redraw(undone): the caller's guarded redraw, called after
-// the save (undone false) and after an Undo (undone true). Returns true when the change was saved.
+// the save (undone false) and after an Undo (undone true); it returns false when its screen no longer shows. Then the
+// screen that shows now redraws (env.refresh, from app.js), so My day never keeps an old status after an Undo made
+// from the Review toast. Returns true when the change was saved.
 export function cardChange(env, before, after, message, what, redraw) {
   const draw = typeof redraw === 'function' ? redraw : () => {};
   if (!env.day.saveCard(after)) { env.ui.toast(NOT_SAVED, { kind: 'error', key: CARD_TOAST_KEY }); return false; }
@@ -19,7 +21,7 @@ export function cardChange(env, before, after, message, what, redraw) {
     const cur = findById(env.day.cards(), before.id);
     const back = cur ? Object.assign({}, cur, undoFields(before, after)) : before;
     if (!env.day.saveCard(back)) { env.ui.toast('The change did not go back. The device storage is full or blocked.', { kind: 'error', key: CARD_TOAST_KEY }); return; }
-    draw(true);
+    if (draw(true) === false && typeof env.refresh === 'function') env.refresh();
     env.ui.toast('Change undone.', { key: CARD_TOAST_KEY });
   } } });
   draw(false);

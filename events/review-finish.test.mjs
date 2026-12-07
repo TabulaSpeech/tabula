@@ -61,6 +61,20 @@ test('Up next: a running clock wins over a 5 of 5 done room, even when the done 
   assert.equal(nextRound([card('hi', { roundId: done.id }), card('oo', { roundId: prep.id })], [done, prep]), prep.id);
 });
 
+test('Up next: a running clock wins over a room with a speaker left that changed later; the later of two clocks wins', () => {
+  for (const field of ['run', 'prepRun']) {
+    const live = running(round('nsda-district', 2, { updatedAt: NOW - 900000 }), field), left = round('nsda-district', 1, { updatedAt: NOW - 10 });
+    assert.equal(nextRound([card('hi', { roundId: left.id }), card('oo', { roundId: live.id })], [left, live]), live.id, field);
+  }
+  const a = running(round('nsda-district', 2, { updatedAt: NOW - 900000 })), b = running(round('nsda-district', 2, { updatedAt: NOW - 10 }));
+  assert.equal(nextRound([card('hi', { roundId: a.id }), card('oo', { roundId: b.id })], [a, b]), b.id);
+});
+
+test('Up next: between two 5 of 5 done rooms to rank, the one changed last wins', () => {
+  const a = round('nsda-district', 5, { updatedAt: NOW - 900000 }), b = round('nsda-district', 5, { updatedAt: NOW - 10 });
+  assert.equal(nextRound([card('hi', { roundId: a.id }), card('oo', { roundId: b.id })], [a, b]), b.id);
+});
+
 test('Up next: with no clock running, a room with a speaker left wins over a 5 of 5 done room that changed later', () => {
   const done = round('nsda-district', 5, { updatedAt: NOW - 10 }), left = round('nsda-district', 4, { updatedAt: NOW - 900000 });
   assert.equal(nextRound([card('hi', { roundId: done.id }), card('oo', { roundId: left.id })], [done, left]), left.id);
@@ -217,6 +231,16 @@ test('markSubmitted: a null card and a failed save show the error toast and save
   assert.equal(g.toasts[0].kind, 'error');
   assert.ok(!g.toasts.some((t) => t.action), 'no Undo for a change that was not saved');
   assert.equal(g.env.day.card(c.id).submittedAt, null);
+  // An Undo while the asking screen is gone redraws the screen that shows now (env.refresh), once.
+  const k = fakeEnv([c]);
+  let refreshed = 0;
+  k.env.refresh = () => { refreshed++; };
+  markSubmitted(k.env, c, (undone) => !undone);
+  undoOf(k.toasts)();
+  assert.equal(refreshed, 1);
+  markSubmitted(k.env, k.env.day.card(c.id), () => true);
+  undoOf(k.toasts)();
+  assert.equal(refreshed, 1, 'no refresh when the asking screen drew');
   // An Undo whose save fails says so, and draws nothing.
   const h = fakeEnv([c]);
   let draws = 0;

@@ -206,6 +206,7 @@ function boot(data) {
     // after(): the asking screen redraws and moves focus. After an Undo, the screen that shows then redraws.
     deleteRound: createDeleteRound({ get: () => store.get(ROOMS_KEY, []), set: (list) => store.set(ROOMS_KEY, list), ui,
       refresh: () => { if (current && current.refresh) current.refresh(); focusIfLost(document, ['#screen-title', '#main']); } }),
+    refresh: () => { if (current && current.refresh) current.refresh(); }, // the screen that shows redraws (card-change.js Undo from another screen)
     // After a restore: the theme, the header and the screen read the new data.
     reload() {
       if (!writer.isHeld()) { showWaiting(); return; }

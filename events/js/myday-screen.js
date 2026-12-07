@@ -350,7 +350,7 @@ export function createMydayScreen(env) {
   }
 
   // Save a changed card, with a toast whose Undo puts back the card as it was (card-change.js). Focus stays on the card.
-  const redrawFor = (card) => () => { if (showing) draw('c:' + card.id); };
+  const redrawFor = (card) => () => { if (!showing) return false; draw('c:' + card.id); return true; };
   const change = (before, after, message, what) => cardChange(env, before, after, message, what, redrawFor(after));
 
   function onClick(e) {
