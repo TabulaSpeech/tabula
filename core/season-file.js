@@ -12,12 +12,23 @@
 // app: 'events' or 'debate' (another short id is kept as it is). date: YYYY-MM-DD. competitors: how many
 // competitors the round had. myRanks: the judge's ranks, competitor codes from first to last. comments (only with includesComments):
 // [{ code, name?, text }].
+//
+// A file can also hold solo practice from Speech Events: two more keys, present only when there is a piece or a run.
+//   includesNotes, practice: { pieces: [{ id, event, label?, partnerCode?, current?, versions: [{ id, date, label?, note?, final? }] }],
+//     runs: [{ id, date, event, piece?, version?, lengthSec, prepSec?, marksSec, limitSec?, note? }] }
+// label, note and partnerCode are in the file only with includesNotes. The file holds no mark labels and no names.
+// A file with no practice is the same, byte for byte, as before, and an older reader skips the key.
 
 export const SEASON_KIND = 'tabula-season';
 export const SEASON_VERSION = 1;
 // The longest file parse() reads, and the most rounds one file may hold. A season is a few hundred rounds at most.
 export const MAX_FILE_CHARS = 5 * 1024 * 1024;
 export const MAX_ROUNDS = 5000;
+// The most practice runs one file may hold. Pieces and versions keep the device's own caps (500 and 50 each).
+export const MAX_PRACTICE_RUNS = 5000;
+const MAX_PIECES = 500;
+const MAX_VERSIONS = 50;
+const MAX_MARKS = 50;
 
 const APP_ID = /^[a-z][a-z0-9-]{0,19}$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -73,6 +84,82 @@ function cleanRound(r, fallbackApp, withComments) {
   return out;
 }
 
+// ---------- the practice part ----------
+const PRACTICE_ID = /^[A-Za-z0-9_-]{1,40}$/;
+const PARTNER_CODE = /^[A-Za-z0-9][A-Za-z0-9-]{0,11}$/;
+const pid = (v) => (typeof v === 'string' && PRACTICE_ID.test(v) ? v : '');
+const isObj = (x) => Boolean(x) && typeof x === 'object' && !Array.isArray(x);
+// Seconds: a number from 0 to one day, to one tenth of a second.
+const secs = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 86400 ? Math.round(v * 10) / 10 : null);
+
+function cleanVersion(v, withNotes) {
+  if (!isObj(v)) return null;
+  const id = pid(v.id);
+  const date = line(v.date, 20);
+  if (!id || !realDay(date)) return null;
+  const out = { id, date };
+  const label = withNotes ? line(v.label, 60) : '';
+  if (label) out.label = label;
+  const note = withNotes ? line(v.note, 140) : '';
+  if (note) out.note = note;
+  if (v.final === true) out.final = true;
+  return out;
+}
+
+function cleanPiece(p, withNotes) {
+  if (!isObj(p)) return null;
+  const id = pid(p.id);
+  const event = line(p.event, 40);
+  if (!id || !event) return null;
+  const seen = new Set();
+  const versions = (Array.isArray(p.versions) ? p.versions : []).map((v) => cleanVersion(v, withNotes))
+    .filter((v) => v && !seen.has(v.id) && seen.add(v.id)).slice(0, MAX_VERSIONS);
+  let final = false;
+  for (const v of versions) if (v.final) { if (final) delete v.final; final = true; }
+  const out = { id, event };
+  const label = withNotes ? line(p.label, 60) : '';
+  if (label) out.label = label;
+  const code = withNotes && typeof p.partnerCode === 'string' ? p.partnerCode.trim().toUpperCase() : '';
+  if (code && PARTNER_CODE.test(code)) out.partnerCode = code;
+  if (versions.some((v) => v.id === p.current)) out.current = p.current;
+  out.versions = versions;
+  return out;
+}
+
+function cleanRun(r, withNotes) {
+  if (!isObj(r)) return null;
+  const id = pid(r.id);
+  const date = line(r.date, 20);
+  const event = line(r.event, 40);
+  const lengthSec = secs(r.lengthSec);
+  if (!id || !realDay(date) || !event || lengthSec == null) return null;
+  const out = { id, date, event };
+  const piece = pid(r.piece);
+  if (piece) out.piece = piece;
+  const version = piece ? pid(r.version) : '';
+  if (version) out.version = version;
+  out.lengthSec = lengthSec;
+  const prep = secs(r.prepSec);
+  if (prep != null) out.prepSec = prep;
+  const marks = [...new Set((Array.isArray(r.marksSec) ? r.marksSec : []).map(secs).filter((m) => m != null && m > 0 && m < lengthSec))];
+  out.marksSec = marks.sort((a, b) => a - b).slice(0, MAX_MARKS);
+  if (Number.isInteger(r.limitSec) && r.limitSec >= 1 && r.limitSec <= 3600) out.limitSec = r.limitSec;
+  const note = withNotes ? line(r.note, 140) : '';
+  if (note) out.note = note;
+  return out;
+}
+
+// The practice part with known fields only, or null when it has no piece and no run. A damaged piece or run is left
+// out and the rest stay. Runs come newest first, at most MAX_PRACTICE_RUNS.
+function cleanPractice(p, withNotes) {
+  if (!isObj(p)) return null;
+  const once = (list) => { const seen = new Set(); return list.filter((x) => x && !seen.has(x.id) && seen.add(x.id)); };
+  const pieces = once((Array.isArray(p.pieces) ? p.pieces : []).map((x) => cleanPiece(x, withNotes))).slice(0, MAX_PIECES);
+  const runs = once((Array.isArray(p.runs) ? p.runs : []).map((x) => cleanRun(x, withNotes)))
+    .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0)).slice(0, MAX_PRACTICE_RUNS);
+  return pieces.length || runs.length ? { pieces, runs } : null;
+}
+
 // Newest first; on one day, by tournament, then event, then round, so the order never depends on where a round came from.
 const order = (a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0)
   || (a.tournament || '').localeCompare(b.tournament || '') || a.event.localeCompare(b.event) || a.round.localeCompare(b.round, undefined, { numeric: true })
@@ -81,7 +168,8 @@ const order = (a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0)
 /**
  * Make a season file object. rounds: the app's rounds, already in the round shape above (a round with no real date
  * or no event is left out). opts: { app (required: who saves it), now (ms or ISO text; the clock when left out),
- * includeComments (false by default: codes only) }.
+ * includeComments (false by default: codes only), practice ({ pieces, runs } in the practice shape above; left out
+ * when it has neither), includeNotes (false by default: practice labels, notes and partner codes stay out) }.
  */
 export function build(rounds, opts) {
   const o = opts || {};
@@ -89,14 +177,19 @@ export function build(rounds, opts) {
   const withComments = o.includeComments === true;
   const at = o.now == null ? new Date() : new Date(o.now);
   const list = (Array.isArray(rounds) ? rounds : []).map((r) => cleanRound(r, o.app, withComments)).filter(Boolean).sort(order).slice(0, MAX_ROUNDS);
-  return { kind: SEASON_KIND, version: SEASON_VERSION, app: o.app, savedAt: Number.isNaN(at.getTime()) ? '' : at.toISOString(), includesComments: withComments, rounds: list };
+  const head = { kind: SEASON_KIND, version: SEASON_VERSION, app: o.app, savedAt: Number.isNaN(at.getTime()) ? '' : at.toISOString(), includesComments: withComments };
+  const withNotes = o.includeNotes === true;
+  const practice = cleanPractice(o.practice, withNotes);
+  if (!practice) return Object.assign(head, { rounds: list });
+  return Object.assign(head, { includesNotes: withNotes, rounds: list, practice });
 }
 
 /** The file name for a season file saved by app on a day (YYYY-MM-DD). */
 export const fileName = (app, day) => 'tabula-' + (appId(app) ? app : 'app') + '-season-' + String(day || '').slice(0, 10) + '.json';
 
 /**
- * Read the text of a season file. Returns { app, savedAt, includesComments, rounds } in the same shape build() makes.
+ * Read the text of a season file. Returns { app, savedAt, includesComments, rounds, includesNotes, practice } in the
+ * same shape build() makes; practice is null when the file has none.
  * Throws a SeasonFileError with a plain sentence when the file is not a season file, is damaged, or is newer than
  * this copy of the app can read. A round that is damaged is left out, and the rest still open.
  */
@@ -115,7 +208,9 @@ export function parse(input) {
   if (j.rounds.length > MAX_ROUNDS) throw new SeasonFileError('This season file has more rounds than Tabula can open.');
   const withComments = j.includesComments === true;
   const rounds = j.rounds.map((r) => cleanRound(r, j.app, withComments)).filter(Boolean).sort(order);
-  return { app: j.app, savedAt: typeof j.savedAt === 'string' ? j.savedAt.slice(0, 40) : '', includesComments: withComments, rounds };
+  const withNotes = j.includesNotes === true;
+  const practice = cleanPractice(j.practice, withNotes);
+  return { app: j.app, savedAt: typeof j.savedAt === 'string' ? j.savedAt.slice(0, 40) : '', includesComments: withComments, rounds, includesNotes: withNotes, practice };
 }
 
 // What makes two rounds the same round: one app, one day, one tournament, one event, one round and flight, and the
@@ -139,4 +234,4 @@ export function mergeRounds(...lists) {
   return out.sort(order);
 }
 
-(globalThis.TabulaCore = globalThis.TabulaCore || {})['season-file'] = Object.freeze({ SEASON_KIND, SEASON_VERSION, MAX_FILE_CHARS, MAX_ROUNDS, appLabel, SeasonFileError, build, fileName, parse, mergeRounds });
+(globalThis.TabulaCore = globalThis.TabulaCore || {})['season-file'] = Object.freeze({ SEASON_KIND, SEASON_VERSION, MAX_FILE_CHARS, MAX_ROUNDS, MAX_PRACTICE_RUNS, appLabel, SeasonFileError, build, fileName, parse, mergeRounds });

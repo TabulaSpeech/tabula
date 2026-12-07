@@ -35,7 +35,8 @@ import { preferencesHtml, bindPreferences } from '../../core/ai-preferences.js';
 
 const FEEDBACK_SCOPE = [{ id: 'defaults', label: 'Feedback', guidance: false }];
 import { dataRecoveryHtml, downloadRecoveryCopy } from './data-recovery-view.js';
-import { seasonSaveHtml, saveSeasonFile } from '../season/season-screen.js';
+import { seasonSaveHtml } from '../season/season-screen.js';
+import { savePracticeSeasonFile } from '../practice/practice-file.js';
 import { timerCueSettingsHtml, timerCueSettingChange, canVibrate } from './timer-cue-view.js';
 import { LIFETIME_KEY, AUTO_DELETE_DAYS, autoDeleteDaysOf, lifetimeValue, autoDeleteHelp, autoDeletePaused, deviceSummaryText, backupSummary, backupSummaryRows, pendingPutBack, putBackRemoved, forgetRemoved, finishLifetimeRecovery, removedText, AUTO_DELETE_TOAST_KEY } from './lifetime.js';
 
@@ -560,7 +561,7 @@ export function createSettingsScreen(env) {
     if (id === 'set-restore-btn') return $('#set-restore').click();
     if (id === 'set-clear') return clearDevice();
     if (id === 'set-wrap') return wrapUp();
-    if (id === 'set-season') { const f = saveSeasonFile(env, $('#set-season-comments').checked); closePanel(); return f; }
+    if (id === 'set-season') { const f = savePracticeSeasonFile(env, { includeComments: $('#set-season-comments').checked, includeNotes: false }); closePanel(); return f; }
     if (id === 'set-putback') { if (putBackRemoved({ store: env.store, ui: env.ui, refresh: () => env.reload() })) draw('#set-auto'); return; }
     if (id === 'set-check-restore') return restoreChecked();
     if (id === 'set-check-close') { checkNo++; checked = null; draw('#set-restore-btn'); return; }
