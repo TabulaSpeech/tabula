@@ -228,7 +228,7 @@ export function backupReminderDue(v) {
 }
 
 // What "Clear this device" removes, for the confirm dialog: every saved value under tabulaEvents.*, in plain words.
-export const CLEAR_WHAT = 'every round, ballot card, comment, Congress session and setting in Speech Events on this browser, and your AI key if you saved one here.';
+export const CLEAR_WHAT = 'every round, ballot card, comment, Congress session, practice run, piece and setting in Speech Events on this browser, and your AI key if you saved one here.';
 
 // ---------- release id and feedback ----------
 // The service worker's cache is named 'tabula-events-' + the release hash (events/sw.js, events/sw-files.js).

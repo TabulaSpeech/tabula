@@ -26,6 +26,7 @@ import { newDraft, draftBusy } from './practice-draft.js';
 import { practiceHash } from './practice-routes.js';
 import { practiceFace, practiceTrack, clockCardHtml, adjustPrimary, practiceCue, patchTrack, createStickyWatch } from './practice-track.js';
 import { openNewPieceSheet } from './practice-pieces-view.js';
+import { newestFirst } from './practice-runs-view.js';
 
 // The line every practice screen shows until the first saved run.
 export const STORED_LINE = 'Your runs are stored on this device. They leave it only when you save or print a file.';
@@ -392,7 +393,7 @@ export function createPracticeRoom(shared) {
   function startPiece(event) {
     const asked = shared.pending.pieceId ? practice.piece(shared.pending.pieceId) : null;
     if (asked && asked.event === event) return asked;
-    const last = practice.allRuns().find((r) => r.event === event && r.pieceId && practice.piece(r.pieceId));
+    const last = newestFirst(practice.allRuns()).find((r) => r.event === event && r.pieceId && practice.piece(r.pieceId));
     return last ? practice.piece(last.pieceId) : null;
   }
   async function show(event) {

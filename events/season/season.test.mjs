@@ -76,7 +76,9 @@ test('Save my season file: the Settings part has the button, the tick off, and s
   const settings = read('../js/settings-screen.js');
   // Settings pages: "Save my season file" on Your rounds opens a sheet that holds this part.
   assert.match(settings, /openPanel\('Save my season file', seasonSaveHtml\(\)/);
-  assert.match(settings, /id === 'set-season'\) \{ const f = saveSeasonFile\(env, \$\('#set-season-comments'\)\.checked\);/);
+  // CHANGED 2026-12-07 because Settings now saves the season file with this device's practice too (savePracticeSeasonFile); the comments tick still drives includeComments. Old line:
+  // assert.match(settings, /id === 'set-season'\) \{ const f = saveSeasonFile\(env, \$\('#set-season-comments'\)\.checked\);/);
+  assert.match(settings, /id === 'set-season'\) \{ const f = savePracticeSeasonFile\(env, \{ includeComments: \$\('#set-season-comments'\)\.checked, includeNotes: false \}\);/);
 });
 
 test('saveSeasonFile downloads a file that parse reads back, and says so', () => {

@@ -13,6 +13,8 @@ import { dayOf } from '../js/rooms.js';
 import { NOTE_MAX, sectionsOf, runLimit, currentVersion } from './practice-api.js';
 
 const DAY_MS = 86400000;
+// The runs newest first (the store keeps them in the order they were saved).
+export const newestFirst = (runs) => (runs || []).slice().sort((a, b) => b.startedAt - a.startedAt);
 const secOf = (ms) => Math.floor(Math.max(0, Number(ms) || 0) / 1000);
 
 // "Mon, Dec 1" for a time in ms.
@@ -79,7 +81,8 @@ export function runBodyHtml(run, names, event) {
   const used = secOf(run.durationMs);
   const limit = runLimit(run, event);
   const parts = sectionsOf(run);
-  const ranges = parts.length ? `<h3 class="pr-rs-h">Sections</h3><ul class="pr-ranges">${parts.map((s) => `<li><span class="pr-range">${esc(clockText(secOf(s.fromMs)) + '–' + clockText(secOf(s.toMs)))}</span>${s.label ? ' ' + esc(s.label) : ''}</li>`).join('')}</ul>` : '';
+  // One section is the whole run (no marks): no list then.
+  const ranges = parts.length > 1 ? `<h3 class="pr-rs-h">Sections</h3><ul class="pr-ranges">${parts.map((s) => `<li><span class="pr-range">${esc(clockText(secOf(s.fromMs)) + '–' + clockText(secOf(s.toMs)))}</span>${s.label ? ' ' + esc(s.label) : ''}</li>`).join('')}</ul>` : '';
   return `<div class="pr-rs">
     <p class="pr-rs-date">${esc(dateText(run.startedAt) + ' · ' + hourText(run.startedAt))}</p>
     <p class="pr-rs-what">${esc([n.short, n.version].filter(Boolean).join(' · '))}</p>
@@ -97,7 +100,7 @@ export function openRunSheet(shared, runId, list, opener, after) {
   const { env, practice } = shared;
   let id = runId;
   let menu = null;
-  const ids = () => (list ? list() : practice.allRuns()).map((r) => r.id);
+  const ids = () => (list ? list() : newestFirst(practice.allRuns())).map((r) => r.id);
   const cur = () => practice.run(id);
   const dropMenu = () => { if (menu) { menu.destroy(); menu = null; } };
   const sheet = openSheet({
