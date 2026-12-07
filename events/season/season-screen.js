@@ -16,18 +16,6 @@ export const seasonSaveHtml = () => `<h3>Season file</h3>
       <label class="tick"><input type="checkbox" id="set-season-comments"> Include names and comments</label></div>
     <p class="field-help">Codes only, unless you tick the box. Open it in My season, from History.</p>`;
 
-// Save the season file to the downloads. env: { rooms(), data, now(), ui }. Returns the file object, or null when
-// there is no round to save.
-export function saveSeasonFile(env, includeComments) {
-  const rounds = speechSeasonRounds(env.rooms(), env.data.events, { includeComments });
-  if (!rounds.length) { env.ui.toast('There are no rounds to save yet.', { key: 'season' }); return null; }
-  const now = env.now();
-  const file = build(rounds, { app: APP, now, includeComments: Boolean(includeComments) });
-  downloadFile(fileName(APP, dayOf(now)), JSON.stringify(file, null, 2), 'application/json');
-  env.ui.toast('The season file is in your downloads.', { key: 'season' });
-  return file;
-}
-
 // ---------- the My season page, #/season ----------
 // This device's Speech Events rounds plus any season files the judge opens, merged by date. Read-only. Opened files
 // stay in this page's memory: leaving the page or reloading drops them. Nothing is written to storage.
