@@ -11,7 +11,7 @@ import { makeDay, makeCard, mydayModel, upNextItem, cardForRound, upsert } from 
 import { goStep, rowHref } from './js/round-links.js';
 import { CARD_TOAST_KEY, cardChange, findCard, roundCard, markSubmitted } from './js/card-change.js';
 import { submitState, submitLineHtml } from './js/review-screen.js';
-import { MD_TOAST_KEY } from './js/myday-screen.js';
+import { MD_TOAST_KEY, itemView } from './js/myday-screen.js';
 import { historyRows } from './js/history.js';
 import { historyTableHtml, historyListHtml } from './js/history-screen.js';
 
@@ -113,6 +113,7 @@ test('goStep: Start, Continue, Rank the room, Rate the room, Review and copy, co
   const crit = round('comments-only', 5);
   assert.deepEqual(goStep({ card: null, round: crit, status: 'judging' }), { word: 'Review and copy', hash: '#/round/' + crit.id + '/review' });
   assert.equal(goStep({ card: null, round: round('comments-only', 2), status: 'judging' }).word, 'Continue');
+  assert.deepEqual(goStep({ card: card('hi', { status: 'cancelled' }), round: going, status: 'cancelled' }), { word: 'Open', hash: '#/round/' + going.id }, 'a cancelled round is never Continue');
 });
 
 test('rowHref: a done or review History row opens Review; others open the round', () => {
@@ -216,6 +217,14 @@ test('markSubmitted: a null card and a failed save show the error toast and save
   assert.equal(g.toasts[0].kind, 'error');
   assert.ok(!g.toasts.some((t) => t.action), 'no Undo for a change that was not saved');
   assert.equal(g.env.day.card(c.id).submittedAt, null);
+  // An Undo whose save fails says so, and draws nothing.
+  const h = fakeEnv([c]);
+  let draws = 0;
+  markSubmitted(h.env, c, () => { draws++; });
+  h.env.day.saveCard = () => false;
+  undoOf(h.toasts)();
+  assert.equal(h.toasts.pop().message, 'The change did not go back. The device storage is full or blocked.');
+  assert.equal(draws, 1, 'only the draw after the submit');
   // cardChange itself reports the failed save the same way.
   assert.equal(cardChange(g.env, c, Object.assign({}, c, { roomLabel: 'X' }), 'm', 'w'), false);
 });
@@ -242,9 +251,10 @@ test('roundCard: a card-less round from today adopts once on the tap; one from a
 
 test('My day: Up next and rows read goStep, so the link and its word match', () => {
   const copied = round('nsda-district', 5, { ranksCopiedAt: NOW, state: 'review' });
-  const src = read('js/myday-screen.js');
-  assert.match(src, /goHash: goStep\(it\)\.hash/);
-  assert.match(src, /goWord: goStep\(it\)\.word/);
-  assert.match(src, /markSubmitted\(env, c, /);
+  for (const it of model([card('hi', { roundId: copied.id }), card('oo', { roundId: round('nsda-district', 2).id })], [copied]).items) {
+    const v = itemView(it, DATA.events), g = goStep(it);
+    assert.deepEqual([v.goHash, v.goWord], [g.hash, g.word]);
+  }
+  assert.match(read('js/myday-screen.js'), /markSubmitted\(env, c, /);
   assert.equal(goStep({ card: card('hi', { roundId: copied.id }), round: copied, status: 'ranksIn' }).hash, '#/round/' + copied.id + '/review');
 });

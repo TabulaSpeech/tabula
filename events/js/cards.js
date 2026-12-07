@@ -145,11 +145,12 @@ export function roomText(label) {
   return /^\d+[a-z]?$/i.test(t) ? 'Room ' + t : t;
 }
 
-// The "Up next" item on My day (owner decision OD2 A): the room the judge is most likely in. It reads the card status
-// and the present speakers, never the room state 'ranking'. In order: (a) a Now round with a clock running (speech or
-// prep); (b1) a Now round still judging (card status) with a present speaker not done; (b2) a Now round still judging
-// with every present speaker done (its ranks are not copied); (c) the Now round whose ranks are due first; (d) any other Now round; (e) the first round of Later
-// today. In (a), (b1) and (b2) the round changed last wins a tie. null when none exists. m: mydayModel(...).
+// The "Up next" item on My day: the room the judge is most likely in. It reads the card status and the present
+// speakers, never the room state 'ranking'. In order: (a) a Now round with a clock running (speech or prep); (b1) a Now
+// round still judging (card status) with a present speaker not done; (b2) a Now round still judging with every present
+// speaker done (its ranks are not copied); (c) the Now round whose ranks are due first; (d) any other Now round; (e)
+// the first round of Later today. In (a), (b1) and (b2) the round changed last wins a tie. null when none exists.
+// m: mydayModel(...).
 export function upNextItem(m) {
   const now = (m && m.sections && m.sections[0] && m.sections[0].items) || [];
   const later = (m && m.sections && m.sections[1] && m.sections[1].items) || [];

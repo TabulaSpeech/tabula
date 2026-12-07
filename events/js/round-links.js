@@ -7,6 +7,7 @@ import { present } from './room.js';
 import { layerOf, rankStageLabel } from './profile-layer.js';
 
 // The one main step of a My day item ({ card, round, status }): { word, hash }.
+//   A cancelled round: Open (the round, as before).
 //   No round yet: Start (the card's setup), or Open with no link when there is no card to start from.
 //   A present speaker not done (or no speaker yet): Continue, the live room.
 //   Ranks copied, the room in Review or done, or a comments-only round with every speaker done: Review and copy.
@@ -16,6 +17,7 @@ export function goStep(it) {
   const c = it && it.card, r = it && it.round;
   if (!r) return c && it.status === 'notStarted' ? { word: 'Start', hash: routeHash('start', c.id) } : { word: 'Open', hash: '' };
   const open = routeHash('round', r.id);
+  if (it.status === 'cancelled') return { word: 'Open', hash: open }; // a cancelled round is never "Continue"
   const here = present(r);
   if (!here.length || here.some((e) => e.status !== 'done')) return { word: 'Continue', hash: open };
   if (layerOf(r.profile).critiqueOnly || r.ranksCopiedAt || r.state === 'review' || r.state === 'done') return { word: 'Review and copy', hash: open + '/review' };

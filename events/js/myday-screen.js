@@ -42,8 +42,8 @@ export function sinceText(from, now) {
 export const itemKey = (it) => (it.card ? 'c:' + it.card.id : 'r:' + it.round.id);
 
 // What one item shows: { key, eventId, short, name, title, meta, facts, tournament, status, word, shortWord, due,
-// progress, startHash, openHash, goHash, goWord, canEdit, canSubmit }. goHash and goWord are the one main step: Start,
-// Continue or Open. meta (Up next) names the tournament; facts (a row, under its group heading) does not.
+// progress, startHash, openHash, goHash, goWord, canEdit, canSubmit }. goHash and goWord are the one main step
+// (round-links.js goStep). meta (Up next) names the tournament; facts (a row, under its group heading) does not.
 export function itemView(it, events) {
   const c = it.card, r = it.round;
   const ev = c ? cardEvent(events, c) : roomEvent(events, r);
@@ -58,6 +58,7 @@ export function itemView(it, events) {
   const here = r ? present(r) : [];
   const startHash = c && it.status === 'notStarted' ? routeHash('start', c.id) : '';
   const openHash = r ? routeHash('round', r.id) : '';
+  const go = goStep(it);
   return {
     key: itemKey(it),
     eventId,
@@ -66,8 +67,8 @@ export function itemView(it, events) {
     title, meta, facts, tournament: tournamentOf(it), status: it.status, word: it.word, shortWord: CARD_SHORT_WORDS[it.status] || it.word, due: it.due,
     progress: here.length ? here.filter((e) => e.status === 'done').length + ' of ' + here.length + ' done' : '',
     startHash, openHash,
-    goHash: goStep(it).hash, // round-links.js: Start, Continue, Rank (or Rate) the room, or Review and copy
-    goWord: goStep(it).word,
+    goHash: go.hash, // round-links.js goStep: Start, Continue, Rank (or Rate) the room, Review and copy, or Open
+    goWord: go.word,
     canEdit: live && it.status !== 'submitted',
     canSubmit: it.status === 'judging' || it.status === 'ranksIn',
   };
