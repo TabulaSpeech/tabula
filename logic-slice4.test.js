@@ -421,5 +421,22 @@ test('ballotStillNeeded counts the missing fields in plain words', () => {
   // The same problems as checkBallot, split into the two lines.
   const b = { winner: 'neg', pts: { '1A': '29' }, rfd: '' };
   const c = L.ballotStillNeeded(b, { range, format: pol });
-  assert.equal(c.other.length + 3 + 4 + 1, L.checkBallot(b, { range, format: pol }).length);
+  assert.deepEqual(c.needed, ['3 points', '4 ranks', 'RFD']);
+  assert.deepEqual(c.other, []);
+  assert.equal(L.checkBallot(b, { range, format: pol }).length, 3 + 4 + 1);
+});
+
+// Why: the ballot's four AI switches must cover exactly the fields the Draft picker knows, in every format, or a switch could leave a field unprotected.
+test('ballotSections: four sections built from the draft groups, with their labels', () => {
+  for (const id of ['policy-hs', 'ld', 'pf']) {
+    const fmt = L.getFormat(id, 1), secs = L.ballotSections(fmt);
+    assert.deepEqual(secs.map((x) => x.id), ['winner', 'speakers', 'rfd', 'comments']);
+    assert.deepEqual(secs.flatMap((x) => x.fields).sort(), L.draftGroups(fmt).flatMap((g) => g.fields).sort());
+    assert.deepEqual(secs[1].fields, L.ptsFields(fmt));
+    assert.deepEqual(secs[3].fields, ['affFb', 'negFb']);
+    for (const x of secs) assert.equal(L.fieldLabel(x.id, fmt), x.label);
+  }
+  assert.equal(L.ballotSections(L.getFormat('policy-hs', 1))[1].label, 'the points and ranks');
+  assert.equal(L.ballotSections(L.getFormat('ld', 1))[1].label, 'the points');
+  assert.equal(L.ballotSections()[0].label, 'the winner', 'policy when no format is given');
 });

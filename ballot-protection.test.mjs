@@ -10,6 +10,7 @@ const { parseHtml } = require('./test-html.js');
 const source = readFileSync(new URL('./js/decide.js', import.meta.url), 'utf8');
 const controls = source.slice(source.indexOf('const ranksOn ='), source.indexOf('function renderBallot()'));
 
+// The page shows one switch per section; the finer keys row.*, affFb and negFb are kept for these tests.
 function setup(ballot = {}, format = 'policy-hs') {
   const tags = new Map();
   const events = {};
@@ -207,9 +208,13 @@ test('a part-protected section shows a mixed switch, and a click protects all of
   const b = button('speakers');
   assert.equal(b.attrs['aria-pressed'], 'mixed');
   assert.match(b.attrs['data-tip'], /Some fields are protected from AI/);
+  assert.equal(b.children[0].attrs.class, 'ai-sparkle', 'a part-protected section shows the star, not the lock');
+  assert.equal(b.children[1].attrs.class, 'b-tag-dot', 'with a dot that marks the mixed state');
   ctx.toggleBallotProtection('speakers');
   for (const f of L.ptsFields(ctx.FMT())) assert.equal(ctx.R.ballot.touched[f], true, f);
   assert.equal(button('speakers').attrs['aria-pressed'], 'true');
+  assert.equal(button('speakers').children[0].attrs.class, 'lock');
+  assert.equal(button('speakers').children.length, 1, 'no dot once all of it is protected');
 });
 
 // Why: the Team comments header holds one switch for both teams' comments; it must not touch the RFD.

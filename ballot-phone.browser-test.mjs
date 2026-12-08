@@ -83,13 +83,48 @@ test('every ballot control on a phone has a touch target of at least 44 px', () 
     .filter((el) => el.offsetParent !== null)
     .map((el) => {
       const r = el.getBoundingClientRect(), after = getComputedStyle(el, '::after');
-      // A small switch may draw a larger hit area with ::after (inset below 0).
-      const grow = after.content !== 'none' && after.position === 'absolute' ? -2 * parseFloat(after.top) : 0;
-      return { name: el.id || el.dataset.protect || el.dataset.step || el.className || el.tagName, w: r.width + Math.max(0, grow), h: r.height + Math.max(0, grow) };
+      // A small switch may draw a larger hit area with ::after; its inset is from the padding box, so read its real size.
+      const big = after.content !== 'none' && after.position === 'absolute';
+      return { name: el.id || el.dataset.protect || el.dataset.step || el.className || el.tagName, w: Math.max(r.width, big ? parseFloat(after.width) : 0), h: Math.max(r.height, big ? parseFloat(after.height) : 0) };
     })
     .filter((x) => x.w < 44 || x.h < 44));
   assert.deepEqual(small, []);
+  // A big hit area is no use if another control's hit area covers it: points across a 44x44 box centred on each
+  // control must reach that control (elementFromPoint), so an overlap, such as the help button over the Winner
+  // switch, fails here. The corner points sit a little inside the box, for rounded corners; points off the screen
+  // cannot be tapped and are skipped.
+  const names = await page.evaluate(() => [...document.querySelectorAll('#tab-ballot button, #tab-ballot select, #tab-ballot input:not([type="radio"]), #tab-ballot textarea, #tab-ballot .win-card')]
+    .filter((el) => el.offsetParent !== null).map((el, i) => { el.dataset.probe = i; return i; }));
+  const missed = [];
+  for (const i of names) {
+    missed.push(...await page.evaluate((i) => {
+      const el = document.querySelector(`[data-probe="${i}"]`);
+      el.scrollIntoView({ block: 'center' });
+      const r = el.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2, h = 21.5, c = 16;
+      const hits = (x, y) => { const t = document.elementFromPoint(x, y); return t && (el.contains(t) || (el.tagName === 'LABEL' && el.control === t)); };
+      return [[0, 0], [-c, -c], [c, -c], [-c, c], [c, c], [0, -h], [0, h], [-h, 0], [h, 0]]
+        .filter(([dx, dy]) => cx + dx >= 0 && cx + dx < innerWidth && cy + dy >= 0 && cy + dy < innerHeight)
+        .filter(([dx, dy]) => !hits(cx + dx, cy + dy))
+        .map(([dx, dy]) => (el.id || el.dataset.protect || el.dataset.step || el.className || el.tagName) + ' at ' + dx + ',' + dy + ' hits ' + (document.elementFromPoint(cx + dx, cy + dy) || {}).className);
+    }, i));
+  }
+  assert.deepEqual(missed, []);
 }));
+
+// Why: SPEC 4.1 says a laptop judge sees Winner, all four speakers and the top of the RFD with no scroll; the phone layout must not cost the desktop that.
+test('at 1366x650 the winner, all 4 speaker rows and the top of the RFD show with no scroll', () => ballotPage(async (page) => {
+  const v = await page.evaluate(() => {
+    const bar = document.querySelector('.ballot-bar').getBoundingClientRect().top;
+    const fits = (el) => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= bar; };
+    const rfd = document.querySelector('#b-rfd').getBoundingClientRect();
+    return { y: scrollY, winner: [...document.querySelectorAll('.win-card, .b-legend')].every(fits), rows: [...document.querySelectorAll('#pts-body tr')].map(fits), rfdTop: rfd.top + 24 <= bar };
+  });
+  assert.deepEqual(v, { y: 0, winner: true, rows: [true, true, true, true], rfdTop: true });
+  // The laptop winner stays one line, as before: legend, switch, and the two choices with visible radio dots.
+  const tops = await page.locator('.b-legend, .win-card').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top + e.getBoundingClientRect().height / 2)));
+  assert.ok(Math.max(...tops) - Math.min(...tops) < 6, 'one line: ' + tops);
+  assert.equal(await page.locator('input[name="winner"][value="aff"]').evaluate((el) => getComputedStyle(el).opacity), '1');
+}, { width: 1366, height: 650 }));
 
 // Why: the desktop ballot keeps its rank radio grid; only the per-field switches and the check list changed there.
 test('at 1280 px the rank radio grid stays and the switches are in the section headers', () => ballotPage(async (page) => {

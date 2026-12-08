@@ -65,3 +65,15 @@ test('a new lock refreshes the review even when the text is unchanged', () => {
   assert.equal(Rv.applyReview(locked, updated, true).record.comments['101'], 'Original comment');
   assert.equal(review.cards[0].choice, 'insert');
 });
+
+// Why: one switch covers a group of fields; it must say "some" when only part is protected, so it never shows a lock over a field the AI can change.
+test('protection says all, some or none for a group of fields', () => {
+  const fields = ['comments.101', 'comments.102'];
+  assert.equal(Rv.protection({}, fields), 'none');
+  assert.equal(Rv.protection({ comments: { '101': 'AI text' }, aiFilled: { 'comments.101': true } }, fields), 'none');
+  assert.equal(Rv.protection(Rv.markFields({}, ['comments.101'], 'yours'), fields), 'some');
+  assert.equal(Rv.protection(Rv.markFields({}, fields, 'yours'), fields), 'all');
+  assert.equal(Rv.protection(Rv.markFields({}, ['comments.101'], 'yours'), 'comments.101'), 'all', 'one field works too');
+  assert.equal(Rv.protection({}, []), 'none', 'an empty group is never shown as protected');
+  assert.equal(require('./review.js').protection, Rv.protection, 'a classic script gets the same function');
+});
