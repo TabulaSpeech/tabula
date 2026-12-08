@@ -91,6 +91,26 @@
   // The choice is made at round start. Once a speech clock has run, the round keeps it, so one round never mixes
   // two schools' policies and pools.
   function judgingLocked(round) { return Boolean(round && (round.run || Object.keys(round.timeLeft || {}).length)); }
+  // What a Home link's ?program= asks for. requested: 'none' ("Just me") or a school id. -> { wanted, valid }: wanted is
+  // the program id (null for "Just me"); valid is false when the school is not on this account (or signed out).
+  function launchJudging(requested, profile) {
+    if (requested === 'none') return { wanted: null, valid: true };
+    const wanted = judgingFor(requested, profile);
+    return { wanted, valid: wanted !== null };
+  }
+  // The note under "Judging for" after a Home link (requested null: no link). '' means no note: nothing to choose
+  // (signed out or no schools), or the round already uses the link's choice. Text only; it changes no round.
+  function launchJudgingNote(requested, profile, round) {
+    if (requested === null || requested === undefined || !judgingOptions(profile).length) return '';
+    const { wanted, valid } = launchJudging(requested, profile);
+    if (!valid) return 'The school you chose on Home is not on this account.';
+    if (((round && round.programId) || null) === wanted) return '';
+    // The name the "Judging for" picker shows: the school's name, or the picker's "Just me" label.
+    const who = wanted ? profile.programs.find((p) => p.id === wanted).name : judgingOptions(profile).find((o) => o.value === '').label;
+    return judgingLocked(round)
+      ? 'You chose ' + who + ' on Home. A new round uses it. This round does not change.'
+      : 'You chose ' + who + ' on Home. To use it for this round, select it in "Judging for". A new round uses it too.';
+  }
   // The round's format locks at the same moment (docs/design/FORMAT-PICK.md §3): one rule, so the two locks never drift.
   const formatLocked = (round) => judgingLocked(round);
 
@@ -105,7 +125,7 @@
 
   const api = {
     PROFILE_URL, MAX_PARADIGM, parseProfile, cachedProfile, profileOutcome, profileGet, profilePut, cleanParadigm, paradigmError,
-    activeParadigm, shouldOfferParadigmCopy, judgingOptions, judgingFor, judgingLocked, formatLocked, hostedAiBody,
+    activeParadigm, shouldOfferParadigmCopy, judgingOptions, judgingFor, judgingLocked, launchJudging, launchJudgingNote, formatLocked, hostedAiBody,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else (root.PolicyLogicParts = root.PolicyLogicParts || {}).account = api;

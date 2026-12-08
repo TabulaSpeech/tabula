@@ -211,7 +211,7 @@ function agoText(t) {
 }
 function flowStatusHtml() {
   if (flowBusy) return busyHtml('AI is flowing… (10–30 s)');
-  if (!ready()) return noAiHtml();
+  if (!ready()) return noAiHtml('', '', showSetup() ? 'No AI connected.' : '');
   if (navigator.onLine === false) return '<span class="is-quiet">' + escapeHtml(L.AI_ERROR_PREFIX.flow + ' ' + L.aiErrorText('offline')) + '</span>';
   if (lastFlowErr) return '<span class="is-error">' + escapeHtml(L.AI_ERROR_PREFIX.flow + ' ' + lastFlowErr) + '</span>';
   if (!S.liveFlow) return '<span class="is-quiet">Live AI flow is off (uses AI). <button class="linkish" type="button" data-tab-go="ai">Turn it on in Settings</button></span>';

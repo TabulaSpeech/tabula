@@ -13,8 +13,8 @@ let requestedJudging = typeof location === 'undefined' ? null : new URL(location
 const restoredLaunchRound = typeof storedRound !== 'undefined' && Boolean(storedRound);
 function applyLaunchJudging(round, profile) {
   if (requestedJudging === null || !profile) return false;
-  const wanted = requestedJudging === 'none' ? null : L.judgingFor(requestedJudging, profile);
-  if (requestedJudging !== 'none' && wanted === null) return false;
+  const { wanted, valid } = L.launchJudging(requestedJudging, profile);
+  if (!valid) return false;
   round.programId = wanted;
   store.set(JUDGING_KEY, wanted);
   requestedJudging = null;
@@ -30,21 +30,18 @@ function syncJudging(profile) {
   }
   R.programId = L.judgingFor(L.judgingLocked(R) ? R.programId : store.get(JUDGING_KEY, null), profile);
 }
+// The note under "Judging for" after Home opened Debate with ?program= (L.launchJudgingNote has the rules).
+// Text only: which round uses the choice stays with syncJudging and applyLaunchJudging.
 function renderLaunchJudging() {
-  const note = document.getElementById('launch-context-note');
-  if (!note) return;
-  note.hidden = requestedJudging === null;
-  if (note.hidden) return;
-  const school = acctProfile && acctProfile.programs.find((p) => p.id === requestedJudging);
-  const text = requestedJudging === 'none' ? 'Your personal account is selected for the next new round.' : school ? school.name + ' is selected for the next new round.' : 'Sign in with an account that belongs to the selected school to use it for a new round.';
-  note.querySelector('span').textContent = text + ' This saved round keeps its current choice.';
+  const text = L.launchJudgingNote(requestedJudging, acctProfile, R);
+  document.querySelectorAll('[data-judging-launch]').forEach((p) => { p.textContent = text; p.hidden = !text; });
 }
 
 function renderJudging() {
-  renderLaunchJudging();
   const opts = L.judgingOptions(acctProfile);
   const locked = L.judgingLocked(R);
   document.querySelectorAll('[data-judging-row]').forEach((row) => { row.hidden = !opts.length; });
+  renderLaunchJudging();
   renderPracticeSlot();
   if (!opts.length) return;
   const name = (acctProfile.programs.find((p) => p.id === R.programId) || {}).name;

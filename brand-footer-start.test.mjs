@@ -68,10 +68,16 @@ test('no rule hides the product word alone; the wordmark hides only on a phone-w
 });
 
 // Why: the owner asked to drop "Made by Connor England" from the app footer and show the parent brand's copyright.
-test('the app footer reads "About Tabula Debate · © <year> Tabula Speech"', () => {
-  const foot = /<p class="app-foot noprint">([\s\S]*?)<\/p>/.exec(HTML)[1];
-  assert.doesNotMatch(foot, /Made by/);
-  assert.match(foot, /<a href="about\.html"[^>]*>About Tabula Debate<\/a> · © <span data-year>2026<\/span> <span data-brand-text="\{parent\}">Tabula Speech<\/span>/);
+// CHANGED 2026-12-08 the owner asked to remove the app footer (it took screen space with no value inside the app); the
+// copyright now shows on the About page, which the account menu's About row opens. Old lines:
+//   test('the app footer reads "About Tabula Debate · © <year> Tabula Speech"', () => {
+//     const foot = /<p class="app-foot noprint">([\s\S]*?)<\/p>/.exec(HTML)[1];
+//     assert.doesNotMatch(foot, /Made by/);
+//     assert.match(foot, /<a href="about\.html"[^>]*>About Tabula Debate<\/a> · © <span data-year>2026<\/span> <span data-brand-text="\{parent\}">Tabula Speech<\/span>/);
+test('the app has no footer; the About page carries "© <year> Tabula Speech" and no "Made by"', () => {
+  assert.doesNotMatch(HTML, /class="app-foot/);
+  assert.doesNotMatch(HTML, /Made by/);
+  assert.match(ABOUT, /© <span data-year>2026<\/span> <span data-brand-text="\{parent\}">Tabula Speech<\/span>/);
 });
 
 // Why: Stripe needs the legal seller on the public page; dropping "Made by" must not drop Pattern Engine LLC, and the year must update like the app's.

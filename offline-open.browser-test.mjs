@@ -203,9 +203,13 @@ test('the flow ribbon keeps actions scoped and speech boundaries visible in both
       assert.equal(await page.getByRole('heading', { name: 'Add argument group in Case notes', exact: true }).isVisible(), true);
       await page.locator('#ask').getByRole('button', { name: 'Cancel', exact: true }).click();
       await page.locator('[data-item-action="review"]').click();
-      assert.equal(await page.getByRole('region', { name: 'Flow Check', exact: true }).isVisible(), true);
-      assert.equal(await page.getByRole('heading', { name: 'Flow Check', exact: true }).isVisible(), true);
-      assert.equal(await page.getByText('Check spoken order, unconfirmed entries, and suggested matches after a speech. Apply or dismiss corrections below.', { exact: true }).isVisible(), true);
+      // CHANGED 2026-12-08 the owner asked for the panel heading "Check the flow" (one heading on the phone and the desktop; the desktop button stays "Flow Check"). Old lines:
+      //   assert.equal(await page.getByRole('region', { name: 'Flow Check', exact: true }).isVisible(), true);
+      //   assert.equal(await page.getByRole('heading', { name: 'Flow Check', exact: true }).isVisible(), true);
+      //   assert.equal(await page.getByText('Check spoken order, unconfirmed entries, and suggested matches after a speech. Apply or dismiss corrections below.', { exact: true }).isVisible(), true);
+      assert.equal(await page.getByRole('region', { name: 'Check the flow', exact: true }).isVisible(), true);
+      assert.equal(await page.getByRole('heading', { name: 'Check the flow', exact: true }).isVisible(), true);
+      assert.equal(await page.getByText('Checks spoken order, unconfirmed entries and suggested matches after a speech. Apply or dismiss corrections below.', { exact: true }).isVisible(), true);
       await page.locator('[data-item-action="close-review"]').click();
 
       await page.getByText('Flow options', { exact: true }).click();
@@ -254,7 +258,9 @@ test('the flow ribbon keeps actions scoped and speech boundaries visible in both
 
       await page.setViewportSize({ width: 390, height: 844 });
       await page.getByRole('button', { name: 'Flow tools', exact: true }).click();
-      await page.getByText('Flow options', { exact: true }).click();
+      // CHANGED 2026-12-08 on a phone the summary shows "+ Options" (so the Flow tools fit one row); its name is still "Flow options". Old line:
+      //   await page.getByText('Flow options', { exact: true }).click();
+      await page.getByLabel('Flow options', { exact: true }).click();
       const panel = await page.locator('.flow-options-body').boundingBox();
       assert.ok(panel.x >= 0 && panel.x + panel.width <= 390, 'flow options must fit the phone viewport');
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390, 'only the flow grid may scroll sideways');
@@ -433,7 +439,9 @@ test('Speeches remains reachable while open and Flow Check explains itself once 
       await page.mouse.move(0, 0);
       await page.locator('#tip-label').waitFor({ state: 'hidden' });
       await flowCheck.click();
-      assert.equal(await page.getByRole('heading', { name: 'Flow Check', exact: true }).isVisible(), true);
+      // CHANGED 2026-12-08 the panel heading is now "Check the flow"; the button that opens it is still "Flow Check". Old line:
+      //   assert.equal(await page.getByRole('heading', { name: 'Flow Check', exact: true }).isVisible(), true);
+      assert.equal(await page.getByRole('heading', { name: 'Check the flow', exact: true }).isVisible(), true);
       assert.deepEqual(errors, []);
       await ctx.close();
     }

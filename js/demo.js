@@ -331,7 +331,7 @@ function demoInstruction(step, target, stage) {
       return 'Choose a format. Enter the tournament, round and both sides, or keep the sample details.';
     case 'manual':
       if (target?.id === 'mobile-compose-toggle') return 'Tap Add to open the note field.';
-      if (target?.id === 'mobile-analytic') return 'Type one argument or card in the note field, then tap Add.';
+      if (target?.id === 'mobile-analytic') return 'Type one argument or card in the note field, then tap Save.';
       if (target?.closest('.item-editor')) return 'Type one argument or card. Press Enter or choose Save.';
       break;
     case 'options':
@@ -374,10 +374,13 @@ function demoCueUpdate() {
   if (st?.id === 'intro' && stage === 'setup' && !demoCue.introSeen) {
     const menu = $('#format-chip').closest('details');
     if (menu) {
-      if (!demoCue.revealedMenu) demoCue.revealedMenu = { node: menu, opened: !menu.open };
+      const first = !demoCue.revealedMenu;
+      if (first) demoCue.revealedMenu = { node: menu, opened: !menu.open };
       menu.open = true; menu.classList.add('family-guide-open');
       const top = Math.max(document.querySelector('header').getBoundingClientRect().bottom, Math.min($('#demo-bar').getBoundingClientRect().bottom + 8, innerHeight - 240));
       menu.style.setProperty('--family-guide-top', top + 'px');
+      // Format sits below the account rows, so show it once inside the panel. Later frames leave the user's scroll alone.
+      if (first) $('#format-chip').scrollIntoView({ block: 'nearest' });
     }
   } else if (demoCue.revealedMenu) {
     const { node, opened } = demoCue.revealedMenu;

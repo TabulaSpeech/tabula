@@ -178,6 +178,8 @@ test('Esc goes through the one Esc stack: a menu inside a dialog closes first, t
 test('touch: 44 px rows under 820 px and a tap chooses; desktop rows are 32 px; no motion when the user asks for less', async () => {
   const phone = await demo({ width: 390 });
   await phone.page.locator('#one').tap();
+  // Wait for the open animation to end. Mid-slide the box has a fractional offset, so a 44 px row can measure 43.99999 px under load.
+  await phone.page.locator('[role="menu"]').evaluate((m) => Promise.all(m.getAnimations().map((a) => a.finished)));
   for (const h of await menuItems(phone.page).evaluateAll((n) => n.map((b) => b.getBoundingClientRect().height))) assert.ok(h >= 44, 'row ' + h);
   await menuItems(phone.page).first().tap();
   assert.deepEqual(await phone.page.evaluate(() => window.log), ['rename']);

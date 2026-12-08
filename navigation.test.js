@@ -45,3 +45,29 @@ test('Home school and personal launches apply at a new-round boundary', () => {
   assert.equal(invalid.applyLaunchJudging(invalid.R, profile), false);
   assert.equal(invalid.R.programId, 'school_456');
 });
+// Why: the Home link note must speak only when the judge can choose and the round does not already use the link's choice, in plain words.
+test('the Home link note text shows only when there is a choice to make', () => {
+  const profile = { programs: [{ id: 'school_123', name: 'School' }] };
+  const text = (program, round, who = profile) => L.launchJudgingNote(program, who, round);
+  assert.equal(text(null, { programId: null }), '', 'no Home link, no note');
+  assert.equal(text('school_123', { programId: null }, null), '');
+  assert.equal(text('school_123', { programId: null }, { programs: [] }), '');
+  assert.equal(text('school_123', { programId: 'school_123' }), '');
+  assert.equal(text('none', { programId: null }), '');
+  assert.equal(text('school_123', { programId: null }), 'You chose School on Home. To use it for this round, select it in "Judging for". A new round uses it too.');
+  assert.equal(text('school_123', { programId: null, run: {} }), 'You chose School on Home. A new round uses it. This round does not change.');
+  assert.equal(text('none', { programId: 'school_123', timeLeft: { x: 1 } }), 'You chose Just me on Home. A new round uses it. This round does not change.');
+  assert.equal(text('none', { programId: 'school_123' }), 'You chose Just me on Home. To use it for this round, select it in "Judging for". A new round uses it too.');
+  assert.equal(text('school_gone', { programId: null }), 'The school you chose on Home is not on this account.');
+  const html = require('node:fs').readFileSync(require.resolve('./index.html'), 'utf8');
+  assert.equal(html.match(/data-judging-row[\s\S]*?<\/div>/g).filter((row) => row.includes('data-judging-launch')).length, 2, 'the note sits under both "Judging for" pickers');
+});
+// Why: applyLaunchJudging and the note must read a Home link the same way; one rule in L keeps them from drifting.
+test('launchJudging: "none" is "Just me", a school on the account is used, any other school is not', () => {
+  const profile = { programs: [{ id: 'school_123', name: 'School' }] };
+  assert.deepEqual(L.launchJudging('none', profile), { wanted: null, valid: true });
+  assert.deepEqual(L.launchJudging('none', null), { wanted: null, valid: true });
+  assert.deepEqual(L.launchJudging('school_123', profile), { wanted: 'school_123', valid: true });
+  assert.deepEqual(L.launchJudging('school_gone', profile), { wanted: null, valid: false });
+  assert.deepEqual(L.launchJudging('school_123', null), { wanted: null, valid: false }, 'signed out');
+});

@@ -320,7 +320,9 @@ test('the Help menu link opens the demo for the round\'s format in a new tab, an
 // wrong job for the flow, and the hint stops matching the step title "Flow your first argument".
 test('the first flow entry hints ask for an argument or card, never a reason', () => {
   const manual = read('js/demo.js').match(/case 'manual':([\s\S]*?)break;/)[1];
-  assert.match(manual, /Type one argument or card in the note field, then tap Add\./);
+  // CHANGED 2026-12-08 the phone note form's submit button is now Save, so it is not a second button named Add. Old line:
+  // assert.match(manual, /Type one argument or card in the note field, then tap Add\./);
+  assert.match(manual, /Type one argument or card in the note field, then tap Save\./);
   assert.match(manual, /Type one argument or card\. Press Enter or choose Save\./);
   assert.doesNotMatch(manual, /reason/i);
 });

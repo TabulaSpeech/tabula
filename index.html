@@ -62,6 +62,14 @@
   .card h2 { font-family: var(--font-display); font-size: var(--fs-3); font-weight: var(--fw-4); letter-spacing: -0.01em; color: var(--text); margin: 0 0 var(--s3); }
   .card-head { justify-content: space-between; }
   .card-head h2 { margin: 0; }
+  /* Analysis card tools (Weigh as, Map view, + Argument, Copy Mermaid code) sit in the header row before Run.
+     On a phone the tools go on a row under the title, and the title and Run stay on one row. */
+  .card-tools select.w-auto { max-width: 100%; min-width: 0; }
+  @media (max-width: 819.98px) {
+    .card-head > .card-actions { display: contents; }
+    .card-head > .card-actions > .ai-action { order: 1; }
+    .card-head > .card-actions > .card-tools { order: 2; flex: 1 0 100%; }
+  }
   .grid { display: grid; gap: var(--s3); grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
   label { display: block; font-size: var(--fs-2); font-weight: var(--fw-2); color: var(--text-2); margin-bottom: var(--s1); }
   /* Controls (V5): one look for every state. */
@@ -349,6 +357,7 @@
   .judging-row { margin: 0 0 var(--s3); }
   .judging-row[hidden] { display: none; }
   .judging-row select { max-width: 100%; }
+  .judging-launch[hidden] { display: none; }
   .format-row { margin: 0 0 var(--s3); }
   /* The format pick (docs/design/FORMAT-PICK.md §3): every format shows at once, one card each, so a judge sees what
      they did not pick. Native radios in a fieldset; after the first speech they are disabled. */
@@ -462,8 +471,6 @@
   .help-menu a { display: block; padding: var(--s2); border-radius: var(--r-md); color: var(--text-2); font-size: var(--fs-2); font-weight: var(--fw-3); text-decoration: none; }
   /* Link items match the quiet menu buttons, so the menu has one look. */
   .help-menu a:hover, .help-menu a:focus-visible { background: var(--sunk); color: var(--text); }
-  .app-foot { margin: var(--s5) 0 0; text-align: center; font-size: var(--fs-1); color: var(--text-3); }
-  .app-foot a { color: var(--text-3); }
   /* Menu items are quiet buttons (.b.quiet), with the quiet text colour and weight. This rule is menu layout only. */
   .help-menu button.b { display: block; width: 100%; min-height: 0; text-align: left; padding: var(--s2); border-width: 0; white-space: normal; }
   .help-menu button.b:focus-visible { background: var(--sunk); color: var(--text); }
@@ -947,12 +954,13 @@
     <summary aria-label="Account"><span id="account-avatar" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="9" r="3"/><path d="M5.5 19a6.5 6.5 0 0 1 13 0"/></svg></span></summary>
     <div class="account-nav-panel">
       <a data-tabula-link="signin">Sign in</a>
-      <div class="family-mobile-tools" id="family-mobile-tools"></div>
       <a data-tabula-link="profile">Profile</a>
       <a data-tabula-link="teams">Your teams</a>
       <a data-tabula-link="plan">Plan and rounds</a>
       <a data-tabula-link="data">Your data</a>
       <a data-tabula-link="settings">Sign-in settings</a>
+      <div class="family-mobile-tools" id="family-mobile-tools"></div>
+      <a class="account-about" href="about.html" target="_blank" rel="noopener" aria-label="About Tabula Debate (opens a new tab)" data-brand-aria="About {name} (opens a new tab)"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v6"/><circle cx="12" cy="7.5" r="0.6"/></svg>About</a>
     </div>
   </details>
   </div>
@@ -1016,7 +1024,6 @@
     </div>
   </div>
 </header>
-<p id="launch-context-note" class="account-launch" role="status" hidden><span></span></p>
 <main>
 <nav id="subnav" class="subnav" aria-label="Decide" hidden>
   <button type="button" class="b quiet" data-tab="eval" data-ai="liveEval">Live Eval</button><button type="button" class="b quiet" data-tab="analysis">Analysis</button><button type="button" class="b quiet" data-tab="ballot">Ballot</button>
@@ -1041,6 +1048,7 @@
       <label for="judging-for">Judging for</label>
       <select id="judging-for" class="w-auto" data-judging aria-describedby="judging-help"></select>
       <p class="muted field-help" id="judging-help" data-judging-help></p>
+      <p class="muted field-help judging-launch" id="judging-launch" data-judging-launch role="status" hidden></p>
     </div>
     <p class="muted field-help" id="ai-limits" hidden></p>
     <div class="grid">
@@ -1171,13 +1179,14 @@
       <label for="start-judging">Judging for</label>
       <select id="start-judging" class="w-auto" data-judging aria-describedby="start-judging-help"></select>
       <p class="muted field-help" id="start-judging-help" data-judging-help></p>
+      <p class="muted field-help judging-launch" id="start-judging-launch" data-judging-launch role="status" hidden></p>
     </div>
   </div>
   <input type="file" id="round-open" accept=".tab,application/json" hidden>
   <section id="flow-mobile-head" aria-label="Speech navigation" hidden>
     <div class="mobile-speech-nav"><button class="b" id="mobile-previous" type="button" aria-label="Previous viewed speech">‹</button><div class="mobile-speech-pick"><label class="sr-only" for="mobile-speech">Viewed speech</label><select id="mobile-speech"></select></div><button class="b" id="mobile-next" type="button" aria-label="Next viewed speech">›</button></div>
     <div class="mobile-view-line"><span id="mobile-view-label"></span><button class="b quiet" id="mobile-return" type="button" hidden></button></div>
-    <div class="mobile-flow-actions"><button class="b" id="mobile-compose-toggle" type="button" aria-expanded="false" aria-controls="flow-mobile-compose">Add</button><button class="b quiet" id="mobile-compare" type="button" aria-pressed="false">Compare</button><button class="b quiet" id="mobile-check" type="button">Flow Check</button><button class="b quiet" id="mobile-tools" type="button" aria-expanded="false" aria-controls="flow-tools">Flow tools</button></div>
+    <div class="mobile-flow-actions"><button class="b quiet" id="mobile-compose-toggle" type="button" aria-expanded="false" aria-controls="flow-mobile-compose">Add</button><button class="b quiet" id="mobile-compare" type="button" aria-pressed="false">Compare</button><button class="b quiet" id="mobile-check" type="button" aria-pressed="false" aria-label="Flow Check">Check</button><button class="b quiet" id="mobile-tools" type="button" aria-expanded="false" aria-controls="flow-tools">Flow tools</button></div>
   </section>
   <div class="flowbar"><button class="b primary" id="speeches-btn" type="button" aria-expanded="false" aria-controls="tab-timer" hidden>Speeches</button><div class="flow-arguments"><span class="flow-arguments-label" id="flow-arguments-label">Arguments</span><div class="flowtabs" id="flow-tabs" role="group" aria-labelledby="flow-arguments-label"></div></div>
     <span class="tip-wrap"><button class="tip" type="button" aria-label="About the flow columns" aria-expanded="false" aria-controls="flow-legend">?</button>
@@ -1197,7 +1206,7 @@
     <div id="flow-doc-ai" hidden><button class="b small" type="button" data-act="map-docs">Refresh document matches with AI</button><span id="ai-flow-ago" class="muted"></span></div>
   </section>
   <div class="flow" id="flow"></div>
-  <form id="flow-mobile-compose" hidden aria-label="Quick analytic"><div class="mobile-compose-target"><label for="mobile-analytic" id="mobile-add-label">Add an analytic</label><label for="mobile-group" class="sr-only">Argument group</label><select id="mobile-group"></select></div><div class="mobile-compose-row"><textarea id="mobile-analytic" rows="1" aria-label="New analytic" placeholder="Add an analytic…" enterkeyhint="enter"></textarea><button class="b primary" type="submit">Add</button><button class="b" id="mobile-compose-close" type="button">Done</button></div></form>
+  <form id="flow-mobile-compose" hidden aria-label="Quick analytic"><div class="mobile-compose-target"><label for="mobile-analytic" id="mobile-add-label">Add an analytic</label><label for="mobile-group" class="sr-only">Argument group</label><select id="mobile-group"></select></div><div class="mobile-compose-row"><textarea id="mobile-analytic" rows="1" aria-label="New analytic" placeholder="Add an analytic…" enterkeyhint="enter"></textarea><button class="b primary" type="submit">Save</button><button class="b" id="mobile-compose-close" type="button">Done</button></div></form>
 </section>
 <aside class="pane pane-right" id="insights" aria-label="Insights" data-mode="open" data-ai="liveEval">
   <div class="pane-head"><h2>Insights</h2><button class="b small" data-pane="right" aria-label="Hide the insights pane">Hide</button></div>
@@ -1235,9 +1244,9 @@
   <div class="card" id="lens-card" data-ai="analysis">
     <div class="row card-head">
       <h2>Paradigm Lens</h2>
-      <div class="row">
-        <label for="lens-pick" class="inline-label">Weigh as</label><select id="lens-pick" class="w-auto"></select>
-        <button class="b primary ai-action" id="lens-go">Run</button>
+      <div class="row card-actions">
+        <div class="row card-tools"><label for="lens-pick" class="inline-label">Weigh as</label><select id="lens-pick" class="w-auto"></select></div>
+        <button class="b ai-action" id="lens-go">Run</button>
       </div>
     </div>
     <p class="muted help-line">Each paradigm keeps its own answer, so switching is free. "(yours)" is your Settings paradigm.</p>
@@ -1260,9 +1269,12 @@
   <div class="card">
     <div class="row card-head">
       <h2>Round Map</h2>
-      <div class="row">
-        <div class="seg" role="group" aria-label="Map view"><button data-mapview="sheet">Flow sheet</button><button data-mapview="diagram">Diagram</button></div>
-        <button class="b" id="map-add">+ Argument</button><button class="b" id="map-copy">Copy Mermaid code</button><button class="b ai-action" id="map-go" data-ai="analysis">Run</button>
+      <div class="row card-actions">
+        <div class="row card-tools">
+          <div class="seg" role="group" aria-label="Map view"><button data-mapview="sheet">Flow sheet</button><button data-mapview="diagram">Diagram</button></div>
+          <button class="b" id="map-add">+ Argument</button><button class="b" id="map-copy">Copy Mermaid code</button>
+        </div>
+        <button class="b ai-action" id="map-go" data-ai="analysis">Run</button>
       </div>
     </div>
     <p class="muted help-line" id="map-legend"><span class="mk">↩ answers</span> <span class="mk">↻ turns</span> <span class="mk">→ extends</span> <span class="mk">= concedes</span> <span class="chip drop">Dropped</span> marks an argument the other side never answered.</p>
@@ -1489,7 +1501,6 @@
   </div>
 </section>
 
-  <p class="app-foot noprint"><a href="about.html" target="_blank" rel="noopener" data-brand-text="About {name}">About Tabula Debate</a> · © <span data-year>2026</span> <span data-brand-text="{parent}">Tabula Speech</span> · <a href="https://github.com/TabulaSpeech/tabula" target="_blank" rel="noopener">Source code (AGPL)</a></p>
 </main>
 <section class="tr-drawer noprint" id="tr-drawer" data-ai="transcription" aria-label="Transcript" hidden>
   <div class="tr-drawer-head"><h2 id="tr-drawer-title">Transcript: <span id="tr-drawer-label"></span></h2>

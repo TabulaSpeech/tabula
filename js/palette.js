@@ -123,7 +123,7 @@ const PALETTE_RUN = {
   'sheet.rename': () => { paletteMine(); renameSheet(); },
   'sheet.dup': () => { paletteMine(); duplicateSheet(); },
   'sheet.del': () => { paletteMine(); deleteSheet(); },
-  'flow.view': () => { if (FlowItems.flow()) return FlowItems.toggleReview(); R.flowView = R.flowView === 'ai' ? 'mine' : 'ai'; save(); renderFlow(); },
+  'flow.view': () => { if (FlowItems.flow()) return FlowItems.review(); R.flowView = R.flowView === 'ai' ? 'mine' : 'ai'; save(); renderFlow(); },
   'pane.speeches': () => toggleSpeechesPane(),
   'pane.insights': toggleInsights,
   'pane.focus': toggleFocusMode,

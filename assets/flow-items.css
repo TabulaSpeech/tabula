@@ -111,6 +111,10 @@
 .flow-option-field #ai-flow-ago { display: block; margin-top: var(--s1); font-size: var(--fs-1); }
 .flow-ai-status { flex-basis: 100%; font-size: var(--fs-1); }
 .flow-ai-status:empty { display: none; }
+/* The status line's Settings link is a quiet text link, not a tool button: one short muted line. */
+.flow-tools .flow-ai-status { color: var(--text-2); }
+.flow-tools .flow-ai-status .linkish { min-height: 24px; padding: 0; border: 0; border-radius: 0; background: none; color: var(--text-2); font-size: inherit; text-decoration: underline; }
+.flow-tools .flow-ai-status .linkish:hover { background: none; color: var(--text); }
 .flow-sheet-tab { display: inline-flex; min-width: 0; }
 .flow-sheet-tab:has([data-sheet-options]) > button[data-i] { border-top-right-radius: 0; border-bottom-right-radius: 0; }
 .flow-sheet-tab > button[data-sheet-options] { padding: 0 var(--s1); min-width: var(--hit-min); border-left: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; }
@@ -134,6 +138,7 @@
 @media (max-width: 819px) {
   .flow.item-flow { --col-min: 9rem; }
   .item-flow button, .item-flow select, .flow-tools :is(button, summary, select), .flowtabs button { min-height: 44px; }
+  .flow-tools .flow-ai-status .linkish { min-height: 24px; }
   .flow-context-menu :is(button, a), .flow-documents :is(button, select) { min-height: 44px; }
   .flow-sheet-tab > button[data-sheet-options], .item-group .item-tools button { min-width: 44px; }
   .flowbar { grid-template-columns: minmax(0, 1fr) auto; }
