@@ -588,8 +588,9 @@ test('the Home link note shows only under Judging for, and only when there is a 
       await page.goto(server.url); await page.locator('#start-flow').click(); // a saved round, as on a second visit
       await page.goto(server.url+'?program=school_123456');
       await page.waitForFunction(()=>document.readyState==='complete');
+      // Wait for the account check to finish: a profile when signed in, the signed-out flag (js/account.js) when not.
       if (signedIn) await page.waitForFunction(()=>Boolean(acctProfile));
-      else await page.waitForTimeout(500); // the signed-out reply has nothing to wait for
+      else await page.waitForFunction(()=>acctOut===true);
       await page.evaluate(()=>showTab('flow'));
       assert.equal(await page.locator('#launch-context-note').count(),0);
       assert.equal(await page.locator('[data-judging-launch]:visible').count(),0,'no note on the Flow tab');
@@ -643,7 +644,7 @@ test('the default sheet chips and + Sheet fit on one row at 375px with 44px touc
   assert.ok(facts.heights.every(h=>h>=44),JSON.stringify(facts));
   assert.equal(facts.page,375);
 },{width:375,height:812}));
-// Why: Add, Compare, Flow Check and Flow tools must act as one tab set; before, all three panels could be open at once and Add vanished.
+// Why: Add, Compare, Check and Flow tools must act as one tab set; before, all three panels could be open at once and Add vanished.
 test('the phone tool buttons open one panel at a time and stay visible',()=>pageFor(async page=>{
   await page.emulateMedia({colorScheme:'dark'});
   await sample(page);
@@ -670,8 +671,53 @@ test('the phone tool buttons open one panel at a time and stay visible',()=>page
   assert.equal(await page.locator('body').evaluate(el=>el.classList.contains('mobile-typing')),true);
   assert.equal(await page.locator('#mobile-compose-toggle').textContent(),'Add');
   await page.locator('#mobile-check').click(); await expect('check');
-  assert.equal(await page.getByText('Check one speech: spoken order, unconfirmed entries and suggested matches.',{exact:true}).isVisible(),true);
+  assert.equal(await page.getByRole('heading',{name:'Check the flow',exact:true}).isVisible(),true);
+  assert.equal(await page.getByText('Checks spoken order, unconfirmed entries and suggested matches after a speech.',{exact:true}).isVisible(),true);
   await page.locator('#mobile-check').click(); await expect(null);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),375);
+},{width:375,height:812}));
+// Why: the palette opened the check panel without the tool buttons, so Compare stayed open beside it, and Related left Flow tools open; one open panel is the rule for every way in.
+test('the palette and Related follow the one-panel rule of the phone tool buttons',()=>pageFor(async page=>{
+  const fixture=await sample(page);
+  const open=()=>page.evaluate(()=>({
+    panel:FlowMobile.panelOpen(),toolsClass:document.body.classList.contains('mobile-tools-open'),
+    compare:Boolean(document.querySelector('.mobile-comparison')),check:Boolean(document.querySelector('.item-review')),related:Boolean(document.querySelector('.mobile-related')),
+    pressed:['mobile-compose-toggle','mobile-compare','mobile-check','mobile-tools'].filter(id=>{const b=document.getElementById(id);return (b.getAttribute('aria-pressed')||b.getAttribute('aria-expanded'))==='true';}),
+  }));
+  await page.locator('#mobile-compare').click();
+  await page.evaluate(()=>PALETTE_RUN['flow.view']());
+  assert.deepEqual(await open(),{panel:'check',toolsClass:false,compare:false,check:true,related:false,pressed:['mobile-check']});
+  await page.evaluate(()=>PALETTE_RUN['flow.view']());
+  assert.deepEqual(await open(),{panel:null,toolsClass:false,compare:false,check:false,related:false,pressed:[]});
+  await page.locator('#mobile-tools').click();
+  await page.locator('#mobile-speech').selectOption(fixture.speeches[0]);
+  await page.locator(`[data-entry="${fixture.source}"] [data-item-action="menu"]`).click();
+  await page.locator(`[data-entry="${fixture.source}"] [data-item-action="related"]`).click();
+  assert.deepEqual(await open(),{panel:'related',toolsClass:false,compare:false,check:false,related:true,pressed:[]});
+  assert.equal(await page.evaluate(()=>document.activeElement.dataset.mobile),'close-related');
+  await page.locator('#mobile-check').click();
+  assert.deepEqual(await open(),{panel:'check',toolsClass:false,compare:false,check:true,related:false,pressed:['mobile-check']});
+},{width:375,height:812}));
+// Why: at 375px "Documents", "+ Argument group" and "+ ☷ Flow options" took two rows; the short phone labels fit one row and keep full names.
+test('Flow tools fit Documents, + Group and + Options on one row at 375px, and the no-AI line is one short line',()=>pageFor(async page=>{
+  await page.emulateMedia({colorScheme:'dark'});
+  await sample(page);
+  await page.locator('#mobile-tools').click();
+  const group=page.getByRole('button',{name:/^Add an argument group in /});
+  const options=page.locator('.flow-options > summary');
+  assert.equal((await group.textContent()).trim(),'+ Group');
+  assert.equal((await options.textContent()).trim(),'Options');
+  assert.equal(await options.getAttribute('aria-label'),'Flow options');
+  const boxes=await Promise.all([page.locator('[data-flow-documents]').boundingBox(),group.boundingBox(),options.boundingBox()]);
+  assert.equal(new Set(boxes.map(b=>Math.round(b.y))).size,1,'one row '+JSON.stringify(boxes));
+  assert.ok(boxes.every(b=>b.height>=44&&b.x+b.width<=375),JSON.stringify(boxes));
+  const status=page.locator('#ai-flow-status');
+  if (await status.count()) {
+    assert.equal((await status.textContent()).replace(/\s+/g,' ').trim(),'No AI connected. Open Settings');
+    const line=await status.boundingBox(),link=await status.getByRole('button',{name:'Open Settings',exact:true}).boundingBox();
+    assert.ok(line.height<44&&link.height>=24,'one short line with a 24px link '+JSON.stringify({line,link}));
+  }
+  assert.equal((await page.locator('#mobile-check').textContent()).trim(),'Check');
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),375);
 },{width:375,height:812}));
 // Why: the Compare head read "Compare with [1NC] 1AC [Back to speech]" on one crammed line; it must read as a heading, then the choice.

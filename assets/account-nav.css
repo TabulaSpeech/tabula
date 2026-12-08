@@ -14,6 +14,10 @@
 .account-nav-panel a:hover { background: var(--sunk); }
 /* A signed-in person must not see Sign in: the display:flex above would beat the [hidden] default. */
 .account-nav-panel a[hidden] { display: none; }
+/* About is the last row (it holds the copyright and the source code link). A divider keeps it apart from the account rows;
+   on a phone the app rows above it already start below their own divider. */
+#family-account .account-about { gap: var(--s2); margin-top: var(--s2); border-top: 1px solid var(--border); border-radius: 0 0 var(--r-sm) var(--r-sm); }
+#family-account .account-about > svg { flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
 .family-mobile-tools { display: none; }
 @media (max-width: 819.98px) {
   header .hrow { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; grid-template-rows: 52px; grid-template-areas: "brand nav apps"; gap: 0 var(--s1); padding: 0 var(--s2); }
@@ -27,6 +31,7 @@
   .family-mobile-tools { display: flex; flex-direction: column; }
   /* App rows come after the account rows, below a divider, and look the same as the account links. */
   #family-account > .account-nav-panel > #family-mobile-tools { margin-top: var(--s2); padding-top: var(--s2); border-top: 1px solid var(--border); }
+  #family-account .account-about { margin-top: 0; border-top: 0; border-radius: var(--r-sm); }
   #family-mobile-tools > .account-nav > summary, #family-mobile-tools > button:not([hidden]), #family-mobile-tools .help-wrap > button, #family-mobile-tools > .net-note:not(:empty) { display: flex; align-items: center; justify-content: flex-start; gap: var(--s2); width: 100%; height: auto; min-height: 44px; padding: var(--s2); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text); font: inherit; font-size: var(--fs-2); font-weight: var(--fw-1); text-align: start; white-space: normal; }
   #family-mobile-tools > .account-nav > summary:hover, #family-mobile-tools > button:not([hidden]):hover, #family-mobile-tools .help-wrap > button:hover { background: var(--sunk); }
   #family-mobile-tools #family-apps > summary > svg, #family-mobile-tools #settings-btn > svg { display: none; }

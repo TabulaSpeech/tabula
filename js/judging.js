@@ -13,8 +13,8 @@ let requestedJudging = typeof location === 'undefined' ? null : new URL(location
 const restoredLaunchRound = typeof storedRound !== 'undefined' && Boolean(storedRound);
 function applyLaunchJudging(round, profile) {
   if (requestedJudging === null || !profile) return false;
-  const wanted = requestedJudging === 'none' ? null : L.judgingFor(requestedJudging, profile);
-  if (requestedJudging !== 'none' && wanted === null) return false;
+  const { wanted, valid } = L.launchJudging(requestedJudging, profile);
+  if (!valid) return false;
   round.programId = wanted;
   store.set(JUDGING_KEY, wanted);
   requestedJudging = null;
@@ -30,21 +30,10 @@ function syncJudging(profile) {
   }
   R.programId = L.judgingFor(L.judgingLocked(R) ? R.programId : store.get(JUDGING_KEY, null), profile);
 }
-// The note under "Judging for" after Home opened Debate with ?program= (a school, or "none" for "Just me").
-// Text only: which round uses the choice stays with syncJudging and applyLaunchJudging. '' means no note.
-// No note when there is nothing to choose (signed out or no schools), or when this round already uses the choice.
-function launchJudgingText(profile, round) {
-  if (requestedJudging === null || !L.judgingOptions(profile).length) return '';
-  const wanted = requestedJudging === 'none' ? null : L.judgingFor(requestedJudging, profile);
-  if (requestedJudging !== 'none' && wanted === null) return 'The school in your link is not on this account.';
-  if ((round.programId || null) === wanted) return '';
-  const who = wanted ? profile.programs.find((p) => p.id === wanted).name : '"Just me"';
-  return L.judgingLocked(round)
-    ? 'Your link chose ' + who + '. A new round will use it. This round does not change.'
-    : 'Your link chose ' + who + '. To use it for this round, select it in "Judging for".';
-}
+// The note under "Judging for" after Home opened Debate with ?program= (L.launchJudgingNote has the rules).
+// Text only: which round uses the choice stays with syncJudging and applyLaunchJudging.
 function renderLaunchJudging() {
-  const text = launchJudgingText(acctProfile, R);
+  const text = L.launchJudgingNote(requestedJudging, acctProfile, R);
   document.querySelectorAll('[data-judging-launch]').forEach((p) => { p.textContent = text; p.hidden = !text; });
 }
 

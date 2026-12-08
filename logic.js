@@ -45,7 +45,7 @@
   const { FEATURE_KEYS, APP_FEATURES, STORE_KEYS, capsRequest, parseCaps, capsOutcome, gateFor, canUse, payerOf, setupAllowed,
     showSetupFor, offTokens, visibleTourSteps, keyNoticeDue, KEY_NOTICE } = part('caps');
   const { PROFILE_URL, MAX_PARADIGM, parseProfile, cachedProfile, profileOutcome, profileGet, profilePut, cleanParadigm, paradigmError,
-    activeParadigm, shouldOfferParadigmCopy, judgingOptions, judgingFor, judgingLocked, formatLocked, hostedAiBody } = part('account');
+    activeParadigm, shouldOfferParadigmCopy, judgingOptions, judgingFor, judgingLocked, launchJudging, launchJudgingNote, formatLocked, hostedAiBody } = part('account');
   const { limitsRequest, parseRound, parseLimits, limitsLines, roundLine, roundBlocks, resumedRound, roundAfterRefusal,
     roundMode, consentStep, consentAsk, roundsLeftText, consentLine } = part('limits');
   const { BUY_URL, accountUrl, plansUrl, signinUrl, accountLinks, HOSTED_TASKS, HOSTED_TEXT, hostedOn, useHosted, hostedAny, selfPays, selfPaidHosted, hasHostedPlan, hostedState, hostedRequest, readSse, sseStep, hostedError } = part('hosted');
@@ -89,7 +89,7 @@
     stepSpeechState, studyOn, studyMark, studyResult,
     // Roles plan step 3: the account paradigm and "Judging for"
     PROFILE_URL, MAX_PARADIGM, parseProfile, cachedProfile, profileOutcome, profileGet, profilePut, cleanParadigm, paradigmError,
-    activeParadigm, shouldOfferParadigmCopy, judgingOptions, judgingFor, judgingLocked, formatLocked, hostedAiBody,
+    activeParadigm, shouldOfferParadigmCopy, judgingOptions, judgingFor, judgingLocked, launchJudging, launchJudgingNote, formatLocked, hostedAiBody,
     // Platform phase 1B: the AI gate
     FEATURE_KEYS, APP_FEATURES, STORE_KEYS, capsRequest, parseCaps, capsOutcome, gateFor, canUse, payerOf, setupAllowed,
     showSetupFor, offTokens, visibleTourSteps, keyNoticeDue, KEY_NOTICE,

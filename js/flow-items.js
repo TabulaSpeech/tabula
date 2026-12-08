@@ -320,11 +320,11 @@ const FlowItems = (() => {
       ${entry.spoken == null || entry.status !== 'read' ? `<span class="muted">· ${A.LABELS[entry.status]}</span>` : ''}
       ${A.targets(f, entry, fmt).length ? control(entry.links.length ? 'Edit links' : 'Add links', 'links', 'Response links for ' + entry.title) : ''}</li>`;
     const suggestions = reviewList(f, reviewSpeech);
-    // A phone shows one plain line and keeps Close next to the heading; the desktop panel is unchanged.
+    // One heading at every width. A phone shows one plain line and keeps Close next to the heading.
     const phone = FlowMobile.active();
-    return `<section class="item-review" aria-label="Flow Check">
-      ${phone ? `<div class="item-review-head"><h2>Flow Check</h2>${control('Close', 'close-review')}</div><p>Check one speech: spoken order, unconfirmed entries and suggested matches.</p>`
-        : '<h2>Flow Check</h2><p>Check spoken order, unconfirmed entries, and suggested matches after a speech. Apply or dismiss corrections below.</p>'}
+    return `<section class="item-review" aria-label="Check the flow">
+      ${phone ? `<div class="item-review-head"><h2>Check the flow</h2>${control('Close', 'close-review')}</div><p>Checks spoken order, unconfirmed entries and suggested matches after a speech.</p>`
+        : '<h2>Check the flow</h2><p>Checks spoken order, unconfirmed entries and suggested matches after a speech. Apply or dismiss corrections below.</p>'}
       <label>Speech <select data-item-review>${fmt.flowSpeeches.map((key) => `<option${key === reviewSpeech ? ' selected' : ''}>${esc(key)}</option>`).join('')}</select></label>
       ${phone ? '' : control('Close', 'close-review')}
       ${!entries.length ? '<p>No entries for this speech.</p>' : `
@@ -415,14 +415,16 @@ const FlowItems = (() => {
       + (i === R.flowIdx ? `<button type="button" data-sheet-options="${i}" aria-label="Options for ${esc(entry.name)} sheet" aria-haspopup="menu" data-tip="Rename or delete this sheet. Same as right-click.">⋯</button>` : '') + '</span>').join('')
       + '<button type="button" data-act="add" aria-label="Add an argument sheet">+ Sheet</button>';
     tools.hidden = false;
+    // A phone uses short labels so Documents, + Group and + Options fit on one row; the names stay full.
+    const phone = FlowMobile.active();
     tools.innerHTML = `<div class="flow-sheet-tools" role="group" aria-label="Documents and argument groups">
         <button type="button" data-flow-documents aria-controls="flow-documents" aria-expanded="${!$('#flow-documents').hidden}">Documents</button>
-        ${control('+ Argument group', 'new-group', 'Add an argument group in ' + current.name)}
+        ${control(phone ? '+ Group' : '+ Argument group', 'new-group', 'Add an argument group in ' + current.name)}
       </div>
       <div class="flow-review-tools" role="group" aria-label="Speech review and flow display">
         <button type="button" data-item-action="review" aria-expanded="${Boolean(reviewSpeech)}" data-tip="Compare your flow with this speech. Check spoken order, unconfirmed arguments, and suggested matches.">Flow Check${count ? ' (' + count + ')' : ''}</button>
         <details class="flow-options"${optionsOpen ? ' open' : ''}>
-          <summary><span aria-hidden="true">☷ </span><span>Flow options</span></summary>
+          ${phone ? '<summary aria-label="Flow options"><span>Options</span></summary>' : '<summary><span aria-hidden="true">☷ </span><span>Flow options</span></summary>'}
           <div class="flow-options-body">
             <div class="flow-option-field">
               <label for="flow-note-length">AI note length</label>
@@ -447,7 +449,9 @@ const FlowItems = (() => {
     $('#flow-doc-ai').hidden = !can('aiFlow');
     $('#ai-flow-ago').textContent = R.aiFlowAt ? 'Updated ' + agoText(R.aiFlowAt) + '.' : 'No AI updates yet.';
     const offset = grid.scrollLeft;
-    FlowMobile.controls(f, current, editor && (editor.speech === FlowMobile.speech() || (FlowMobile.speech() === 'unspecified' && editor.speech == null)), Boolean(reviewSpeech));
+    FlowMobile.controls(f, current, editor && (editor.speech === FlowMobile.speech() || (FlowMobile.speech() === 'unspecified' && editor.speech == null)));
+    // On a phone the check panel is open exactly when the Check button's panel is the open one.
+    if (FlowMobile.active() && (FlowMobile.panelOpen() === 'check') !== Boolean(reviewSpeech)) reviewSpeech = reviewSpeech ? null : reviewStart();
     grid.classList.toggle('mobile-item-flow', FlowMobile.active());
     setFlowCols();
     grid.classList.add('item-flow');
@@ -837,14 +841,17 @@ const FlowItems = (() => {
       commit(`[data-group="${CSS.escape(group.id)}"] [data-item-action="new"]`);
     }
   }
-  // Opens or closes Flow Check without a redraw; the phone tab set redraws once after it closes the other panels.
-  function review(open) {
-    if (open === Boolean(reviewSpeech)) return;
+  // The speech the check panel opens on: the viewed speech when it is flowed, else the first flowed speech.
+  function reviewStart() {
     const viewed = FlowMobile.active() ? FlowMobile.speech() : sp().id;
-    reviewSpeech = open ? (FMT().flowSpeeches.includes(viewed) ? viewed : FMT().flowSpeeches[0]) : null;
+    return FMT().flowSpeeches.includes(viewed) ? viewed : FMT().flowSpeeches[0];
   }
-  function toggleReview() {
-    review(!reviewSpeech);
+  // The one way to open or close the check panel: the Flow Check button, Close, the command palette and the phone
+  // Check button. No argument toggles it. On a phone the Flow tool buttons decide which one panel is open, so this asks
+  // them; render() then reads their choice (see the sync after FlowMobile.controls).
+  function review(open = !reviewSpeech) {
+    if (FlowMobile.active()) return FlowMobile.panel(open ? 'check' : null);
+    reviewSpeech = open ? reviewStart() : null;
     render(reviewSpeech ? '[data-item-review]' : '[data-item-action="review"]');
   }
   function handleReview(button, action) {
@@ -874,7 +881,7 @@ const FlowItems = (() => {
       undoToast('Reference removed.', 'remove linked reference', () => { if (!sameRound(round) || !A.groupOf(f, ref.group)) return false; delete ref.removed; save(); render(); }, 'Reference restored.');
       return;
     }
-    if (action === 'close-review') return toggleReview();
+    if (action === 'close-review') return review(false);
     if (action === 'apply-review' || action === 'dismiss-review') return handleReview(button, action);
     if (action === 'cancel-editor') return cancelEditor();
     if (action === 'cancel-move') {
@@ -941,7 +948,7 @@ const FlowItems = (() => {
   tools.addEventListener('click', (e) => {
     const action = e.target.closest('[data-item-action]')?.dataset.itemAction;
     if (action === 'new-group') newGroup();
-    if (action === 'review') toggleReview();
+    if (action === 'review') review();
   });
   tools.addEventListener('change', (e) => {
     if (e.target.matches('[data-item-density]')) { S.flowDensity = e.target.value; saveSettings(); render('[data-item-density]'); }
@@ -1131,5 +1138,5 @@ const FlowItems = (() => {
   function respond(entry, speech) {
     openEditor(entry.group, speech, null, [entry.id]);
   }
-  return { flow, sheet, render, redraw, mark, showPhoneNavigation, startEntry, toggleReview, review, reviewing: () => Boolean(reviewSpeech), undoMatch, respond, focusCursor };
+  return { flow, sheet, render, redraw, mark, showPhoneNavigation, startEntry, review, undoMatch, respond, focusCursor };
 })();

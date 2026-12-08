@@ -134,9 +134,11 @@ test('Debate mobile keeps one row and nests utilities without covering its foote
     await page.keyboard.press('Escape');
     assert.equal(await page.locator('#family-account').evaluate(el => el.open), true, 'Help closes before Account');
     await page.keyboard.press('Escape');
-    await page.locator('.app-foot').scrollIntoViewIfNeeded();
-    const foot = await page.locator('.app-foot').boundingBox(), clocks = await page.locator('.roundbar').boundingBox();
-    assert.ok(foot.y >= header.y + header.height && foot.y + foot.height <= clocks.y, JSON.stringify({ foot, clocks }));
+    // CHANGED 2026-12-08 the owner asked to remove the app footer; About is now the last row of the account menu. Old lines:
+    //   await page.locator('.app-foot').scrollIntoViewIfNeeded();
+    //   const foot = await page.locator('.app-foot').boundingBox(), clocks = await page.locator('.roundbar').boundingBox();
+    //   assert.ok(foot.y >= header.y + header.height && foot.y + foot.height <= clocks.y, JSON.stringify({ foot, clocks }));
+    assert.equal(await page.locator('.app-foot').count(), 0);
     await page.evaluate(() => window.scrollTo(0, 0));
     await shot(page, `debate-compact-${width}`);
   }
@@ -201,8 +203,20 @@ test('phone Account menu is one list: account rows, a divider, then labelled app
   assert.equal(got.apps, '"Apps"');
   assert.ok(got.divider > 0, 'a divider separates the groups');
   assert.deepEqual(got.hidden, [false, false], 'hidden clock and rounds rows stay hidden');
+  await aboutIsLast(page, got.profile.x);
   await shot(page, 'account-menu-375-dark');
 });
+
+// The About row: the last shown row of the open account menu, 44px tall, lined up with Profile, named for a new tab.
+async function aboutIsLast(page, profileX) {
+  const about = await page.evaluate(() => {
+    const panel = document.querySelector('#family-account > .account-nav-panel'), a = panel.querySelector('.account-about');
+    const shown = [...panel.querySelectorAll('a, button, summary')].filter(el => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden' && !el.closest('[hidden]'));
+    const b = a.getBoundingClientRect();
+    return { last: shown.at(-1) === a, h: Math.round(b.height), x: Math.round(b.x), text: a.textContent.trim(), name: a.getAttribute('aria-label'), href: a.getAttribute('href'), target: a.target, icon: a.querySelector('svg').getBoundingClientRect().width };
+  });
+  assert.deepEqual({ ...about, icon: about.icon > 0 }, { last: true, h: 44, x: profileX, text: 'About', name: 'About Tabula Debate (opens a new tab)', href: 'about.html', target: '_blank', icon: true });
+}
 
 // Why: a signed-in person must not see a Sign in row.
 test('signed in, the Account menu shows no Sign in row on phone or desktop', { timeout: 60000 }, async t => {
@@ -228,4 +242,7 @@ test('desktop header keeps its icon buttons and hides the phone tool list', { ti
   assert.equal(await page.locator('header #settings-btn > svg').isVisible(), true);
   assert.equal((await page.locator('header #help-btn').textContent()).trim(), '?');
   assert.equal(await page.locator('#family-apps > summary > svg').isVisible(), true);
+  await page.locator('#family-account > summary').click();
+  const profile = await page.locator('#family-account [data-tabula-link=profile]').boundingBox();
+  await aboutIsLast(page, Math.round(profile.x));
 });

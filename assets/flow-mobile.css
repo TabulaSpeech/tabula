@@ -33,6 +33,11 @@
   body.mobile-flow-enabled .flowtabs > * { flex: none; }
   body.mobile-flow-enabled:not(.mobile-tools-open) #flow-tools { display: none; }
   body.mobile-flow-enabled.mobile-tools-open #flow-tools { display: flex; padding: var(--s2) 0; }
+  /* Documents, + Group and + Options share one row (short phone labels, see FlowItems.render). */
+  body.mobile-flow-enabled #flow-tools { gap: var(--s2); }
+  body.mobile-flow-enabled #flow-tools .flow-sheet-tools, body.mobile-flow-enabled #flow-tools .flow-review-tools { flex-wrap: nowrap; }
+  body.mobile-flow-enabled #flow-tools :is(.flow-sheet-tools, .flow-review-tools) > :is(button, details > summary) { white-space: nowrap; }
+  body.mobile-flow-enabled #flow-tools .flow-options > summary { display: inline-flex; align-items: center; }
   body.mobile-flow-enabled #flow-tools [data-item-action="review"] { display: none; }
   body.mobile-flow-enabled #flow.mobile-item-flow { display: block; min-height: 25vh; overflow: visible; border: 0; background: transparent; box-shadow: none; }
   body.mobile-flow-enabled .mobile-group { min-width: 0; margin-bottom: var(--s4); }
@@ -51,7 +56,8 @@
   body.mobile-flow-enabled .mobile-panel-head button { min-height: 44px; }
   body.mobile-flow-enabled .mobile-compare-pick { flex-basis: 100%; display: flex; align-items: center; gap: var(--s2); }
   body.mobile-flow-enabled .mobile-compare-pick label { margin: 0; }
-  body.mobile-flow-enabled #mobile-compare-speech { flex: 1; min-width: 0; min-height: 44px; }
+  body.mobile-flow-enabled .mobile-compare-select { flex: 1; min-width: 0; min-height: 44px; }
+  body.mobile-flow-enabled .item-review > label { display: flex; align-items: center; gap: var(--s2); }
   body.mobile-flow-enabled .item-review-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); }
   body.mobile-flow-enabled .mobile-related h3 { margin: var(--s3) 0 var(--s1); font-size: var(--fs-3); }
   body.mobile-flow-enabled .mobile-compare-row { display: grid; grid-template-columns: repeat(2, minmax(136px, 1fr)); overflow-x: auto; gap: var(--s2); padding: var(--s2) 0; border-bottom: 1px solid var(--border); }

@@ -466,8 +466,6 @@
   .help-menu a { display: block; padding: var(--s2); border-radius: var(--r-md); color: var(--text-2); font-size: var(--fs-2); font-weight: var(--fw-3); text-decoration: none; }
   /* Link items match the quiet menu buttons, so the menu has one look. */
   .help-menu a:hover, .help-menu a:focus-visible { background: var(--sunk); color: var(--text); }
-  .app-foot { margin: var(--s5) 0 0; text-align: center; font-size: var(--fs-1); color: var(--text-3); }
-  .app-foot a { color: var(--text-3); }
   /* Menu items are quiet buttons (.b.quiet), with the quiet text colour and weight. This rule is menu layout only. */
   .help-menu button.b { display: block; width: 100%; min-height: 0; text-align: left; padding: var(--s2); border-width: 0; white-space: normal; }
   .help-menu button.b:focus-visible { background: var(--sunk); color: var(--text); }
@@ -957,6 +955,7 @@
       <a data-tabula-link="data">Your data</a>
       <a data-tabula-link="settings">Sign-in settings</a>
       <div class="family-mobile-tools" id="family-mobile-tools"></div>
+      <a class="account-about" href="about.html" target="_blank" rel="noopener" aria-label="About Tabula Debate (opens a new tab)" data-brand-aria="About {name} (opens a new tab)"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v6"/><circle cx="12" cy="7.5" r="0.6"/></svg>About</a>
     </div>
   </details>
   </div>
@@ -1182,7 +1181,7 @@
   <section id="flow-mobile-head" aria-label="Speech navigation" hidden>
     <div class="mobile-speech-nav"><button class="b" id="mobile-previous" type="button" aria-label="Previous viewed speech">‹</button><div class="mobile-speech-pick"><label class="sr-only" for="mobile-speech">Viewed speech</label><select id="mobile-speech"></select></div><button class="b" id="mobile-next" type="button" aria-label="Next viewed speech">›</button></div>
     <div class="mobile-view-line"><span id="mobile-view-label"></span><button class="b quiet" id="mobile-return" type="button" hidden></button></div>
-    <div class="mobile-flow-actions"><button class="b quiet" id="mobile-compose-toggle" type="button" aria-expanded="false" aria-controls="flow-mobile-compose">Add</button><button class="b quiet" id="mobile-compare" type="button" aria-pressed="false">Compare</button><button class="b quiet" id="mobile-check" type="button" aria-pressed="false">Flow Check</button><button class="b quiet" id="mobile-tools" type="button" aria-expanded="false" aria-controls="flow-tools">Flow tools</button></div>
+    <div class="mobile-flow-actions"><button class="b quiet" id="mobile-compose-toggle" type="button" aria-expanded="false" aria-controls="flow-mobile-compose">Add</button><button class="b quiet" id="mobile-compare" type="button" aria-pressed="false">Compare</button><button class="b quiet" id="mobile-check" type="button" aria-pressed="false" aria-label="Flow Check">Check</button><button class="b quiet" id="mobile-tools" type="button" aria-expanded="false" aria-controls="flow-tools">Flow tools</button></div>
   </section>
   <div class="flowbar"><button class="b primary" id="speeches-btn" type="button" aria-expanded="false" aria-controls="tab-timer" hidden>Speeches</button><div class="flow-arguments"><span class="flow-arguments-label" id="flow-arguments-label">Arguments</span><div class="flowtabs" id="flow-tabs" role="group" aria-labelledby="flow-arguments-label"></div></div>
     <span class="tip-wrap"><button class="tip" type="button" aria-label="About the flow columns" aria-expanded="false" aria-controls="flow-legend">?</button>
@@ -1495,7 +1494,6 @@
   </div>
 </section>
 
-  <p class="app-foot noprint"><a href="about.html" target="_blank" rel="noopener" data-brand-text="About {name}">About Tabula Debate</a> · © <span data-year>2026</span> <span data-brand-text="{parent}">Tabula Speech</span> · <a href="https://github.com/TabulaSpeech/tabula" target="_blank" rel="noopener">Source code (AGPL)</a></p>
 </main>
 <section class="tr-drawer noprint" id="tr-drawer" data-ai="transcription" aria-label="Transcript" hidden>
   <div class="tr-drawer-head"><h2 id="tr-drawer-title">Transcript: <span id="tr-drawer-label"></span></h2>
