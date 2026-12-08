@@ -407,3 +407,19 @@ test('flowMarkHtml + flowLinesChanged: one keystroke in a 4,000-line column touc
   for (let i = 0; i < 100; i++) L.flowMarkHtml(next[2000]);
   assert.ok(Date.now() - t0 < 200, 'painting one line is cheap');
 });
+
+// Why: the one-line check on the ballot must count what is missing, so a partial ballot says "2 points", not a list of every speaker.
+test('ballotStillNeeded counts the missing fields in plain words', () => {
+  const pol = L.getFormat('policy-hs', 1), range = { min: 25, max: 30 };
+  assert.deepEqual(L.ballotStillNeeded({}, { range, format: pol }), { needed: ['winner', '4 points', '4 ranks', 'RFD'], other: [] });
+  const part = L.ballotStillNeeded({ winner: 'aff', pts: { '1A': '29', '2A': '31' }, ranks: { '1A': 1, '2A': 2, '1N': 3 }, rfd: 'x' }, { range, format: pol });
+  assert.deepEqual(part.needed, ['2 points', '1 rank']);
+  assert.deepEqual(part.other, ['2A has 31, outside 25–30.']);
+  assert.deepEqual(L.ballotStillNeeded({}, { range, format: L.getFormat('ld', 1) }).needed, ['winner', '2 points', 'RFD']);
+  const done = { winner: 'aff', pts: { '1A': '29', '2A': '28.5', '1N': '28', '2N': '27.5' }, ranks: { '1A': 1, '2A': 2, '1N': 3, '2N': 4 }, rfd: 'x' };
+  assert.deepEqual(L.ballotStillNeeded(done, { range, format: pol }), { needed: [], other: [] });
+  // The same problems as checkBallot, split into the two lines.
+  const b = { winner: 'neg', pts: { '1A': '29' }, rfd: '' };
+  const c = L.ballotStillNeeded(b, { range, format: pol });
+  assert.equal(c.other.length + 3 + 4 + 1, L.checkBallot(b, { range, format: pol }).length);
+});

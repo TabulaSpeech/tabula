@@ -183,3 +183,41 @@ test('locking another speaker resets the combined points review', () => {
   assert.equal(ctx.R.ballotReview.cards[0].choice, 'keep');
   assert.equal(L.applyReview(ctx.R.ballot, ctx.R.ballotReview, true).ballot.pts['2A'], '28');
 });
+
+// Why: on a phone the Speakers header holds the one AI switch for every speaker, so it must cover all points and ranks and nothing else.
+test('the Speakers switch protects every points and rank field, and only those', () => {
+  const { ctx } = setup({ rfd: 'My decision' });
+  ctx.toggleBallotProtection('speakers');
+  assert.deepEqual(Object.keys(ctx.R.ballot.touched).sort(), L.ptsFields(ctx.FMT()).slice().sort());
+  assert.equal(ctx.undoNotice.message, 'The AI cannot change the points and ranks.');
+  ctx.toggleBallotProtection('speakers');
+  assert.deepEqual(Object.keys(ctx.R.ballot.touched), []);
+  assert.equal(ctx.R.ballot.rfd, 'My decision');
+  for (const format of ['ld', 'pf']) {
+    const s = setup({}, format);
+    s.ctx.toggleBallotProtection('speakers');
+    assert.deepEqual(Object.keys(s.ctx.R.ballot.touched).sort(), s.ctx.FMT().speakerIds.map((id) => 'pts.' + id).sort());
+    assert.equal(s.button('speakers').attrs['aria-label'], 'Protect the points from AI');
+  }
+});
+
+// Why: a judge who typed one speaker's points must not see "protected" for all speakers, and one click must not free the typed field.
+test('a part-protected section shows a mixed switch, and a click protects all of it', () => {
+  const { ctx, button } = setup({ pts: { '1A': '29' }, touched: { 'pts.1A': true } });
+  const b = button('speakers');
+  assert.equal(b.attrs['aria-pressed'], 'mixed');
+  assert.match(b.attrs['data-tip'], /Some fields are protected from AI/);
+  ctx.toggleBallotProtection('speakers');
+  for (const f of L.ptsFields(ctx.FMT())) assert.equal(ctx.R.ballot.touched[f], true, f);
+  assert.equal(button('speakers').attrs['aria-pressed'], 'true');
+});
+
+// Why: the Team comments header holds one switch for both teams' comments; it must not touch the RFD.
+test('the Team comments switch covers both teams and not the RFD', () => {
+  const { ctx, button } = setup();
+  assert.equal(button('comments').attrs['aria-label'], 'Protect the team comments from AI');
+  ctx.toggleBallotProtection('comments');
+  assert.deepEqual(Object.keys(ctx.R.ballot.touched).sort(), ['affFb', 'negFb']);
+  ctx.toggleBallotProtection('comments');
+  assert.deepEqual(Object.keys(ctx.R.ballot.touched), []);
+});

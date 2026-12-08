@@ -116,7 +116,9 @@ test('the deploy runs every *.test file; only the browser test is left to the fu
   // CHANGED 2026-11-30 a third time: the shared detail sheet adds sheet.browser-test.mjs, which CI must run.
   // CHANGED 2026-12-01: the demo copy check adds demo-copy-check.browser-test.mjs (APPS-DEMO-SPEC item E), which CI must run. Old line:
   // assert.deepEqual(rootOnly.sort(), ['demo-journey.browser-test.mjs', 'disclosure.browser-test.mjs', 'family-header.browser-test.mjs', 'flow-keys.browser-test.mjs', 'flow-source.browser-test.mjs', 'menu.browser-test.mjs', 'mobile-flow.browser-test.mjs', 'offline-open.browser-test.mjs', 'practice-feedback.browser-test.mjs', 'sheet.browser-test.mjs']);
-  assert.deepEqual(rootOnly.sort(), ['demo-copy-check.browser-test.mjs', 'demo-journey.browser-test.mjs', 'disclosure.browser-test.mjs', 'family-header.browser-test.mjs', 'flow-keys.browser-test.mjs', 'flow-source.browser-test.mjs', 'menu.browser-test.mjs', 'mobile-flow.browser-test.mjs', 'offline-open.browser-test.mjs', 'practice-feedback.browser-test.mjs', 'sheet.browser-test.mjs']);
+  // CHANGED 2026-12-08: the phone ballot check adds ballot-phone.browser-test.mjs, which CI must run. Old line:
+  // assert.deepEqual(rootOnly.sort(), ['demo-copy-check.browser-test.mjs', 'demo-journey.browser-test.mjs', 'disclosure.browser-test.mjs', 'family-header.browser-test.mjs', 'flow-keys.browser-test.mjs', 'flow-source.browser-test.mjs', 'menu.browser-test.mjs', 'mobile-flow.browser-test.mjs', 'offline-open.browser-test.mjs', 'practice-feedback.browser-test.mjs', 'sheet.browser-test.mjs']);
+  assert.deepEqual(rootOnly.sort(), ['ballot-phone.browser-test.mjs', 'demo-copy-check.browser-test.mjs', 'demo-journey.browser-test.mjs', 'disclosure.browser-test.mjs', 'family-header.browser-test.mjs', 'flow-keys.browser-test.mjs', 'flow-source.browser-test.mjs', 'menu.browser-test.mjs', 'mobile-flow.browser-test.mjs', 'offline-open.browser-test.mjs', 'practice-feedback.browser-test.mjs', 'sheet.browser-test.mjs']);
   for (const file of rootOnly) assert.ok(!/\.test\.[cm]?js$/.test(file), 'the deploy pattern does not list browser tests: ' + file);
 });
 

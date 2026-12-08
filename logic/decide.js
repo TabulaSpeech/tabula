@@ -39,6 +39,9 @@
     const fm = fmt || F.POLICY;
     if (FIELD_LABELS[f]) return FIELD_LABELS[f];
     if (f === 'affFb' || f === 'negFb') return 'the ' + fm.sides[f === 'affFb' ? 'aff' : 'neg'].label + ' comments';
+    // The two section keys on the ballot: one switch for all points and ranks, one for both teams' comments.
+    if (f === 'speakers') return fm.ballot.speakerRanks ? 'the points and ranks' : 'the points';
+    if (f === 'comments') return 'the team comments';
     const [a, s] = String(f).split('.');
     const sp = F.speakerOf(fm, s);
     const name = sp ? sp.label : s;
