@@ -30,6 +30,17 @@ const FlowMobile = (() => {
     FlowItems.render('#mobile-speech');
     $('#flow').scrollTop = 0;
   }
+  // The phone Add form has the same four fields as the desktop entry editor (FlowItems editorHtml) and saves through
+  // the same A.addItem, so an entry added on a phone is the same as one added on a desktop. The field list comes from
+  // FlowItems, which loads after this file, so it is read when a handler runs.
+  const fieldList = () => FlowItems.FIELDS;
+  const form = $('#flow-mobile-compose'), field = (name) => form.elements[name];
+  // A draft is { title, author, date, notes } per speech and group. An older draft is the title as a string.
+  function draftFor(key) {
+    const d = state().drafts?.[key];
+    if (typeof d === 'string') return { title: d };
+    return d && typeof d === 'object' && !Array.isArray(d) ? d : {};
+  }
   const relatedItems = (f, entry) => A.live(f).filter(e => e.id !== entry.id &&
     (entry.links.includes(e.id) || e.links.includes(entry.id) || entry.card === e.card));
   function controls(f, current, editing) {
@@ -62,13 +73,13 @@ const FlowMobile = (() => {
     $('#mobile-group').innerHTML = groups.map(g => `<option value="${esc(g.id)}">${esc(g.name === 'General' ? current.name : g.name)}</option>`).join('');
     $('#mobile-group').value = state().group;
     const key = viewed + ':' + state().group;
-    const note = $('#mobile-analytic');
-    // Do not reset the caret or replace the editor during a transcript redraw.
-    if (note.dataset.target !== key) {
-      note.dataset.target = key;
-      note.value = typeof state().drafts?.[key] === 'string' ? state().drafts[key] : '';
+    // Do not reset the caret or replace the fields during a transcript redraw.
+    if (form.dataset.target !== key) {
+      form.dataset.target = key;
+      const draft = draftFor(key);
+      for (const n of fieldList()) field(n).value = typeof draft[n] === 'string' ? draft[n] : '';
     }
-    $('#mobile-add-label').textContent = 'Add to ' + name(viewed);
+    $('#mobile-add-label').textContent = 'Add an entry to ' + name(viewed);
     $('#mobile-compare').setAttribute('aria-pressed', String(open === 'compare'));
     $('#mobile-check').setAttribute('aria-pressed', String(open === 'check'));
     $('#mobile-tools').setAttribute('aria-expanded', String(open === 'tools'));
@@ -137,7 +148,7 @@ const FlowMobile = (() => {
   function closeComposer() { panel(null, '#mobile-compose-toggle'); }
   $('#mobile-compose-close').addEventListener('click', closeComposer);
   $('#mobile-compose-toggle').addEventListener('click', () => press('add'));
-  $('#mobile-analytic').addEventListener('keydown', e => {
+  form.addEventListener('keydown', e => {
     if (e.key === 'Escape' && !e.isComposing) { e.preventDefault(); e.stopPropagation(); closeComposer(); }
   });
   $('#mobile-speech').addEventListener('change', e => choose(e.target.value));
@@ -150,25 +161,43 @@ const FlowMobile = (() => {
   $('#mobile-tools').addEventListener('click', () => press('tools'));
   $('#mobile-clock').addEventListener('click', () => $('#phone-show-clock').click());
   $('#mobile-group').addEventListener('change', e => { state().group = e.target.value; save(); FlowItems.redraw(); });
-  $('#mobile-analytic').addEventListener('input', e => {
+  form.addEventListener('input', e => {
+    const FIELDS = fieldList(); if (!FIELDS.includes(e.target.name)) return;
     if (!state().drafts || typeof state().drafts !== 'object' || Array.isArray(state().drafts)) state().drafts = {};
-    state().drafts[e.target.dataset.target] = e.target.value; save();
+    const draft = Object.fromEntries(FIELDS.map(n => [n, field(n).value]));
+    if (FIELDS.some(n => draft[n])) state().drafts[form.dataset.target] = draft;
+    else delete state().drafts[form.dataset.target];
+    save();
   });
-  $('#flow-mobile-compose').addEventListener('submit', e => {
-    e.preventDefault(); const note = $('#mobile-analytic'), title = note.value.trim();
-    if (!title || !FMT().flowSpeeches.includes(speech())) return;
+  form.addEventListener('submit', e => {
+    e.preventDefault();
+    const FIELDS = fieldList();
+    // Title is trimmed as before; the other fields go to A.addItem as typed, the same as the desktop editor.
+    const fields = Object.fromEntries(FIELDS.map(n => [n, n === 'title' ? field(n).value.trim() : field(n).value]));
+    if (!fields.title || !FMT().flowSpeeches.includes(speech())) return;
     const f = A.migrate(R), g = A.groupOf(f,state().group); if (!g) return;
-    const entry = A.addItem(f,g,speech(),{title});
+    const entry = A.addItem(f,g,speech(),fields);
     if (!entry) return;
-    state().drafts ??= {}; delete state().drafts[note.dataset.target]; note.value = ''; save();
-    FlowItems.redraw(); note.focus();
+    // The form stays open for the next entry: all fields clear and Title gets focus.
+    state().drafts ??= {}; delete state().drafts[form.dataset.target];
+    for (const n of FIELDS) field(n).value = '';
+    save();
+    FlowItems.redraw(); field('title').focus();
     $(`[data-entry="${CSS.escape(entry.id)}"]`)?.scrollIntoView({block:'nearest'});
   });
-  $('#mobile-analytic').addEventListener('keydown', e => {
+  // Enter saves and Shift + Enter adds a line, in Title and Notes the same as in the desktop entry editor.
+  // In Author and Year, Enter submits the form by itself. Ctrl/⌘ + Enter does not save there either, as in Title and
+  // Notes: it only goes on to the clock shortcut.
+  form.addEventListener('keydown', e => {
+    if (e.target.localName === 'input') {
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.shiftKey) e.preventDefault();
+      return;
+    }
+    if (e.target.localName !== 'textarea') return;
     if (e.isComposing || e.keyCode === 229 || e.key !== 'Enter' || e.altKey) return;
     if (e.shiftKey && !e.ctrlKey && !e.metaKey) return;
     if ((e.ctrlKey || e.metaKey) && !e.shiftKey) return;
-    e.preventDefault(); e.stopPropagation(); $('#flow-mobile-compose').requestSubmit();
+    e.preventDefault(); e.stopPropagation(); form.requestSubmit();
   });
   $('#flow').addEventListener('change', e => { if (e.target.id === 'mobile-compare-speech') { compare = e.target.value; FlowItems.render('#mobile-compare-speech'); } });
   $('#flow').addEventListener('click', async e => {

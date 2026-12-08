@@ -38,6 +38,8 @@
   body.mobile-flow-enabled #flow-tools .flow-sheet-tools, body.mobile-flow-enabled #flow-tools .flow-review-tools { flex-wrap: nowrap; }
   body.mobile-flow-enabled #flow-tools :is(.flow-sheet-tools, .flow-review-tools) > :is(button, details > summary) { white-space: nowrap; }
   body.mobile-flow-enabled #flow-tools .flow-options > summary { display: inline-flex; align-items: center; }
+  /* + Options uses the same text "+" as + Group and + Sheet, not the drawn disclosure plus. */
+  body.mobile-flow-enabled #flow-tools .flow-options > summary::before { content: none; display: none; }
   body.mobile-flow-enabled #flow-tools [data-item-action="review"] { display: none; }
   body.mobile-flow-enabled #flow.mobile-item-flow { display: block; min-height: 25vh; overflow: visible; border: 0; background: transparent; box-shadow: none; }
   body.mobile-flow-enabled .mobile-group { min-width: 0; margin-bottom: var(--s4); }
@@ -73,12 +75,21 @@
   body.mobile-flow-enabled .item-link-picker input, body.mobile-flow-enabled .item-suggestion input { width: var(--s4); }
   body.mobile-flow-enabled .item-move-choice { margin: var(--s2) 0; }
   body.mobile-flow-enabled.show-phone-flow[data-place="flow"] #flow-mobile-compose:not([hidden]) { display: block; position: fixed; z-index: var(--z-bar); left: 0; right: 0; bottom: calc(var(--rb-h) + var(--mobile-keyboard, 0px)); padding: var(--s2) var(--s3); margin: 0; background: var(--panel); border-top: 1px solid var(--border); }
-  body.mobile-flow-enabled .mobile-compose-target { display: flex; align-items: center; gap: var(--s2); margin-bottom: var(--s1); }
-  body.mobile-flow-enabled .mobile-compose-target label { font-size: var(--fs-1); margin: 0; }
+  /* The Add form: a heading (and the group when there are two or more), Title, Author and Year, then Notes with Save
+     and Done. The fields are the ones of the desktop entry editor; Save and Done come after the fields, in the Tab order too. */
+  body.mobile-flow-enabled .mobile-compose-head { display: flex; align-items: center; gap: var(--s2); min-height: var(--h-sm); margin-bottom: var(--s1); }
+  body.mobile-flow-enabled .mobile-compose-head h2 { margin: 0; font-size: var(--fs-2); font-weight: var(--fw-4); color: var(--text-2); white-space: nowrap; }
+  body.mobile-flow-enabled .mobile-compose-target { display: flex; flex: 1; min-width: 0; }
   body.mobile-flow-enabled #mobile-group { flex: 1; width: auto; min-width: 0; min-height: 44px; font-size: var(--fs-2); }
   body.mobile-flow-enabled .mobile-compose-row { display: flex; gap: var(--s2); align-items: stretch; }
-  body.mobile-flow-enabled #mobile-analytic { flex: 1; min-width: 0; min-height: 44px; max-height: 24vh; resize: vertical; font-size: var(--fs-3); }
+  body.mobile-flow-enabled .mobile-compose-cite { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: var(--s2); margin-top: var(--s2); }
+  body.mobile-flow-enabled #flow-mobile-compose :is(textarea, input) { min-width: 0; min-height: 44px; margin: 0; font-size: var(--fs-3); }
+  body.mobile-flow-enabled #flow-mobile-compose #mobile-analytic { display: block; width: 100%; max-height: 24vh; resize: vertical; }
+  body.mobile-flow-enabled .mobile-compose-row { margin-top: var(--s2); }
+  body.mobile-flow-enabled #flow-mobile-compose #mobile-notes { flex: 1; max-height: 20vh; resize: vertical; }
   body.mobile-flow-enabled .mobile-compose-row button { min-height: 44px; }
+  /* A new entry scrolls into view above the Add form and the clock bar, not behind them. */
+  html:has(> body.mobile-flow-enabled.show-phone-flow[data-place="flow"]) { scroll-padding-bottom: calc(var(--rb-h) + var(--mobile-compose-h, 0px) + var(--mobile-keyboard, 0px) + var(--s2)); }
   body.mobile-flow-enabled.show-phone-flow[data-place="flow"] .roundbar { display: flex; bottom: var(--mobile-keyboard, 0px); padding: var(--s2) var(--s3) max(var(--s2), env(safe-area-inset-bottom)); gap: var(--s1); }
   /* The clock controls drop to a second row before the round bar would widen the page. */
   body.mobile-flow-enabled .roundbar .rb-main { flex-wrap: wrap; gap: var(--s1) var(--s2); min-width: 0; }
