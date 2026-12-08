@@ -47,7 +47,7 @@ export function typeHtml(data, eventId, rooms) {
   const rules = rulesHtml(profileChoices(data), DEFAULT_PROFILE);
   const mine = roundsOfType(rooms, eventId);
   const rounds = mine.length
-    ? `<ul class="ty-rounds">${mine.map((r) => `<li><a href="${esc(routeHash('round', r.id))}">${esc(roundLine(r, true) || 'Untitled round')}</a> <span class="muted">${esc(dayOf(r.createdAt))} · ${esc(roomWord(r.state))}</span></li>`).join('')}</ul>`
+    ? `<ul class="ty-rounds">${mine.map((r) => `<li><a href="${esc(routeHash('round', r.id))}">${esc(roundLine(r, true) || 'Untitled round')}</a> <span class="muted">${r.createdAt ? esc(dayOf(r.createdAt)) + ' · ' : ''}${esc(roomWord(r.state))}</span></li>`).join('')}</ul>`
     : '<p class="muted">No saved rounds of this type yet.</p>';
   const name = custom ? 'Custom event' : def.name;
   return `<div class="screen-head"><a class="b quiet back" href="#/">${icon('chevron-left')}My day</a><h1 id="screen-title" tabindex="-1">${esc(name)}</h1>${def ? statusPillHtml('outline', def.short) : ''}

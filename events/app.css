@@ -202,6 +202,8 @@ main:has(.room-grid) { max-width: 1120px; }
   .board-row { grid-template-columns: 2.2rem minmax(0, 1fr) auto; }
   .board-rate { grid-column: 2 / -1; }
   .board-moves .b.small { min-width: 44px; min-height: 44px; }
+  /* A long name wraps on a phone instead of ending in "...". */
+  .board-row .row-name { white-space: normal; }
 }
 
 /* ---------- Review and copy (step E8; DESIGN.md §4.4, §4.7; §5: cards in one column, max 720 px) ---------- */
