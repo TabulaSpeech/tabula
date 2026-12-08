@@ -598,7 +598,7 @@ test('the Home link note shows only under Judging for, and only when there is a 
       const note=page.locator('#judging-launch');
       if (signedIn) {
         assert.equal(await note.isVisible(),true);
-        assert.equal(await note.textContent(),'Your link chose Lakeside Speech and Debate. To use it for this round, select it in "Judging for".');
+        assert.equal(await note.textContent(),'You chose Lakeside Speech and Debate on Home. To use it for this round, select it in "Judging for". A new round uses it too.');
         const sel=await page.locator('#judging-for').boundingBox(),box=await note.boundingBox();
         assert.ok(box.y>=sel.y+sel.height,'the note sits under the select');
         await page.locator('#judging-for').selectOption('school_123456');
@@ -611,23 +611,30 @@ test('the Home link note shows only under Judging for, and only when there is a 
     } finally { await context.close(); }
   }
 });
-// Why: on a phone each Analysis card must show its title and Run on one header row, with the other controls on a row below it, and every Run must look the same.
-test('Analysis cards keep title and Run on one header row with tools below, at phone and desktop widths',async()=>{
+// Why: on a phone each Analysis card must show its title and Run on one row with the tools below; on a desktop the tools stay in the header before Run, as before; every Run must look the same.
+test('Analysis cards stack the tools under the title on a phone and keep them in the header on a desktop',async()=>{
   for(const width of [375,1280])await pageFor(async page=>{
     await page.emulateMedia({colorScheme:'dark'});
     await page.evaluate(()=>showTab('analysis'));
     const facts=await page.evaluate(()=>['#lens-go','#impact-go','#map-go'].map(sel=>{
       const run=document.querySelector(sel),card=run.closest('.card'),head=card.querySelector('.card-head'),h2=head.querySelector('h2');
       const r=run.getBoundingClientRect(),t=h2.getBoundingClientRect(),c=card.getBoundingClientRect();
-      const tools=[...card.querySelectorAll('#lens-pick,[data-mapview],#map-add,#map-copy')].map(n=>({id:n.id||n.dataset.mapview,inHead:head.contains(n),top:n.getBoundingClientRect().top}));
-      return {sel,cls:run.className,headButtons:[...head.querySelectorAll('button')].map(b=>b.id),runMid:(r.top+r.bottom)/2,titleTop:t.top,titleBottom:t.bottom,runRight:c.right-r.right,headBottom:head.getBoundingClientRect().bottom,tools};
+      const tools=[...card.querySelectorAll('#lens-pick,[data-mapview],#map-add,#map-copy')].map(n=>{const b=n.getBoundingClientRect();return {id:n.id||n.dataset.mapview,inHead:head.contains(n),top:b.top,mid:(b.top+b.bottom)/2,right:b.right};});
+      const headControls=[...head.querySelectorAll('button,select')];
+      return {sel,cls:run.className,lastControl:headControls[headControls.length-1].id,runLeft:r.left,runMid:(r.top+r.bottom)/2,runTop:r.top,runBottom:r.bottom,titleTop:t.top,titleBottom:t.bottom,runRight:c.right-r.right,tools};
     }));
     for(const f of facts){
-      assert.deepEqual(f.headButtons,[f.sel.slice(1)],JSON.stringify({width,...f}));
-      assert.ok(f.runMid>=f.titleTop-8&&f.runMid<=f.titleBottom+8,'Run sits on the title row '+JSON.stringify({width,...f}));
-      assert.ok(f.runRight<40,'Run sits at the right '+JSON.stringify({width,...f}));
-      for(const t of f.tools){assert.equal(t.inHead,false,t.id);assert.ok(t.top>=f.headBottom-1,t.id);}
+      const info=JSON.stringify({width,...f});
+      assert.equal(f.lastControl,f.sel.slice(1),'Run is the last control in the header '+info);
+      assert.ok(f.runMid>=f.titleTop-8&&f.runMid<=f.titleBottom+8,'Run sits on the title row '+info);
+      assert.ok(f.runRight<40,'Run sits at the right '+info);
+      for(const t of f.tools){
+        assert.equal(t.inHead,true,t.id);
+        if(width===375) assert.ok(t.top>=f.runBottom-1&&t.top>=f.titleBottom-1,'phone: tools on a row under the title and Run '+t.id+' '+info);
+        else assert.ok(t.mid>=f.runTop&&t.mid<=f.runBottom&&t.right<=f.runLeft,'desktop: tools on the Run row, before Run '+t.id+' '+info);
+      }
       assert.equal(f.cls,facts[0].cls,'all Runs share one style');
+      assert.equal(f.cls.split(/\s+/).includes('primary'),false,'Run is outlined, not filled');
     }
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth)<=width);
   },{width,height:1000});
@@ -734,4 +741,32 @@ test('the Compare head names the viewed speech on one line and the speech to com
   assert.ok(Math.abs((b.y+b.height/2)-(h.y+h.height/2))<12,'Back to speech sits on the heading row');
   assert.ok(b.x+b.width<=375&&b.height>=44&&p.height>=44);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),375);
+},{width:375,height:812}));
+// Why: while an entry is open for edit, Add was disabled but still said expanded and looked selected; its state must be honest.
+test('Add is not expanded or selected while an entry is open for edit, and comes back after',()=>pageFor(async page=>{
+  const fixture=await sample(page);
+  await page.locator('#mobile-speech').selectOption(fixture.speeches[0]);
+  const add=page.locator('#mobile-compose-toggle');
+  const facts=()=>add.evaluate(b=>({disabled:b.disabled,expanded:b.getAttribute('aria-expanded'),selected:b.matches(':is([aria-pressed="true"],[aria-expanded="true"])'),bg:getComputedStyle(b).backgroundColor,form:!document.getElementById('flow-mobile-compose').hidden}));
+  await add.click();
+  const opened=await facts();
+  assert.deepEqual({disabled:opened.disabled,expanded:opened.expanded,selected:opened.selected,form:opened.form},{disabled:false,expanded:'true',selected:true,form:true});
+  await page.locator('#mobile-analytic').evaluate(el=>el.blur()); // the phone keyboard closes before the entry menu
+  await page.locator(`[data-entry="${fixture.source}"] [data-item-action="menu"]`).click();
+  await page.locator(`[data-entry="${fixture.source}"] [data-item-action="edit"]`).click();
+  const editing=await facts();
+  assert.deepEqual({disabled:editing.disabled,expanded:editing.expanded,selected:editing.selected,form:editing.form},{disabled:true,expanded:'false',selected:false,form:false},JSON.stringify(editing));
+  assert.notEqual(editing.bg,opened.bg,'no selected background '+JSON.stringify({opened,editing}));
+  await page.locator('.item-editor button[type=submit]').click();
+  assert.deepEqual(await facts().then(f=>({disabled:f.disabled,expanded:f.expanded,selected:f.selected,form:f.form})),{disabled:false,expanded:'true',selected:true,form:true});
+},{width:375,height:812}));
+// Why: the phone note form showed two buttons named "Add" (the tab button and the submit); the submit is "Save", so each name is one control.
+test('the phone note form saves with Save, and only the tab button is named Add',()=>pageFor(async page=>{
+  await page.locator('#mobile-compose-toggle').click();
+  const form=page.locator('#flow-mobile-compose');
+  assert.equal(await form.getByRole('button',{name:'Save',exact:true}).getAttribute('type'),'submit');
+  assert.equal(await page.getByRole('button',{name:'Add',exact:true}).count(),1);
+  await page.getByRole('textbox',{name:'New analytic',exact:true}).fill('Saved with Save');
+  await form.getByRole('button',{name:'Save',exact:true}).click();
+  assert.equal(await page.evaluate(()=>L.atomicFlow.live(R.itemFlow).filter(e=>e.title==='Saved with Save').length),1);
 },{width:375,height:812}));

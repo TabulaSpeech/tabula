@@ -54,10 +54,11 @@ test('the Home link note text shows only when there is a choice to make', () => 
   assert.equal(text('school_123', { programId: null }, { programs: [] }), '');
   assert.equal(text('school_123', { programId: 'school_123' }), '');
   assert.equal(text('none', { programId: null }), '');
-  assert.equal(text('school_123', { programId: null }), 'Your link chose School. To use it for this round, select it in "Judging for".');
-  assert.equal(text('school_123', { programId: null, run: {} }), 'Your link chose School. A new round will use it. This round does not change.');
-  assert.match(text('none', { programId: 'school_123', timeLeft: { x: 1 } }), /^Your link chose "Just me"\./);
-  assert.equal(text('school_gone', { programId: null }), 'The school in your link is not on this account.');
+  assert.equal(text('school_123', { programId: null }), 'You chose School on Home. To use it for this round, select it in "Judging for". A new round uses it too.');
+  assert.equal(text('school_123', { programId: null, run: {} }), 'You chose School on Home. A new round uses it. This round does not change.');
+  assert.equal(text('none', { programId: 'school_123', timeLeft: { x: 1 } }), 'You chose Just me on Home. A new round uses it. This round does not change.');
+  assert.equal(text('none', { programId: 'school_123' }), 'You chose Just me on Home. To use it for this round, select it in "Judging for". A new round uses it too.');
+  assert.equal(text('school_gone', { programId: null }), 'The school you chose on Home is not on this account.');
   const html = require('node:fs').readFileSync(require.resolve('./index.html'), 'utf8');
   assert.equal(html.match(/data-judging-row[\s\S]*?<\/div>/g).filter((row) => row.includes('data-judging-launch')).length, 2, 'the note sits under both "Judging for" pickers');
 });

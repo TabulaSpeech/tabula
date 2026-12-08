@@ -331,7 +331,7 @@ function demoInstruction(step, target, stage) {
       return 'Choose a format. Enter the tournament, round and both sides, or keep the sample details.';
     case 'manual':
       if (target?.id === 'mobile-compose-toggle') return 'Tap Add to open the note field.';
-      if (target?.id === 'mobile-analytic') return 'Type one argument or card in the note field, then tap Add.';
+      if (target?.id === 'mobile-analytic') return 'Type one argument or card in the note field, then tap Save.';
       if (target?.closest('.item-editor')) return 'Type one argument or card. Press Enter or choose Save.';
       break;
     case 'options':

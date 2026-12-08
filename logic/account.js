@@ -103,12 +103,13 @@
   function launchJudgingNote(requested, profile, round) {
     if (requested === null || requested === undefined || !judgingOptions(profile).length) return '';
     const { wanted, valid } = launchJudging(requested, profile);
-    if (!valid) return 'The school in your link is not on this account.';
+    if (!valid) return 'The school you chose on Home is not on this account.';
     if (((round && round.programId) || null) === wanted) return '';
-    const who = wanted ? profile.programs.find((p) => p.id === wanted).name : '"Just me"';
+    // The name the "Judging for" picker shows: the school's name, or the picker's "Just me" label.
+    const who = wanted ? profile.programs.find((p) => p.id === wanted).name : judgingOptions(profile).find((o) => o.value === '').label;
     return judgingLocked(round)
-      ? 'Your link chose ' + who + '. A new round will use it. This round does not change.'
-      : 'Your link chose ' + who + '. To use it for this round, select it in "Judging for".';
+      ? 'You chose ' + who + ' on Home. A new round uses it. This round does not change.'
+      : 'You chose ' + who + ' on Home. To use it for this round, select it in "Judging for". A new round uses it too.';
   }
   // The round's format locks at the same moment (docs/design/FORMAT-PICK.md §3): one rule, so the two locks never drift.
   const formatLocked = (round) => judgingLocked(round);

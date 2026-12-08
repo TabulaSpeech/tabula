@@ -62,9 +62,14 @@
   .card h2 { font-family: var(--font-display); font-size: var(--fs-3); font-weight: var(--fw-4); letter-spacing: -0.01em; color: var(--text); margin: 0 0 var(--s3); }
   .card-head { justify-content: space-between; }
   .card-head h2 { margin: 0; }
-  /* A row of card controls under the title + Run header (Analysis cards). */
-  .card-tools { margin-top: var(--s2); }
+  /* Analysis card tools (Weigh as, Map view, + Argument, Copy Mermaid code) sit in the header row before Run.
+     On a phone the tools go on a row under the title, and the title and Run stay on one row. */
   .card-tools select.w-auto { max-width: 100%; min-width: 0; }
+  @media (max-width: 819.98px) {
+    .card-head > .card-actions { display: contents; }
+    .card-head > .card-actions > .ai-action { order: 1; }
+    .card-head > .card-actions > .card-tools { order: 2; flex: 1 0 100%; }
+  }
   .grid { display: grid; gap: var(--s3); grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
   label { display: block; font-size: var(--fs-2); font-weight: var(--fw-2); color: var(--text-2); margin-bottom: var(--s1); }
   /* Controls (V5): one look for every state. */
@@ -1201,7 +1206,7 @@
     <div id="flow-doc-ai" hidden><button class="b small" type="button" data-act="map-docs">Refresh document matches with AI</button><span id="ai-flow-ago" class="muted"></span></div>
   </section>
   <div class="flow" id="flow"></div>
-  <form id="flow-mobile-compose" hidden aria-label="Quick analytic"><div class="mobile-compose-target"><label for="mobile-analytic" id="mobile-add-label">Add an analytic</label><label for="mobile-group" class="sr-only">Argument group</label><select id="mobile-group"></select></div><div class="mobile-compose-row"><textarea id="mobile-analytic" rows="1" aria-label="New analytic" placeholder="Add an analytic…" enterkeyhint="enter"></textarea><button class="b primary" type="submit">Add</button><button class="b" id="mobile-compose-close" type="button">Done</button></div></form>
+  <form id="flow-mobile-compose" hidden aria-label="Quick analytic"><div class="mobile-compose-target"><label for="mobile-analytic" id="mobile-add-label">Add an analytic</label><label for="mobile-group" class="sr-only">Argument group</label><select id="mobile-group"></select></div><div class="mobile-compose-row"><textarea id="mobile-analytic" rows="1" aria-label="New analytic" placeholder="Add an analytic…" enterkeyhint="enter"></textarea><button class="b primary" type="submit">Save</button><button class="b" id="mobile-compose-close" type="button">Done</button></div></form>
 </section>
 <aside class="pane pane-right" id="insights" aria-label="Insights" data-mode="open" data-ai="liveEval">
   <div class="pane-head"><h2>Insights</h2><button class="b small" data-pane="right" aria-label="Hide the insights pane">Hide</button></div>
@@ -1239,10 +1244,10 @@
   <div class="card" id="lens-card" data-ai="analysis">
     <div class="row card-head">
       <h2>Paradigm Lens</h2>
-      <button class="b ai-action" id="lens-go">Run</button>
-    </div>
-    <div class="row card-tools">
-      <label for="lens-pick" class="inline-label">Weigh as</label><select id="lens-pick" class="w-auto"></select>
+      <div class="row card-actions">
+        <div class="row card-tools"><label for="lens-pick" class="inline-label">Weigh as</label><select id="lens-pick" class="w-auto"></select></div>
+        <button class="b ai-action" id="lens-go">Run</button>
+      </div>
     </div>
     <p class="muted help-line">Each paradigm keeps its own answer, so switching is free. "(yours)" is your Settings paradigm.</p>
     <details id="lens-custom-box" class="mt-3">
@@ -1264,11 +1269,13 @@
   <div class="card">
     <div class="row card-head">
       <h2>Round Map</h2>
-      <button class="b ai-action" id="map-go" data-ai="analysis">Run</button>
-    </div>
-    <div class="row card-tools">
-      <div class="seg" role="group" aria-label="Map view"><button data-mapview="sheet">Flow sheet</button><button data-mapview="diagram">Diagram</button></div>
-      <button class="b" id="map-add">+ Argument</button><button class="b" id="map-copy">Copy Mermaid code</button>
+      <div class="row card-actions">
+        <div class="row card-tools">
+          <div class="seg" role="group" aria-label="Map view"><button data-mapview="sheet">Flow sheet</button><button data-mapview="diagram">Diagram</button></div>
+          <button class="b" id="map-add">+ Argument</button><button class="b" id="map-copy">Copy Mermaid code</button>
+        </div>
+        <button class="b ai-action" id="map-go" data-ai="analysis">Run</button>
+      </div>
     </div>
     <p class="muted help-line" id="map-legend"><span class="mk">↩ answers</span> <span class="mk">↻ turns</span> <span class="mk">→ extends</span> <span class="mk">= concedes</span> <span class="chip drop">Dropped</span> marks an argument the other side never answered.</p>
     <p id="map-status" class="status-line" role="status" aria-live="polite"></p>

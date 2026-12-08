@@ -47,7 +47,8 @@ const FlowMobile = (() => {
     // Compare and Check change how the flow below shows, in place, so they are toggle buttons (aria-pressed).
     const toggle = $('#mobile-compose-toggle');
     toggle.disabled = Boolean(editing) || speech() === 'unspecified';
-    toggle.setAttribute('aria-expanded', String(open === 'add'));
+    // While the entry editor is open, Add is disabled and its composer is hidden, so it is not expanded or selected.
+    toggle.setAttribute('aria-expanded', String(open === 'add' && !toggle.disabled));
     const viewed = speech(), ids = [...FMT().flowSpeeches];
     if (A.live(f).some(e => e.speech == null) || viewed === 'unspecified') ids.push('unspecified');
     const picker = $('#mobile-speech');
