@@ -424,7 +424,7 @@ const FlowItems = (() => {
       <div class="flow-review-tools" role="group" aria-label="Speech review and flow display">
         <button type="button" data-item-action="review" aria-expanded="${Boolean(reviewSpeech)}" data-tip="Compare your flow with this speech. Check spoken order, unconfirmed arguments, and suggested matches.">Flow Check${count ? ' (' + count + ')' : ''}</button>
         <details class="flow-options"${optionsOpen ? ' open' : ''}>
-          ${phone ? '<summary aria-label="Flow options"><span>Options</span></summary>' : '<summary><span aria-hidden="true">☷ </span><span>Flow options</span></summary>'}
+          ${phone ? '<summary aria-label="Flow options"><span>+ Options</span></summary>' : '<summary><span aria-hidden="true">☷ </span><span>Flow options</span></summary>'}
           <div class="flow-options-body">
             <div class="flow-option-field">
               <label for="flow-note-length">AI note length</label>
@@ -1138,5 +1138,5 @@ const FlowItems = (() => {
   function respond(entry, speech) {
     openEditor(entry.group, speech, null, [entry.id]);
   }
-  return { flow, sheet, render, redraw, mark, showPhoneNavigation, startEntry, review, undoMatch, respond, focusCursor };
+  return { flow, sheet, render, redraw, mark, showPhoneNavigation, startEntry, review, undoMatch, respond, focusCursor, FIELDS: Object.keys(fieldNames) };
 })();

@@ -228,7 +228,9 @@ test('phone opens Speech focus; analytics and per-speech drafts survive offline 
   assert.equal(await page.locator('#flow-mobile-compose').isVisible(),false);
   await page.locator('#mobile-compose-toggle').click();
   assert.equal(await page.locator('#flow-mobile-compose').isVisible(),true);
-  const note=page.getByRole('textbox',{name:'New analytic',exact:true});
+  // CHANGED 2026-12-08 the phone Add form now has the desktop entry fields; its first field is named Title, not New analytic. Old line:
+  // const note=page.getByRole('textbox',{name:'New analytic',exact:true});
+  const note=page.getByRole('textbox',{name:'Title',exact:true});
   await note.fill('No uniqueness'); await note.press('Shift+Enter'); await note.press('a'); await note.press('Enter');
   assert.equal(await page.evaluate(()=>L.atomicFlow.live(R.itemFlow).filter(e=>e.title==='No uniqueness\na').length),1);
   await note.fill('まだ'); await note.dispatchEvent('keydown',{key:'Enter',isComposing:true}); assert.equal(await note.inputValue(),'まだ');
@@ -342,10 +344,14 @@ test('phone and tablet render without page overflow and retain drafts through re
     else assert.equal(await page.locator('.item-flow-grid').count(),1);
     if(capture)await page.screenshot({path:join(capture,`${theme}-${size.width}.png`)});
   }}
-  await page.setViewportSize({width:390,height:500});await page.locator('#mobile-compose-toggle').click();await page.getByRole('textbox',{name:'New analytic',exact:true}).fill('Keyboard draft');
+  // CHANGED 2026-12-08 the phone Add form now has the desktop entry fields; its first field is named Title, not New analytic. Old line:
+  // await page.setViewportSize({width:390,height:500});await page.locator('#mobile-compose-toggle').click();await page.getByRole('textbox',{name:'New analytic',exact:true}).fill('Keyboard draft');
+  await page.setViewportSize({width:390,height:500});await page.locator('#mobile-compose-toggle').click();await page.getByRole('textbox',{name:'Title',exact:true}).fill('Keyboard draft');
   const add=await page.locator('#flow-mobile-compose button[type=submit]').boundingBox();const clock=await page.locator('#t-start').boundingBox();assert.ok(add.y+add.height<=500);assert.ok(clock.y+clock.height<=500);
   if(capture)await page.screenshot({path:join(capture,'keyboard.png')});
-  await page.setViewportSize({width:1024,height:768});await page.setViewportSize({width:390,height:844});assert.equal(await page.getByRole('textbox',{name:'New analytic',exact:true}).inputValue(),'Keyboard draft');
+  // CHANGED 2026-12-08 the phone Add form now has the desktop entry fields; its first field is named Title, not New analytic. Old line:
+  // await page.setViewportSize({width:1024,height:768});await page.setViewportSize({width:390,height:844});assert.equal(await page.getByRole('textbox',{name:'New analytic',exact:true}).inputValue(),'Keyboard draft');
+  await page.setViewportSize({width:1024,height:768});await page.setViewportSize({width:390,height:844});assert.equal(await page.getByRole('textbox',{name:'Title',exact:true}).inputValue(),'Keyboard draft');
   assert.ok(await page.evaluate(id=>L.atomicFlow.live(R.itemFlow).some(e=>e.id===id),fixture.source));
 }));
 // Why: importing for a viewed speech must not put its unconfirmed evidence into the clock's speech.
@@ -393,14 +399,20 @@ test('Add and Done retain a draft and return to review mode on reload',()=>pageF
   assert.equal(await page.locator('#flow-mobile-compose').isVisible(),false);
   const clock=await page.evaluate(()=>({cur:R.cur,run:R.run}));
   await page.locator('#mobile-compose-toggle').click();
-  await page.getByRole('textbox',{name:'New analytic',exact:true}).fill('N/L: Plan not tested');
+  // CHANGED 2026-12-08 the phone Add form now has the desktop entry fields; its first field is named Title, not New analytic. Old line:
+  // await page.getByRole('textbox',{name:'New analytic',exact:true}).fill('N/L: Plan not tested');
+  await page.getByRole('textbox',{name:'Title',exact:true}).fill('N/L: Plan not tested');
   await page.locator('#mobile-compose-close').click();
   assert.equal(await page.locator('#flow-mobile-compose').isVisible(),false);
   await page.reload(); await page.locator('#mobile-speech').waitFor();
   assert.equal(await page.locator('#flow-mobile-compose').isVisible(),false);
   await page.locator('#mobile-compose-toggle').click();
-  assert.equal(await page.getByRole('textbox',{name:'New analytic',exact:true}).inputValue(),'N/L: Plan not tested');
-  await page.getByRole('textbox',{name:'New analytic',exact:true}).press('Escape');
+  // CHANGED 2026-12-08 the phone Add form now has the desktop entry fields; its first field is named Title, not New analytic. Old line:
+  // assert.equal(await page.getByRole('textbox',{name:'New analytic',exact:true}).inputValue(),'N/L: Plan not tested');
+  assert.equal(await page.getByRole('textbox',{name:'Title',exact:true}).inputValue(),'N/L: Plan not tested');
+  // CHANGED 2026-12-08 the phone Add form now has the desktop entry fields; its first field is named Title, not New analytic. Old line:
+  // await page.getByRole('textbox',{name:'New analytic',exact:true}).press('Escape');
+  await page.getByRole('textbox',{name:'Title',exact:true}).press('Escape');
   assert.equal(await page.locator('#flow-mobile-compose').isVisible(),false);
   assert.equal(await page.locator('#mobile-compose-toggle').evaluate(el=>el===document.activeElement),true);
   assert.deepEqual(await page.evaluate(()=>({cur:R.cur,run:R.run})),clock);
@@ -713,7 +725,9 @@ test('Flow tools fit Documents, + Group and + Options on one row at 375px, and t
   const group=page.getByRole('button',{name:/^Add an argument group in /});
   const options=page.locator('.flow-options > summary');
   assert.equal((await group.textContent()).trim(),'+ Group');
-  assert.equal((await options.textContent()).trim(),'Options');
+  // CHANGED 2026-12-08 + Options now shows the same text "+" as + Group, not a drawn plus. Old line:
+  // assert.equal((await options.textContent()).trim(),'Options');
+  assert.equal((await options.textContent()).trim(),'+ Options');
   assert.equal(await options.getAttribute('aria-label'),'Flow options');
   const boxes=await Promise.all([page.locator('[data-flow-documents]').boundingBox(),group.boundingBox(),options.boundingBox()]);
   assert.equal(new Set(boxes.map(b=>Math.round(b.y))).size,1,'one row '+JSON.stringify(boxes));
@@ -766,7 +780,106 @@ test('the phone note form saves with Save, and only the tab button is named Add'
   const form=page.locator('#flow-mobile-compose');
   assert.equal(await form.getByRole('button',{name:'Save',exact:true}).getAttribute('type'),'submit');
   assert.equal(await page.getByRole('button',{name:'Add',exact:true}).count(),1);
-  await page.getByRole('textbox',{name:'New analytic',exact:true}).fill('Saved with Save');
+  // CHANGED 2026-12-08 the phone Add form now has the desktop entry fields; its first field is named Title, not New analytic. Old line:
+  // await page.getByRole('textbox',{name:'New analytic',exact:true}).fill('Saved with Save');
+  await page.getByRole('textbox',{name:'Title',exact:true}).fill('Saved with Save');
   await form.getByRole('button',{name:'Save',exact:true}).click();
   assert.equal(await page.evaluate(()=>L.atomicFlow.live(R.itemFlow).filter(e=>e.title==='Saved with Save').length),1);
+},{width:375,height:812}));
+// Why: the phone Add form was one "Add an analytic" box; it must offer the desktop entry fields, save the same data, and stay fast for the next entry.
+test('the phone Add form has Title, Author, Date and Notes, Enter saves all four, and the form stays open and clears',()=>pageFor(async page=>{
+  await page.emulateMedia({colorScheme:'dark'});
+  await sample(page);
+  await page.locator('#mobile-compose-toggle').click();
+  const form=page.getByRole('form',{name:'Add an entry',exact:true});
+  const title=form.getByRole('textbox',{name:'Title',exact:true}),author=form.getByRole('textbox',{name:'Author optional',exact:true});
+  const date=form.getByRole('textbox',{name:'Year optional',exact:true}),notes=form.getByRole('textbox',{name:'Notes optional',exact:true});
+  assert.equal(await title.evaluate(el=>el===document.activeElement),true,'Title gets focus');
+  assert.equal(await title.getAttribute('placeholder'),'Title or analytic');
+  assert.equal(await page.locator('#mobile-add-label').textContent(),'Add an entry to '+await page.locator('#mobile-speech').inputValue());
+  const order=await form.locator('textarea, input').evaluateAll(els=>els.map(el=>el.name));
+  assert.deepEqual(order,['title','author','date','notes'],'Title comes first');
+  // Tab goes through the fields first, then Save and Done, as in the desktop entry editor.
+  const tabs=[];
+  for(let i=0;i<5;i++){await page.keyboard.press('Tab');tabs.push(await page.evaluate(()=>{const el=document.activeElement;return el.name||el.textContent.trim();}));}
+  assert.deepEqual(tabs,['author','date','notes','Save','Done'],'Tab order');
+  await title.focus();
+  const [a,d]=await Promise.all([author.boundingBox(),date.boundingBox()]);
+  assert.ok(Math.abs(a.y-d.y)<1,'Author and Date share one row '+JSON.stringify({a,d}));
+  for(const box of await Promise.all([title,author,date,notes,form.getByRole('button',{name:'Save',exact:true}),form.getByRole('button',{name:'Done',exact:true})].map(l=>l.boundingBox())))
+    assert.ok(box.height>=44&&box.x>=0&&box.x+box.width<=375,'44px and on screen '+JSON.stringify(box));
+  await title.fill('Ridership falls without service'); await author.fill('Chen'); await date.fill('2024'); await notes.fill('Read in the 1AC');
+  await title.press('Enter');
+  const saved=await page.evaluate(()=>L.atomicFlow.live(R.itemFlow).filter(e=>e.title==='Ridership falls without service').map(e=>({author:e.author,date:e.date,notes:e.notes,source:e.source,speech:e.speech})));
+  assert.deepEqual(saved,[{author:'Chen',date:'2024',notes:'Read in the 1AC',source:'manual',speech:await page.locator('#mobile-speech').inputValue()}]);
+  assert.equal(await form.isVisible(),true,'the form stays open');
+  assert.deepEqual(await Promise.all([title,author,date,notes].map(l=>l.inputValue())),['','','',''],'all fields clear');
+  assert.equal(await title.evaluate(el=>el===document.activeElement),true,'Title has focus again');
+  // Title only, then Enter in Author: the form submits from any field.
+  await title.fill('Second entry'); await author.fill('Rivera');
+  // Ctrl+Enter in Author does not save, the same as in Title and Notes.
+  await author.press('Control+Enter');
+  assert.equal(await page.evaluate(()=>L.atomicFlow.live(R.itemFlow).filter(e=>e.title==='Second entry').length),0,'Ctrl+Enter does not save');
+  await author.press('Enter');
+  assert.equal(await page.evaluate(()=>L.atomicFlow.live(R.itemFlow).filter(e=>e.title==='Second entry'&&e.author==='Rivera').length),1);
+  await form.getByRole('button',{name:'Done',exact:true}).click();
+  assert.equal(await page.locator('#flow-mobile-compose').isVisible(),false,'Done closes the form');
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),375);
+},{width:375,height:812}));
+// Why: with the phone keyboard open the Add form grew to four fields; the clock bar and the screen edge must not cover any of them.
+test('the phone Add form fits above the clock bar in a keyboard-sized 375 x 420 view, and a draft keeps every field',()=>pageFor(async page=>{
+  await sample(page);
+  await page.locator('#mobile-compose-toggle').click();
+  const form=page.locator('#flow-mobile-compose');
+  await form.locator('[name="title"]').fill('Draft title'); await form.locator('[name="author"]').fill('Chen'); await form.locator('[name="notes"]').fill('Draft notes');
+  const bar=await page.locator('.roundbar').boundingBox();
+  for(const name of ['title','author','date','notes']){
+    const box=await form.locator(`[name="${name}"]`).boundingBox();
+    assert.ok(box.y>=0&&box.y+box.height<=bar.y+1,name+' is above the clock bar '+JSON.stringify({box,bar}));
+  }
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),375);
+  // A saved entry scrolls into view above the form, not behind it.
+  await form.locator('[name="notes"]').fill(''); await form.locator('[name="author"]').fill('');
+  for(let i=1;i<=6;i++){await form.locator('[name="title"]').fill('Short view entry '+i);await form.locator('[name="title"]').press('Enter');}
+  const last=await page.evaluate(()=>{const e=L.atomicFlow.live(R.itemFlow).find(x=>x.title==='Short view entry 6');const r=document.querySelector(`[data-entry="${CSS.escape(e.id)}"]`).getBoundingClientRect();return {top:r.top,bottom:r.bottom,form:document.querySelector('#flow-mobile-compose').getBoundingClientRect().top};});
+  assert.ok(last.top<last.form,'the new entry shows above the form '+JSON.stringify(last));
+  await form.locator('[name="title"]').fill('Draft title'); await form.locator('[name="author"]').fill('Chen'); await form.locator('[name="notes"]').fill('Draft notes');
+  await form.getByRole('button',{name:'Done',exact:true}).click();
+  await page.reload(); await page.locator('#mobile-speech').waitFor();
+  await page.locator('#mobile-compose-toggle').click();
+  assert.deepEqual(await Promise.all(['title','author','date','notes'].map(n=>form.locator(`[name="${n}"]`).inputValue())),['Draft title','Chen','','Draft notes']);
+},{width:375,height:420}));
+// Why: + Options showed a drawn plus beside the text "+" of + Group and + Sheet; all three must show the same text plus.
+test('+ Options uses the same text plus as + Group and keeps its name and open state',()=>pageFor(async page=>{
+  await page.emulateMedia({colorScheme:'dark'});
+  await sample(page);
+  await page.locator('#mobile-tools').click();
+  const options=page.locator('.flow-options > summary');
+  const group=page.getByRole('button',{name:/^Add an argument group in /});
+  const facts=await options.evaluate(s=>({before:getComputedStyle(s,'::before').content,font:getComputedStyle(s).fontFamily,text:s.textContent.trim()}));
+  assert.equal(facts.text,'+ Options');
+  assert.ok(['none','normal'].includes(facts.before),'no drawn marker '+JSON.stringify(facts));
+  assert.equal((await group.textContent()).trim().slice(0,2),facts.text.slice(0,2),'the same "+ " text');
+  assert.equal(facts.font,await group.evaluate(b=>getComputedStyle(b).fontFamily));
+  assert.equal(await options.getAttribute('aria-label'),'Flow options');
+  assert.equal(await page.locator('.flow-options').evaluate(d=>d.open),false);
+  await options.click();
+  assert.equal(await page.locator('.flow-options').evaluate(d=>d.open),true);
+  assert.equal(await options.evaluate(s=>getComputedStyle(s,'::before').content).then(c=>['none','normal'].includes(c)),true,'no drawn minus when open');
+  await options.click();
+  assert.equal(await page.locator('.flow-options').evaluate(d=>d.open),false);
+},{width:375,height:812}));
+// Why: the owner asked to confirm Flow tools is a toggle: closed at first, one press shows Documents, + Group and + Options, the next press hides them.
+test('Flow tools is closed at first, opens the Documents row, and closes again on the next press',()=>pageFor(async page=>{
+  await sample(page);
+  const tools=page.locator('#mobile-tools'),row=['[data-flow-documents]','[data-item-action="new-group"]','.flow-options > summary'];
+  const shown=()=>Promise.all(row.map(s=>page.locator('#flow-tools '+s).isVisible()));
+  assert.equal(await tools.getAttribute('aria-expanded'),'false');
+  assert.deepEqual(await shown(),[false,false,false]);
+  await tools.click();
+  assert.equal(await tools.getAttribute('aria-expanded'),'true');
+  assert.deepEqual(await shown(),[true,true,true]);
+  await tools.click();
+  assert.equal(await tools.getAttribute('aria-expanded'),'false');
+  assert.deepEqual(await shown(),[false,false,false]);
 },{width:375,height:812}));

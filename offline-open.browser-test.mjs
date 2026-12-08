@@ -141,7 +141,9 @@ test('a phone can switch to the item flow and reopen a saved occurrence offline'
     assert.equal(await page.locator('#clock-view').isVisible(), false, 'Speech focus is the default phone view');
     await page.getByRole('button', { name: 'Just start flowing' }).tap();
     await page.locator('#mobile-compose-toggle').tap();
-    const title = page.getByRole('textbox', { name: 'New analytic', exact: true });
+    // CHANGED 2026-12-08 the phone Add form now has the desktop entry fields; its first field is named Title, not New analytic. Old line:
+    // const title = page.getByRole('textbox', { name: 'New analytic', exact: true });
+    const title = page.getByRole('textbox', { name: 'Title', exact: true });
     await title.fill('Aff solvency');
     await title.press('Enter');
     await title.press('Escape');

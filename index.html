@@ -1242,7 +1242,11 @@
     <div id="flow-doc-ai" hidden><button class="b small" type="button" data-act="map-docs">Refresh document matches with AI</button><span id="ai-flow-ago" class="muted"></span></div>
   </section>
   <div class="flow" id="flow"></div>
-  <form id="flow-mobile-compose" hidden aria-label="Quick analytic"><div class="mobile-compose-target"><label for="mobile-analytic" id="mobile-add-label">Add an analytic</label><label for="mobile-group" class="sr-only">Argument group</label><select id="mobile-group"></select></div><div class="mobile-compose-row"><textarea id="mobile-analytic" rows="1" aria-label="New analytic" placeholder="Add an analytic…" enterkeyhint="enter"></textarea><button class="b primary" type="submit">Save</button><button class="b" id="mobile-compose-close" type="button">Done</button></div></form>
+  <form id="flow-mobile-compose" hidden aria-label="Add an entry" aria-describedby="mobile-entry-keys"><div class="mobile-compose-head"><h2 id="mobile-add-label">Add an entry</h2><span class="mobile-compose-target"><label for="mobile-group" class="sr-only">Argument group</label><select id="mobile-group"></select></span></div>
+    <label for="mobile-analytic" class="sr-only">Title</label><textarea id="mobile-analytic" name="title" rows="1" placeholder="Title or analytic" enterkeyhint="enter"></textarea>
+    <div class="mobile-compose-cite"><label for="mobile-author" class="sr-only">Author <span>optional</span></label><input id="mobile-author" name="author" type="text" placeholder="Author" autocomplete="off"><label for="mobile-date" class="sr-only">Year <span>optional</span></label><input id="mobile-date" name="date" type="text" placeholder="Year" autocomplete="off"></div>
+    <div class="mobile-compose-row"><label for="mobile-notes" class="sr-only">Notes <span>optional</span></label><textarea id="mobile-notes" name="notes" rows="1" placeholder="Notes"></textarea><button class="b primary" type="submit">Save</button><button class="b" id="mobile-compose-close" type="button">Done</button></div>
+    <span class="sr-only" id="mobile-entry-keys">Enter saves. Shift plus Enter adds a line. Tab moves to the next field.</span></form>
 </section>
 <aside class="pane pane-right" id="insights" aria-label="Insights" data-mode="open" data-ai="liveEval">
   <div class="pane-head"><h2>Insights</h2><button class="b small" data-pane="right" aria-label="Hide the insights pane">Hide</button></div>
