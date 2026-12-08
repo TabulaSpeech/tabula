@@ -4,7 +4,7 @@ The star identifies an AI feature or action. The mark never grants access or cha
 
 ## Debate
 
-- The ballot uses the square lock/star control for permission to edit a field. Typing protects the field.
+- The ballot uses the square lock/star control for permission to edit, one per section header (Winner, Speakers, RFD, Team comments). A part-protected section shows the star with a dot and a dashed edge; a tap protects all of it. Typing protects the field. (CHANGED 2026-12-08: one switch per section. Old line: "The ballot uses the square lock/star control for permission to edit a field. Typing protects the field.")
 - The help marker beside Draft with AI explains the two states. The existing tooltip system waits 500 ms on hover and supports keyboard and touch.
 - AI Flow has a star beside its name. An edited AI cell has a labeled lock. Use AI and Keep mine keep their existing behavior.
 - Live Eval and Analysis have stars on their Run/Update actions. Automatic updates remain checkboxes. AI results have no field-protection switches.

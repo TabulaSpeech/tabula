@@ -16,8 +16,10 @@
 
   // ---------- Slice 4: Decide and ballot (docs/design/SPEC.md §3.4) ----------
 
-  // 4.2 Field groups. Fields are the BALLOT_FIELDS paths. The picker in the draft panel has five groups; the tags on
-  // the ballot have one per speaker row (points and rank together).
+  // 4.2 Field groups. Fields are the BALLOT_FIELDS paths. The picker in the draft panel has five groups; the ballot
+  // has one AI switch per section (ballotSections: winner, speakers, RFD, team comments).
+  // (CHANGED 2026-12-08: one switch per section, not one per speaker row. Old line: "the tags on the ballot have one per
+  // speaker row (points and rank together).")
   // fmt: the round's format (policy-hs when not given). A format with no speaker ranks has points fields only.
   const ptsFields = (fmt) => { const f = fmt || F.POLICY; return f.speakerIds.flatMap((s) => (f.ballot.speakerRanks ? ['pts.' + s, 'ranks.' + s] : ['pts.' + s])); };
   const draftGroups = (fmt) => {
@@ -33,12 +35,27 @@
   // Deprecated aliases (policy, old callers and tests): page code calls ptsFields(FMT()) and draftGroups(FMT()).
   const PTS_FIELDS = ptsFields(F.POLICY);
   const DRAFT_GROUPS = draftGroups(F.POLICY);
+  // The ballot sections, top to bottom, each with one AI switch: { id, label, fields }. The label names the section in
+  // the switch's name and its toast ("Protect the points and ranks from AI"). Built from the draft groups, so the two
+  // lists always hold the same fields.
+  function ballotSections(fmt) {
+    const f = fmt || F.POLICY;
+    const g = (id) => draftGroups(f).find((x) => x.id === id).fields;
+    return [
+      { id: 'winner', label: FIELD_LABELS.winner, fields: g('winner') },
+      { id: 'speakers', label: f.ballot.speakerRanks ? 'the points and ranks' : 'the points', fields: g('pts') },
+      { id: 'rfd', label: FIELD_LABELS.rfd, fields: g('rfd') },
+      { id: 'comments', label: 'the team comments', fields: g('affFb').concat(g('negFb')) },
+    ];
+  }
   // The comment fields name the side by its label ('the Aff comments', 'the Pro comments').
   const FIELD_LABELS = { winner: 'the winner', rfd: 'the reason for decision' };
   function fieldLabel(f, fmt) {
     const fm = fmt || F.POLICY;
     if (FIELD_LABELS[f]) return FIELD_LABELS[f];
     if (f === 'affFb' || f === 'negFb') return 'the ' + fm.sides[f === 'affFb' ? 'aff' : 'neg'].label + ' comments';
+    // The two section keys on the ballot that are not also a field: their label comes from ballotSections.
+    if (f === 'speakers' || f === 'comments') return ballotSections(fm).find((x) => x.id === f).label;
     const [a, s] = String(f).split('.');
     const sp = F.speakerOf(fm, s);
     const name = sp ? sp.label : s;
@@ -47,7 +64,7 @@
   }
   // The field states, the review cards, the word diff and the insert are shared code (core/review.js); the
   // ballot is the record. Debate adds its groups, its draft fields and the points range.
-  const { fieldValue, isEmptyValue, fieldState, markFields, wordDiff } = CORE_REVIEW;
+  const { fieldValue, isEmptyValue, fieldState, protection, markFields, wordDiff } = CORE_REVIEW;
   // A deep copy of the ballot for Undo; later edits never reach the copy.
   const ballotSnapshot = CORE_REVIEW.snapshot;
 
@@ -390,7 +407,7 @@
   // 4.0 A saved Decide tab from before Slice 4: 'draft' opens the Ballot.
   const decideTab = (tab) => (tab === 'draft' ? 'ballot' : tab);
 
-  const api = { PTS_FIELDS, DRAFT_GROUPS, ptsFields, draftGroups, fieldLabel, fieldValue, fieldState, markFields, ballotSnapshot,
+  const api = { PTS_FIELDS, DRAFT_GROUPS, ptsFields, draftGroups, ballotSections, fieldLabel, fieldValue, fieldState, protection, markFields, ballotSnapshot,
     roundHasContent, insightsReady, draftPanelState, feedbackLines, outOfRangePoints, draftValue, wordDiff, reviewFromDraft,
     staleReviewCards, reviewInsertFields, applyReview, autoRefillPlan, speechEndedSince, ranksSet, moveRank,
     stepPoints, savedBallotEntry, savedBallotRow, savedBallotView, historyTable, historyColumns, decisionText, tournamentBlocks, printModel, printSheet,

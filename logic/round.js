@@ -167,7 +167,10 @@
   // opts.range === null is an old saved ballot with no range, so points get no range check. Points outside the range
   // stay as typed and are flagged as "1A has 24.5, outside 25–30." A missing rank is flagged per speaker.
   // opts.format: the round's format (policy-hs when not given). A format with no speaker ranks skips the rank checks.
-  function checkBallot(ballot, opts) {
+  function checkBallot(ballot, opts) { return ballotItems(ballot, opts).map((i) => i.text); }
+  // The same checks as checkBallot, each with what it is: 'winner', 'pts', 'ranks' or 'rfd' for a missing field, '' for
+  // any other problem. ballotStillNeeded uses it for the one-line check on the ballot.
+  function ballotItems(ballot, opts) {
     const op = opts || {};
     const fmt = op.format || POLICY;
     const ids = fmt.speakerIds;
@@ -179,23 +182,23 @@
     const pts = b.pts || {};
     const ranks = b.ranks || {};
     const label = (s) => F.speakerOf(fmt, s).label;
-    if (b.winner !== 'aff' && b.winner !== 'neg') out.push('Pick a winner.');
+    if (b.winner !== 'aff' && b.winner !== 'neg') out.push({ miss: 'winner', text: 'Pick a winner.' });
     for (const s of ids) {
       const p = num(pts[s]);
-      if (Number.isNaN(p)) out.push('Give ' + label(s) + ' speaker points.');
-      else if (!noRange && (p < o.minPts || p > o.maxPts)) out.push(label(s) + ' has ' + p + ', outside ' + o.minPts + '–' + o.maxPts + '.');
+      if (Number.isNaN(p)) out.push({ miss: 'pts', text: 'Give ' + label(s) + ' speaker points.' });
+      else if (!noRange && (p < o.minPts || p > o.maxPts)) out.push({ miss: '', text: label(s) + ' has ' + p + ', outside ' + o.minPts + '–' + o.maxPts + '.' });
     }
-    if (fmt.ballot.speakerRanks) for (const s of ids) if (ranks[s] == null || String(ranks[s]).trim() === '') out.push('Give ' + label(s) + ' a rank.');
-    if (isLowPointWin(b, fmt)) out.push('Low-point win: the ' + fmt.sides[b.winner === 'aff' ? 'aff' : 'neg'].label + ' wins with fewer points. Check that you meant this.');
+    if (fmt.ballot.speakerRanks) for (const s of ids) if (ranks[s] == null || String(ranks[s]).trim() === '') out.push({ miss: 'ranks', text: 'Give ' + label(s) + ' a rank.' });
+    if (isLowPointWin(b, fmt)) out.push({ miss: '', text: 'Low-point win: the ' + fmt.sides[b.winner === 'aff' ? 'aff' : 'neg'].label + ' wins with fewer points. Check that you meant this.' });
     const rankVals = ids.map((s) => num(ranks[s])).filter((n) => !Number.isNaN(n));
     if (fmt.ballot.speakerRanks && rankVals.length === ids.length) {
       const sorted = rankVals.slice().sort((a, b) => a - b);
       const want = ids.map((_, i) => i + 1);
-      if (sorted.join(',') !== want.join(',')) out.push('Ranks must use ' + want.slice(0, -1).join(', ') + ' and ' + want[want.length - 1] + ' once each.');
+      if (sorted.join(',') !== want.join(',')) out.push({ miss: '', text: 'Ranks must use ' + want.slice(0, -1).join(', ') + ' and ' + want[want.length - 1] + ' once each.' });
       for (const s of ids) {
         for (const t of ids) {
           if (num(ranks[s]) < num(ranks[t]) && num(pts[s]) < num(pts[t])) {
-            out.push(label(s) + ' ranks above ' + label(t) + ' but has fewer points.');
+            out.push({ miss: '', text: label(s) + ' ranks above ' + label(t) + ' but has fewer points.' });
           }
         }
       }
@@ -203,10 +206,21 @@
     // Four close speakers say nothing about who did better. Two close debaters in LD are a normal, even round.
     const allPts = ids.map((s) => num(pts[s])).filter((n) => !Number.isNaN(n));
     if (ids.length === 4 && allPts.length === 4 && Math.max(...allPts) - Math.min(...allPts) < 0.4) {
-      out.push('All four speakers are within 0.4 points. Spread them so the points say who did better.');
+      out.push({ miss: '', text: 'All four speakers are within 0.4 points. Spread them so the points say who did better.' });
     }
-    if (!b.rfd || !String(b.rfd).trim()) out.push('Write a reason for decision (RFD).');
+    if (!b.rfd || !String(b.rfd).trim()) out.push({ miss: 'rfd', text: 'Write a reason for decision (RFD).' });
     return out;
+  }
+
+  // The missing fields in plain words, for the one-line check on the ballot: ['winner', '4 points', '4 ranks', 'RFD'].
+  // needed: the missing fields, in that order; a count of speakers for points and ranks ('1 point', '2 ranks').
+  // other: the checkBallot problems that are not a missing field (outside the range, a low-point win, rank order).
+  function ballotStillNeeded(ballot, opts) {
+    const items = ballotItems(ballot, opts);
+    const n = (k) => items.filter((i) => i.miss === k).length;
+    const count = (k, word) => (n(k) ? [n(k) + ' ' + word + (n(k) === 1 ? '' : 's')] : []);
+    const needed = [].concat(n('winner') ? ['winner'] : [], count('pts', 'point'), count('ranks', 'rank'), n('rfd') ? ['RFD'] : []);
+    return { needed, other: items.filter((i) => !i.miss).map((i) => i.text) };
   }
 
   function parseDecision(text) {
@@ -259,7 +273,7 @@
 
   const api = { SPEECHES, FLOW_COLUMNS, DEFAULT_FLOWS, sheetLabel, SHEET_PAGES, sheetPage, DEFAULT_PREP_SECONDS,
     SPEAKERS, PARADIGMS, PARADIGM_LABELS, paradigmText, hashText, lensKey, formatClock, sheetSafe, csvCell, toCSV,
-    toTSV, BALLOT_HEADER, LOG_SLOTS, ballotRow, num, isLowPointWin, checkBallot, parseDecision, parseRfd, LOG_COLUMNS, BALLOT_FIELDS, ballotFields,
+    toTSV, BALLOT_HEADER, LOG_SLOTS, ballotRow, num, isLowPointWin, checkBallot, ballotStillNeeded, parseDecision, parseRfd, LOG_COLUMNS, BALLOT_FIELDS, ballotFields,
     speechesSoFar, MAP_SPEECHES, DEFAULT_PTS_RANGE, ptsRange, rangeError, isDefaultRange };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else (root.PolicyLogicParts = root.PolicyLogicParts || {}).round = api;

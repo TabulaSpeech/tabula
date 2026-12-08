@@ -36,3 +36,24 @@ test('the narrow copy button keeps its full name for screen readers, and the vis
   const btn = html.match(/<button[^>]*id="copy-btn"[^>]*>.*?<\/button>/)[0];
   assert.match(btn, /<span class="narrow-only">Copy for tournament<span class="sr-only"> ballot<\/span><\/span>/);
 });
+
+const decideJs = fs.readFileSync(new URL('./js/decide.js', import.meta.url), 'utf8');
+const narrow = html.slice(html.indexOf('@media (max-width: 819.98px) {'));
+const narrowRule = (sel) => { const i = narrow.indexOf('    ' + sel + ' {'); assert.ok(i > 0, sel + ' narrow rule exists'); return narrow.slice(i, narrow.indexOf('}', i)); };
+
+// Why: one AI switch per field put 8 buttons on a phone ballot; each section header now holds one switch.
+test('the ballot has one AI switch per section, not one per field', () => {
+  const tab = html.slice(html.indexOf('<section class="tab" id="tab-ballot">'), html.indexOf('</section>', html.indexOf('id="tab-ballot"')));
+  assert.deepEqual([...tab.matchAll(/data-tag="([^"]+)"/g)].map((m) => m[1]), ['winner', 'speakers', 'rfd', 'comments']);
+  assert.doesNotMatch(decideJs, /data-tag="row\./);
+  assert.doesNotMatch(decideJs + tab, /tag-cell/);
+});
+
+// Why: a bordered, rounded card for each speaker inside the ballot card was the "card in a card" on a phone.
+test('on a phone, speaker rows are plain rows with dividers, not cards', () => {
+  const tr = narrowRule('.pts-table tr');
+  assert.doesNotMatch(tr, /border-radius: var\(--r-lg\)/);
+  assert.match(tr, /grid-template-columns: minmax\(0, 1fr\) auto auto;/);
+  assert.match(tr, /border-top: 1px solid var\(--border\);/);
+  assert.match(narrowRule('.ballot-card'), /border: 0;/);
+});

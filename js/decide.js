@@ -22,6 +22,8 @@ const evalFeedback = () => (LV().liveEval && LV().liveEval.data && LV().liveEval
 // ai.notes from the old Decision draft tab moves into the note box once (spec 4.3). ai.evidence stays in the prompt.
 if (R.ai && (R.ai.notes || '').trim()) { R.ballotInput = ((R.ballotInput || '').trim() ? R.ballotInput.trim() + '\n' : '') + R.ai.notes.trim(); R.ai.notes = ''; save(); }
 
+// The Draft picker stays conservative on purpose: a group with any typed field starts unchecked. The ballot switch
+// shows all, some or none (L.protection), but the picker never offers to redraft a field the judge typed.
 function defaultPicks() { return new Set(draftGroupsNow().filter((g) => L.fieldState(R.ballot, g.fields) !== 'yours').map((g) => g.id)); }
 function openDraftPanel(opener) {
   if (!draftUi.open) draftUi.picks = defaultPicks();
@@ -308,8 +310,7 @@ async function runAutoRefill() {
     const before = L.ballotSnapshot(R.ballot);
     R.ballot = L.applyBallotDraft(R.ballot, data, { only: plan.write, range: ptsRangeNow(), mark: 'ai', format: FMT() });
     R.ballotUndo = before;
-    const groups = new Set(plan.write.map((f) => (f.includes('.') ? 'row.' + f.split('.')[1] : f)));
-    insertedToast(groups.size);
+    insertedToast(plan.write.length); // the toast says "fields", so it counts fields, not speaker rows
   }
   if (plan.review.length) {
     R.ballotReview = L.reviewFromDraft(R.ballot, data, { picks: plan.review, range: ptsRangeNow(), through: L.speechesSoFar(R), at: Date.now(), format: FMT() });
@@ -429,13 +430,20 @@ $('#restore-file').addEventListener('change', async (e) => {
 const ranksOn = () => FMT().ballot.speakerRanks;
 const LOCK_SVG = TabulaCore['ai-mark'].lockMark();
 const AI_SPARKLE_SVG = TabulaCore['ai-mark'].aiMark();
-// One tag per field group: the winner, each speaker row (points, and rank when the format has ranks), the RFD and
-// each team's comments.
-const tagGroups = () => Object.assign({ winner: ['winner'], rfd: ['rfd'], affFb: ['affFb'], negFb: ['negFb'] }, Object.fromEntries(FMT().speakerIds.map((s) => ['row.' + s, ranksOn() ? ['pts.' + s, 'ranks.' + s] : ['pts.' + s]])));
+// One switch per ballot section (L.ballotSections: winner, speakers, RFD, team comments). The finer keys (row.* for
+// each speaker row, affFb and negFb for each team's comments) are kept because older tests use them; the page shows
+// only the section keys.
+const tagGroups = () => Object.assign(Object.fromEntries(L.ballotSections(FMT()).map((sec) => [sec.id, sec.fields])), { affFb: ['affFb'], negFb: ['negFb'] }, Object.fromEntries(FMT().speakerIds.map((s) => ['row.' + s, ranksOn() ? ['pts.' + s, 'ranks.' + s] : ['pts.' + s]])));
+// The name of a switch's fields, for its label and its toast: the section label, or the field label for a finer key.
+const tagLabel = (key) => { const sec = L.ballotSections(FMT()).find((x) => x.id === key); return sec ? sec.label : L.fieldLabel(key, FMT()); };
+// A switch shows the lock only when all its fields are protected ('all'), so it never claims to protect a field the AI
+// can change. A part-protected section ('some') shows the star with a dot and a dashed edge (aria-pressed="mixed").
 function tagHtml(key) {
-  const locked = L.fieldState(R.ballot, tagGroups()[key]) === 'yours';
-  const tip = locked ? 'Protected from AI. Click to allow changes.' : 'AI editing allowed. Click to protect.';
-  return `<button type="button" class="b-tag-btn" data-ai="ballotDraft" data-protect="${key}" aria-label="Protect ${escapeHtml(L.fieldLabel(key, FMT()))} from AI" aria-pressed="${locked}" aria-description="${tip}" data-tip="${tip}">${locked ? LOCK_SVG : AI_SPARKLE_SVG}</button>`;
+  const st = L.protection(R.ballot, tagGroups()[key]);
+  const tip = st === 'all' ? 'Protected from AI. Click to allow changes.' : st === 'some' ? 'Some fields are protected from AI. Click to protect all.' : 'AI editing allowed. Click to protect.';
+  const pressed = st === 'all' ? 'true' : st === 'some' ? 'mixed' : 'false';
+  const mark = st === 'all' ? LOCK_SVG : AI_SPARKLE_SVG + (st === 'some' ? '<span class="b-tag-dot" aria-hidden="true"></span>' : '');
+  return `<button type="button" class="b-tag-btn" data-ai="ballotDraft" data-protect="${key}" aria-label="Protect ${escapeHtml(tagLabel(key))} from AI" aria-pressed="${pressed}" aria-description="${tip}" data-tip="${tip}">${mark}</button>`;
 }
 function renderBallotTags() {
   const focused = document.activeElement && document.activeElement.dataset.protect;
@@ -446,7 +454,8 @@ function renderBallotTags() {
 // The icon stays visible in both states. Editing still protects the field automatically.
 function toggleBallotProtection(key) {
   const fields = tagGroups()[key];
-  const locked = L.fieldState(R.ballot, fields) === 'yours';
+  // A part-protected group gets protected in full; only a fully protected group is freed.
+  const locked = L.protection(R.ballot, fields) === 'all';
   const before = { touched: Object.assign({}, R.ballot.touched), aiFilled: Object.assign({}, R.ballot.aiFilled) };
   const values = fields.map((f) => L.fieldValue(R.ballot, f));
   const reviewBefore = R.ballotReview;
@@ -456,7 +465,7 @@ function toggleBallotProtection(key) {
   const reviewAfter = R.ballotReview;
   const reviewSnapshot = reviewAfter && JSON.stringify(reviewAfter);
   save(); renderBallotTags();
-  const label = L.fieldLabel(key, FMT());
+  const label = tagLabel(key);
   undoToast(locked ? 'The AI may now change ' + label + '.' : 'The AI cannot change ' + label + '.',
     (locked ? 'allow AI changes to ' : 'protect ') + label, () => {
       if (fields.some((f, i) => L.fieldValue(R.ballot, f) !== values[i])) {
@@ -480,7 +489,7 @@ document.addEventListener('click', (e) => {
 function renderBallot() {
   if (typeof renderPracticeFeedback === 'function') renderPracticeFeedback();
   const r = ptsRangeNow();
-  $('#ballot-ai-help').innerHTML = `<strong>AI editing</strong><span class="tip-line">${LOCK_SVG} Lock: AI cannot change this field.</span><span class="tip-line">${AI_SPARKLE_SVG} Star: AI can change this field.</span><span class="tip-line">Typing protects a field automatically. Click its icon to switch.</span>`;
+  $('#ballot-ai-help').innerHTML = `<strong>AI editing</strong><span class="tip-line">${LOCK_SVG} Lock: AI cannot change this field.</span><span class="tip-line">${AI_SPARKLE_SVG} Star: AI can change this field.</span><span class="tip-line">${AI_SPARKLE_SVG} Star with a dot: AI can change some fields in this section. Click to protect all of them.</span><span class="tip-line">Each section has one switch for all its fields. Typing protects a field automatically.</span>`;
   $('#ballot-title').textContent = 'Ballot' + (R.roundName ? ' · ' + R.roundName : '');
   $('#w-aff').textContent = R.aff.team ? '(' + R.aff.team + ')' : '';
   $('#w-neg').textContent = R.neg.team ? '(' + R.neg.team + ')' : '';
@@ -500,7 +509,6 @@ function renderBallot() {
     <th scope="row" class="sp-cell ${side}"><strong>${lab}</strong>${nm ? ' <span class="muted">' + escapeHtml(nm) + '</span>' : ''}</th>
     <td class="pts-cell"><div class="stepper"><button type="button" class="step" data-step="-1" data-sp="${s}" aria-label="Lower ${lab} points by 0.1">−</button><input type="number" inputmode="decimal" min="${r.min}" max="${r.max}" step="0.1" data-bind="ballot.pts.${s}" aria-label="${lab} points"><button type="button" class="step" data-step="1" data-sp="${s}" aria-label="Raise ${lab} points by 0.1">+</button></div></td>
     ${rankCells}
-    <td class="tag-cell"><span class="b-tag" data-tag="row.${s}"></span></td>
   </tr>`;
   }).join('');
   bindAll(); syncRanks(); renderBallotTags(); renderBallotCheck(true); renderSaveStatus();
@@ -547,9 +555,12 @@ function renderBallotCheck(now) {
 }
 function drawBallotCheck() {
   clearTimeout(checkTimer); checkTimer = null; checkAt = Date.now();
-  const issues = L.checkBallot(R.ballot, { range: ptsRangeNow(), format: FMT() });
-  const html = issues.length
-    ? `<div class="warn"><strong>Check before you submit:</strong><ul>${issues.map((i) => '<li>' + escapeHtml(i) + '</li>').join('')}</ul></div>`
+  // One line for the missing fields ("Still needed: winner, 2 points, RFD") and one for any other problem. The Save
+  // dialog still lists every problem in full.
+  const c = L.ballotStillNeeded(R.ballot, { range: ptsRangeNow(), format: FMT() });
+  const html = c.needed.length || c.other.length
+    ? '<div class="warn">' + (c.needed.length ? `<p><strong>Still needed:</strong> ${escapeHtml(c.needed.join(', '))}</p>` : '')
+      + (c.other.length ? `<p><strong>Also check:</strong> ${escapeHtml(c.other.join(' '))}</p>` : '') + '</div>'
     : '<p class="good">Ballot looks complete.</p>';
   if ($('#ballot-check').innerHTML !== html) $('#ballot-check').innerHTML = html;
 }

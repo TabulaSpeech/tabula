@@ -25,6 +25,15 @@ export function fieldState(record, fields) {
   return states.includes('ai') ? 'ai' : 'empty';
 }
 
+// How much of a list of fields is protected: 'all' when the judge typed (or protected) every field, 'some' when only
+// part of them, 'none' otherwise. One switch for a group of fields shows the lock only for 'all', so it never says a
+// field is protected when the AI can still change it.
+export function protection(record, fields) {
+  const list = [].concat(fields);
+  const n = list.filter((f) => fieldState(record, f) === 'yours').length;
+  return list.length && n === list.length ? 'all' : n ? 'some' : 'none';
+}
+
 // A deep copy of the record for Undo; later edits never reach the copy.
 export function snapshot(record) { return JSON.parse(JSON.stringify(record || {})); }
 
@@ -130,5 +139,5 @@ export function applyReview(record, review, all, skip) {
   return { record: r, fields, count };
 }
 
-(globalThis.TabulaCore = globalThis.TabulaCore || {}).review = Object.freeze({ fieldValue, isEmptyValue, fieldState, snapshot, markFields,
+(globalThis.TabulaCore = globalThis.TabulaCore || {}).review = Object.freeze({ fieldValue, isEmptyValue, fieldState, protection, snapshot, markFields,
   wordDiff, reviewCard, staleCards, insertFields, applyReview });

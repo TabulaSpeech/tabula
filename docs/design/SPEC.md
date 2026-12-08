@@ -649,7 +649,7 @@ The order inside the slice: V0 → V1–V4 → V5 → V6–V9 → V10 → V11 (w
 - **4.2 "Yours" fields.** Each field group has one state, from `fieldState()`: `empty`, `ai` (in the new `R.ballot.aiFilled` set) or `yours` (in `R.ballot.touched`). An edit moves the field to `yours`.
   - The "Yours" tag is a button with a lock icon. Activating it unlocks the field and shows an Undo toast. There is no confirm dialog.
   - The "AI draft" tag is plain.
-  - The points and ranks tag sits once per speaker row.
+  - Each ballot section header has one switch for all its fields: Winner, Speakers (all points and ranks), RFD, Team comments (both teams) (`ballotSections()`). It shows the lock when every field in the section is protected, the star when none is, and the star with a dot and a dashed edge (`aria-pressed="mixed"`) when only some are (`protection()`: all / some / none). A tap on a mixed or star switch protects the whole section; a tap on a lock frees the whole section. Each tap shows an Undo toast. The Draft picker stays as it is: a group with any typed field starts unchecked. (CHANGED 2026-12-08, owner: the per-field switches cluttered the phone ballot. Old line: "The points and ranks tag sits once per speaker row.")
   - This has no outside example. Test it in the 5-judge round.
   - **Copy:** "Yours", "AI draft"; tip "The AI will not change this. Click to let it."; toast "The AI may now change {field}." [Undo]; line under the title "The AI never changes what you type."
 - **4.3 The "Draft with AI" panel (Q9).**
@@ -710,6 +710,7 @@ The order inside the slice: V0 → V1–V4 → V5 → V6–V9 → V10 → V11 (w
   - Picking a used rank moves it: "Rank {r} moved from {a} to {b}." The narrow-layout rank `select` (5.6c) uses the same rule and message, through one `L.moveRank()`.
   - A new check rule: "Give {speaker} a rank."
   - "Ballot looks complete." shows only with no problems. The box is `role="status"`, throttled to once a second.
+  - The box on the ballot is at most two lines (`ballotStillNeeded()`): "Still needed: winner, 4 points, 4 ranks, RFD" counts the missing fields, and "Also check: …" gives every other `checkBallot` problem (outside the range, a low-point win, rank order). The Save dialog still lists every `checkBallot` message in full. (CHANGED 2026-12-08, owner: the ten-line list pushed the Save bar off a phone screen. Old line: the box listed every `checkBallot` message under "Check before you submit:".)
   - Each input is named, for example "1A points" and "1A, rank 2".
 - **4.9 Expert / Plain moves (Q15).** Remove it from the top bar (index.html:357) and the "Reading level" card.
   - **One rule for which setting applies:** `reading = R.reading ?? S.reading`. Settings holds the device default, labelled "Default for new rounds". Round setup holds this round's choice. Changing it in Round setup sets `R.reading`.

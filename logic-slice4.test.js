@@ -407,3 +407,36 @@ test('flowMarkHtml + flowLinesChanged: one keystroke in a 4,000-line column touc
   for (let i = 0; i < 100; i++) L.flowMarkHtml(next[2000]);
   assert.ok(Date.now() - t0 < 200, 'painting one line is cheap');
 });
+
+// Why: the one-line check on the ballot must count what is missing, so a partial ballot says "2 points", not a list of every speaker.
+test('ballotStillNeeded counts the missing fields in plain words', () => {
+  const pol = L.getFormat('policy-hs', 1), range = { min: 25, max: 30 };
+  assert.deepEqual(L.ballotStillNeeded({}, { range, format: pol }), { needed: ['winner', '4 points', '4 ranks', 'RFD'], other: [] });
+  const part = L.ballotStillNeeded({ winner: 'aff', pts: { '1A': '29', '2A': '31' }, ranks: { '1A': 1, '2A': 2, '1N': 3 }, rfd: 'x' }, { range, format: pol });
+  assert.deepEqual(part.needed, ['2 points', '1 rank']);
+  assert.deepEqual(part.other, ['2A has 31, outside 25–30.']);
+  assert.deepEqual(L.ballotStillNeeded({}, { range, format: L.getFormat('ld', 1) }).needed, ['winner', '2 points', 'RFD']);
+  const done = { winner: 'aff', pts: { '1A': '29', '2A': '28.5', '1N': '28', '2N': '27.5' }, ranks: { '1A': 1, '2A': 2, '1N': 3, '2N': 4 }, rfd: 'x' };
+  assert.deepEqual(L.ballotStillNeeded(done, { range, format: pol }), { needed: [], other: [] });
+  // The same problems as checkBallot, split into the two lines.
+  const b = { winner: 'neg', pts: { '1A': '29' }, rfd: '' };
+  const c = L.ballotStillNeeded(b, { range, format: pol });
+  assert.deepEqual(c.needed, ['3 points', '4 ranks', 'RFD']);
+  assert.deepEqual(c.other, []);
+  assert.equal(L.checkBallot(b, { range, format: pol }).length, 3 + 4 + 1);
+});
+
+// Why: the ballot's four AI switches must cover exactly the fields the Draft picker knows, in every format, or a switch could leave a field unprotected.
+test('ballotSections: four sections built from the draft groups, with their labels', () => {
+  for (const id of ['policy-hs', 'ld', 'pf']) {
+    const fmt = L.getFormat(id, 1), secs = L.ballotSections(fmt);
+    assert.deepEqual(secs.map((x) => x.id), ['winner', 'speakers', 'rfd', 'comments']);
+    assert.deepEqual(secs.flatMap((x) => x.fields).sort(), L.draftGroups(fmt).flatMap((g) => g.fields).sort());
+    assert.deepEqual(secs[1].fields, L.ptsFields(fmt));
+    assert.deepEqual(secs[3].fields, ['affFb', 'negFb']);
+    for (const x of secs) assert.equal(L.fieldLabel(x.id, fmt), x.label);
+  }
+  assert.equal(L.ballotSections(L.getFormat('policy-hs', 1))[1].label, 'the points and ranks');
+  assert.equal(L.ballotSections(L.getFormat('ld', 1))[1].label, 'the points');
+  assert.equal(L.ballotSections()[0].label, 'the winner', 'policy when no format is given');
+});
