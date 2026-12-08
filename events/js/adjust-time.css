@@ -20,7 +20,10 @@
 .adjust-set { display: grid; gap: var(--s1); }
 .adjust-set-label { font-size: var(--fs-2); font-weight: var(--fw-4); }
 .adjust-set-row { display: flex; gap: var(--s2); }
-.adjust-set-input { flex: 1 1 auto; min-width: 0; min-height: var(--h-lg); font-variant-numeric: tabular-nums; }
+.adjust-set-input { flex: 1 1 auto; min-width: 0; min-height: var(--h-lg); font-variant-numeric: tabular-nums;
+  /* Same look as the Set button beside it; 16px so a phone does not zoom on focus. */
+  font: inherit; font-size: var(--fs-3); font-weight: var(--fw-2); padding: 0 var(--s3); border: 1px solid var(--border-ctl);
+  border-radius: var(--r-md); background: var(--panel); color: var(--text); }
 .adjust-set-error { margin: 0; color: var(--error); font-size: var(--fs-2); }
 .adjust-reset { justify-self: start; }
 .adjust-foot { display: flex; }
