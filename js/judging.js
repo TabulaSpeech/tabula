@@ -30,21 +30,29 @@ function syncJudging(profile) {
   }
   R.programId = L.judgingFor(L.judgingLocked(R) ? R.programId : store.get(JUDGING_KEY, null), profile);
 }
+// The note under "Judging for" after Home opened Debate with ?program= (a school, or "none" for "Just me").
+// Text only: which round uses the choice stays with syncJudging and applyLaunchJudging. '' means no note.
+// No note when there is nothing to choose (signed out or no schools), or when this round already uses the choice.
+function launchJudgingText(profile, round) {
+  if (requestedJudging === null || !L.judgingOptions(profile).length) return '';
+  const wanted = requestedJudging === 'none' ? null : L.judgingFor(requestedJudging, profile);
+  if (requestedJudging !== 'none' && wanted === null) return 'The school in your link is not on this account.';
+  if ((round.programId || null) === wanted) return '';
+  const who = wanted ? profile.programs.find((p) => p.id === wanted).name : '"Just me"';
+  return L.judgingLocked(round)
+    ? 'Your link chose ' + who + '. A new round will use it. This round does not change.'
+    : 'Your link chose ' + who + '. To use it for this round, select it in "Judging for".';
+}
 function renderLaunchJudging() {
-  const note = document.getElementById('launch-context-note');
-  if (!note) return;
-  note.hidden = requestedJudging === null;
-  if (note.hidden) return;
-  const school = acctProfile && acctProfile.programs.find((p) => p.id === requestedJudging);
-  const text = requestedJudging === 'none' ? 'Your personal account is selected for the next new round.' : school ? school.name + ' is selected for the next new round.' : 'Sign in with an account that belongs to the selected school to use it for a new round.';
-  note.querySelector('span').textContent = text + ' This saved round keeps its current choice.';
+  const text = launchJudgingText(acctProfile, R);
+  document.querySelectorAll('[data-judging-launch]').forEach((p) => { p.textContent = text; p.hidden = !text; });
 }
 
 function renderJudging() {
-  renderLaunchJudging();
   const opts = L.judgingOptions(acctProfile);
   const locked = L.judgingLocked(R);
   document.querySelectorAll('[data-judging-row]').forEach((row) => { row.hidden = !opts.length; });
+  renderLaunchJudging();
   renderPracticeSlot();
   if (!opts.length) return;
   const name = (acctProfile.programs.find((p) => p.id === R.programId) || {}).name;

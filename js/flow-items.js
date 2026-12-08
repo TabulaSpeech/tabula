@@ -320,10 +320,13 @@ const FlowItems = (() => {
       ${entry.spoken == null || entry.status !== 'read' ? `<span class="muted">· ${A.LABELS[entry.status]}</span>` : ''}
       ${A.targets(f, entry, fmt).length ? control(entry.links.length ? 'Edit links' : 'Add links', 'links', 'Response links for ' + entry.title) : ''}</li>`;
     const suggestions = reviewList(f, reviewSpeech);
+    // A phone shows one plain line and keeps Close next to the heading; the desktop panel is unchanged.
+    const phone = FlowMobile.active();
     return `<section class="item-review" aria-label="Flow Check">
-      <h2>Flow Check</h2><p>Check spoken order, unconfirmed entries, and suggested matches after a speech. Apply or dismiss corrections below.</p>
+      ${phone ? `<div class="item-review-head"><h2>Flow Check</h2>${control('Close', 'close-review')}</div><p>Check one speech: spoken order, unconfirmed entries and suggested matches.</p>`
+        : '<h2>Flow Check</h2><p>Check spoken order, unconfirmed entries, and suggested matches after a speech. Apply or dismiss corrections below.</p>'}
       <label>Speech <select data-item-review>${fmt.flowSpeeches.map((key) => `<option${key === reviewSpeech ? ' selected' : ''}>${esc(key)}</option>`).join('')}</select></label>
-      ${control('Close', 'close-review')}
+      ${phone ? '' : control('Close', 'close-review')}
       ${!entries.length ? '<p>No entries for this speech.</p>' : `
         <h3>Spoken order</h3>
         ${entries.some((e) => e.spoken != null) ? `<ol>${entries.filter((e) => e.spoken != null).map(reviewEntry).join('')}</ol>` : '<p>No spoken positions recorded.</p>'}
@@ -444,7 +447,7 @@ const FlowItems = (() => {
     $('#flow-doc-ai').hidden = !can('aiFlow');
     $('#ai-flow-ago').textContent = R.aiFlowAt ? 'Updated ' + agoText(R.aiFlowAt) + '.' : 'No AI updates yet.';
     const offset = grid.scrollLeft;
-    FlowMobile.controls(f, current, editor && (editor.speech === FlowMobile.speech() || (FlowMobile.speech() === 'unspecified' && editor.speech == null)));
+    FlowMobile.controls(f, current, editor && (editor.speech === FlowMobile.speech() || (FlowMobile.speech() === 'unspecified' && editor.speech == null)), Boolean(reviewSpeech));
     grid.classList.toggle('mobile-item-flow', FlowMobile.active());
     setFlowCols();
     grid.classList.add('item-flow');
@@ -834,9 +837,14 @@ const FlowItems = (() => {
       commit(`[data-group="${CSS.escape(group.id)}"] [data-item-action="new"]`);
     }
   }
-  function toggleReview() {
+  // Opens or closes Flow Check without a redraw; the phone tab set redraws once after it closes the other panels.
+  function review(open) {
+    if (open === Boolean(reviewSpeech)) return;
     const viewed = FlowMobile.active() ? FlowMobile.speech() : sp().id;
-    reviewSpeech = reviewSpeech ? null : (FMT().flowSpeeches.includes(viewed) ? viewed : FMT().flowSpeeches[0]);
+    reviewSpeech = open ? (FMT().flowSpeeches.includes(viewed) ? viewed : FMT().flowSpeeches[0]) : null;
+  }
+  function toggleReview() {
+    review(!reviewSpeech);
     render(reviewSpeech ? '[data-item-review]' : '[data-item-action="review"]');
   }
   function handleReview(button, action) {
@@ -1123,5 +1131,5 @@ const FlowItems = (() => {
   function respond(entry, speech) {
     openEditor(entry.group, speech, null, [entry.id]);
   }
-  return { flow, sheet, render, redraw, mark, showPhoneNavigation, startEntry, toggleReview, undoMatch, respond, focusCursor };
+  return { flow, sheet, render, redraw, mark, showPhoneNavigation, startEntry, toggleReview, review, reviewing: () => Boolean(reviewSpeech), undoMatch, respond, focusCursor };
 })();

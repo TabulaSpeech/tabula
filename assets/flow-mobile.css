@@ -20,10 +20,16 @@
   /* Two-word labels may wrap between words; a word never breaks. When the four buttons cannot share one row
      (narrow screen, wider system fonts), the row wraps instead of pushing the page past the screen. */
   body.mobile-flow-enabled .mobile-flow-actions button { min-height: 44px; flex: 1; padding: 0 var(--s1); white-space: normal; line-height: var(--lh-ui); }
+  /* The four buttons are one tab set: the open panel's button looks selected, like the selected main tab. */
+  body.mobile-flow-enabled .mobile-flow-actions button:is([aria-pressed="true"], [aria-expanded="true"]) { background: var(--border); color: var(--text); }
   body.mobile-flow-enabled .flowbar { display: block; margin-top: var(--s1); }
   body.mobile-flow-enabled .flow-arguments-label, body.mobile-flow-enabled .flowbar > .tip-wrap { display: none; }
-  body.mobile-flow-enabled .flow-arguments { display: block; }
-  body.mobile-flow-enabled .flowtabs { display: flex; flex-wrap: nowrap; max-width: 100%; overflow-x: auto; padding: var(--s1) 0; }
+  /* These win over the wider desktop rules in the inline style, so the default sheets and + Sheet fit on one row.
+     The chips stay 44px tall; more sheets still scroll sideways. */
+  body.mobile-flow-enabled .flowbar .flow-arguments { display: block; padding-left: 0; border-left: 0; }
+  body.mobile-flow-enabled .flowtabs { display: flex; flex-wrap: nowrap; gap: var(--s1); max-width: 100%; overflow-x: auto; padding: var(--s1) 0; }
+  body.mobile-flow-enabled .flowtabs button { min-height: 44px; padding: 0 var(--s2); font-size: var(--fs-1); }
+  body.mobile-flow-enabled .flow-sheet-tab > button[data-sheet-options] { min-width: 28px; padding: 0 var(--s1); }
   body.mobile-flow-enabled .flowtabs > * { flex: none; }
   body.mobile-flow-enabled:not(.mobile-tools-open) #flow-tools { display: none; }
   body.mobile-flow-enabled.mobile-tools-open #flow-tools { display: flex; padding: var(--s2) 0; }
@@ -42,6 +48,11 @@
   body.mobile-flow-enabled .mobile-original { white-space: pre-wrap; overflow-wrap: anywhere; }
   body.mobile-flow-enabled .mobile-panel-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2); margin-bottom: var(--s3); }
   body.mobile-flow-enabled .mobile-panel-head h2 { margin: 0; font-size: var(--fs-4); }
+  body.mobile-flow-enabled .mobile-panel-head button { min-height: 44px; }
+  body.mobile-flow-enabled .mobile-compare-pick { flex-basis: 100%; display: flex; align-items: center; gap: var(--s2); }
+  body.mobile-flow-enabled .mobile-compare-pick label { margin: 0; }
+  body.mobile-flow-enabled #mobile-compare-speech { flex: 1; min-width: 0; min-height: 44px; }
+  body.mobile-flow-enabled .item-review-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); }
   body.mobile-flow-enabled .mobile-related h3 { margin: var(--s3) 0 var(--s1); font-size: var(--fs-3); }
   body.mobile-flow-enabled .mobile-compare-row { display: grid; grid-template-columns: repeat(2, minmax(136px, 1fr)); overflow-x: auto; gap: var(--s2); padding: var(--s2) 0; border-bottom: 1px solid var(--border); }
   body.mobile-flow-enabled .mobile-compare-row > div { min-width: 0; }
@@ -78,7 +89,7 @@
   body.mobile-flow-enabled.show-phone-flow .flow-documents { margin: var(--s2) 0; }
   body.mobile-flow-enabled.mobile-typing .hrow { grid-template-areas: "nav nav nav nav nav nav"; grid-template-rows: 44px; min-height: 44px; }
   body.mobile-flow-enabled.mobile-typing .hrow > :not(nav) { display: none; }
-  body.mobile-flow-enabled.mobile-typing .roundbar .rb-preps, body.mobile-flow-enabled.mobile-typing .mobile-flow-actions, body.mobile-flow-enabled.mobile-typing .flowbar { display: none; }
+  body.mobile-flow-enabled.mobile-typing .roundbar .rb-preps, body.mobile-flow-enabled.mobile-typing .flowbar { display: none; }
   body.mobile-flow-enabled.mobile-typing .rec-strip { font-size: var(--fs-1); }
   body.mobile-flow-enabled.show-phone-flow #toasts { bottom: calc(var(--rb-h) + var(--mobile-compose-h, 0px) + var(--mobile-keyboard, 0px) + var(--s2)); }
 }

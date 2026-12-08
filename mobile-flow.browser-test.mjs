@@ -567,3 +567,125 @@ test('the speech action row and round bar keep a 320px page from scrolling sidew
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),320);
   },{width:320,height:1000});
 });
+// Why: a Home link (?program=) note sat above every tab, even when signed out; it must show only under "Judging for", where the choice is made.
+test('the Home link note shows only under Judging for, and only when there is a choice',async()=>{
+  for (const signedIn of [true,false]) {
+    const context=await browser.newContext({viewport:{width:375,height:812},isMobile:true,hasTouch:true,colorScheme:'dark'});
+    await context.addInitScript(() => { if (!localStorage.getItem('policyJudge.settings.v1')) localStorage.setItem('policyJudge.settings.v1',JSON.stringify({setupDone:true,tourOffered:true,d2NoteShown:true,theme:'dark'})); });
+    await context.route('**/api/v1/**',route=>{
+      const path=new URL(route.request().url()).pathname;
+      let status=200,data={};
+      if(!signedIn&&path.startsWith('/api/v1/me')) { status=401; data={error:'signed_out'}; }
+      else if(path==='/api/v1/me') data={id:'coach_123456'};
+      else if(path==='/api/v1/me/profile') data={displayName:'Coach',paradigm:'',programs:[{id:'school_123456',name:'Lakeside Speech and Debate',role:'coach'}]};
+      else { status=403; data={error:'not_available'}; }
+      return route.fulfill({status,contentType:'application/json',body:JSON.stringify(data)});
+    });
+    const page=await context.newPage(),errors=[];
+    page.on('pageerror',e=>errors.push(e.message));
+    page.setDefaultTimeout(10000);
+    try {
+      await page.goto(server.url); await page.locator('#start-flow').click(); // a saved round, as on a second visit
+      await page.goto(server.url+'?program=school_123456');
+      await page.waitForFunction(()=>document.readyState==='complete');
+      if (signedIn) await page.waitForFunction(()=>Boolean(acctProfile));
+      else await page.waitForTimeout(500); // the signed-out reply has nothing to wait for
+      await page.evaluate(()=>showTab('flow'));
+      assert.equal(await page.locator('#launch-context-note').count(),0);
+      assert.equal(await page.locator('[data-judging-launch]:visible').count(),0,'no note on the Flow tab');
+      await page.evaluate(()=>showTab('setup'));
+      const note=page.locator('#judging-launch');
+      if (signedIn) {
+        assert.equal(await note.isVisible(),true);
+        assert.equal(await note.textContent(),'Your link chose Lakeside Speech and Debate. To use it for this round, select it in "Judging for".');
+        const sel=await page.locator('#judging-for').boundingBox(),box=await note.boundingBox();
+        assert.ok(box.y>=sel.y+sel.height,'the note sits under the select');
+        await page.locator('#judging-for').selectOption('school_123456');
+        assert.equal(await note.isVisible(),false,'the note goes away when this round uses the linked choice');
+      } else {
+        assert.equal(await note.isVisible(),false,'signed out: nothing to choose, no note');
+      }
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),375);
+      assert.deepEqual(errors,[]);
+    } finally { await context.close(); }
+  }
+});
+// Why: on a phone each Analysis card must show its title and Run on one header row, with the other controls on a row below it, and every Run must look the same.
+test('Analysis cards keep title and Run on one header row with tools below, at phone and desktop widths',async()=>{
+  for(const width of [375,1280])await pageFor(async page=>{
+    await page.emulateMedia({colorScheme:'dark'});
+    await page.evaluate(()=>showTab('analysis'));
+    const facts=await page.evaluate(()=>['#lens-go','#impact-go','#map-go'].map(sel=>{
+      const run=document.querySelector(sel),card=run.closest('.card'),head=card.querySelector('.card-head'),h2=head.querySelector('h2');
+      const r=run.getBoundingClientRect(),t=h2.getBoundingClientRect(),c=card.getBoundingClientRect();
+      const tools=[...card.querySelectorAll('#lens-pick,[data-mapview],#map-add,#map-copy')].map(n=>({id:n.id||n.dataset.mapview,inHead:head.contains(n),top:n.getBoundingClientRect().top}));
+      return {sel,cls:run.className,headButtons:[...head.querySelectorAll('button')].map(b=>b.id),runMid:(r.top+r.bottom)/2,titleTop:t.top,titleBottom:t.bottom,runRight:c.right-r.right,headBottom:head.getBoundingClientRect().bottom,tools};
+    }));
+    for(const f of facts){
+      assert.deepEqual(f.headButtons,[f.sel.slice(1)],JSON.stringify({width,...f}));
+      assert.ok(f.runMid>=f.titleTop-8&&f.runMid<=f.titleBottom+8,'Run sits on the title row '+JSON.stringify({width,...f}));
+      assert.ok(f.runRight<40,'Run sits at the right '+JSON.stringify({width,...f}));
+      for(const t of f.tools){assert.equal(t.inHead,false,t.id);assert.ok(t.top>=f.headBottom-1,t.id);}
+      assert.equal(f.cls,facts[0].cls,'all Runs share one style');
+    }
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth)<=width);
+  },{width,height:1000});
+});
+// Why: at 375px the default Policy sheet chips and + Sheet overflowed and scrolled, and the chips were only 28px tall.
+test('the default sheet chips and + Sheet fit on one row at 375px with 44px touch targets',()=>pageFor(async page=>{
+  await page.emulateMedia({colorScheme:'dark'});
+  await sample(page);
+  await page.evaluate(()=>{ R.itemFlow.sheets=R.itemFlow.sheets.slice(0,5); renderFlow(); });
+  assert.deepEqual(await page.locator('#flow-tabs button').allTextContents(),['Case','⋯','T','DA 1','CP','K','+ Sheet']);
+  const facts=await page.evaluate(()=>{ const t=document.querySelector('#flow-tabs'); return { over:t.scrollWidth-t.clientWidth, tops:[...new Set([...t.querySelectorAll('button')].map(b=>Math.round(b.getBoundingClientRect().top)))], heights:[...t.querySelectorAll('button')].map(b=>b.getBoundingClientRect().height), page:document.documentElement.scrollWidth }; });
+  assert.ok(facts.over<=1,JSON.stringify(facts));
+  assert.equal(facts.tops.length,1,JSON.stringify(facts));
+  assert.ok(facts.heights.every(h=>h>=44),JSON.stringify(facts));
+  assert.equal(facts.page,375);
+},{width:375,height:812}));
+// Why: Add, Compare, Flow Check and Flow tools must act as one tab set; before, all three panels could be open at once and Add vanished.
+test('the phone tool buttons open one panel at a time and stay visible',()=>pageFor(async page=>{
+  await page.emulateMedia({colorScheme:'dark'});
+  await sample(page);
+  const ids=['mobile-compose-toggle','mobile-compare','mobile-check','mobile-tools'];
+  const state=()=>page.evaluate(ids=>({
+    visible:ids.filter(id=>{const r=document.getElementById(id).getBoundingClientRect();return r.width>0&&r.height>0;}),
+    add:document.getElementById('mobile-compose-toggle').getAttribute('aria-expanded'),
+    compare:document.getElementById('mobile-compare').getAttribute('aria-pressed'),
+    check:document.getElementById('mobile-check').getAttribute('aria-pressed'),
+    tools:document.getElementById('mobile-tools').getAttribute('aria-expanded'),
+    panels:{add:!document.getElementById('flow-mobile-compose').hidden,compare:Boolean(document.querySelector('.mobile-comparison')),check:Boolean(document.querySelector('.item-review')),tools:getComputedStyle(document.getElementById('flow-tools')).display!=='none'},
+  }),ids);
+  const expect=async(open)=>{
+    const s=await state();
+    assert.deepEqual(s.visible,ids,'all four buttons stay visible '+JSON.stringify(s));
+    assert.deepEqual(s.panels,{add:open==='add',compare:open==='compare',check:open==='check',tools:open==='tools'},JSON.stringify(s));
+    assert.deepEqual([s.add,s.compare,s.check,s.tools],[open==='add',open==='compare',open==='check',open==='tools'].map(String));
+  };
+  await page.locator('#mobile-compare').click(); await expect('compare');
+  await page.locator('#mobile-check').click(); await expect('check');
+  await page.locator('#mobile-tools').click(); await expect('tools');
+  await page.locator('#mobile-tools').click(); await expect(null);
+  await page.locator('#mobile-compose-toggle').click(); await expect('add');
+  assert.equal(await page.locator('body').evaluate(el=>el.classList.contains('mobile-typing')),true);
+  assert.equal(await page.locator('#mobile-compose-toggle').textContent(),'Add');
+  await page.locator('#mobile-check').click(); await expect('check');
+  assert.equal(await page.getByText('Check one speech: spoken order, unconfirmed entries and suggested matches.',{exact:true}).isVisible(),true);
+  await page.locator('#mobile-check').click(); await expect(null);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),375);
+},{width:375,height:812}));
+// Why: the Compare head read "Compare with [1NC] 1AC [Back to speech]" on one crammed line; it must read as a heading, then the choice.
+test('the Compare head names the viewed speech on one line and the speech to compare on the next',()=>pageFor(async page=>{
+  await page.emulateMedia({colorScheme:'dark'});
+  const fixture=await sample(page);
+  await page.locator('#mobile-speech').selectOption(fixture.speeches[0]);
+  await page.locator('#mobile-compare').click();
+  const heading=page.getByRole('heading',{name:'Compare '+fixture.speeches[0],exact:true});
+  const pick=page.getByRole('combobox',{name:'Compare '+fixture.speeches[0]+' with',exact:true});
+  const back=page.getByRole('button',{name:'Back to speech',exact:true});
+  const [h,p,b]=await Promise.all([heading.boundingBox(),pick.boundingBox(),back.boundingBox()]);
+  assert.ok(p.y>=h.y+h.height-1,'the select sits below the heading');
+  assert.ok(Math.abs((b.y+b.height/2)-(h.y+h.height/2))<12,'Back to speech sits on the heading row');
+  assert.ok(b.x+b.width<=375&&b.height>=44&&p.height>=44);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),375);
+},{width:375,height:812}));

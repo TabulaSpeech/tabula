@@ -12,6 +12,8 @@
 .account-nav-panel { position: absolute; inset-inline-end: 0; top: 100%; z-index: var(--z-pop); width: min(280px, calc(100vw - 24px)); max-height: calc(100dvh - 100px); overflow: auto; padding: var(--s2); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--panel); box-shadow: var(--shadow-2); }
 .account-nav-panel a { display: flex; align-items: center; min-height: 44px; padding: var(--s2); color: var(--text); text-decoration: none; border-radius: var(--r-sm); }
 .account-nav-panel a:hover { background: var(--sunk); }
+/* A signed-in person must not see Sign in: the display:flex above would beat the [hidden] default. */
+.account-nav-panel a[hidden] { display: none; }
 .family-mobile-tools { display: none; }
 @media (max-width: 819.98px) {
   header .hrow { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; grid-template-rows: 52px; grid-template-areas: "brand nav apps"; gap: 0 var(--s1); padding: 0 var(--s2); }
@@ -23,9 +25,18 @@
   .hrow .account-nav { position: static; }
   .hrow #family-account > .account-nav-panel { inset-inline: var(--s2); width: auto; top: 52px; max-height: calc(100dvh - 64px); }
   .family-mobile-tools { display: flex; flex-direction: column; }
-  #family-mobile-tools > .account-nav > summary, #family-mobile-tools > button, #family-mobile-tools .help-wrap > button { width: 100%; justify-content: flex-start; min-height: 44px; padding: var(--s2); border: 0; border-radius: var(--r-sm); font-size: var(--fs-2); background: transparent; }
-  #family-mobile-tools #format-chip::before { content: 'Format: '; margin-right: var(--s1); }
-  #family-mobile-tools #settings-btn::after { content: 'Settings'; margin-left: var(--s2); }
+  /* App rows come after the account rows, below a divider, and look the same as the account links. */
+  #family-account > .account-nav-panel > #family-mobile-tools { margin-top: var(--s2); padding-top: var(--s2); border-top: 1px solid var(--border); }
+  #family-mobile-tools > .account-nav > summary, #family-mobile-tools > button:not([hidden]), #family-mobile-tools .help-wrap > button, #family-mobile-tools > .net-note:not(:empty) { display: flex; align-items: center; justify-content: flex-start; gap: var(--s2); width: 100%; height: auto; min-height: 44px; padding: var(--s2); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text); font: inherit; font-size: var(--fs-2); font-weight: var(--fw-1); text-align: start; white-space: normal; }
+  #family-mobile-tools > .account-nav > summary:hover, #family-mobile-tools > button:not([hidden]):hover, #family-mobile-tools .help-wrap > button:hover { background: var(--sunk); }
+  #family-mobile-tools #family-apps > summary > svg, #family-mobile-tools #settings-btn > svg { display: none; }
+  #family-mobile-tools #family-apps > summary::after { content: 'Apps'; }
+  #family-mobile-tools #format-chip { gap: 0.25em; }
+  #family-mobile-tools #format-chip::before { content: 'Format:'; }
+  #family-mobile-tools #settings-btn::after { content: 'Settings'; }
+  #family-mobile-tools .fmt-chip .fmt-full { display: inline; }
+  #family-mobile-tools .fmt-chip .fmt-short { display: none; }
+  #family-mobile-tools .net-text { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip: auto; white-space: normal; }
   #family-mobile-tools .help-wrap { position: static; width: 100%; }
   #family-mobile-tools .help-menu, #family-mobile-tools #family-apps .account-nav-panel { position: static; width: 100%; max-height: none; border: 0; box-shadow: none; padding: 0 var(--s3); }
   #family-mobile-tools .help-menu[hidden] { display: none; }
@@ -36,7 +47,6 @@
   body.mobile-flow-enabled.mobile-typing header .hrow > .brand, body.mobile-flow-enabled.mobile-typing header .hrow > .family-navigation { display: flex; }
 }
 
-.account-launch { margin: var(--s2); padding: var(--s2); color: var(--text); background: var(--panel); border: 1px solid var(--border); border-radius: var(--r-md); }
 
 /* The sample guide keeps its own controls clear while revealing the existing Format action. */
 @media (max-width: 819.98px) {

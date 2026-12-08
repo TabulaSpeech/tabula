@@ -167,3 +167,65 @@ test('the tour reveals its existing Help target and restores visible focus', { t
   await page.locator('#tour-skip').click();
   assert.equal(await page.locator('#family-account').evaluate(el => el.open), true, 'a user-opened panel is not owned or closed by the guide');
 });
+
+// Why: on phones the Account menu must read as one plain list, with account rows first and app rows after a divider.
+test('phone Account menu is one list: account rows, a divider, then labelled app rows', { timeout: 60000 }, async t => {
+  const { page } = await visit(t);
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.setViewportSize({ width: 375, height: 740 });
+  await page.locator('#family-account > summary').click();
+  const got = await page.evaluate(() => {
+    const panel = document.querySelector('#family-account > .account-nav-panel'), tools = document.querySelector('#family-mobile-tools');
+    const links = [...panel.querySelectorAll(':scope > a[data-tabula-link]')];
+    const shown = el => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
+    const rows = [...tools.querySelectorAll(':scope > button, :scope > .net-note, :scope > .help-wrap > button, :scope > .account-nav > summary')].filter(shown);
+    const profile = panel.querySelector('[data-tabula-link=profile]'), ps = getComputedStyle(profile), pb = profile.getBoundingClientRect();
+    return {
+      linksFirst: links.every(a => a.compareDocumentPosition(tools) & Node.DOCUMENT_POSITION_FOLLOWING),
+      order: rows.map(r => r.id || r.parentElement.id),
+      rows: rows.map(r => { const b = r.getBoundingClientRect(), s = getComputedStyle(r); return { id: r.id || r.parentElement.id, h: Math.round(b.height), x: Math.round(b.x), font: s.fontFamily, weight: s.fontWeight, text: r.innerText.trim() }; }),
+      profile: { x: Math.round(pb.x), font: ps.fontFamily, weight: ps.fontWeight },
+      apps: getComputedStyle(document.querySelector('#family-apps > summary'), '::after').content,
+      divider: parseFloat(getComputedStyle(tools).borderTopWidth),
+      hidden: ['#clock-chip', '#rounds-pill'].map(s => shown(document.querySelector(s))),
+    };
+  });
+  assert.equal(got.linksFirst, true, 'account links come before the app rows');
+  assert.deepEqual(got.order, ['format-chip', 'help-btn', 'settings-btn', 'family-apps']);
+  for (const row of got.rows) {
+    assert.equal(row.h, 44, JSON.stringify(row));
+    assert.equal(row.x, got.profile.x, JSON.stringify(row));
+    assert.equal(row.font, got.profile.font, JSON.stringify(row));
+    assert.equal(row.weight, got.profile.weight, JSON.stringify(row));
+  }
+  assert.equal(got.apps, '"Apps"');
+  assert.ok(got.divider > 0, 'a divider separates the groups');
+  assert.deepEqual(got.hidden, [false, false], 'hidden clock and rounds rows stay hidden');
+  await shot(page, 'account-menu-375-dark');
+});
+
+// Why: a signed-in person must not see a Sign in row.
+test('signed in, the Account menu shows no Sign in row on phone or desktop', { timeout: 60000 }, async t => {
+  const { page } = await visit(t, 'in');
+  await page.waitForFunction(() => document.querySelector('#family-account [data-tabula-link=signin]').hidden);
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 740 });
+    await page.locator('#family-account > summary').click();
+    assert.equal(await page.locator('#family-account [data-tabula-link=profile]').isVisible(), true);
+    assert.equal(await page.locator('#family-account [data-tabula-link=signin]').isVisible(), false, `width ${width}`);
+    await page.keyboard.press('Escape');
+  }
+});
+
+// Why: the phone menu rules must not change the desktop header.
+test('desktop header keeps its icon buttons and hides the phone tool list', { timeout: 60000 }, async t => {
+  const { page } = await visit(t);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  assert.equal(await page.locator('#family-mobile-tools').evaluate(el => getComputedStyle(el).display), 'none');
+  const settings = await page.locator('header #settings-btn').boundingBox();
+  const iconSize = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--h-md')));
+  assert.deepEqual([Math.round(settings.width), Math.round(settings.height)], [iconSize, iconSize], 'Settings stays a square icon button');
+  assert.equal(await page.locator('header #settings-btn > svg').isVisible(), true);
+  assert.equal((await page.locator('header #help-btn').textContent()).trim(), '?');
+  assert.equal(await page.locator('#family-apps > summary > svg').isVisible(), true);
+});

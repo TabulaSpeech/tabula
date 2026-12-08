@@ -26,7 +26,7 @@ const FlowMobile = (() => {
   }
   const relatedItems = (f, entry) => A.live(f).filter(e => e.id !== entry.id &&
     (entry.links.includes(e.id) || e.links.includes(entry.id) || entry.card === e.card));
-  function controls(f, current, editing) {
+  function controls(f, current, editing, reviewing) {
     resetRound();
     // A removed editor cannot emit focusout; restore the chrome after Save/Cancel.
     if (!editing && !document.activeElement.closest('#flow-mobile-compose')) document.body.classList.remove('mobile-typing');
@@ -35,10 +35,10 @@ const FlowMobile = (() => {
     $('#flow-mobile-head').hidden = !on;
     $('#flow-mobile-compose').hidden = !on || Boolean(editing) || Boolean(compare) || Boolean(related) || speech() === 'unspecified' || state().composing !== true;
     if (!on) return;
+    // Add, Compare, Flow Check and Flow tools are one tab set: the row stays, and the open one shows pressed.
     const toggle = $('#mobile-compose-toggle');
-    toggle.hidden = Boolean(editing) || Boolean(compare) || Boolean(related) || speech() === 'unspecified';
-    toggle.setAttribute('aria-expanded', String(state().composing === true));
-    toggle.textContent = state().composing ? 'Done' : 'Add';
+    toggle.disabled = Boolean(editing) || speech() === 'unspecified';
+    toggle.setAttribute('aria-expanded', String(state().composing === true && !compare && !related));
     const viewed = speech(), ids = [...FMT().flowSpeeches];
     if (A.live(f).some(e => e.speech == null) || viewed === 'unspecified') ids.push('unspecified');
     const picker = $('#mobile-speech');
@@ -60,6 +60,8 @@ const FlowMobile = (() => {
     }
     $('#mobile-add-label').textContent = 'Add to ' + name(viewed);
     $('#mobile-compare').setAttribute('aria-pressed', String(Boolean(compare)));
+    $('#mobile-check').setAttribute('aria-pressed', String(Boolean(reviewing)));
+    $('#mobile-tools').setAttribute('aria-expanded', String(document.body.classList.contains('mobile-tools-open')));
     clockLabel();
   }
   function clockLabel() {
@@ -95,7 +97,7 @@ const FlowMobile = (() => {
       const refsFor = (group, row, id) => A.references(f).filter(ref => ref.group === group.id && ref.row === row.id && matches(A.referenceEntry(f, ref), id));
       const options = FMT().flowSpeeches.filter(id => id !== speech());
       if (!options.includes(compare)) compare = options[0];
-      return `<section class="mobile-comparison" aria-label="Compare speeches"><div class="mobile-panel-head"><label>Compare with<select id="mobile-compare-speech">${options.map(id => `<option${id === compare ? ' selected' : ''}>${esc(id)}</option>`).join('')}</select></label><strong>${esc(name(speech()))}</strong><button type="button" data-mobile="close-compare">Back to speech</button></div>
+      return `<section class="mobile-comparison" aria-label="Compare speeches"><div class="mobile-panel-head mobile-compare-head"><h2 id="mobile-compare-title">Compare ${esc(name(speech()))}</h2><button type="button" data-mobile="close-compare">Back to speech</button><div class="mobile-compare-pick"><label id="mobile-compare-with" for="mobile-compare-speech">with</label><select id="mobile-compare-speech" aria-labelledby="mobile-compare-title mobile-compare-with">${options.map(id => `<option${id === compare ? ' selected' : ''}>${esc(id)}</option>`).join('')}</select></div></div>
       ${current.groups.map(g => `<h3>${esc(g.name)}</h3>` + A.rows(f, g).filter(r => r.items.some(e => matches(e, speech()) || e.speech === compare) || [compare, speech()].some(id => refsFor(g, r, id).length)).map(row => `<div class="mobile-compare-row" data-row="${esc(row.id)}">${[compare, speech()].map(id => `<div data-group="${esc(g.id)}" data-column="${L.speechColumn(id, FMT())}">${row.items.filter(e => matches(e,id)).map(e => e.id === editor?.id ? editorHtml() : entryHtml(e,false,entries)).join('') + refsFor(g, row, id).map(referenceHtml).join('') || '<p class="mobile-empty">No entry in this row</p>'}</div>`).join('')}</div>`).join('')).join('')}</section>`;
     }
     return current.groups.map(g => groupHtml(f,current,g,speech(),entries,entryHtml,editor,editorHtml,referenceHtml)).join('');
@@ -112,12 +114,22 @@ const FlowMobile = (() => {
     document.body.classList.remove('mobile-typing');
     save(); FlowItems.redraw(); $('#mobile-compose-toggle').focus();
   }
+  // One panel at a time: pressing the open one closes it, pressing another one switches to it.
+  function panel(name) {
+    const open = { add: state().composing === true && !compare && !related, compare: Boolean(compare), check: FlowItems.reviewing(), tools: document.body.classList.contains('mobile-tools-open') };
+    const next = open[name] ? null : name;
+    state().composing = next === 'add';
+    compare = next === 'compare' ? FMT().flowSpeeches.find(id => id !== speech()) : null;
+    related = null;
+    document.body.classList.toggle('mobile-tools-open', next === 'tools');
+    if (next !== 'add') document.body.classList.remove('mobile-typing');
+    save();
+    FlowItems.review(next === 'check');
+    FlowItems.render({ compare: '#mobile-compare-speech', check: '[data-item-review]' }[next] || '#mobile-' + (name === 'add' ? 'compose-toggle' : name));
+    if (next === 'add') $('#mobile-analytic').focus();
+  }
   $('#mobile-compose-close').addEventListener('click', closeComposer);
-  $('#mobile-compose-toggle').addEventListener('click', () => {
-    state().composing = !state().composing; save(); FlowItems.redraw();
-    if (state().composing) $('#mobile-analytic').focus();
-    else $('#mobile-compose-toggle').focus();
-  });
+  $('#mobile-compose-toggle').addEventListener('click', () => panel('add'));
   $('#mobile-analytic').addEventListener('keydown', e => {
     if (e.key === 'Escape' && !e.isComposing) { e.preventDefault(); e.stopPropagation(); closeComposer(); }
   });
@@ -126,11 +138,9 @@ const FlowMobile = (() => {
     const ids = [...$('#mobile-speech').options].map(o => o.value); const next = ids[ids.indexOf(speech()) + step]; if (next) choose(next);
   });
   $('#mobile-return').addEventListener('click', () => choose(runSp().id));
-  $('#mobile-compare').addEventListener('click', () => { compare = compare ? null : FMT().flowSpeeches.find(id => id !== speech()); related = null; FlowItems.render(compare ? '#mobile-compare-speech' : '#mobile-compare'); });
-  $('#mobile-check').addEventListener('click', () => FlowItems.toggleReview());
-  $('#mobile-tools').addEventListener('click', () => {
-    const open = document.body.classList.toggle('mobile-tools-open'); $('#mobile-tools').setAttribute('aria-expanded', String(open));
-  });
+  $('#mobile-compare').addEventListener('click', () => panel('compare'));
+  $('#mobile-check').addEventListener('click', () => panel('check'));
+  $('#mobile-tools').addEventListener('click', () => panel('tools'));
   $('#mobile-clock').addEventListener('click', () => $('#phone-show-clock').click());
   $('#mobile-group').addEventListener('change', e => { state().group = e.target.value; save(); FlowItems.redraw(); });
   $('#mobile-analytic').addEventListener('input', e => {

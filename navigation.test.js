@@ -45,3 +45,28 @@ test('Home school and personal launches apply at a new-round boundary', () => {
   assert.equal(invalid.applyLaunchJudging(invalid.R, profile), false);
   assert.equal(invalid.R.programId, 'school_456');
 });
+// Why: the Home link note must speak only when the judge can choose and the round does not already use the link's choice, in plain words.
+test('the Home link note text shows only when there is a choice to make', () => {
+  const vm = require('node:vm');
+  const fs = require('node:fs');
+  const source = fs.readFileSync(require.resolve('./js/judging.js'), 'utf8').split('function renderJudging()')[0];
+  const profile = { programs: [{ id: 'school_123', name: 'School' }] };
+  function text(program, round, who = profile) {
+    const ctx = { L, URL, location: { href: 'https://debate.tabulaspeech.dev/?program=' + program }, history: { replaceState() {} }, storedRound: { id: 'saved' }, R: round, store: { get(_k, fallback) { return fallback; }, set() {} } };
+    vm.createContext(ctx); vm.runInContext(source, ctx);
+    return ctx.launchJudgingText(who, round);
+  }
+  assert.equal(text('school_123', { programId: null }, null), '');
+  assert.equal(text('school_123', { programId: null }, { programs: [] }), '');
+  assert.equal(text('school_123', { programId: 'school_123' }), '');
+  assert.equal(text('none', { programId: null }), '');
+  assert.equal(text('school_123', { programId: null }), 'Your link chose School. To use it for this round, select it in "Judging for".');
+  assert.equal(text('school_123', { programId: null, run: {} }), 'Your link chose School. A new round will use it. This round does not change.');
+  assert.match(text('none', { programId: 'school_123', timeLeft: { x: 1 } }), /^Your link chose "Just me"\./);
+  assert.equal(text('school_gone', { programId: null }), 'The school in your link is not on this account.');
+  const html = fs.readFileSync(require.resolve('./index.html'), 'utf8');
+  assert.equal(html.includes('launch-context-note'), false);
+  assert.match(html, /<\/header>\s*<main>/);
+  assert.equal(html.match(/data-judging-row[\s\S]*?<\/div>/g).filter((row) => row.includes('data-judging-launch')).length, 2);
+  assert.equal(fs.readFileSync(require.resolve('./js/judging.js'), 'utf8').includes('personal account'), false);
+});
