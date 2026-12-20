@@ -9,6 +9,8 @@
 
 // The last profile the server sent, so the picker and paradigm still work offline at a tournament. A 401 clears it.
 const PROFILE_CACHE = L.STORE_KEYS.profile;
+// The stored copy of the profile never holds the server's account_mark, only its hash (core/assigned.js cacheableProfile).
+const acctCacheable = window.TabulaCore && TabulaCore.assigned ? TabulaCore.assigned.cacheableProfile : ({ account_mark: _m, ...p }) => p;
 // Set once the "copy your paradigm to your account" offer was shown on this device.
 const COPY_OFFERED = 'tabula.paradigmCopyOffered.v1';
 
@@ -52,7 +54,8 @@ function applyProfile(next) {
   if (!next) { accountNavCheck++; accountNavProfile = null; }
   const was = acctProfile;
   acctProfile = next;
-  if (next) store.set(PROFILE_CACHE, next); else store.del(PROFILE_CACHE);
+  if (next) store.set(PROFILE_CACHE, acctCacheable(next)); else store.del(PROFILE_CACHE);
+  if (typeof asgAccountChanged === 'function') asgAccountChanged(next); // assigned rounds: push again with the session (js/assigned.js)
   syncJudging(next);
   // Signed out with no account before, the round keeps its own paradigm text, as it always did.
   if (next || was) R.ai.customParadigm = myParadigm();

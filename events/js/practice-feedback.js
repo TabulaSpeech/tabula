@@ -120,7 +120,7 @@ export async function practiceCall(path, body, fetcher = globalThis.fetch, accou
 export function createPracticeFeedbackLink() {
   // The selection is remembered when the link is used, not when the room draws.
   return { footHtml(room) {
-    const p = !globalThis.TabulaDemo && room && room.practiceFeedback;
+    const p = !globalThis.TabulaDemo && room && !(room.assigned || room.meet_id || room.panel_id) && room.practiceFeedback; // an assigned round goes only to the organiser
     return p ? `<p><a class="b primary" id="practice-feedback-link" href="${esc(PRACTICE_HASH)}">Review practice feedback</a></p><p class="muted">Original Oratory practice. Room notes stay on this device. Only the three feedback fields you approve are sent.</p>` : '';
   }, footMounted(ctx) {
     const a = ctx.env.el.querySelector('#practice-feedback-link');

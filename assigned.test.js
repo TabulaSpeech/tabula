@@ -1,0 +1,315 @@
+// Assigned rounds, the Debate side (logic/assigned.js, js/assigned.js and the switches that hide the practice and AI
+// paths on such a round). The shared rules have their own tests in core/assigned.test.mjs. Run with: node --test
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const L = require('./logic.js');
+
+const read = (f) => fs.readFileSync(path.join(__dirname, f), 'utf8');
+const LD = L.getFormat('ld');
+const POLICY = L.getFormat('policy-hs');
+const rules = (o = {}) => ({ points: { min: 25, max: 30, step: 0.5 }, lowPointWin: false, ties: false, ...o });
+// CHANGED: the parsed round carries its kind, as every listed round does (the app no longer guesses it).
+const parsed = (o = {}) => ({ panelId: 'panel-0001', panelVersion: 2, schemaVersion: 2, kind: 'debate', label: 'Round 3', start: null, end: null,
+  event: { id: 'ld', name: 'Lincoln-Douglas' }, rules: { points: { min: 25, max: 30, step: 0.5 }, source: { points: { min: 25, max: 30, step: 0.5 }, low_point_win: 'yes' } }, recordingAllowed: false, state: 'open',
+  source: { room: 'B-114', sides: { aff: { code: 'AB12', speakers: ['Avery Bell'] }, neg: { code: 'CD34', speakers: ['Casey Diaz'] } } }, ...o });
+const round = (ballot, r = rules(), fmt = LD) => ({ ...L.formatFields(fmt), aff: { team: 'AB12', d1: '', d2: '' }, neg: { team: 'CD34', d1: '', d2: '' }, assigned: { meetId: 'meet-0001', panelId: 'panel-0001', panelVersion: 2, schemaVersion: 2, rules: r, recordingAllowed: false }, ballot });
+
+// Why: the switch must be off until the owner turns it on.
+// If it shipped on, judges would see "My rounds" and the app would call a server that is not ready.
+test('flags: assignedRounds is off by default and cannot be turned on from a link on the website', () => {
+  assert.equal(L.FLAGS.assignedRounds, false);
+  assert.equal(L.flagOn('assignedRounds', {}), false);
+  assert.equal(L.flagOn('assignedRounds', { search: '?flags=assignedRounds:on', local: false }), false);
+  assert.equal(L.flagOn('assignedRounds', { search: '?flags=assignedRounds:on', local: true }), true);
+});
+
+// Why: opening a round must fill the judging screen with the round's codes, room and points range, and mark the round, so the AI, practice and record rules apply to it.
+test('assignedRoundFields: codes, room and range from the round, and the round is marked assigned', () => {
+  // const f = L.assignedRoundFields(parsed(), 'meet-0001'); // CHANGED: the round is opened under an owner (the session mark)
+  const f = L.assignedRoundFields(parsed(), 'meet-0001', 'in:a:0123456789abcdef');
+  assert.equal(f.aff.team, 'AB12'); assert.equal(f.neg.team, 'CD34');
+  assert.equal(f.aff.d1, 'Avery Bell'); assert.equal(f.room, 'B-114'); assert.equal(f.roundName, 'Round 3');
+  assert.deepEqual(f.ptsRange, { min: 25, max: 30 });
+  // assert.deepEqual(f.assigned, { meetId: 'meet-0001', panelId: 'panel-0001', panelVersion: 2, schemaVersion: 2, label: 'Round 3', event: 'Lincoln-Douglas', rules: rules(), recordingAllowed: false }, // CHANGED: owner and kind
+  // assert.deepEqual(f.assigned, { meetId: 'meet-0001', panelId: 'panel-0001', panelVersion: 2, schemaVersion: 2, owner: 'in:a:0123456789abcdef', kind: 'debate', label: 'Round 3', event: 'Lincoln-Douglas', rules: rules(), recordingAllowed: false }, // CHANGED: the round keeps the server's codes (what the ballot names)
+  assert.deepEqual(f.assigned, { meetId: 'meet-0001', panelId: 'panel-0001', panelVersion: 2, schemaVersion: 2, owner: 'in:a:0123456789abcdef', kind: 'debate', label: 'Round 3', event: 'Lincoln-Douglas', rules: rules(), recordingAllowed: false, codes: { aff: 'AB12', neg: 'CD34' } },
+    'low-point win and ties are off unless the server says true');
+  assert.equal(L.assignedOutboxRound(f.assigned).kind, 'debate', 'the ballot kind comes from the round');
+  const on = L.assignedRoundFields(parsed({ rules: { points: { min: 25, max: 30, step: 0.5 }, source: { low_point_win: true, ties: true } } }), 'meet-0001');
+  assert.deepEqual([on.assigned.rules.lowPointWin, on.assigned.rules.ties], [true, true]);
+  assert.equal(L.assignedFormat(parsed()).id, 'ld');
+  assert.equal(L.assignedFormat(parsed({ event: { id: 'worlds', name: '' } })), null, 'a format this copy lacks is never guessed');
+});
+
+// Why: the app checks the round's rules before it submits.
+// A ballot outside the range or step, or a low-point win the event does not allow, must be stopped on the device with a
+// plain reason, not sent.
+test('assignedPayload: range, step and low-point win follow the round rules', () => {
+  const ok = { winner: 'aff', pts: { Aff: 28.5, Neg: 28 }, rfd: 'Aff won the framework.', affFb: 'Good.', negFb: '' };
+  // assert.deepEqual(L.assignedPayload(round(ok), LD).payload, { winner: 'aff', low_point_win: false, points: { Aff: 28.5, Neg: 28 }, ranks: {}, rfd: 'Aff won the framework.', comments: { aff: 'Good.', neg: '' } }); // CHANGED: the ballot names the codes it judged
+  assert.deepEqual(L.assignedPayload(round(ok), LD).payload, { aff_code: 'AB12', neg_code: 'CD34', winner: 'aff', low_point_win: false, points: { Aff: 28.5, Neg: 28 }, ranks: {}, rfd: 'Aff won the framework.', comments: { aff: 'Good.', neg: '' } });
+  assert.match(L.assignedPayload(round({ ...ok, pts: { Aff: 28.3, Neg: 28 } }), LD).err, /steps of 0.5/);
+  assert.match(L.assignedPayload(round({ ...ok, pts: { Aff: 31, Neg: 28 } }), LD).err, /Use 25 to 30/);
+  const low = { ...ok, pts: { Aff: 27, Neg: 28 } };
+  assert.match(L.assignedPayload(round(low), LD).err, /does not allow a low-point win/);
+  assert.equal(L.assignedPayload(round(low, rules({ lowPointWin: true })), LD).payload.low_point_win, true);
+  assert.match(L.assignedPayload(round({ ...ok, rfd: ' ' }), LD).err, /reason for decision/);
+});
+
+// Why: a kept round the organiser changed must take the new teams and rules, and points given to the old teams must not go with the new codes.
+test('refreshAssignedRound: new codes clear the winner and the points, and the changed side\'s comments; the RFD stays', () => {
+  const kept = { ...L.assignedRoundFields(parsed(), 'meet-0001', 'device:meet-0001:r1'), ballot: { winner: 'aff', pts: { Aff: 28, Neg: 27 }, ranks: { Aff: 1 }, rfd: 'Kept RFD.', affFb: 'Kept aff.', negFb: 'Kept neg.' } };
+  const changed = parsed({ panelVersion: 3, label: 'Round 3B', rules: { points: { min: 20, max: 30, step: 1 }, source: { ties: true } },
+    source: { room: 'C-9', sides: { aff: { code: 'AB12', speakers: ['Avery Bell'] }, neg: { code: 'XY99', speakers: ['Riley Fox'] } } } });
+  const r = L.refreshAssignedRound(kept, changed, 'meet-0001');
+  assert.deepEqual([r.neg.team, r.neg.d1, r.room, r.roundName, r.ptsRange], ['XY99', 'Riley Fox', 'C-9', 'Round 3B', { min: 20, max: 30 }]);
+  assert.deepEqual([r.assigned.panelVersion, r.assigned.owner, r.assigned.rules.ties, r.assigned.changed], [3, 'device:meet-0001:r1', true, true]);
+  assert.deepEqual([r.ballot.winner, r.ballot.pts, r.ballot.ranks], ['', {}, {}], 'nothing given to the old teams');
+  // assert.deepEqual([r.ballot.rfd, r.ballot.affFb, r.ballot.negFb], ['Kept RFD.', 'Kept aff.', 'Kept neg.']); // CHANGED: the side whose team changed loses its comments
+  assert.deepEqual([r.ballot.rfd, r.ballot.affFb, r.ballot.negFb], ['Kept RFD.', 'Kept aff.', ''], 'the neg team changed: its comments go');
+  const same = L.refreshAssignedRound(kept, parsed({ panelVersion: 3, source: { room: 'C-9', sides: { aff: { code: 'AB12' }, neg: { code: 'CD34' } } } }), 'meet-0001');
+  assert.deepEqual([same.ballot.winner, same.ballot.pts, same.room], ['aff', { Aff: 28, Neg: 27 }, 'C-9'], 'same codes: the ballot stays');
+});
+
+// Why: in policy the app submits the ranks too. Tied ranks must be refused unless the round allows ties.
+test('assignedPayload: tied ranks only when the round allows ties', () => {
+  const b = { winner: 'aff', pts: { '1A': 29, '2A': 28.5, '1N': 28, '2N': 27.5 }, ranks: { '1A': 1, '2A': 2, '1N': 2, '2N': 4 }, rfd: 'Aff.' };
+  assert.match(L.assignedPayload(round(b, rules(), POLICY), POLICY).err, /does not allow ties/);
+  assert.deepEqual(L.assignedPayload(round(b, rules({ ties: true }), POLICY), POLICY).payload.ranks, { '1A': 1, '2A': 2, '1N': 2, '2N': 4 });
+});
+
+// Why: an assigned round has no AI and no transcription.
+// If the gate did not check the round, AI controls would show before the page code runs (the boot file) or after it
+// (js/caps.js).
+test('page code: an assigned round turns the AI gate off in the boot file and in js/caps.js', () => {
+  assert.match(read('assets/caps-boot.js'), /off: q\.get\('ai'\) === 'off' \|\| q\.has\('caps'\) \|\| Boolean\(round\.assigned\),/);
+  assert.match(read('js/caps.js'), /if \(R\.assigned\) return \{ mode: 'none', features: \{\} \};/);
+});
+
+// Why: the app submits this round only to the organiser.
+// Both practice buttons ("Send to students" in the bar and "Send to both sides" in its sheet) come from slotShown, so it
+// must be false as soon as meet_id or panel_id is set.
+test('page code: slotShown is false when meet_id or panel_id is set', () => {
+  assert.match(read('js/judging.js'), /function slotShown\(\) \{\n(?: {2}\/\/.*\n)+ {2}if \(R\.meet_id \|\| R\.panel_id \|\| R\.assigned\) return false;/);
+  const f = L.assignedRoundFields(parsed(), 'meet-0001');
+  assert.equal(f.meet_id, 'meet-0001'); assert.equal(f.panel_id, 'panel-0001');
+});
+
+// Why: coach feedback is a practice path to a team. On an assigned round its panel must stay hidden.
+test('page code: coach feedback checks for an assigned round', () => {
+  assert.match(read('js/practice-feedback.js'), /const off=demoOn\|\|Boolean\(R\.assigned\);/);
+});
+
+// Why: an assigned round's ballot must never enter the local History.
+// It leaves the device on lock + receipt or 2 days after the meet. Save to History is hidden, and its handler refuses
+// too (the palette can still press it).
+test('page code: Save to History refuses an assigned round', () => {
+  assert.match(read('js/decide.js'), /\$\('#b-save'\)\.addEventListener\('click', async \(\) => \{\n {2}if \(R\.assigned\) return;/);
+  assert.match(read('js/assigned.js'), /if \(save\) save\.hidden = Boolean\(R\.assigned\);/);
+});
+
+// Why: with the switch off, the page must not change and must call nothing new.
+// The outbox exists only to delete old copies (no flush, no listener); the one-time link only leaves the address, so the
+// token is not left on screen.
+test('page code: with the switch off, js/assigned.js sends nothing and adds no listener', () => {
+  const js = read('js/assigned.js');
+  assert.match(js, /if \(asgOn\) \{\n {2}document\.addEventListener\('click'/);
+  // assert.match(js, /if \(asgOn\) \{[\s\S]*window\.addEventListener\('online', \(\) => \{ asgOutbox\.online\(\); asgPushQ\.flush\(\); \}\);\n {2}asgOutbox\.flush\(\);\n {2}asgPushStart\(\);[^\n]*\n\}/); // CHANGED: the client (core/assigned-client.js) holds the listeners and the start, behind env.on
+  const client = read('core/assigned-client.js');
+  // assert.match(js, /if \(asgOn\) \{[\s\S]*\n {2}asgClient\.start\(\);[^\n]*\n\}/); // CHANGED: the sweep runs first, then the start, still only with the switch on
+  // assert.match(js, /\nasgSweep\(\);[^\n]*\nif \(asgOn\) asgClient\.start\(\);/); // CHANGED: the sweep is guarded (a failure never stops the page)
+  assert.match(js, /\ntry \{ asgSweep\(\); \} catch \{\}\nif \(asgOn\) asgClient\.start\(\);/);
+  // assert.match(client, /if \(env\.on && w\.addEventListener\) \{[\s\S]*w\.addEventListener\('online', \(\) => \{ outbox\.online\(\); pushQ\.flush\(\); \}\);/); // CHANGED: back online also checks the session first
+  assert.match(client, /if \(env\.on && w\.addEventListener\) \{[\s\S]*w\.addEventListener\('online', \(\) => \{ liveCheck\(\); outbox\.online\(\); pushQ\.flush\(\); \}\);/);
+  assert.match(client, /\n {2}if \(env\.on\) outbox\.flush\(\);\n/);
+  assert.match(client, /async function start\(\) \{\n {4}if \(!env\.on\) \{ worker\(\); return; \}/);
+  // assert.match(js, /asgCloseNotices\(null\);\n {2}if \(!asgOn\) return;\n {2}asgOutbox\.release\(\);/, 'a session change sends nothing with the switch off'); // CHANGED: the session change is the client's sessionSeen
+  assert.match(client, /closeNotices\(null\);\n {4}if \(!env\.on\) return true;\n {4}outbox\.release\(\);/, 'a session change sends nothing with the switch off');
+  assert.match(js, /createAssignedClient\(\{\n {2}store, keys: ASG_KEYS, on: asgOn,/);
+  // assert.match(js, /function asgWorker\(\) \{\n {2}if \(!asgOn\) return Promise\.resolve\(false\);/, 'no worker record with the switch off'); // CHANGED: with the switch off an old record is emptied (only where push was used)
+  // assert.match(js, /if \(!asgOn\) return store\.get\(ASG_PUSH, null\) == null \? Promise\.resolve\(false\) : ASG\.writeWorkerState\(\{\}, /, 'with the switch off: no record, or an emptied one'); // CHANGED: the worker record is the client's
+  // assert.match(client, /if \(!env\.on\) return store\.get\(K\.push, null\) == null \? Promise\.resolve\(false\) : writeWorkerState\(\{\}, env\.workerScope\);/, 'with the switch off: no record, or an emptied one'); // CHANGED: the emptied record is also pending, so the worker fetches nothing
+  // assert.match(client, /if \(!env\.on\) return store\.get\(K\.push, null\) == null \? Promise\.resolve\(false\) : clearWorker\(env\.workerScope\);/, 'with the switch off: no record, or an emptied one'); // CHANGED: and push is turned off here (offPush)
+  // assert.match(client, /if \(!env\.on\) return store\.get\(K\.push, null\) == null \? Promise\.resolve\(false\) : offPush\(\);/, 'with the switch off: no record, or an emptied one'); // CHANGED: once done, the queue key goes
+  // assert.match(client, /if \(!env\.on\) return store\.get\(K\.push, null\) == null \? Promise\.resolve\(false\) : offPush\(\)\.then\(\(\) => \{ store\.del\(K\.push\); return true; \}\);/, 'with the switch off: no record, or an emptied one'); // CHANGED: one shared helper, pushOffOnce
+  assert.match(client, /if \(!env\.on\) return pushOffOnce\(store, K\.push, env\.workerScope, w\.navigator\);/, 'with the switch off: no record, or an emptied one');
+  assert.match(client, /export function pushOffOnce\(store, pushKey, scope, nav = globalThis\.navigator\) \{\n {2}if \(store\.get\(pushKey, null\) == null\) return Promise\.resolve\(false\);\n {2}return turnOffPush\(scope, nav\)\.then\(\(\) => \{ store\.del\(pushKey\); return true; \}\);/);
+  // assert.match(client, /async function offPush\(\) \{\n {4}await clearWorker\(env\.workerScope\);/); // CHANGED: one shared routine (turnOffPush), also for Speech Events
+  // assert.match(client, /const offPush = \(\) => turnOffPush\(env\.workerScope, w\.navigator\);/); // CHANGED: pushOffOnce (above) calls turnOffPush
+  assert.match(client, /export async function turnOffPush\(scope, nav = globalThis\.navigator\) \{\n {2}await clearWorker\(scope\);/);
+  // assert.equal((js.match(/asgOutbox\.flush\(/g) || []).length, 1, 'the only flush is inside the switch'); // CHANGED: the flush is the client's
+  assert.equal((js.match(/\.flush\(/g) || []).length, 0, 'the page itself never flushes');
+  // assert.equal((client.match(/outbox\.flush\(/g) || []).length, 1, 'the only flush is behind env.on'); // CHANGED: a second flush after a live check, also behind env.on
+  assert.equal((client.match(/outbox\.flush\(/g) || []).length, 2, 'two flushes, each behind env.on');
+  assert.equal((client.match(/if \(env\.on[^\n]*\) outbox\.flush\(\);/g) || []).length, 2, 'each one is behind env.on');
+  assert.match(js, /history\.replaceState\(null, '', location\.pathname \+ location\.search \+ \(asgOn && link \? ASG\.meetHash\(link\.meetId\) : ''\)\);\n {2}if \(!asgOn \|\| !link\) return;/);
+  // assert.match(js, /function renderAssigned\(\) \{\n(?: {2}.*\n){6} {2}if \(!asgOn\) return;/); // CHANGED: the code-field locks also hold with the switch off
+  assert.match(js, /function renderAssigned\(\) \{\n(?: {2}.*\n){11} {2}if \(!asgOn\) return;/);
+  assert.doesNotMatch(js, /console\./, 'nothing here writes to the console, so a token never reaches a log');
+});
+
+// Why: a saved round file can go to another judge.
+// If it carried the assigned mark, that judge's app would submit the ballot to the first judge's panel. Opening a file
+// drops it, as it drops another judge's school.
+test('page code: opening a round file drops the assigned mark; a link opened on a running page leaves the address', () => {
+  assert.match(read('js/core.js'), /programId: null, assigned: undefined, meet_id: undefined, panel_id: undefined, aiConsent: null \}\);/);
+  // assert.match(read('js/assigned.js'), /window\.addEventListener\('hashchange', asgTakeLink\);/); // CHANGED: the first link is taken in <head> (assets/link-boot.js)
+  assert.match(read('js/assigned.js'), /window\.addEventListener\('hashchange', \(\) => asgTakeLink\(\)\);/);
+  assert.match(read('index.html'), /<head>[\s\S]*<script src="assets\/link-boot\.js"><\/script>[\s\S]*<\/head>/);
+});
+
+// Why: an assigned round must never leave the device in a round file or a backup, and a dropped ballot must clear its round at once.
+// These lines are the wiring; assigned.browser-test.mjs runs the sweep and the backup filter.
+test('page code: round files refuse an assigned round, backups filter it, a dropped ballot sweeps', () => {
+  assert.match(read('js/core.js'), /async function saveRoundFile\(strict\) \{\n {2}if \(R\.assigned\) \{ toast\(ASG_STAYS\); return; \}/);
+  assert.match(read('js/decide.js'), /const kept = asgBackupParts\(all, await readAllDocs\(\)\);[^\n]*\n {4}backup = L\.buildBackup\(kept\.storage, kept\.docs, \{ includeKeys \}\);/);
+  assert.match(read('js/assigned.js'), /dropped: \(\) => asgSweep\(\),/);
+  // assert.match(read('js/assigned.js'), /\nasgSweep\(\); \/\/ with the switch on or off/); // CHANGED: guarded, so a failure never stops the page
+  assert.match(read('js/assigned.js'), /\/\/ With the switch on or off: copies the device must no longer keep go at every page start[^\n]*\n[^\n]*\ntry \{ asgSweep\(\); \} catch \{\}/);
+});
+
+// Why: push must be registered again on every sign-in and sign-out.
+// ApplyProfile is the one place that changes the signed-in state, so the hook must be there.
+test('page code: the sign-in state change calls the push registration', () => {
+  assert.match(read('js/account.js'), /function applyProfile\(next\) \{[\s\S]*?acctProfile = next;\n.*\n {2}if \(typeof asgAccountChanged === 'function'\) asgAccountChanged\(next\);/);
+});
+
+// Why: the link must leave the address before any request goes out: link-boot.js runs right after the demo sandbox.
+// The sandbox stays the first script (it must swap storage before any code reads it); it sends nothing and reads no link.
+test('link-boot.js runs right after the demo sandbox in both apps, before any font or other script', () => {
+  assert.match(read('index.html'), /<head>\n<meta charset="utf-8">\n<script src="assets\/demo-boot\.js"><\/script>\n<script src="assets\/link-boot\.js"><\/script>\n/);
+  assert.match(read('events/index.html'), /<head>\n<meta charset="utf-8">\n<script src="\.\.\/assets\/demo-boot\.js"><\/script>\n<script src="\.\.\/assets\/link-boot\.js"><\/script>\n/);
+});
+
+// Why: Check again is the judge's own tap, so in both apps it must go through the client's checkAgain (a session check first).
+test('Check again: both apps call the client checkAgain', () => {
+  assert.match(read('js/assigned.js'), /else if \(a === 'reload'\) asgClient\.checkAgain\(\);/);
+  assert.match(read('events/js/assigned-screen.js'), /if \(d\.asgReload !== undefined\) \{ part\.checkAgain\(\); return; \}/);
+});
+
+// Why: the server compares a ballot's codes exactly, so the ballot must name the codes the server sent, never the fields on screen.
+test('assignedPayload: the codes are the server\'s as stored, also when the screen fields changed', () => {
+  const f = L.assignedRoundFields(parsed({ source: { room: 'B-114', sides: { aff: { code: 'ab12' }, neg: { code: 'CD34' } } } }), 'meet-0001', 'device:meet-0001:r1');
+  const r = { ...L.formatFields(LD), ...f, aff: { ...f.aff, team: 'XX' }, ballot: { winner: 'aff', pts: { Aff: 28.5, Neg: 28 }, rfd: 'Clear.', affFb: '', negFb: '' } };
+  const p = L.assignedPayload(r, LD).payload;
+  assert.deepEqual([p.aff_code, p.neg_code], ['ab12', 'CD34']);
+});
+
+// Why: a ballot refused as changed at the same panel version must let the round take the organiser's codes again on reopen; an unchanged round must not reset.
+test('assignedRoundChanged: a new version or other codes at the same version; not when nothing changed', () => {
+  const kept = L.assignedRoundFields(parsed(), 'meet-0001', 'x');
+  assert.equal(L.assignedRoundChanged(kept, parsed()), false);
+  assert.equal(L.assignedRoundChanged(kept, parsed({ panelVersion: 3 })), true);
+  assert.equal(L.assignedRoundChanged(kept, parsed({ source: { room: 'B-114', sides: { aff: { code: 'AB12' }, neg: { code: 'ZZ01' } } } })), true);
+  assert.equal(L.assignedRoundChanged({ ...kept, aff: { ...kept.aff, team: 'XX' } }, parsed()), false, 'an edit on screen is not a change of the round');
+});
+
+// Why: on an assigned round the teams are the organiser's, so the team codes are read-only and Paste and Swap do nothing, also with the switch off.
+test('page code: an assigned round locks the team codes and the paste panel', () => {
+  const js = read('js/assigned.js'), pairing = read('js/pairing.js');
+  assert.match(js, /for \(const el of document\.querySelectorAll\('\[data-bind="aff\.team"\], \[data-bind="neg\.team"\]'\)\) el\.readOnly = Boolean\(R\.assigned\);/);
+  assert.match(js, /if \(paste\) paste\.style\.display = R\.assigned \? 'none' : '';/);
+  assert.match(pairing, /pasteFill\.addEventListener\('click', \(\) => \{\n {2}if \(R\.assigned\) return;/);
+  assert.match(pairing, /\$\('#paste-round-swap'\)\.addEventListener\('click', async \(\) => \{\n {2}if \(R\.assigned\) return;/);
+});
+
+// Why: "Check it before you send." must not cover the server's last word, and must end only when a ballot was queued; My rounds opens with a session check.
+test('page code: the check line and the first My rounds load', () => {
+  const js = read('js/assigned.js');
+  // assert.match(js, /line\.textContent = R\.assigned\.changed && !ASG\.sentForGood\(item\) \? ASG\.TEXT\.roundChanged : ASG\.itemLine\(item\);/); // CHANGED: the line never covers the server's own text (core changedLineShows)
+  // assert.match(js, /line\.textContent = R\.assigned\.changed && ASG\.changedLineShows\(item\) \? ASG\.TEXT\.roundChanged : ASG\.itemLine\(item\);/); // CHANGED: the line reads the round copy's list number
+  assert.match(js, /line\.textContent = R\.assigned\.changed && ASG\.changedLineShows\(item, R\.assigned\.listSeq\) \? ASG\.TEXT\.roundChanged : ASG\.itemLine\(item, R\.assigned\.listSeq\);/);
+  assert.match(js, /if \(R\.assigned\.changed && ASG\.queued\(item\)\) \{/);
+  assert.match(js, /if \(!asgClient\.link\(\)\) asgClient\.loadChecked\(\);/);
+  assert.match(read('events/js/assigned-screen.js'), /if \(part\.meet\(\) && !part\.link\(\)\) part\.loadChecked\(\);/);
+});
+
+// Why: a ballot refused as changed at the same panel version is stuck unless reopening takes other codes too, so both apps reopen on the full change test.
+test('page code: both apps reopen a round on a new version or other codes', () => {
+  // assert.match(read('js/assigned.js'), /if \(R\.assigned && L\.assignedRoundChanged\(R, r\)\) R = L\.refreshAssignedRound\(R, r, asgMeet\(\)\);/); // CHANGED: a ballot refused as changed reopens in full too
+  // assert.match(read('js/assigned.js'), /if \(R\.assigned && \(refused \|\| L\.assignedRoundChanged\(R, r\)\)\) R = L\.refreshAssignedRound\(R, r, asgMeet\(\)\);\n {2}if \(refused\) asgClient\.reopened\(asgMeet\(\), r\.panelId\);/); // CHANGED: every open that takes the server's fields marks the ballot opened again
+  // assert.match(read('js/assigned.js'), /const took = !\(back && back\.assigned\) \|\| refused \|\| L\.assignedRoundChanged\(R, r\);\n {2}if \(back && back\.assigned && took\) R = L\.refreshAssignedRound\(R, r, asgMeet\(\)\);\n {2}if \(took\) asgClient\.reopened\(asgMeet\(\), r\.panelId\);/); // CHANGED: every open is told to the outbox (it counts only from a list newer than a refusal)
+  // assert.match(read('js/assigned.js'), /if \(back && back\.assigned && \(refused \|\| L\.assignedRoundChanged\(R, r\)\)\) R = L\.refreshAssignedRound\(R, r, asgMeet\(\)\);\n {2}asgClient\.reopened\(asgMeet\(\), r\.panelId\);/); // CHANGED: the copy keeps its list number, and a copy from a newer list is never rewritten
+  assert.match(read('js/assigned.js'), /if \(back && back\.assigned && !newer && \(asgClient\.refusedChanged\(asgMeet\(\), r\.panelId\) \|\| L\.assignedRoundChanged\(R, r\)\)\) R = L\.refreshAssignedRound\(R, r, asgMeet\(\)\);\n {2}if \(R\.assigned && !newer\) R\.assigned = \{ \.\.\.R\.assigned, listSeq \};/);
+  // assert.match(read('events/js/assigned.js'), /if \(assignedRoomChanged\(have, round\)\) env\.saveRoom\(refreshAssignedRoom\(have, round\)\);/); // CHANGED: a ballot refused as changed reopens in full too
+  // assert.match(read('events/js/assigned.js'), /if \(refused \|\| assignedRoomChanged\(have, round\)\) env\.saveRoom\(refreshAssignedRoom\(have, round\)\);\n {6}if \(refused\) client\.reopened\(meetId, panelId\);/); // CHANGED: every open that takes the server's fields marks the ballot opened again
+  // assert.match(read('events/js/assigned.js'), /if \(took\) \{ env\.saveRoom\(refreshAssignedRoom\(have, round\)\); client\.reopened\(meetId, panelId\); \}/); // CHANGED: every open is told to the outbox
+  // assert.match(read('events/js/assigned.js'), /if \(refused \|\| assignedRoomChanged\(have, round\)\) env\.saveRoom\(refreshAssignedRoom\(have, round\)\);\n {6}client\.reopened\(meetId, panelId\);/); // CHANGED: the room keeps its list number, and a room from a newer list is never rewritten
+  assert.match(read('events/js/assigned.js'), /if \(Number\.isFinite\(have\.assigned\.listSeq\) && !\(listSeq >= have\.assigned\.listSeq\)\) return have\.id;/);
+  assert.match(read('events/js/assigned.js'), /if \(refused \|\| assignedRoomChanged\(have, round\)\) env\.saveRoom\(refreshAssignedRoom\(have, round, listSeq\)\);/);
+  // assert.match(read('events/js/assigned.js'), /env\.saveRoom\(room\);\n {4}client\.reopened\(meetId, panelId\);/); // CHANGED: a new room keeps its list number instead (no reopen call)
+  assert.match(read('events/js/assigned.js'), /assignedRoomOpts\(round, env\.data, meetId, env\.now\(\), by, listSeq\)/);
+});
+
+// Why: a side code that is blank or not text could never match the panel, so such a round must not open (the row says to ask the organiser).
+test('assignedCodesOk: both sides need a text code', () => {
+  assert.equal(L.assignedCodesOk(parsed()), true);
+  assert.equal(L.assignedCodesOk(parsed({ source: { sides: { aff: { code: 'AB12' }, neg: { code: '  ' } } } })), false);
+  assert.equal(L.assignedCodesOk(parsed({ source: { sides: { aff: { code: 12 }, neg: { code: 'CD34' } } } })), false);
+  const js = read('js/assigned.js');
+  assert.match(js, /if \(!r \|\| !fmt \|\| !L\.assignedCodesOk\(r\)\) return;/);
+  assert.match(js, /: !L\.assignedCodesOk\(r\) \? `<span class="muted">\$\{escapeHtml\(ASG\.TEXT\.codesUnusable\)\}<\/span>`/);
+});
+
+// Why: the session or the list may change while "Open this round?" is up (another page), so the round must still be listed, with an owner, after the answer.
+test('page code: Open checks the round and its owner again after the question', () => {
+  // assert.match(read('js/assigned.js'), /if \(!res \|\| !res\.value\) return;\n(?: {4}\/\/.*\n)* {4}r = asgClient\.listed\(panelId\);\n {4}if \(!r \|\| !asgClient\.ownerFor\(asgMeet\(\)\)\) return;/); // CHANGED: every check again (the format and the codes too)
+  // assert.match(read('js/assigned.js'), /if \(!res \|\| !res\.value\) return;\n(?: {4}\/\/.*\n)* {4}r = asgClient\.listed\(panelId\);\n {4}fmt = r && L\.assignedFormat\(r\);\n {4}if \(!r \|\| !fmt \|\| !L\.assignedCodesOk\(r\) \|\| !asgClient\.ownerFor\(asgMeet\(\)\)\) return;/); // CHANGED: and no load out (Open waits for the newer list)
+  // assert.match(read('js/assigned.js'), /if \(!res \|\| !res\.value\) return;\n(?: {4}\/\/.*\n)* {4}r = asgClient\.listed\(panelId\);\n {4}fmt = r && L\.assignedFormat\(r\);\n {4}if \(!r \|\| !fmt \|\| !L\.assignedCodesOk\(r\) \|\| !asgClient\.ownerFor\(asgMeet\(\)\) \|\| asgClient\.busy\(\)\) return;/); // CHANGED: a load out shows the loading line (it no longer returns without a word)
+  assert.match(read('js/assigned.js'), /if \(!res \|\| !res\.value\) return;\n(?: {4}\/\/.*\n)* {4}r = asgClient\.listed\(panelId\);\n {4}fmt = r && L\.assignedFormat\(r\);\n {4}if \(!r \|\| !fmt \|\| !L\.assignedCodesOk\(r\) \|\| !asgClient\.ownerFor\(asgMeet\(\)\)\) return;\n {4}if \(asgClient\.busy\(\)\) \{ toast\(ASG\.TEXT\.loading\); return; \}/);
+});
+
+// Why: the outbox tells a refused version and codes from new ones only if each app passes the codes its ballot names.
+test('both apps pass the codes the ballot names to the outbox', () => {
+  const f = L.assignedRoundFields(parsed(), 'meet-0001', 'x');
+  assert.deepEqual(L.assignedOutboxRound(f.assigned).codes, ['AB12', 'CD34']);
+  assert.equal(L.assignedOutboxRound({ ...f.assigned, listSeq: 7 }).listSeq, 7, 'and the list number of the round copy');
+  // assert.match(read('events/js/assigned.js'), /kind: a\.kind, codes: out\.payload\.codes \}, out\.payload\);/); // CHANGED: the room's list number goes with the codes
+  assert.match(read('events/js/assigned.js'), /kind: a\.kind, codes: out\.payload\.codes, listSeq: a\.listSeq \}, out\.payload\);/);
+});
+
+// Why: an Open tap while a load is out would open from the older list; both apps turn Open off until the newer list is in.
+test('page code: Open is off while a load is out', () => {
+  assert.match(read('js/assigned.js'), /\$\{open \|\| asgClient\.busy\(\) \? ' disabled' : ''\}/);
+  assert.match(read('events/js/assigned-screen.js'), /data-asg-open="\$\{esc\(r\.panelId\)\}"\$\{busy \? ' disabled' : ''\}/);
+  assert.match(read('events/js/assigned-screen.js'), /Boolean\(env\.data\.events\.get\(r\.event\.id\)\), part\.busy\(\)\)/);
+});
+
+// Why: starting a new round must never throw away an assigned round that could not be kept (storage full): its unsent ballot would be lost.
+test('page code: a new round changes nothing when the assigned round cannot be kept', () => {
+  // assert.match(read('js/core.js'), /function startNewRound\(fmt\) \{\n(?: {2}\/\/.*\n)* {2}const kept = asgKeepRound\(\);\n {2}if \(R\.assigned && !kept\) \{ toast\('The assigned round could not be kept, so nothing was changed\.'\); return; \}\n {2}resetting = true; stopAll\(\);/); // CHANGED: the clocks stop before the keep (the kept round keeps its time)
+  // assert.match(read('js/core.js'), /function startNewRound\(fmt\) \{\n(?: {2}\/\/.*\n)* {2}stopAll\(\);.*\n {2}const kept = asgKeepRound\(\);\n {2}if \(R\.assigned && !kept\) \{ toast\('The assigned round could not be kept, so nothing was changed\.'\); return; \}\n {2}resetting = true;/); // CHANGED: the line says the clock is paused (the clocks stop before the keep)
+  assert.match(read('js/core.js'), /function startNewRound\(fmt\) \{\n(?: {2}\/\/.*\n)* {2}stopAll\(\);.*\n {2}const kept = asgKeepRound\(\);\n {2}if \(R\.assigned && !kept\) \{ toast\('The assigned round could not be kept, so nothing else was changed\. Its clock is paused\.'\); return; \}\n {2}resetting = true;/);
+  assert.match(read('js/core.js'), /\n {2}stopAll\(\);\n {2}if \(keepAssigned && !\(typeof asgKeepRound === 'function' && asgKeepRound\(\)\)\) \{\n {4}for \(const d of opened\.docs\) await docStore\.del\(d\.id\)/, 'a round file stops the clocks before the keep too, and takes its new docs out again when the keep fails');
+});
+
+// Why: a restore must stop, with the old data kept, when the open assigned round cannot be kept; a tapped notice must load its meet also while My rounds is open.
+test('page code: restore stops when the assigned round cannot be kept; an open sheet loads a switched meet', () => {
+  const js = read('js/assigned.js');
+  assert.match(js, /if \(R\.assigned && !asgKeepRound\(\)\) throw new Error\('The assigned round could not be kept, so nothing was changed\.'\);/);
+  assert.match(read('js/decide.js'), /let parts;\n {2}try \{\n(?: {4}\/\/.*\n)* {4}parts = typeof asgRestoreParts === 'function'/);
+  // assert.match(js, /if \(!wrap\.hidden\) \{ if \(!asgClient\.link\(\) && !asgClient\.rounds\(\) && !asgClient\.busy\(\)\) asgClient\.loadChecked\(\); return; \}/); // CHANGED: always a load (one already out runs once more after it)
+  assert.match(js, /if \(!wrap\.hidden\) \{ if \(!asgClient\.link\(\)\) asgClient\.loadChecked\(\); return; \}/);
+  // assert.match(js, /\(hidden \? Promise\.resolve\(\) : docStore\.clearRound\(oldId\)\)/); // CHANGED: the docs stay only when the note was written
+  assert.match(js, /\(hidden && noted \? Promise\.resolve\(\) : docStore\.clearRound\(oldId\)\)/);
+});
+
+// Why: opening a kept round must not delete its kept copy until the round on screen is saved, or a failed save would lose it.
+test('page code: the kept copy goes only after the round on screen is saved', () => {
+  assert.match(read('js/assigned.js'), /if \(save\(\)\) \{ delete drafts\[key\]; store\.set\(ASG_DRAFTS, drafts\); \}/);
+});
+
+// Why: the docs of a hidden assigned round that could not be kept (storage full) must never go into a backup.
+test('page code: the docs of a hidden round that could not be kept stay out of backups', () => {
+  const js = read('js/assigned.js');
+  // assert.match(js, /if \(hidden && !kept\) \{ const lost = store\.get\(ASG_LOST, null\); store\.set\(ASG_LOST,/); // CHANGED: the note keeps the meet, and a failed note deletes the docs at once
+  assert.match(js, /if \(hidden && !kept\) \{ const lost = store\.get\(ASG_LOST, null\); noted = store\.set\(ASG_LOST, \[\.\.\.\(Array\.isArray\(lost\) \? lost : \[\]\), \{ id: oldId, meetId: oldMeet \}\]\) !== false; \}/);
+  assert.match(js, /\(hidden && noted \? Promise\.resolve\(\) : docStore\.clearRound\(oldId\)\)/, 'a note that cannot be written: the docs go at once');
+  assert.match(js, /const ended = lostNow\.filter\(\(x\) => x && over\.has\(x\.meetId\)\);\n {4}for \(const x of ended\) docStore\.clearRound\(x\.id\);/, 'the docs and the note go with the meet');
+  // assert.match(js, /const lost = store\.get\(ASG_LOST, null\);\n {2}if \(Array\.isArray\(lost\)\) lost\.forEach\(\(id\) => ids\.add\(id\)\);/); // CHANGED: entries are { id, meetId }
+  assert.match(js, /const lost = store\.get\(ASG_LOST, null\);\n {2}if \(Array\.isArray\(lost\)\) lost\.forEach\(\(x\) => \{ if \(x && x\.id\) ids\.add\(x\.id\); \}\);/);
+  assert.match(js, /localStorage\.getItem\('tabula\.assignedLost\.v1'\)/);
+});

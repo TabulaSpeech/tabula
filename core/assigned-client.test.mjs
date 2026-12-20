@@ -1,0 +1,1973 @@
+// The shared assigned-rounds client (core/assigned-client.js), run with both apps' adapters: one like Debate's (a
+// profile path of its own, kept rounds in a drafts key) and one like Speech Events' (no profile path, kept rounds in a
+// list). Each test runs once per adapter. Fake window, server and storage; fictional data only. Run with: node --test
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createAssignedClient, homeScreenNeeded } from './assigned-client.js';
+import * as A from './assigned.js';
+
+const MEET = 'meet-0001', OTHER = 'meet-0002', TOKEN = 'L'.repeat(40), DEVICE = 'D'.repeat(40);
+const STATEMENT = { version: 'test-1', text: 'Placeholder statement.' };
+const ROUND = (id) => ({ schema_version: 2, panel_id: id, panel_version: 1, round: 'Round 1', start: 0, event: { id: 'x', name: 'Fictional event' }, rules: { points: { min: 1, max: 10, step: 1 } }, state: 'open' });
+const ROUNDS = { schema_version: 2, statement: STATEMENT, meet_ends: null, rounds: [ROUND('panel-0001'), ROUND('panel-0002')] };
+const settle = async (n = 4) => { for (let i = 0; i < n; i++) await new Promise((r) => setTimeout(r, 0)); };
+
+// A fake browser window: the server answers through route(path, init) -> { status, body }, or a promise of one.
+function fakeWindow(route) {
+  const listeners = {}, docListeners = {}, calls = [];
+  const loc = { href: 'https://app.example/#/', pathname: '/', search: '', hash: '#/' };
+  const w = {
+    calls, listeners, location: loc,
+    history: { replaceState: (s, t, url) => { const u = new URL(url, 'https://app.example'); loc.pathname = u.pathname; loc.search = u.search; loc.hash = u.hash; loc.href = u.href; } },
+    navigator: { onLine: true, clipboard: { writeText: async (t) => { w.copied = t; } },
+      serviceWorker: { getRegistration: async () => w.reg, addEventListener: (t, f) => { w.swListeners[t] = f; } } }, swListeners: {},
+    Notification: { permission: 'default', requestPermission: async () => { w.asked = (w.asked || 0) + 1; w.Notification.permission = 'granted'; return 'granted'; } },
+    reg: { pushManager: { getSubscription: async () => w.sub, subscribe: async () => { w.sub = { endpoint: 'https://push.example/new', keys: { p256dh: 'p', auth: 'a' } }; return w.sub; } }, getNotifications: async () => [] },
+    sub: { endpoint: 'https://push.example/one', keys: { p256dh: 'p', auth: 'a' } },
+    document: { visibilityState: 'visible', addEventListener: (t, f) => { docListeners[t] = f; } },
+    addEventListener: (t, f) => { listeners[t] = f; },
+    setTimeout: (fn, ms) => { w.timers.push({ ms, fn }); return w.timers.length; }, clearTimeout: (id) => { if (w.timers[id - 1]) w.timers[id - 1].cleared = true; }, timers: [], // noted; a test may run one
+    crypto: { randomUUID: () => 'cb-' + (++w.ids) }, ids: 0,
+    fetch: async (url, init) => {
+      const path = new URL(url, 'https://app.example').pathname;
+      const call = { path, method: (init && init.method) || 'GET', headers: (init && init.headers) || {}, body: init && init.body ? JSON.parse(init.body) : null, credentials: init && init.credentials };
+      calls.push(call);
+      const r = await route(path, call);
+      return { status: r.status, json: async () => (r.body === undefined ? {} : r.body) };
+    },
+  };
+  w.fire = (t, e) => listeners[t] && listeners[t](e || {});
+  w.fireDoc = (t, e) => docListeners[t] && docListeners[t](e || {});
+  return w;
+}
+function memStore() {
+  const m = new Map();
+  return { m, get: (k, d) => (m.has(k) ? JSON.parse(m.get(k)) : d), set: (k, v) => { m.set(k, JSON.stringify(v)); return true; }, del: (k) => { m.delete(k); } };
+}
+const KEYS = { meet: 'x.meet', device: 'x.device', accepted: 'x.accepted', outbox: 'x.outbox', meets: 'x.meets', push: 'x.push', hidden: 'x.hidden', session: 'x.session', listed: 'x.listed' };
+
+// The two adapters. The Debate-like one sends a new signed-in state through its own profile path (as js/account.js
+// applyProfile does); the Speech Events-like one lets the client handle it.
+const ADAPTERS = {
+  debate: (store, extra) => ({ kind: 'debate', lockPrefix: 'tabula-assigned', keptMeets: () => Object.values(store.get('x.drafts', null) || {}).map((r) => r.meetId), applyProfile: (p) => { extra.applied.push(p); extra.client.sessionSeen(p); } }),
+  speech: (store) => ({ kind: 'speech', lockPrefix: 'tabula-events-assigned', keptMeets: () => (store.get('x.list', []) || []).map((r) => r.meetId) }),
+};
+
+// A client with a fake window and server. server: { path: (call) => answer } overrides; profile: the profile answer.
+function rig(kind, { on = true, server = {}, profile = { state: 'out' }, live, more = {} } = {}) {
+  const store = memStore();
+  const state = { accepted: false, profile, now: 1_000_000 }; // now: the clock (tests may move it)
+  // The server always sends each round's kind: a my-rounds answer whose rounds leave it out gets this app's kind here.
+  const withKind = (path, out) => (path.endsWith('/my-rounds') && out && out.body && Array.isArray(out.body.rounds)
+    ? { ...out, body: { ...out.body, rounds: out.body.rounds.map((r) => ({ kind, ...r })) } } : out);
+  // GET /meets says whether it used a session (signed_in): here, whether the fake server is signed in.
+  const withSignedIn = (path, out) => (path === '/api/v1/meets' && out && out.body && typeof out.body === 'object' && !('signed_in' in out.body)
+    ? { ...out, body: { ...out.body, signed_in: Boolean(state.profile && state.profile.state === 'in') } } : out);
+  const route = (path, call) => { const out = answer(path, call); return out && typeof out.then === 'function' ? out.then((x) => withSignedIn(path, withKind(path, x))) : withSignedIn(path, withKind(path, out)); };
+  const answer = (path, call) => {
+    for (const [p, f] of Object.entries(server)) if (path.endsWith(p)) return f(call);
+    if (path === '/api/v1/meets') return { status: 200, body: { meets: [{ id: MEET }] } };
+    if (path.endsWith('/device')) return { status: 200, body: { device_token: DEVICE } };
+    if (path.endsWith('/accept')) { state.accepted = true; return { status: 200 }; }
+    if (path.endsWith('/my-rounds')) return state.accepted ? { status: 200, body: ROUNDS } : { status: 403, body: { error: 'statement_required', statement: STATEMENT } };
+    if (path.endsWith('/push/key')) return { status: 200, body: { key: Buffer.from(Uint8Array.from({ length: 65 }, (_, i) => (i ? i : 4))).toString('base64url') } };
+    if (path.endsWith('/push') || path.endsWith('/check-in') || path.endsWith('/renew')) return { status: 204 };
+    if (path.endsWith('/ballots')) return { status: 200, body: { state: 'submitted' } };
+    return { status: 404 };
+  };
+  const w = fakeWindow(route);
+  const extra = { applied: [], hidden: [], dropped: 0, toasts: [], linked: [] };
+  const own = ADAPTERS[kind](store, extra);
+  const client = createAssignedClient({
+    store, keys: KEYS, on, now: () => state.now, win: w, workerScope: '/', pointsFallback: { min: 1, max: 10, step: 1 },
+    // readProfile: async () => state.profile, fallbackMark: (p) => 'h-' + p.displayName, // CHANGED: no name-and-teams mark any more (account_mark is required)
+    readProfile: async () => state.profile,
+    hidden: (ids) => extra.hidden.push(ids), dropped: () => { extra.dropped++; }, toast: (t) => extra.toasts.push(t), linked: (m) => extra.linked.push(m),
+    ...own,
+    ...(live ? { live } : {}), // a page that may still write, or not
+    ...more, // a test's own app hooks
+  });
+  extra.client = client;
+  return { client, store, w, state, extra };
+}
+// A signed-in profile as the server sends it: with its account_mark (fictional), so the session has an owner.
+// A link meet's owner: its link's own (a hash of the device token, or the judge row's mark when the server sends one).
+const DEV = (meetId = MEET, t = DEVICE) => 'device:' + meetId + ':t' + A.shortHash(t);
+const P = (name, more = {}) => ({ displayName: name, account_mark: ('acct-mark-' + name).padEnd(24, 'x'), ...more });
+const each = (name, fn) => { for (const kind of Object.keys(ADAPTERS)) test(name + ' [' + kind + ']', () => fn(kind)); };
+// The account the fake server is signed in to now, seen by the page too: an account's ballot goes only after the
+// page's own live check saw that account.
+const as = (state, client, profile) => { state.profile = profile ? { state: 'in', profile } : { state: 'out' }; return client.sessionSeen(profile); };
+
+// Why: the link token is a one-time secret.
+// Nothing may be sent before Continue, the exchange stores only the device token (never the link token), frees held
+// ballots, registers push for the meet and tells the app.
+each('link page: nothing before Continue; the exchange keeps only the device token', async (kind) => {
+  const { client, store, w, extra } = rig(kind);
+  await client.start(); await settle(); // the push token
+  client.startLink({ meetId: MEET, token: TOKEN });
+  await settle();
+  assert.equal(w.calls.filter((c) => c.path.endsWith('/device')).length, 0);
+  await client.continueLink(); await settle();
+  assert.deepEqual(w.calls.find((c) => c.path.endsWith('/device')).body, { link_token: TOKEN });
+  assert.equal(client.link(), null);
+  assert.deepEqual(store.get(KEYS.device, null), { [MEET]: DEVICE });
+  assert.equal([...store.m.values()].join('').includes(TOKEN), false, 'the link token is never stored');
+  assert.deepEqual(extra.linked, [MEET]);
+  assert.ok(client.statement(), 'the statement comes first');
+  await settle(); await settle();
+  // assert.ok(w.calls.some((c) => c.path === '/api/v1/meets/meet-0001/push'), 'push is registered for the meet (its kind not known yet)'); // CHANGED: push waits until the server says the meet's kind
+  assert.equal(w.calls.some((c) => c.path === '/api/v1/meets/meet-0001/push'), false, 'no push before the meet\'s kind is known');
+});
+
+// Why: after link_invalid the page keeps the token for exactly one "Ask for a new link" call, then drops it.
+each('link page: link_invalid, then one renew call with only the token', async (kind) => {
+  const { client, w } = rig(kind, { server: { '/device': () => ({ status: 403, body: { error: 'link_invalid' } }) } });
+  client.startLink({ meetId: MEET, token: TOKEN });
+  await client.continueLink();
+  assert.ok(client.link() && client.link().canRenew());
+  await client.renewLink();
+  assert.deepEqual(w.calls.find((c) => c.path.endsWith('/links/renew')).body, { token: TOKEN });
+  assert.equal(client.link(), null);
+});
+
+// Why: the statement is accepted before rounds show.
+// Then only what the call returned is shown again, and the ballot carries this app's kind.
+each('accept, then rounds; a ballot carries the kind of the app', async (kind) => {
+  const { client, w, store } = rig(kind);
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET });
+  await client.load();
+  assert.equal(client.statement().version, 'test-1');
+  await client.accept();
+  assert.equal(client.rounds().length, 2);
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { a: 1 });
+  await settle();
+  assert.equal(w.calls.find((c) => c.path.endsWith('/ballots')).body.kind, kind);
+});
+
+// Why: 403 not_available on my-rounds, accept or check-in is a gated answer.
+// The meet's content is hidden, the server's text shows, and a round of the old list can no longer be opened.
+each('gated answers hide the meet and show the server text', async (kind) => {
+  let gated = false;
+  const { client, store, extra } = rig(kind, { server: { '/my-rounds': () => (gated ? { status: 403, body: { error: 'not_available', text: 'Placeholder gate text.' } } : { status: 200, body: ROUNDS }) } });
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET }); store.set(KEYS.accepted, { [MEET]: 'test-1' });
+  await client.load();
+  assert.ok(client.listed('panel-0001'));
+  gated = true;
+  await client.load();
+  assert.equal(client.message(), 'Placeholder gate text.');
+  assert.equal(client.isHidden(MEET, 'panel-0001'), true);
+  assert.equal(client.listed('panel-0001'), null);
+  assert.ok(extra.hidden.some((ids) => ids.includes(MEET)));
+});
+
+// Why: a session change hides every meet, frees held ballots and registers push again with the meet-free call first.
+// A rounds answer to a call sent before the change is not shown.
+each('a session change hides every meet; a late rounds answer is not shown', async (kind) => {
+  let release;
+  // CHANGED: GET /meets lists both meets, so OTHER is not hidden as gated at the start (only the session change is tested).
+  const { client, store, w, state } = rig(kind, { server: { '/my-rounds': () => new Promise((r) => { release = () => r({ status: 200, body: ROUNDS }); }), '/api/v1/meets': () => ({ status: 200, body: { meets: [{ id: MEET }, { id: OTHER }] } }) } });
+  // store.set(KEYS.device, { [MEET]: DEVICE, [OTHER]: DEVICE }); store.set(KEYS.meet, { meetId: MEET }); store.set(KEYS.accepted, { [MEET]: 'test-1' }); // CHANGED: MEET is the account's (a link meet does not hide now)
+  store.set(KEYS.device, { [OTHER]: DEVICE }); store.set(KEYS.meet, { meetId: MEET }); store.set(KEYS.accepted, { [MEET]: 'test-1' });
+  client.outbox.setMeetMine(MEET, true); // an earlier list showed this app's rounds there
+  await client.start(); await settle();
+  // client.sessionSeen(P('A')); // CHANGED: the fake server is signed in to the same account (a new mark from outside a
+  // check now needs a check of its own before an account's calls go)
+  as(state, client, P('A'));
+  const loading = client.load(); await settle();
+  // client.sessionSeen(P('B')); // CHANGED: through the fake server too
+  as(state, client, P('B')); // the session changes while the call is out
+  release(); await loading; await settle();
+  assert.equal(client.isHidden(MEET, 'panel-0001'), true, 'the late answer showed nothing');
+  // assert.equal(client.isHidden(OTHER, 'panel-0009'), true); // CHANGED: a meet with a device token here stays as it is
+  assert.equal(client.isHidden(OTHER, 'panel-0009'), false, 'a link meet stays');
+  const pushes = w.calls.filter((c) => c.path.endsWith('/push')).map((c) => c.path);
+  assert.ok(pushes.includes('/api/v1/meets/push'), 'the meet-free call went');
+  assert.ok(pushes.lastIndexOf('/api/v1/meets/push') < pushes.lastIndexOf('/api/v1/meets/meet-0001/push'), 'the meet-free call first');
+});
+
+// Why: another open page that sees a session change writes the mark; a call out in this page must not show its answer.
+each('a session change seen by another page stops a late answer here', async (kind) => {
+  let release;
+  const { client, store, w } = rig(kind, { server: { '/my-rounds': () => new Promise((r) => { release = () => r({ status: 200, body: ROUNDS }); }) } });
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET }); store.set(KEYS.accepted, { [MEET]: 'test-1' });
+  client.hideMeets([MEET]);
+  const loading = client.load(); await settle();
+  store.set(KEYS.session, { mark: 'in:other' }); w.fire('storage', { key: KEYS.session });
+  release(); await loading;
+  assert.equal(client.isHidden(MEET, 'panel-0001'), true);
+  assert.equal(client.rounds(), null);
+});
+
+// Why: with the switch off nothing is sent, but a session change still hides (nothing stays readable on a shared device), and an old worker record is emptied only where push was used.
+each('switch off: a session change hides and sends nothing; no listener', async (kind) => {
+  const { client, store, w } = rig(kind, { on: false });
+  store.set(KEYS.device, { [MEET]: DEVICE });
+  store.set(KEYS.meet, { meetId: OTHER }); // an account's meet (no device token here)
+  client.sessionSeen(P('A'));
+  client.sessionSeen(P('B'));
+  await client.start(); await client.load(); await client.meetsCall(); await settle();
+  assert.deepEqual(w.calls, []);
+  assert.equal(store.get(KEYS.push, null), null, 'nothing is queued either');
+  // assert.equal(client.isHidden(MEET, 'panel-0001'), true); // CHANGED: only a meet with no device token hides
+  assert.equal(client.isHidden(OTHER, 'panel-0001'), true);
+  assert.equal(client.isHidden(MEET, 'panel-0001'), false, 'a link meet stays');
+  // assert.deepEqual(Object.keys(w.listeners), ['pagehide'], 'only the pagehide that drops a link token'); // CHANGED: another page's hide and a back-forward restore are watched with the switch off too (they send nothing)
+  assert.deepEqual(Object.keys(w.listeners).sort(), ['pagehide', 'pageshow', 'storage'], 'no online listener: nothing is sent');
+  client.startLink({ meetId: MEET, token: TOKEN });
+  assert.equal(client.link(), null, 'no link page with the switch off');
+});
+
+// Why: the worker fetches a notice only when the page saw a live session.
+// Offline, the last known state stays and no live session is claimed. A new signed-in state goes through the app's own
+// profile path when it has one.
+each('live check: sessionOk only from a live answer; a change goes through the app\'s profile path', async (kind) => {
+  // The account lists no meet here (GET /meets is empty), so nothing is held.
+  const { client, state, extra } = rig(kind, { profile: { state: 'in', profile: P('A') }, server: { '/api/v1/meets': () => ({ status: 200, body: { meets: [] } }) } });
+  await client.liveCheck();
+  assert.equal(client.sessionOk(), true);
+  state.profile = { state: 'unknown' };
+  await client.liveCheck();
+  assert.equal(client.sessionOk(), false);
+  state.profile = { state: 'in', profile: P('B') };
+  await client.liveCheck();
+  assert.equal(extra.applied.length, kind === 'debate' ? 1 : 0);
+  assert.equal(client.isHidden(MEET, 'x'), false, 'no meet held, nothing to hide');
+});
+
+// Why: the app never asks for notification permission by itself; on the tap it asks once and registers every meet.
+each('alerts: no ask at start; one ask on the tap; every meet registers with the new subscription', async (kind) => {
+  const { client, store, w } = rig(kind);
+  w.sub = null;
+  await client.start(); await settle();
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET }); // held after the start: only the tap registers it
+  client.outbox.setMeetMine(MEET, true);
+  assert.equal(w.asked || 0, 0);
+  assert.equal(client.alertsOffer(), true);
+  await client.turnOnAlerts(); await settle();
+  assert.equal(w.asked, 1);
+  const push = w.calls.find((c) => c.path === '/api/v1/meets/meet-0001/push');
+  assert.deepEqual(push.body.push_token, { endpoint: 'https://push.example/new', keys: { p256dh: 'p', auth: 'a' } });
+  assert.equal(client.alertsOffer(), false);
+});
+
+// Why: a tapped notification opens My rounds only for a meet the device holds.
+each('useMeet: only a meet the device holds', (kind) => {
+  const { client, store } = rig(kind);
+  store.set(KEYS.device, { [MEET]: DEVICE });
+  assert.equal(client.useMeet('meet-9999'), false);
+  assert.equal(client.useMeet(MEET), true);
+  assert.equal(client.meet(), MEET);
+});
+
+// Why: the link token must not outlive the page, with the switch on or off.
+each('pagehide drops the link token', (kind) => {
+  const { client, w } = rig(kind);
+  client.startLink({ meetId: MEET, token: TOKEN });
+  w.fire('pagehide');
+  assert.equal(client.link(), null);
+});
+
+// Why: every client test runs once per app kind, so a kind the rules know but no adapter covers would go untested.
+test('the client and the rules agree on the kinds', () => assert.deepEqual(Object.keys(ADAPTERS).sort(), [...A.KINDS].sort()));
+
+// Why: Continue with no link page (a double tap after the answer) must send nothing and not break the page.
+each('Continue with no link page sends nothing', async (kind) => {
+  const { client, w } = rig(kind);
+  await client.continueLink();
+  assert.deepEqual(w.calls, []);
+});
+
+// Why: 403 not_available on accept is a gated answer for the meet too: its content is hidden and the server text shows.
+each('a gated accept hides the meet', async (kind) => {
+  const { client, store } = rig(kind, { server: { '/accept': () => ({ status: 403, body: { error: 'not_available', text: 'Placeholder gate text.' } }) } });
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET });
+  await client.load();
+  await client.accept();
+  assert.equal(client.message(), 'Placeholder gate text.');
+  assert.equal(client.isHidden(MEET, 'panel-0001'), true);
+});
+
+// Why: an empty my-rounds list is a gated answer (or nothing yet): the meet's cached content stays hidden.
+each('an empty rounds list hides the meet', async (kind) => {
+  const { client, store } = rig(kind, { server: { '/my-rounds': () => ({ status: 200, body: { ...ROUNDS, rounds: [] } }) } });
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET }); store.set(KEYS.accepted, { [MEET]: 'test-1' });
+  await client.load();
+  assert.deepEqual(client.rounds(), []);
+  assert.equal(client.isHidden(MEET, 'panel-0001'), true);
+});
+
+// Why: a round hidden after the list came (another open page, before its event arrives here) must not open.
+each('a round hidden since the list came does not open', async (kind) => {
+  const { client, store } = rig(kind, { server: { '/my-rounds': () => ({ status: 200, body: ROUNDS }) } });
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET }); store.set(KEYS.accepted, { [MEET]: 'test-1' });
+  await client.load();
+  assert.ok(client.listed('panel-0001'));
+  store.set(KEYS.hidden, { [MEET]: { shown: [] } }); // written by another page; no event yet
+  assert.equal(client.listed('panel-0001'), null);
+});
+
+// Why: a page back from the back-forward cache must not show the answer to a call it sent before it was frozen.
+each('back from the back-forward cache: a late answer is not shown', async (kind) => {
+  let release;
+  const { client, store, w } = rig(kind, { server: { '/my-rounds': () => new Promise((r) => { release = () => r({ status: 200, body: ROUNDS }); }) } });
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET }); store.set(KEYS.accepted, { [MEET]: 'test-1' });
+  client.hideMeets([MEET]);
+  const loading = client.load(); await settle();
+  w.fire('pageshow', { persisted: true });
+  release(); await loading;
+  assert.equal(client.isHidden(MEET, 'panel-0001'), true);
+  assert.equal(client.rounds(), null);
+});
+
+// Why: with the switch off another open page's hide must still put away a hidden round here (a shared device), and a back-forward restore must check again.
+// Neither sends anything.
+each('switch off: another page\'s hide reaches the app; nothing is sent', async (kind) => {
+  const { client, w, extra, store } = rig(kind, { on: false });
+  store.set(KEYS.hidden, { [MEET]: { shown: [] } }); w.fire('storage', { key: KEYS.hidden });
+  w.fire('pageshow', { persisted: true });
+  await settle();
+  assert.ok(extra.hidden.length >= 1);
+  assert.deepEqual(w.calls, []);
+  assert.equal(client.isHidden(MEET, 'x'), true);
+});
+
+// Why: with the switch off, a device that holds nothing of the feature must keep no session mark either.
+each('switch off: no mark is kept on a device that holds nothing', (kind) => {
+  const { client, store } = rig(kind, { on: false });
+  client.sessionSeen(P('A'));
+  assert.equal(store.get(KEYS.session, null), null);
+});
+
+// Why: a meet the device holds that GET /meets leaves out is gated; at each start it must be hidden, not only on a tap.
+each('at start, a held meet GET /meets leaves out is hidden', async (kind) => {
+  const { client, store } = rig(kind, { server: { '/api/v1/meets': () => ({ status: 200, body: { meets: [{ id: MEET }] } }) } });
+  store.set(KEYS.device, { [MEET]: DEVICE, [OTHER]: DEVICE });
+  await client.start(); await settle();
+  assert.equal(client.isHidden(OTHER, 'panel-0001'), true);
+  assert.equal(client.isHidden(MEET, 'panel-0001'), false);
+});
+
+// Why: a meet that only a ballot in the outbox belongs to is still held; a session change must hide it too.
+each('a meet held only by an outbox ballot is hidden on a session change', (kind) => {
+  const { client, store } = rig(kind, { on: false });
+  store.set(KEYS.outbox, { 'cb-1': { id: 'cb-1', meetId: OTHER, panelId: 'panel-0001', status: 'held' } });
+  client.sessionSeen(P('A'));
+  client.sessionSeen(P('B'));
+  assert.equal(client.isHidden(OTHER, 'panel-0001'), true);
+});
+
+// Why: a sign-out and another sign-in in another page within a minute must be seen when this page shows again.
+each('the session is checked again each time the page shows (5 s apart at most)', async (kind) => {
+  let now = 1_000_000;
+  const store = memStore();
+  const fw = fakeWindow(() => ({ status: 401 }));
+  const docL = {};
+  fw.document = { visibilityState: 'visible', addEventListener: (t, f) => { docL[t] = f; } };
+  let reads = 0;
+  createAssignedClient({ store, keys: KEYS, on: true, now: () => now, win: fw, workerScope: '/', pointsFallback: { min: 1, max: 10, step: 1 }, kind,
+    readProfile: async () => { reads++; return { state: 'out' }; }, keptMeets: () => [], hidden: () => {}, dropped: () => {}, toast: () => {} });
+  now += 6000; docL.visibilitychange(); await settle();
+  now += 1000; docL.visibilitychange(); await settle();
+  assert.equal(reads, 1, 'once after 6 s, not again 1 s later');
+});
+
+// Why: GET /meets takes at most 20 device tokens; the current meet's must be among them, so it goes first.
+each('GET /meets sends the current meet\'s token first', async (kind) => {
+  const { client, store, w } = rig(kind);
+  const devices = {};
+  for (let i = 0; i < 25; i++) devices['meet-' + String(i).padStart(4, '0')] = 'T' + String(i).padStart(2, '0') + 'x'.repeat(17);
+  store.set(KEYS.device, devices); store.set(KEYS.meet, { meetId: 'meet-0024' });
+  await client.meetsCall({ hideMissing: false });
+  const sent = w.calls.find((c) => c.path === '/api/v1/meets').headers[A.DEVICE_HEADER].split(',');
+  assert.equal(sent.length, 20);
+  assert.equal(sent[0], devices['meet-0024']);
+});
+
+// Why: on iPhone and iPad Safari outside the home-screen app, push cannot work.
+// The link page must offer the two ways. iPadOS Safari reports a Mac with touch, so the platform check is needed too.
+test('homeScreenNeeded: iPhone and iPad Safari outside the home-screen app only', () => {
+  const w = (nav, standalone = false) => ({ navigator: nav, matchMedia: () => ({ matches: standalone }) });
+  assert.equal(homeScreenNeeded(w({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)' })), true);
+  assert.equal(homeScreenNeeded(w({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', platform: 'MacIntel', maxTouchPoints: 5 })), true, 'iPadOS');
+  assert.equal(homeScreenNeeded(w({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', platform: 'MacIntel', maxTouchPoints: 0 })), false, 'a Mac');
+  assert.equal(homeScreenNeeded(w({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)' }, true)), false, 'the home-screen app');
+  assert.equal(homeScreenNeeded(w({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)', standalone: true })), false);
+});
+
+// Why: each app lists and registers push only for its own kind of round.
+// A list of only the other app's rounds is not a gated answer (nothing hides) and the meet gets no push here (the other
+// app registers it).
+each('kind: only this app\'s rounds list; a list of the other kind hides nothing and registers no push', async (kind) => {
+  const other = kind === 'debate' ? 'speech' : 'debate';
+  // CHANGED: the lists carry the meet's kinds (the server always sends them; the app no longer guesses from rounds).
+  // let body = { ...ROUNDS, rounds: [{ ...ROUND('panel-0001'), kind: other }] };
+  let body = { ...ROUNDS, kinds: [other], rounds: [{ ...ROUND('panel-0001'), kind: other }] };
+  const { client, store, w } = rig(kind, { server: { '/my-rounds': () => ({ status: 200, body }) } });
+  // store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET }); store.set(KEYS.accepted, { [MEET]: 'test-1' }); // CHANGED: the start comes first, while the device holds no meet (a start registers a meet of unknown kind)
+  // await client.start(); await settle();
+  await client.start(); await settle();
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET }); store.set(KEYS.accepted, { [MEET]: 'test-1' });
+  await client.load(); await settle();
+  assert.deepEqual(client.rounds(), []);
+  assert.equal(client.isHidden(MEET, 'panel-0001'), false, 'not gated');
+  assert.equal(client.outbox.isMine(MEET), false);
+  assert.equal(w.calls.filter((c) => c.path === '/api/v1/meets/meet-0001/push').length, 0, 'no push for the other app\'s meet');
+  // body = { ...ROUNDS, rounds: [{ ...ROUND('panel-0001'), kind: other }, { ...ROUND('panel-0002'), kind }] }; // CHANGED: with the kinds
+  body = { ...ROUNDS, kinds: [other, kind], rounds: [{ ...ROUND('panel-0001'), kind: other }, { ...ROUND('panel-0002'), kind }] };
+  await client.load(); await settle();
+  assert.deepEqual(client.rounds().map((r) => r.panelId), ['panel-0002']);
+  assert.equal(client.outbox.isMine(MEET), true);
+  assert.equal(w.calls.filter((c) => c.path === '/api/v1/meets/meet-0001/push').length, 1, 'registered once its list shows this app\'s round');
+  client.submit(MEET, { panelId: 'panel-0002', panelVersion: 1, schemaVersion: 2, kind }, { a: 1 }); await settle();
+  assert.equal(w.calls.find((c) => c.path.endsWith('/ballots')).body.kind, kind, 'the ballot kind comes from the round');
+});
+
+// Why: on a shared device, another account that judges the same panel must never see, open or reuse the first account's ballot.
+// It gets its own, with a new id.
+each('owner: another account never sees or reuses a ballot for the same panel', async (kind) => {
+  const { client, store, w, state } = rig(kind);
+  // store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET }); // CHANGED: a meet reached by a link is the device's (next test); this one is the account's only
+  store.set(KEYS.meet, { meetId: MEET });
+  // client.sessionSeen(P('A')); // CHANGED: the fake server is signed in to the same account
+  as(state, client, P('A'));
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { rfd: 'A private RFD' }); await settle();
+  assert.deepEqual(client.itemOf(MEET, 'panel-0001').payload, { rfd: 'A private RFD' });
+  // client.sessionSeen(P('B')); // CHANGED: the fake server is signed in to the same account
+  as(state, client, P('B'));
+  assert.equal(client.itemOf(MEET, 'panel-0001'), null, 'B sees no ballot of A');
+  // assert.equal(client.visible(MEET, 'panel-0001', 'in:' + A.shortHash(JSON.stringify(['A', []]))), false); // CHANGED: A's mark is made from its account_mark
+  assert.equal(client.visible(MEET, 'panel-0001', A.sessionMarkOf(P('A'))), false);
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { rfd: 'B own' }); await settle(); await settle();
+  const ids = w.calls.filter((c) => c.path.endsWith('/ballots')).map((c) => c.body.client_ballot_id);
+  assert.equal(new Set(ids).size, 2, 'B\'s ballot has its own id');
+  assert.deepEqual(client.itemOf(MEET, 'panel-0001').payload, { rfd: 'B own' });
+});
+
+// Why: a list loaded for one meet must never open a round under another meet (a tapped notice or another page can change the current meet while the call is out).
+each('a list answer for another meet is dropped; listed() needs the current meet\'s list', async (kind) => {
+  let release;
+  const { client, store, w } = rig(kind, { server: { '/my-rounds': () => new Promise((r) => { release = () => r({ status: 200, body: ROUNDS }); }) } });
+  store.set(KEYS.device, { [MEET]: DEVICE, [OTHER]: DEVICE }); store.set(KEYS.meet, { meetId: MEET }); store.set(KEYS.accepted, { [MEET]: 'test-1', [OTHER]: 'test-1' });
+  const loading = client.load(); await settle();
+  client.useMeet(OTHER);
+  release(); await loading;
+  assert.equal(client.listed('panel-0001'), null);
+  assert.equal(client.rounds(), null);
+  store.set(KEYS.meet, { meetId: MEET }); w.fire('storage', { key: KEYS.meet });
+  assert.equal(client.listed('panel-0001'), null, 'another page changed the meet: the list is forgotten');
+});
+
+// Why: another open page that deletes a round for good (the meet record) or sends a ballot must reach this page too, so it puts the deleted round away instead of saving it back.
+each('another page\'s meet record or outbox change reaches the app', (kind) => {
+  const { w, extra } = rig(kind);
+  const n = extra.hidden.length;
+  w.fire('storage', { key: KEYS.meets }); w.fire('storage', { key: KEYS.outbox }); w.fire('storage', { key: 'x.unrelated' });
+  assert.equal(extra.hidden.length, n + 2);
+});
+
+// Why: a signed-in judge with no link reaches a meet through the account.
+// GET /meets keeps those meets, so a tapped notice for one opens it; they go with the account on a session change.
+each('the account\'s meets from GET /meets are held; they go on a session change', async (kind) => {
+  const { client, store } = rig(kind, { profile: { state: 'in', profile: P('A') }, server: { '/api/v1/meets': () => ({ status: 200, body: { meets: [{ id: OTHER }] } }) } });
+  await client.liveCheck();
+  await client.meetsCall({ hideMissing: false });
+  assert.deepEqual(store.get(KEYS.listed, null), [OTHER]);
+  assert.equal(client.useMeet(OTHER), true);
+  client.sessionSeen(P('B'));
+  assert.equal(store.get(KEYS.listed, null), null);
+});
+
+// Why: GET /meets carries at most 20 tokens.
+// A held meet whose token was not sent is not "left out" by the answer and must not be hidden as gated.
+each('a meet whose token was not sent is not hidden by GET /meets', async (kind) => {
+  const { client, store } = rig(kind, { server: { '/api/v1/meets': () => ({ status: 200, body: { meets: [] } }) } });
+  const devices = {};
+  for (let i = 0; i < 22; i++) devices['meet-' + String(i).padStart(4, '0')] = 'T' + String(i).padStart(2, '0') + 'x'.repeat(17);
+  store.set(KEYS.device, devices);
+  await client.meetsCall();
+  assert.equal(client.isHidden('meet-0000', 'p'), true, 'sent and left out: hidden');
+  assert.equal(client.isHidden('meet-0021', 'p'), false, 'not sent: not hidden');
+});
+
+// Why: account_mark is required: a signed-in answer without it is an unknown session (a change), under which no account's item shows or goes.
+// A device's items are not affected.
+// CHANGED: was 'a profile answer without the mark but the same name and teams is not a session change' (the
+// name-and-teams mark is gone).
+each('a signed-in answer without account_mark is an unknown session', async (kind) => {
+  const { client, store, state, w } = rig(kind);
+  store.set(KEYS.device, { [OTHER]: DEVICE }); store.set(KEYS.meet, { meetId: MEET });
+  // client.sessionSeen({ displayName: 'A', account_mark: 'm'.repeat(32) }); // CHANGED: the account's own fixture
+  as(state, client, P('A'));
+  const mark = store.get(KEYS.session, null).mark;
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 'A' }); await settle(); await settle();
+  const sent = () => w.calls.filter((c) => c.path.endsWith('/ballots')).length;
+  const before = sent();
+  // assert.equal(client.sessionSeen(P('A')), false); // CHANGED: no account_mark is an unknown session: a change
+  state.profile = { state: 'in', profile: { displayName: 'A' } };
+  assert.equal(client.sessionSeen({ displayName: 'A' }), true);
+  // assert.equal(store.get(KEYS.session, null).mark, mark, 'the stored mark stays'); // CHANGED: the stored mark is the unknown one
+  assert.equal(store.get(KEYS.session, null).mark, A.MARK_UNKNOWN);
+  // assert.equal(client.isHidden(MEET, 'p'), false); // CHANGED: a change hides, as any change does
+  assert.equal(client.itemOf(MEET, 'panel-0001'), null, 'A\'s ballot does not show');
+  assert.equal(client.submit(MEET, { panelId: 'panel-0002', panelVersion: 1, schemaVersion: 2 }, { v: '?' }), null, 'nothing is made under an unknown session');
+  // assert.equal(client.ownerFor(OTHER), 'device:' + OTHER, 'a device meet keeps its owner'); // CHANGED: a link meet's owner is its link's own (meet and token)
+  assert.equal(client.ownerFor(OTHER), DEV(OTHER), 'a device meet keeps its owner');
+  await client.outbox.online(); await settle(); await settle();
+  assert.equal(sent(), before, 'nothing of an account goes');
+  // assert.equal(client.sessionSeen(P('C')), true, 'another name is a change'); // CHANGED: see the line below
+  state.profile = { state: 'in', profile: P('A') };
+  assert.equal(client.sessionSeen(P('A')), true, 'the account again is a change back');
+  assert.equal(store.get(KEYS.session, null).mark, mark);
+});
+
+// Why: the ballot's kind is the round's own, not the app's: a round the server marks with a kind is sent with it.
+each('the ballot kind is the round\'s', async (kind) => {
+  const other = kind === 'debate' ? 'speech' : 'debate';
+  const { client, store, w } = rig(kind);
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET });
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2, kind: other }, { a: 1 }); await settle(); // right after the client starts its first send pass
+  assert.equal(w.calls.find((c) => c.path.endsWith('/ballots')).body.kind, other);
+});
+
+// Why: another page can change the current meet before its storage event arrives here.
+// A list of the old meet must not open a round under the new one meanwhile.
+each('listed() refuses a list of a meet that is no longer current', async (kind) => {
+  const { client, store } = rig(kind, { server: { '/my-rounds': () => ({ status: 200, body: ROUNDS }) } });
+  store.set(KEYS.device, { [MEET]: DEVICE, [OTHER]: DEVICE }); store.set(KEYS.meet, { meetId: MEET }); store.set(KEYS.accepted, { [MEET]: 'test-1' });
+  await client.load();
+  assert.ok(client.listed('panel-0001'));
+  store.set(KEYS.meet, { meetId: OTHER }); // written by another page; no event yet
+  assert.equal(client.listed('panel-0001'), null);
+});
+
+// Why: a meet reached by a link belongs to the device token, whoever signs in or out.
+// A link judge who signs in keeps their own ballot (the same id, the next rev), and no second ballot is made for the
+// panel.
+each('a link judge who signs in keeps their own ballot (device-owned)', async (kind) => {
+  const { client, store, w } = rig(kind);
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET });
+  client.sessionSeen(null);
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 1 }); await settle(); await settle();
+  client.sessionSeen(P('A')); // the judge signs in
+  assert.deepEqual(client.itemOf(MEET, 'panel-0001').payload, { v: 1 }, 'still theirs');
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 2 }); await settle(); await settle();
+  const sent = w.calls.filter((c) => c.path.endsWith('/ballots')).map((c) => c.body.client_ballot_id + '@' + c.body.rev);
+  assert.equal(new Set(sent.map((x) => x.split('@')[0])).size, 1, 'one ballot id for the panel');
+  assert.ok(sent.at(-1).endsWith('@2'), 'the fix is the next rev');
+  // assert.equal(client.ownerFor(MEET), 'device:' + MEET); // CHANGED: a link meet's owner is its link's own (meet and token)
+  assert.equal(client.ownerFor(MEET), DEV(MEET));
+});
+
+// Why: the same account with its account_mark is one owner across sessions.
+// Its ballot is still found after a sign-out and sign-in, and the fix is the next rev of the same ballot.
+// CHANGED: was 'the same account's first account_mark re-owns its ballots' (there is no other mark to re-own from).
+each('the same account after a sign-out and sign-in keeps its ballot', async (kind) => {
+  const { client, store, w, state } = rig(kind);
+  store.set(KEYS.meet, { meetId: MEET });
+  as(state, client, P('A'));
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 1 }); await settle(); await settle();
+  // as(state, client, { displayName: 'A', account_mark: 'm'.repeat(32) }); // CHANGED: a sign-out, then the same account
+  as(state, client, null);
+  as(state, client, P('A'));
+  assert.deepEqual(client.itemOf(MEET, 'panel-0001').payload, { v: 1 });
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 2 }); await settle(); await settle();
+  assert.equal(new Set(w.calls.filter((c) => c.path.endsWith('/ballots')).map((c) => c.body.client_ballot_id)).size, 1);
+});
+
+// Why: an account-only ballot waiting while another account signs in must not be sent with the other account's session (it would be filed under the wrong judge).
+// It waits for its own account.
+each('another account\'s waiting ballot is not sent under this session', async (kind) => {
+  let up = false;
+  const { client, store, w, state } = rig(kind, { server: { '/ballots': () => (up ? { status: 200, body: { state: 'submitted' } } : { status: 503 }) } });
+  store.set(KEYS.meet, { meetId: MEET });
+  // client.sessionSeen(P('A')); // CHANGED: the fake server is signed in to the same account
+  as(state, client, P('A'));
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 'A' }); await settle(); await settle();
+  // client.sessionSeen(P('B')); // CHANGED: the fake server is signed in to the same account
+  as(state, client, P('B'));
+  up = true;
+  const before = w.calls.filter((c) => c.path.endsWith('/ballots')).length;
+  await client.outbox.online(); await settle();
+  assert.equal(w.calls.filter((c) => c.path.endsWith('/ballots')).length, before, 'A\'s ballot waits for A');
+  // client.sessionSeen(P('A')); // CHANGED: the fake server is signed in to the same account
+  as(state, client, P('A'));
+  await client.outbox.online(); await settle();
+  assert.equal(w.calls.filter((c) => c.path.endsWith('/ballots')).length, before + 1, 'and goes when A is back');
+});
+
+// Why: the server keeps one ballot per panel and judge row; 409 ballot_exists keeps the draft and says so, once.
+each('409 ballot_exists keeps the draft and shows its fixed line', async (kind) => {
+  const { client, store, state } = rig(kind, { server: { '/ballots': () => ({ status: 409, body: { error: 'ballot_exists' } }) } });
+  store.set(KEYS.meet, { meetId: MEET });
+  as(state, client, P('A')); // an account's ballot goes once the page saw the account live
+  const it = client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 1 }); await settle(); await settle();
+  const now = client.itemOf(MEET, 'panel-0001');
+  assert.deepEqual([now.status, now.payload, A.itemLine(now)], ['final', { v: 1 }, A.TEXT.exists]);
+  void it;
+});
+
+// Why: push must reach a judge before the draw, when no round is assigned yet.
+// The meet's kinds (GET /meets or my-rounds) decide, and a meet whose kinds are not known gets none (one notice never
+// comes twice).
+// CHANGED: the name ended 'no kinds registers'; a meet with no kinds now gets no push.
+each('kinds at meet level: push before any round; another kind\'s meet gets none; no kinds gets none', async (kind) => {
+  const other = kind === 'debate' ? 'speech' : 'debate';
+  const { client, store, w } = rig(kind, { server: {
+    '/api/v1/meets': () => ({ status: 200, body: { meets: [{ id: MEET, kinds: [kind] }, { id: OTHER, kinds: [other] }, { id: 'meet-0003' }] } }),
+    '/my-rounds': () => ({ status: 200, body: { ...ROUNDS, rounds: [], kinds: [kind] } }),
+  } });
+  await client.start(); await settle(); // the push token; the device holds no meet yet
+  store.set(KEYS.device, { [MEET]: DEVICE, [OTHER]: DEVICE, 'meet-0003': DEVICE }); store.set(KEYS.meet, { meetId: MEET }); store.set(KEYS.accepted, { [MEET]: 'test-1' });
+  await client.meetsCall({ hideMissing: false }); await settle(); await settle();
+  await client.load(); await settle();
+  const pushed = new Set(w.calls.filter((c) => /\/meet-\d+\/push$/.test(c.path)).map((c) => c.path.split('/')[4]));
+  // assert.deepEqual([pushed.has(MEET), pushed.has(OTHER), pushed.has('meet-0003')], [true, false, true]); // CHANGED: no kinds, no push (the server always sends kinds)
+  assert.deepEqual([pushed.has(MEET), pushed.has(OTHER), pushed.has('meet-0003')], [true, false, false]);
+  assert.deepEqual(client.rounds(), [], 'no round yet: registered all the same');
+});
+
+// Why: an ended meet must leave nothing behind in the client's records.
+// Its token, its statement answer and its hide record go, so the records do not grow for ever.
+test('dropEndedMeets: an ended meet leaves no token, answer or hide record', async () => {
+  const { dropEndedMeets } = await import('./assigned-client.js');
+  const store = memStore();
+  store.set(KEYS.device, { [MEET]: DEVICE, [OTHER]: DEVICE }); store.set(KEYS.accepted, { [MEET]: 'v' }); store.set(KEYS.meet, { meetId: MEET });
+  store.set(KEYS.hidden, { [MEET]: { shown: [] }, [OTHER]: { shown: [] } });
+  store.set(KEYS.push, { queue: [], last: '', registered: { [MEET]: 'x', [OTHER]: 'x' }, n: 0 }); store.set(KEYS.listed, [MEET, OTHER]);
+  const order = [];
+  // assert.equal(dropEndedMeets(store, KEYS, { meetsOver: () => [MEET] }), true); // CHANGED: the record prune runs last
+  assert.equal(dropEndedMeets(store, KEYS, { meetsOver: () => { order.push('over'); return [MEET]; }, pruneMeets: () => { order.push('prune'); return 0; } }), true);
+  assert.deepEqual(order, ['over', 'prune'], 'the meet records go only after the keys forgot the meet');
+  assert.deepEqual([Object.keys(store.get(KEYS.device, {})), store.get(KEYS.accepted, {}), store.get(KEYS.meet, null), Object.keys(store.get(KEYS.hidden, {}))], [[OTHER], {}, null, [OTHER]]);
+  assert.deepEqual([Object.keys(store.get(KEYS.push, {}).registered), store.get(KEYS.listed, null)], [[OTHER], [OTHER]], 'its push mark and its place in the account list go too');
+});
+
+// Why: a device that was not opened for a long time must still forget an ended meet's device token.
+// The meet record that says the meet is over must outlive the sweep that reads it.
+test('a long gap: a meet with no end still loses its device token at the first sweep', async () => {
+  const { dropEndedMeets } = await import('./assigned-client.js');
+  const store = memStore();
+  let now = 1_000_000;
+  const outbox = A.createOutbox({ store, key: KEYS.outbox, meetsKey: KEYS.meets, fetch: async () => ({ status: 500 }), now: () => now, online: () => false, setTimer: () => 0, clearTimer: () => {}, newId: () => 'id' });
+  store.set(KEYS.device, { [MEET]: DEVICE });
+  outbox.setMeetSeen(MEET);
+  now += 61 * 24 * 60 * 60 * 1000; // past the 30-day keep and the 30 days after it
+  outbox.expire();
+  dropEndedMeets(store, KEYS, outbox);
+  assert.deepEqual(store.get(KEYS.device, {}), {}, 'the token went');
+  assert.deepEqual(store.get(KEYS.meets, {}), {}, 'and then the record');
+});
+
+// Why: with the switch off where push was used, no notice may come for a feature that is off.
+// The worker's record is pending with no token, and the subscription is ended here (no request to the server).
+each('switch off: push used here is turned off, with no request', async (kind) => {
+  const { client, store, w } = rig(kind, { on: false });
+  let ended = 0;
+  w.sub = { endpoint: 'https://push.example/one', keys: { p256dh: 'p', auth: 'a' }, unsubscribe: async () => { ended++; return true; } };
+  await client.worker();
+  assert.equal(ended, 0, 'never used here: nothing to end');
+  store.set(KEYS.push, { queue: [], last: 'https://push.example/one', registered: {}, n: 0 });
+  await client.worker(); await settle();
+  assert.equal(ended, 1);
+  assert.deepEqual(w.calls, []);
+});
+
+// Why: the stored mark can be stale when the page opens (another page of the site changed the account).
+// An account's waiting ballot must not go with another account's cookie, where a refusal would mark it moved or delete
+// it.
+each('a stale stored mark at start: an account ballot waits for its own account', async (kind) => {
+  const { client, store, w, state } = rig(kind);
+  store.set(KEYS.meet, { meetId: MEET });
+  as(state, client, P('A'));
+  const sentAt = () => w.calls.filter((c) => c.path.endsWith('/ballots')).length;
+  state.profile = { state: 'in', profile: P('B') }; // the cookie is B's now; the stored mark is still A's
+  const it = client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 'A' }); await settle(); await settle();
+  assert.equal(sentAt(), 0, 'not sent with B\'s session');
+  assert.equal(client.outbox.items()[it.id].status, 'waiting', 'kept, not moved or deleted');
+  state.profile = { state: 'in', profile: P('A') };
+  as(state, client, P('A'));
+  await client.outbox.online(); await settle(); await settle();
+  assert.equal(sentAt(), 1, 'it goes once the page saw A live');
+});
+
+// Why: when the session changes while a ballot is out, a refusal may be the new session's.
+// The ballot must wait for its owner, not be marked moved, final, held or deleted.
+each('a session change while a ballot is out: a refusal keeps it waiting', async (kind) => {
+  let swap;
+  const { client, store, state } = rig(kind, { server: { '/ballots': () => { swap(); return { status: 409, body: { error: 'not_your_panel' } }; } } });
+  store.set(KEYS.meet, { meetId: MEET });
+  as(state, client, P('A'));
+  swap = () => store.set(KEYS.session, { mark: 'in:other' }); // another page saw B sign in while the send was out
+  const it = client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 'A' }); await settle(); await settle();
+  assert.equal(client.outbox.items()[it.id].status, 'waiting');
+});
+
+// Why: an account judge who later opens the organiser's link for the same meet must keep the draft and ballot made before.
+// A fix must go with the same ballot id (a new id answers 409 ballot_exists).
+// CHANGED: the server says the link is the account's own (same_account: true); only then does the work move.
+each('a link for a meet the account reached first: its ballot moves to the device', async (kind) => {
+  // CHANGED: the server echoes the session's account_mark with same_account.
+  const { client, store, w, state } = rig(kind, { server: { '/api/v1/meets': () => ({ status: 500 }), '/device': () => ({ status: 200, body: { device_token: DEVICE, same_account: true, account_mark: P('A').account_mark } }) } }); // no list: seen comes from the exchange
+  await client.start(); await settle();
+  store.set(KEYS.meet, { meetId: MEET });
+  as(state, client, P('A'));
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 1 }); await settle(); await settle();
+  client.startLink({ meetId: MEET, token: TOKEN }); await client.continueLink(); await settle();
+  assert.deepEqual(client.itemOf(MEET, 'panel-0001').payload, { v: 1 }, 'still there under the device');
+  // assert.equal(client.itemOf(MEET, 'panel-0001').owner, 'device:' + MEET); // CHANGED: a link meet's owner is its link's own (meet and token)
+  assert.equal(client.itemOf(MEET, 'panel-0001').owner, DEV(MEET));
+  assert.ok(Number.isFinite(store.get(KEYS.meets, {})[MEET].seen), 'the keep time starts at the exchange');
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 2 }); await settle(); await settle();
+  assert.equal(new Set(w.calls.filter((c) => c.path.endsWith('/ballots')).map((c) => c.body.client_ballot_id)).size, 1);
+});
+
+// Why: a ballot the server answered for good (moved, or ballot_exists) must not be sent again by another tap.
+each('a final or moved ballot is not sent again', async (kind) => {
+  const { client, store, w, state } = rig(kind, { server: { '/ballots': () => ({ status: 409, body: { error: 'ballot_exists' } }) } });
+  store.set(KEYS.meet, { meetId: MEET });
+  as(state, client, P('A'));
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 1 }); await settle(); await settle();
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 2 }); await settle(); await settle();
+  assert.equal(w.calls.filter((c) => c.path.endsWith('/ballots')).length, 1);
+  assert.equal(client.itemOf(MEET, 'panel-0001').status, 'final');
+});
+
+// Why: each start must not post every meet again.
+// A meet already registered with this session and push token is left alone.
+each('a second start does not register a registered meet again', async (kind) => {
+  const { client, store, w } = rig(kind);
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET });
+  store.set(KEYS.meets, { [MEET]: { mine: true, seen: 1_000_000 } }); // the server said the meet is this app's
+  await client.start(); await settle(); await settle();
+  const n = () => w.calls.filter((c) => c.path === '/api/v1/meets/' + MEET + '/push').length;
+  assert.equal(n(), 1);
+  await client.start(); await settle(); await settle();
+  assert.equal(n(), 1);
+});
+
+// Why: a new push token must also get the account's own notices: when signed in, the meet-free call goes again.
+test('push token change while signed in: the meet-free call goes with the new token', async () => {
+  const store = memStore();
+  const q = A.createPushQueue({ store, key: 'q', fetch: async () => ({ status: 204 }), refresh: async () => {}, pushToken: () => ({ endpoint: 'https://push.example/new' }),
+    deviceToken: () => DEVICE, sessionMark: () => 'in:x', setTimer: () => 0, clearTimer: () => {} });
+  store.set('q', { queue: [], last: 'https://push.example/old', registered: {}, n: 0 });
+  q.checkToken([MEET], { signedIn: true });
+  assert.deepEqual(q.state().queue.map((e) => e.kind), ['retire', 'free', 'meet']);
+  store.set('q', { queue: [], last: 'https://push.example/old', registered: {}, n: 0 });
+  q.checkToken([MEET]);
+  assert.deepEqual(q.state().queue.map((e) => e.kind), ['retire', 'meet'], 'signed out: no meet-free call');
+});
+
+// Why: with no live answer about the session (offline, a server error on the profile), the cookie may belong to anyone.
+// An account's waiting ballot must wait, not go with an unknown session.
+each('no live answer about the session: an account ballot waits', async (kind) => {
+  const { client, store, w, state } = rig(kind);
+  store.set(KEYS.meet, { meetId: MEET });
+  as(state, client, P('A'));
+  state.profile = { state: 'unknown' };
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 'A' }); await settle(); await settle();
+  assert.equal(w.calls.filter((c) => c.path.endsWith('/ballots')).length, 0);
+  assert.equal(w.timers.filter((t) => t.ms === 0).length, 0, 'no timer that fires again at once for the waiting ballot');
+  state.profile = { state: 'in', profile: P('A') };
+  await client.liveCheck(); await settle(); await settle();
+  assert.equal(w.calls.filter((c) => c.path.endsWith('/ballots')).length, 1, 'the next live check sends it');
+});
+
+// Why: when one send in a pass reveals a new session (another page's sign-in), the next waiting ballot of the old account must not go in the same pass.
+each('a session change between two sends: the second ballot waits', async (kind) => {
+  let mode = 'down';
+  const { client, store, w, state } = rig(kind, { server: { '/ballots': () => {
+    if (mode === 'down') return { status: 503 };
+    store.set(KEYS.session, { mark: 'in:other' }); return { status: 200, body: { state: 'submitted' } };
+  } } });
+  store.set(KEYS.meet, { meetId: MEET });
+  as(state, client, P('A'));
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 1 }); await settle(); await settle();
+  client.submit(MEET, { panelId: 'panel-0002', panelVersion: 1, schemaVersion: 2 }, { v: 2 }); await settle(); await settle();
+  mode = 'swap';
+  const before = w.calls.filter((c) => c.path.endsWith('/ballots')).length;
+  await client.outbox.online(); await settle(); await settle();
+  assert.equal(w.calls.filter((c) => c.path.endsWith('/ballots')).length, before + 1, 'one went; the other waits for its account');
+});
+
+// Why: a meet GET /meets lists is still live.
+// Its keep time starts again, also when the server sends no kinds, so its device token is not dropped while the meet
+// goes on.
+each('GET /meets: every listed meet is seen now', async (kind) => {
+  const { client, store } = rig(kind, { server: { '/api/v1/meets': () => ({ status: 200, body: { meets: [{ id: MEET, kinds: [kind] }, { id: OTHER }] } }) } });
+  store.set(KEYS.device, { [MEET]: DEVICE });
+  await client.meetsCall({ hideMissing: false });
+  const m = store.get(KEYS.meets, {});
+  assert.deepEqual([Number.isFinite((m[MEET] || {}).seen), Number.isFinite((m[OTHER] || {}).seen)], [true, true]);
+});
+
+// Why: the one owner rule: a link room shows whoever is signed in.
+// Another account's, a hidden meet's, or a device room whose token is gone does not; with no owner (signed out, unknown
+// session) an account room does not.
+each('visible: device rooms stay after a session change; other accounts and hidden meets do not', async (kind) => {
+  const { client, store, state } = rig(kind);
+  store.set(KEYS.device, { [MEET]: DEVICE });
+  as(state, client, P('A'));
+  const a = A.sessionMarkOf(P('A'));
+  // A session change hides every meet until a later list shows its rounds again; here the list is played by show().
+  const shown = () => { client.hide.show(MEET, ['panel-0001']); client.hide.show(OTHER, ['panel-0001']); };
+  // assert.equal(client.visible(MEET, 'panel-0001', 'device:' + MEET), true, 'a link room, signed in'); // CHANGED: a link meet's owner is its link's own (meet and token)
+  assert.equal(client.visible(MEET, 'panel-0001', DEV(MEET)), true, 'a link room, signed in');
+  as(state, client, null); shown();
+  // assert.equal(client.visible(MEET, 'panel-0001', 'device:' + MEET), true, 'a link room, signed out'); // CHANGED: a link meet's owner is its link's own (meet and token)
+  assert.equal(client.visible(MEET, 'panel-0001', DEV(MEET)), true, 'a link room, signed out');
+  // assert.equal(client.visible(MEET, 'panel-0001', 'device:' + OTHER), false, 'the device mark of a different meet'); // CHANGED: a link meet's owner is its link's own (meet and token)
+  assert.equal(client.visible(MEET, 'panel-0001', DEV(OTHER)), false, 'the device mark of a different meet');
+  assert.equal(client.visible(OTHER, 'panel-0001', a), false, 'signed out: no account room');
+  assert.equal(client.visible(OTHER, 'panel-0001', null), false, 'no owner: never shown');
+  as(state, client, P('B')); shown();
+  assert.equal(client.visible(OTHER, 'panel-0001', a), false, 'another account');
+  as(state, client, P('A')); shown();
+  assert.equal(client.visible(OTHER, 'panel-0001', a), true, 'the same account');
+  client.hideMeets([MEET]);
+  // assert.equal(client.visible(MEET, 'panel-0001', 'device:' + MEET), false, 'a hidden meet'); // CHANGED: a link meet's owner is its link's own (meet and token)
+  assert.equal(client.visible(MEET, 'panel-0001', DEV(MEET)), false, 'a hidden meet');
+  store.set(KEYS.device, {});
+  client.hide.show(MEET, ['panel-0001']);
+  // assert.equal(client.visible(MEET, 'panel-0001', 'device:' + MEET), false, 'a device room whose token is gone'); // CHANGED: a link meet's owner is its link's own (meet and token)
+  assert.equal(client.visible(MEET, 'panel-0001', DEV(MEET)), false, 'a device room whose token is gone');
+});
+
+// Why: an account's ballot must go with the session alone, never with the device token another judge's link left for the same meet (the server could file it under that judge).
+each('an account ballot carries no device token; a device ballot does', async (kind) => {
+  const { client, store, w, state } = rig(kind);
+  store.set(KEYS.meet, { meetId: MEET });
+  as(state, client, P('A'));
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 'A' }); await settle(); await settle();
+  store.set(KEYS.device, { [MEET]: DEVICE }); // another judge's link on this device, later
+  const it = Object.values(client.outbox.items())[0];
+  store.set(KEYS.outbox, { [it.id]: { ...it, status: 'waiting', nextAt: 0, rev: 2, payload: { v: 'A2' } } });
+  await client.outbox.online(); await settle(); await settle();
+  const sends = w.calls.filter((c) => c.path.endsWith('/ballots'));
+  assert.equal(sends.length, 2);
+  assert.equal(sends.every((c) => !(A.DEVICE_HEADER in c.headers)), true, 'never the device token');
+  client.submit(MEET, { panelId: 'panel-0002', panelVersion: 1, schemaVersion: 2 }, { v: 'D' }); await settle(); await settle();
+  assert.equal(w.calls.filter((c) => c.path.endsWith('/ballots')).at(-1).headers[A.DEVICE_HEADER], DEVICE, 'a device ballot carries it');
+});
+
+// Why: a refusal of an account's ballot may be the answer to another account's cookie (a sign-in on another page that the stored mark does not show yet).
+// It is taken for good only after a fresh check says the same account.
+each('a refusal of an account ballot: a fresh check first; another account keeps it waiting', async (kind) => {
+  const { client, store, state } = rig(kind, { server: { '/ballots': () => { state.profile = { state: 'in', profile: P('B') }; return { status: 409, body: { error: 'not_your_panel' } }; } } });
+  store.set(KEYS.meet, { meetId: MEET });
+  as(state, client, P('A'));
+  const it = client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 'A' }); await settle(); await settle();
+  assert.equal(client.outbox.items()[it.id].status, 'waiting', 'not moved: the cookie was B\'s');
+});
+
+// Why: when the session check gets no answer (a server error) while an account's ballot waits, the check must run again later by itself, or the ballot waits until the judge reloads.
+// With nothing waiting no timer is set.
+each('no answer to the session check: it runs again later while an account ballot waits', async (kind) => {
+  const { client, store, state, w } = rig(kind);
+  store.set(KEYS.meet, { meetId: MEET });
+  state.profile = { state: 'unknown' };
+  await client.liveCheck();
+  assert.equal(w.timers.filter((t) => t.ms === 5000).length, 0, 'nothing waits: no timer');
+  as(state, client, P('A'));
+  state.profile = { state: 'unknown' };
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 'A' }); await settle(); await settle();
+  assert.equal(w.timers.filter((t) => t.ms === 5000).length, 1, 'the check again in 5 s');
+});
+
+// Why: a fresh session check with no answer while an account's ballot already waits must set the next check itself.
+each('a fresh check with no answer while an account ballot waits sets the next check', async (kind) => {
+  const { client, store, state, w } = rig(kind, { server: { '/ballots': () => ({ status: 503 }) } });
+  store.set(KEYS.meet, { meetId: MEET });
+  as(state, client, P('A'));
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 'A' }); await settle(); await settle();
+  const n = () => w.timers.filter((t) => t.ms === 5000).length;
+  const before = n();
+  state.now += 6000; state.profile = { state: 'unknown' };
+  await client.liveCheck();
+  assert.equal(n(), before + 1);
+});
+
+// Why: a check of the last 5 seconds is used again, so a run of sends makes one profile call, not one per ballot.
+// After 5 seconds the next send checks again.
+each('the session check before a send is used again for 5 seconds', async (kind) => {
+  const { client, store, state, w } = rig(kind, { server: { '/api/v1/me/profile': () => ({ status: 200, body: {} }) } });
+  store.set(KEYS.meet, { meetId: MEET });
+  as(state, client, P('A'));
+  let reads = 0; const prof = state.profile; Object.defineProperty(state, 'profile', { get: () => { reads++; return prof; }, set: () => {}, configurable: true });
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 1 }); await settle(); await settle();
+  client.submit(MEET, { panelId: 'panel-0002', panelVersion: 1, schemaVersion: 2 }, { v: 2 }); await settle(); await settle();
+  assert.equal(reads, 1, 'one check for both');
+  state.now += 6000;
+  client.submit(MEET, { panelId: 'panel-0003', panelVersion: 1, schemaVersion: 2 }, { v: 3 }); await settle(); await settle();
+  assert.equal(reads, 2);
+  assert.equal(w.calls.filter((c) => c.path.endsWith('/ballots')).length, 3);
+});
+
+// Why: within one pass, a later ballot must be checked again just before it goes.
+// A cookie that changed during the earlier sends (another page signed in) shows up only in a fresh check.
+each('a later ballot in one pass is checked again just before it goes', async (kind) => {
+  let mode = 'down';
+  const { client, store, state, w } = rig(kind, { server: { '/ballots': () => {
+    if (mode === 'down') return { status: 503 };
+    state.now += 10_000; state.profile = { state: 'in', profile: P('B') }; // the cookie is B's after the first send
+    return { status: 200, body: { state: 'submitted' } };
+  } } });
+  store.set(KEYS.meet, { meetId: MEET });
+  as(state, client, P('A'));
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 1 }); await settle(); await settle();
+  client.submit(MEET, { panelId: 'panel-0002', panelVersion: 1, schemaVersion: 2 }, { v: 2 }); await settle(); await settle();
+  mode = 'up'; state.now += 10_000;
+  const before = w.calls.filter((c) => c.path.endsWith('/ballots')).length;
+  await client.outbox.online(); await settle(); await settle();
+  assert.equal(w.calls.filter((c) => c.path.endsWith('/ballots')).length, before + 1, 'the second waits for A');
+});
+
+// Why: a device must not subscribe to push (or fetch the push key) before it holds a meet of this app's kind.
+// Once the server says a held meet is this app's, it subscribes and registers.
+each('push: no subscription before a meet of this kind; then it subscribes and registers', async (kind) => {
+  const { client, store, w } = rig(kind, { server: { '/api/v1/meets': () => ({ status: 200, body: { meets: [{ id: MEET, kinds: [kind] }] } }) } });
+  w.Notification.permission = 'granted'; w.sub = null;
+  await client.start(); await settle(); await settle();
+  assert.equal(w.calls.some((c) => c.path.endsWith('/push/key')), false, 'no key fetch');
+  assert.equal(w.sub, null, 'no subscription');
+  store.set(KEYS.device, { [MEET]: DEVICE });
+  await client.meetsCall({ hideMissing: false }); await settle(); await settle(); await settle();
+  assert.ok(w.sub, 'subscribed once the meet is this app\'s');
+  assert.ok(w.calls.some((c) => c.path === '/api/v1/meets/' + MEET + '/push'));
+});
+
+// Why: with the switch off nothing may be sent, also by a path that reaches the outbox indirectly (a release, a re-own).
+// The outbox and the push queue share one gate with the switch.
+each('switch off: a waiting ballot is never sent', async (kind) => {
+  const { client, store, w } = rig(kind, { on: false });
+  // store.set(KEYS.outbox, { x: { id: 'x', meetId: MEET, panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2, rev: 1, payload: {}, status: 'waiting', tries: 0, nextAt: 0, owner: 'device:' + MEET } }); // CHANGED: a link meet's owner is its link's own (meet and token)
+  store.set(KEYS.outbox, { x: { id: 'x', meetId: MEET, panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2, rev: 1, payload: {}, status: 'waiting', tries: 0, nextAt: 0, owner: DEV(MEET) } });
+  store.set(KEYS.device, { [MEET]: DEVICE });
+  await client.outbox.flush(); await client.outbox.online(); client.outbox.release(); await settle(); await settle();
+  assert.deepEqual(w.calls, []);
+});
+
+// Why: a ballot refused for want of a session (401) must go again by itself after a sign-in or a new link, not only after another tap.
+each('a 401 refusal goes again after a session change', async (kind) => {
+  let code = 401;
+  const { client, store, state, w } = rig(kind, { server: { '/ballots': () => ({ status: code, body: {} }) } });
+  store.set(KEYS.meet, { meetId: MEET }); store.set(KEYS.device, { [MEET]: DEVICE });
+  as(state, client, P('A'));
+  const it = client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 1 }); await settle(); await settle();
+  assert.equal(client.outbox.items()[it.id].status, 'refused');
+  code = 200;
+  as(state, client, P('B')); await settle(); await settle();
+  assert.equal(w.calls.filter((c) => c.path.endsWith('/ballots')).length, 2, 'sent again with the new session');
+});
+
+// Why: a ballot the server refused as the other app's kind cannot be fixed here: another tap sends nothing.
+each('a wrong_kind ballot is not sent again', async (kind) => {
+  const { client, store, state, w } = rig(kind, { server: { '/ballots': () => ({ status: 422, body: { error: 'wrong_kind' } }) } });
+  store.set(KEYS.meet, { meetId: MEET });
+  as(state, client, P('A'));
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 1 }); await settle(); await settle();
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 1 }); await settle(); await settle();
+  assert.equal(w.calls.filter((c) => c.path.endsWith('/ballots')).length, 1);
+  assert.equal(A.sentForGood(client.itemOf(MEET, 'panel-0001')), true);
+});
+
+// Why: a meet held only from another account (its kept ballot), with no owner now, must get no push registration.
+each('a held meet of another account gets no push registration after a sign-out', async (kind) => {
+  const { client, store, state, w } = rig(kind);
+  store.set(KEYS.meet, { meetId: MEET });
+  as(state, client, P('A'));
+  store.set(KEYS.listed, [MEET]); client.outbox.setMeetMine(MEET, true);
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 'A' }); await settle(); await settle();
+  as(state, client, null);
+  const before = w.calls.filter((c) => c.path === '/api/v1/meets/' + MEET + '/push').length;
+  await client.start(); await settle(); await settle();
+  assert.equal(w.calls.filter((c) => c.path === '/api/v1/meets/' + MEET + '/push').length, before);
+});
+
+// Why: a GET /meets answer to a call sent before a session change is the old account's: it must change nothing now.
+each('a late GET /meets answer after a session change changes nothing', async (kind) => {
+  const held = []; // every GET /meets waits until released (the first sight sends one too); A's list MEET, B's OTHER
+  const { client, store, state, w } = rig(kind, { server: { '/api/v1/meets': () => new Promise((r) => { const forA = held.length < 2; held.push(() => r({ status: 200, body: { meets: [{ id: forA ? MEET : OTHER, kinds: [kind] }] } })); }) } });
+  as(state, client, P('A')); await settle();
+  const call = client.meetsCall({ hideMissing: false }); await settle();
+  as(state, client, P('B')); await settle();
+  held.splice(0, 2).forEach((f) => f()); assert.equal(await call, null);
+  held.forEach((f) => f()); await settle(); // the call B's sign-in made answers with B's session
+  assert.deepEqual(store.get(KEYS.listed, null), [OTHER], 'B\'s list is B\'s answer, not A\'s');
+  assert.equal(w.calls.filter((c) => c.path === '/api/v1/meets/' + MEET + '/push').length, 0);
+});
+
+// Why: a meet with no owner now (signed out, no device token) is not loaded: nothing could be opened or kept.
+each('no owner for the meet: no rounds call, and the sign-in line shows', async (kind) => {
+  const { client, store, w } = rig(kind);
+  store.set(KEYS.meet, { meetId: MEET }); store.set(KEYS.accepted, { [MEET]: 'test-1' });
+  await client.load();
+  assert.equal(w.calls.filter((c) => c.path.endsWith('/my-rounds')).length, 0);
+  assert.equal(client.message(), A.TEXT.signin);
+});
+
+// Why: a page that lost the right to write must not check the session, call the server or write anything.
+each('a stale page: no session check, list, accept, check-in or meets call', async (kind) => {
+  let alive = true;
+  const { client, store, w, state } = rig(kind, { live: () => alive });
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET });
+  await client.load(); // while live: the statement comes
+  assert.ok(client.statement());
+  alive = false;
+  const n = w.calls.length;
+  let reads = 0; const prof = state.profile; Object.defineProperty(state, 'profile', { get: () => { reads++; return prof; }, set: () => {}, configurable: true });
+  await client.liveCheck(); await client.load(); await client.accept(); await client.checkIn(); await client.meetsCall();
+  assert.equal(client.sessionSeen(P('A')), false);
+  assert.deepEqual([w.calls.length, reads], [n, 0]);
+  assert.equal(store.get(KEYS.session, null), null);
+});
+
+// Why: "Turn on alerts" is offered only when the device holds a meet of this app's kind (no subscription before).
+each('alerts are offered only for a meet of this app\'s kind', async (kind) => {
+  const { client, store, w } = rig(kind);
+  w.sub = null;
+  await client.start(); await settle();
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET });
+  assert.equal(client.alertsOffer(), false, 'kind not known');
+  client.outbox.setMeetMine(MEET, false);
+  assert.equal(client.alertsOffer(), false, 'the other app\'s');
+  client.outbox.setMeetMine(MEET, true);
+  assert.equal(client.alertsOffer(), true);
+});
+
+// Why: an accept answer to a call sent before a session change must not load or show anything under the new session.
+each('a late accept answer after a session change shows nothing', async (kind) => {
+  let release;
+  const { client, store, state, w } = rig(kind, { server: { '/accept': () => new Promise((r) => { release = () => r({ status: 200 }); }) } });
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET });
+  await client.load(); await settle();
+  assert.ok(client.statement());
+  const going = client.accept(); await settle();
+  as(state, client, P('B'));
+  release(); await going;
+  assert.equal(client.statement(), null);
+  assert.equal((store.get(KEYS.accepted, null) || {})[MEET], undefined, 'not stored as accepted');
+  assert.equal(w.calls.filter((c) => c.path.endsWith('/my-rounds')).length, 1, 'no load after it');
+});
+
+// Why: a notice tapped in a window the worker cannot move asks this page to open the meet itself.
+each('a message from the worker opens the meet', (kind) => {
+  const { w } = rig(kind);
+  w.swListeners.message({ data: { type: 'tabula-assigned-open', meetId: MEET } });
+  assert.equal(w.location.hash, '#/meet/' + MEET);
+  w.swListeners.message({ data: { type: 'tabula-assigned-open', meetId: 'bad id!' } });
+  assert.equal(w.location.hash, '#/meet/' + MEET, 'a bad id changes nothing');
+});
+
+// Why: an ended meet's queued push calls must go with it, or they go later with no token.
+test('dropEndedMeets: the ended meet\'s queued push calls go too', async () => {
+  const { dropEndedMeets } = await import('./assigned-client.js');
+  const store = memStore();
+  store.set(KEYS.push, { queue: [{ id: 1, kind: 'free' }, { id: 2, kind: 'meet', meetId: MEET }, { id: 3, kind: 'meet', meetId: OTHER }], last: '', registered: {}, n: 3 });
+  dropEndedMeets(store, KEYS, { meetsOver: () => [MEET], pruneMeets: () => 0 });
+  assert.deepEqual(store.get(KEYS.push, {}).queue.map((e) => e.id), [1, 3]);
+});
+
+// Why: after "Clear this device" the page must not keep the old list, statement or push token in memory.
+each('reset: the page forgets what it held', async (kind) => {
+  const { client, store, state, w } = rig(kind);
+  state.accepted = true;
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET }); store.set(KEYS.accepted, { [MEET]: 'test-1' });
+  client.outbox.setMeetMine(MEET, true);
+  await client.start(); await settle(); await settle(); // the push token
+  await client.load(); await settle();
+  assert.ok(client.rounds());
+  client.reset();
+  assert.deepEqual([client.rounds(), client.statement(), client.sessionOk()], [null, null, false]);
+  // The push token went too: the next registration asks the browser for the subscription again.
+  let asked = 0; const get = w.reg.pushManager.getSubscription; w.reg.pushManager.getSubscription = async () => { asked++; return get(); };
+  client.outbox.setMeetMine(MEET, true); await client.meetsCall({ hideMissing: false }); await settle(); await settle();
+  assert.ok(asked >= 1);
+});
+
+// Why: a device whose first view is signed in must still learn the account's meets and send the meet-free call.
+each('first sight signed in: GET /meets and the meet-free call', async (kind) => {
+  const { client, w, state } = rig(kind, { profile: { state: 'in', profile: P('A') } });
+  await client.liveCheck(); await settle(); await settle();
+  assert.equal(w.calls.filter((c) => c.path === '/api/v1/meets').length, 1);
+  void state;
+});
+
+// Why: back online, the session is checked first (it may have changed while offline).
+each('the online event checks the session', async (kind) => {
+  // GET /meets says signed_in itself here, so only the session check reads the fake profile.
+  const { client, state, w } = rig(kind, { profile: { state: 'in', profile: P('A') }, server: { '/api/v1/meets': () => ({ status: 200, body: { meets: [], signed_in: true } }) } });
+  let reads = 0; const prof = state.profile; Object.defineProperty(state, 'profile', { get: () => { reads++; return prof; }, set: () => {}, configurable: true });
+  w.listeners.online(); await settle();
+  assert.equal(reads, 1);
+  void client;
+});
+
+// Why: the session check with no answer is tried again later, doubling up to 5 minutes; an answer stops it.
+each('no answer: the next check doubles, and an answer stops the retries', async (kind) => {
+  const { client, store, state, w } = rig(kind, { server: { '/ballots': () => ({ status: 503 }) } });
+  store.set(KEYS.meet, { meetId: MEET });
+  as(state, client, P('A'));
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 'A' }); await settle(); await settle();
+  state.profile = { state: 'unknown' };
+  const run = async (ms) => { const t = w.timers.filter((x) => x.ms === ms && !x.cleared && !x.ran).at(-1); t.ran = true; state.now += ms; t.fn(); await settle(); await settle(); };
+  state.now += 6000; await client.liveCheck();
+  await run(5000);
+  assert.ok(w.timers.some((x) => x.ms === 10000), 'then 10 s');
+  state.profile = { state: 'in', profile: P('A') };
+  await run(10000);
+  assert.equal(w.timers.some((x) => x.ms === 20000), false, 'an answer: no more');
+  state.profile = { state: 'unknown' }; state.now += 6000; await client.liveCheck(); // a new wait starts again at 5 s
+  const pending = w.timers.filter((x) => x.ms === 5000 && !x.ran).at(-1);
+  state.profile = { state: 'in', profile: P('A') }; state.now += 6000; await client.liveCheck();
+  assert.equal(pending.cleared, true, 'an answer clears the pending retry');
+});
+
+// Why: when the browser dropped the subscription and none can be made now, the old endpoint is still retired.
+each('a dropped subscription is retired even with no new one', async (kind) => {
+  const { client, store, w } = rig(kind);
+  w.sub = null; w.Notification.permission = 'default';
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET });
+  client.outbox.setMeetMine(MEET, true);
+  store.set(KEYS.push, { queue: [], last: 'https://push.example/old', registered: {}, n: 0 });
+  await client.start(); await settle(); await settle();
+  assert.ok(w.calls.some((c) => c.path.endsWith('/push') && c.body && c.body.retire === true), 'the retire call went');
+});
+
+// Why: a list with no kinds must not change whether a meet is this app's (no guess from its rounds).
+each('a list with no kinds keeps the meet\'s kind as it was', async (kind) => {
+  const { client, store } = rig(kind, { server: { '/my-rounds': () => ({ status: 200, body: { ...ROUNDS, rounds: [] } }) } });
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET }); store.set(KEYS.accepted, { [MEET]: 'test-1' });
+  client.outbox.setMeetMine(MEET, true);
+  await client.load();
+  assert.equal(client.outbox.isMine(MEET), true);
+});
+
+// Why: another judge's link on a shared device must never take the signed-in account's work for the same meet.
+each('a link without same_account moves nothing: the account keeps its ballot', async (kind) => {
+  const { client, store, w, state } = rig(kind);
+  await client.start(); await settle();
+  store.set(KEYS.meet, { meetId: MEET });
+  as(state, client, P('A'));
+  const it = client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 1 }); await settle(); await settle();
+  client.startLink({ meetId: MEET, token: TOKEN }); await client.continueLink(); await settle();
+  assert.equal(client.outbox.items()[it.id].owner, A.sessionMarkOf(P('A')), 'still A\'s');
+  assert.equal(client.itemOf(MEET, 'panel-0001'), null, 'not shown to the device');
+  assert.equal(w.calls.filter((c) => c.path.endsWith('/ballots')).every((c) => !(A.DEVICE_HEADER in c.headers)), true);
+});
+
+// Why: a session change hides only meets with no device token here: a link meet is the device's, whoever signs in.
+each('a session change keeps a link meet as it is', (kind) => {
+  const { client, store } = rig(kind);
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: OTHER });
+  client.sessionSeen(P('A'));
+  client.sessionSeen(P('B'));
+  assert.deepEqual([client.isHidden(MEET, 'panel-0001'), client.isHidden(OTHER, 'panel-0001')], [false, true]);
+});
+
+// Why: a session check answer that comes after another page stored a new session is the old session's: it must not win.
+each('a late session check answer after another page\'s sign-in is dropped', async (kind) => {
+  const { client, store, state, w } = rig(kind, { server: { '/ballots': () => ({ status: 200, body: { state: 'submitted' } }) } });
+  store.set(KEYS.meet, { meetId: MEET });
+  as(state, client, P('A'));
+  let answer; state.profile = undefined;
+  Object.defineProperty(state, 'profile', { get: () => new Promise((r) => { answer = r; }), set: () => {}, configurable: true });
+  const going = client.liveCheck(); await settle();
+  store.set(KEYS.session, { mark: A.sessionMarkOf(P('B')) }); // another page signed in to B
+  answer({ state: 'in', profile: P('A') }); await going;
+  assert.equal(store.get(KEYS.session, null).mark, A.sessionMarkOf(P('B')), 'B\'s mark stays');
+  assert.equal(client.sessionOk(), false, 'nothing counts as checked');
+});
+
+// Why: same_account speaks of the session the exchange went with; a sign-in on another page meanwhile moves nothing.
+each('a session change during the link exchange moves nothing', async (kind) => {
+  let release;
+  const { client, store, state } = rig(kind, { server: { '/device': () => new Promise((r) => { release = () => r({ status: 200, body: { device_token: DEVICE, same_account: true } }); }) } });
+  store.set(KEYS.meet, { meetId: MEET });
+  as(state, client, P('A'));
+  await client.start(); await settle();
+  const itA = client.submit(MEET, { panelId: 'panel-0002', panelVersion: 1, schemaVersion: 2 }, { v: 'A' }); await settle();
+  client.startLink({ meetId: MEET, token: TOKEN });
+  const going = client.continueLink(); await settle();
+  as(state, client, P('B'));
+  const it = client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 'B' }); await settle();
+  release(); await going; await settle();
+  assert.equal(client.outbox.items()[it.id].owner, A.sessionMarkOf(P('B')), 'B\'s ballot stays B\'s');
+  assert.equal(client.outbox.items()[itA.id].owner, A.sessionMarkOf(P('A')), 'A\'s stays A\'s too: the session changed');
+});
+
+// Why: a hidden meet's statement must leave the screen, and nothing may be sent for a meet with no owner.
+each('a hide clears the statement; accept and check-in need an owner', async (kind) => {
+  const { client, store, w } = rig(kind);
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET });
+  await client.load(); await settle();
+  assert.ok(client.statement());
+  store.set(KEYS.device, {}); // no owner now (signed out, no token)
+  const n = w.calls.length;
+  await client.accept(); await client.checkIn();
+  assert.equal(w.calls.length, n);
+  store.set(KEYS.device, { [MEET]: DEVICE });
+  client.hideMeets([MEET]);
+  assert.equal(client.statement(), null);
+});
+
+// Why: a check-in answer to a call sent before a session change must not hide a meet or show a line under the new one.
+each('a late check-in answer after a session change shows nothing', async (kind) => {
+  let release;
+  const { client, store, state } = rig(kind, { server: { '/check-in': () => new Promise((r) => { release = () => r({ status: 403, body: { error: 'not_available' } }); }) } });
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET });
+  const going = client.checkIn(); await settle();
+  as(state, client, P('B'));
+  release(); await going;
+  assert.deepEqual([client.isHidden(MEET, 'panel-0001'), client.message()], [false, '']);
+});
+
+// Why: a gated answer that came with no text of its own must say the meet is not available, not that a ballot was refused.
+each('a gated answer with no text shows the not-available line', async (kind) => {
+  const { client, store } = rig(kind, { server: { '/check-in': () => ({ status: 403, body: { error: 'not_available' } }) } });
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET });
+  await client.checkIn();
+  assert.equal(client.message(), A.TEXT.notAvailable);
+});
+
+// Why: a page that goes stale in the middle of a flush must stop before its next send (another page writes now).
+each('a page that goes stale during a flush sends nothing more', async (kind) => {
+  let alive = true, mode = 'down';
+  const { client, store, w } = rig(kind, { live: () => alive, server: { '/ballots': () => { if (mode === 'down') return { status: 503 }; alive = false; return { status: 200, body: { state: 'submitted' } }; } } });
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET });
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 1 }); await settle();
+  client.submit(MEET, { panelId: 'panel-0002', panelVersion: 1, schemaVersion: 2 }, { v: 2 }); await settle();
+  mode = 'up';
+  const before = w.calls.filter((c) => c.path.endsWith('/ballots')).length;
+  await client.outbox.online(); await settle();
+  assert.equal(w.calls.filter((c) => c.path.endsWith('/ballots')).length, before + 1);
+});
+
+// Why: a push queue that goes stale mid-run must stop before its next call too.
+test('push queue: a page that goes stale during a run sends nothing more', async () => {
+  let alive = true; const sent = [];
+  const store = memStore();
+  const q = A.createPushQueue({ store, key: 'q', fetch: async (u) => { sent.push(u); alive = false; return { status: 204 }; }, refresh: async () => {}, pushToken: () => ({ endpoint: 'https://push.example/x' }),
+    deviceToken: () => DEVICE, sessionMark: () => 'in:x', setTimer: () => 0, clearTimer: () => {}, active: () => alive });
+  q.meets([MEET, OTHER]); await settle(); await settle();
+  assert.equal(sent.length, 1);
+});
+
+// Why: a push record with no queue (an older or damaged one) must not stop the start sweep.
+test('dropEndedMeets: a push record with no queue does not throw, and is rewritten only on a change', async () => {
+  const { dropEndedMeets } = await import('./assigned-client.js');
+  const store = memStore();
+  store.set(KEYS.push, { last: '', registered: {} });
+  let writes = 0; const set = store.set.bind(store); store.set = (k, v) => { if (k === KEYS.push) writes++; return set(k, v); };
+  dropEndedMeets(store, KEYS, { meetsOver: () => [MEET], pruneMeets: () => 0 });
+  assert.equal(writes, 0, 'nothing of the meet there: not rewritten');
+});
+
+// Why: a first view signed in calls GET /meets once, not again at the end of the start.
+each('a first view signed in makes one GET /meets', async (kind) => {
+  const { client, store, w } = rig(kind, { profile: { state: 'in', profile: P('A') } });
+  store.set(KEYS.device, { [MEET]: DEVICE });
+  await client.start(); await settle(); await settle();
+  assert.equal(w.calls.filter((c) => c.path === '/api/v1/meets').length, 1);
+});
+
+// Why: 422 wrong_kind is final for the ballot even when the judge fixed it while the send was out.
+each('wrong_kind is final also for a ballot fixed during the send', async (kind) => {
+  let fix = null;
+  const { client, store, state, w } = rig(kind, { server: { '/ballots': () => { if (fix) { fix(); fix = null; } return { status: 422, body: { error: 'wrong_kind' } }; } } });
+  store.set(KEYS.meet, { meetId: MEET });
+  as(state, client, P('A'));
+  fix = () => client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 2 });
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 1 }); await settle(); await settle(); await settle();
+  assert.equal(w.calls.filter((c) => c.path.endsWith('/ballots')).length, 1);
+  assert.equal(A.sentForGood(client.itemOf(MEET, 'panel-0001')), true);
+});
+
+// Why: another page's meet-record write (a list's keep time) must not blank this page's list; its new session is checked.
+each('storage: a meet-record write keeps the list; a session write checks the session', async (kind) => {
+  const { client, store, w, state } = rig(kind);
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET }); store.set(KEYS.accepted, { [MEET]: 'test-1' });
+  state.accepted = true;
+  await client.load(); await settle();
+  w.fire('storage', { key: KEYS.meets });
+  assert.ok(client.rounds(), 'the list stays');
+  let reads = 0; const prof = state.profile; Object.defineProperty(state, 'profile', { get: () => { reads++; return prof; }, set: () => {}, configurable: true });
+  w.fire('storage', { key: KEYS.session }); await settle();
+  assert.equal(reads, 1);
+});
+
+// Why: a second judge's link for the same meet on a shared device must never take the first link's work or send it.
+each('another judge\'s link for the same meet: the first link\'s ballot is neither shown nor sent', async (kind) => {
+  const tokens = [DEVICE, 'C'.repeat(40)];
+  const { client, store, w } = rig(kind, { server: { '/device': () => ({ status: 200, body: { device_token: tokens.shift() } }), '/ballots': () => ({ status: 503 }) } });
+  await client.start(); await settle();
+  client.startLink({ meetId: MEET, token: TOKEN }); await client.continueLink(); await settle();
+  const it = client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { rfd: 'B private' }); await settle(); await settle();
+  client.startLink({ meetId: MEET, token: 'K'.repeat(40) }); await client.continueLink(); await settle(); // judge C's link
+  assert.equal(client.itemOf(MEET, 'panel-0001'), null, 'C sees no ballot of B');
+  const sentBefore = w.calls.filter((c) => c.path.endsWith('/ballots')).length;
+  await client.outbox.online(); await settle(); await settle();
+  const after = w.calls.filter((c) => c.path.endsWith('/ballots')).slice(sentBefore);
+  assert.equal(after.some((c) => c.body.client_ballot_id === it.id), false, 'B\'s ballot never goes with C\'s token');
+  assert.equal(client.outbox.items()[it.id].status, 'waiting', 'it waits on the device');
+});
+
+// Why: with the judge row's mark from the server, the same judge's new link recovers their own work.
+each('a re-link of the same judge row (row_mark) recovers the ballot', async (kind) => {
+  const tokens = [DEVICE, 'C'.repeat(40)];
+  const { client, w } = rig(kind, { server: { '/device': () => ({ status: 200, body: { device_token: tokens.shift(), row_mark: 'row-mark-0001' } }) } });
+  await client.start(); await settle();
+  client.startLink({ meetId: MEET, token: TOKEN }); await client.continueLink(); await settle();
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 1 }); await settle(); await settle();
+  client.startLink({ meetId: MEET, token: 'K'.repeat(40) }); await client.continueLink(); await settle();
+  assert.deepEqual(client.itemOf(MEET, 'panel-0001').payload, { v: 1 }, 'the same row: the same owner');
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 2 }); await settle(); await settle();
+  assert.equal(new Set(w.calls.filter((c) => c.path.endsWith('/ballots')).map((c) => c.body.client_ballot_id)).size, 1);
+  assert.equal(w.calls.filter((c) => c.path.endsWith('/ballots')).at(-1).headers[A.DEVICE_HEADER], 'C'.repeat(40), 'it goes with the new token');
+});
+
+// Why: a new link with no row mark must not keep the row of the token it replaced (else it would take that row's work).
+each('a new token without row_mark does not keep the old row', async (kind) => {
+  const answers = [{ device_token: DEVICE, row_mark: 'row-mark-0001' }, { device_token: 'C'.repeat(40) }];
+  const { client } = rig(kind, { server: { '/device': () => ({ status: 200, body: answers.shift() }) } });
+  await client.start(); await settle();
+  client.startLink({ meetId: MEET, token: TOKEN }); await client.continueLink(); await settle();
+  const first = client.ownerFor(MEET);
+  client.startLink({ meetId: MEET, token: 'K'.repeat(40) }); await client.continueLink(); await settle();
+  assert.notEqual(client.ownerFor(MEET), first);
+  assert.equal(client.ownerFor(MEET), DEV(MEET, 'C'.repeat(40)));
+});
+
+// Why: a page that went stale while the link exchange was out must store nothing (the page that writes now decides).
+each('a stale page stores nothing from a link exchange', async (kind) => {
+  let alive = true, release;
+  const { client, store } = rig(kind, { live: () => alive, server: { '/device': () => new Promise((r) => { release = () => r({ status: 200, body: { device_token: DEVICE } }); }) } });
+  client.startLink({ meetId: MEET, token: TOKEN });
+  const going = client.continueLink(); await settle();
+  alive = false; release(); await going;
+  assert.equal(store.get(KEYS.device, null), null);
+});
+
+// Why: same_account speaks of the cookie sent with the exchange; a stored mark that lags it must not move its work.
+each('the cookie changed before the exchange (mark not yet): the old account\'s work does not move', async (kind) => {
+  const { client, store, state } = rig(kind, { server: { '/device': () => ({ status: 200, body: { device_token: DEVICE, same_account: true } }) } });
+  store.set(KEYS.meet, { meetId: MEET });
+  as(state, client, P('X'));
+  const it = client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 'X' }); await settle();
+  state.profile = { state: 'in', profile: P('Y') }; // Y signed in on another site page: the cookie is Y's, the mark still X's
+  state.now += 6000;
+  client.startLink({ meetId: MEET, token: TOKEN }); await client.continueLink(); await settle();
+  assert.equal(client.outbox.items()[it.id].owner, A.sessionMarkOf(P('X')), 'X\'s ballot stays X\'s');
+});
+
+// Why: a new mark from the app's own (maybe late) profile call must not let an account's ballot go on an older check.
+each('a new mark from outside a check closes the send gate until a check sees it', async (kind) => {
+  const { client, store, state, w } = rig(kind, { server: { '/ballots': () => ({ status: 503 }) } });
+  store.set(KEYS.meet, { meetId: MEET });
+  as(state, client, P('X'));
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 'X' }); await settle(); await settle();
+  as(state, client, P('Y')); await client.liveCheck(); // a live check says Y
+  assert.equal(client.sessionOk(), true);
+  client.sessionSeen(P('X')); // a late profile answer (the cookie is still Y's)
+  assert.equal(client.sessionOk(), false);
+  const n = w.calls.filter((c) => c.path.endsWith('/ballots')).length;
+  await client.outbox.online(); await settle(); await settle();
+  assert.equal(w.calls.filter((c) => c.path.endsWith('/ballots')).length, n, 'X\'s ballot does not go with Y\'s cookie');
+});
+
+// Why: a dropped session check answer owes a fresh check, or an account's ballots wait for the next page event.
+each('a dropped check answer is followed by a fresh check', async (kind) => {
+  const { client, store, state } = rig(kind);
+  as(state, client, P('A'));
+  let reads = 0, answer = null;
+  Object.defineProperty(state, 'profile', { get: () => { reads++; return reads === 1 ? new Promise((r) => { answer = r; }) : { state: 'in', profile: P('B') }; }, set: () => {}, configurable: true });
+  const going = client.liveCheck(); await settle();
+  store.set(KEYS.session, { mark: A.sessionMarkOf(P('B')) });
+  answer({ state: 'in', profile: P('A') }); await going; await settle(); await settle();
+  assert.equal(reads, 2);
+  assert.equal(client.sessionOk(), true, 'the fresh check saw B');
+});
+
+// Why: damaged stored records must not stop the start sweep (the app would fail at every start).
+test('dropEndedMeets: damaged records do not throw, and the record prune still runs', async () => {
+  const { dropEndedMeets } = await import('./assigned-client.js');
+  const store = memStore();
+  store.set(KEYS.device, 'garbage'); store.set(KEYS.accepted, 7); store.set(KEYS.hidden, 'x'); store.set(KEYS.push, { registered: 'x', queue: 3 }); store.set(KEYS.meet, 'x');
+  let pruned = 0;
+  assert.doesNotThrow(() => dropEndedMeets(store, KEYS, { meetsOver: () => [MEET, OTHER], pruneMeets: () => { pruned++; return 0; } }));
+  assert.equal(pruned, 1);
+});
+
+// Why: a meet that ended stays gone even when GET /meets still lists it (no push, no place in the account's list).
+each('an ended meet listed by GET /meets does not come back', async (kind) => {
+  const { client, store, state, w } = rig(kind, { server: { '/api/v1/meets': () => ({ status: 200, body: { meets: [{ id: MEET, kinds: [kind] }] } }) } });
+  as(state, client, P('A')); await settle(); await settle();
+  client.outbox.setMeetEnd(MEET, state.now); state.now += 3 * 24 * 60 * 60 * 1000; // ended 3 days ago
+  store.del(KEYS.listed);
+  const n = w.calls.filter((c) => c.path === '/api/v1/meets/' + MEET + '/push').length;
+  await client.meetsCall({ hideMissing: false }); await settle();
+  assert.deepEqual(store.get(KEYS.listed, null), []);
+  assert.equal(w.calls.filter((c) => c.path === '/api/v1/meets/' + MEET + '/push').length, n);
+});
+
+// Why: a page that may no longer write must not use up the one-time link (the writer page could not use it then).
+each('a stale page does not send the link exchange', async (kind) => {
+  const { client, w } = rig(kind, { live: () => false });
+  client.startLink({ meetId: MEET, token: TOKEN });
+  await client.continueLink(); await client.renewLink();
+  assert.equal(w.calls.filter((c) => c.path.endsWith('/device') || c.path.endsWith('/renew')).length, 0);
+});
+
+// Why: an echoed account_mark that is not this page's live account must not move any work at the link exchange.
+each('same_account with another echoed account_mark moves nothing', async (kind) => {
+  const { client, store, state } = rig(kind, { server: { '/device': () => ({ status: 200, body: { device_token: DEVICE, same_account: true, account_mark: P('Z').account_mark } }) } });
+  store.set(KEYS.meet, { meetId: MEET });
+  as(state, client, P('A'));
+  const it = client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 'A' }); await settle();
+  client.startLink({ meetId: MEET, token: TOKEN }); await client.continueLink(); await settle();
+  assert.equal(client.outbox.items()[it.id].owner, A.sessionMarkOf(P('A')));
+});
+
+// Why: when the organiser changed the round, the ballot is kept and not sent again; opened again, it goes as the next rev.
+each('409 panel_changed: kept, the fixed line, then the new version goes as the next rev', async (kind) => {
+  let changed = true;
+  const { client, store, w } = rig(kind, { server: { '/ballots': () => (changed ? { status: 409, body: { error: 'panel_changed' } } : { status: 200, body: { state: 'submitted' } }) } });
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET });
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 1 }); await settle(); await settle();
+  const it = client.itemOf(MEET, 'panel-0001');
+  assert.deepEqual([it.status, A.itemLine(it)], ['refused', A.TEXT.panelChanged]);
+  await client.outbox.online(); await settle();
+  assert.equal(w.calls.filter((c) => c.path.endsWith('/ballots')).length, 1, 'not sent again by itself');
+  changed = false;
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 2, schemaVersion: 2 }, { v: 1 }); await settle(); await settle();
+  const last = w.calls.filter((c) => c.path.endsWith('/ballots')).at(-1).body;
+  assert.deepEqual([last.panel_version, last.rev, last.client_ballot_id], [2, 2, it.id]);
+});
+
+// Why: a dead device token (401 device_invalid) must leave the device, so it stops going out with every call.
+each('401 device_invalid drops the token and shows the link-ended line', async (kind) => {
+  const { client, store, w } = rig(kind, { server: { '/my-rounds': () => ({ status: 401, body: { error: 'device_invalid' } }) } });
+  store.set(KEYS.device, { [MEET]: DEVICE, [OTHER]: DEVICE }); store.set(KEYS.meet, { meetId: MEET });
+  await client.load();
+  assert.deepEqual(Object.keys(store.get(KEYS.device, {})), [OTHER]);
+  assert.equal(client.message(), A.TEXT.linkEnded);
+  void w;
+});
+
+// Why: a ballot answered 401 device_invalid drops the dead token too.
+each('a ballot answered 401 device_invalid drops the token', async (kind) => {
+  const { client, store } = rig(kind, { server: { '/ballots': () => ({ status: 401, body: { error: 'device_invalid' } }) } });
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET });
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 1 }); await settle(); await settle();
+  assert.deepEqual(store.get(KEYS.device, {}), {});
+});
+
+// Why: a GET /meets answer the server gave without a session (an expired cookie) must not hide or replace the account's meets.
+each('GET /meets with signed_in false hides no account meet and keeps the account list', async (kind) => {
+  const { client, store, state } = rig(kind, { server: { '/api/v1/meets': () => ({ status: 200, body: { meets: [], signed_in: false } }) } });
+  as(state, client, P('A')); await client.liveCheck(); await settle(); // the page's own check saw A (the cookie expired since)
+  assert.equal(client.sessionOk(), true);
+  store.set(KEYS.listed, [MEET]); store.set(KEYS.meet, { meetId: MEET });
+  await client.meetsCall();
+  assert.deepEqual([client.isHidden(MEET, 'panel-0001'), store.get(KEYS.listed, null)], [false, [MEET]]);
+});
+
+// Why: a page that went stale must not use the one "Ask for a new link" call either.
+each('a stale page does not send the renew call', async (kind) => {
+  let alive = true;
+  const { client, w } = rig(kind, { live: () => alive, server: { '/device': () => ({ status: 403, body: { error: 'link_invalid' } }) } });
+  client.startLink({ meetId: MEET, token: TOKEN }); await client.continueLink();
+  assert.equal(client.link().canRenew(), true);
+  alive = false;
+  await client.renewLink();
+  assert.equal(w.calls.filter((c) => c.path.endsWith('/renew')).length, 0);
+});
+
+// Why: a store that fails for one key must not stop the sweep: the record prune still runs.
+test('dropEndedMeets: a store that throws for one key does not stop the sweep', async () => {
+  const { dropEndedMeets } = await import('./assigned-client.js');
+  const store = memStore();
+  const get = store.get.bind(store); store.get = (k, d) => { if (k === KEYS.hidden) throw new Error('storage'); return get(k, d); };
+  let pruned = 0;
+  assert.doesNotThrow(() => dropEndedMeets(store, KEYS, { meetsOver: () => [MEET], pruneMeets: () => { pruned++; return 0; } }));
+  assert.equal(pruned, 1);
+});
+
+// Why: with no answer from the session check before the exchange, no account is known: nothing moves, echo or not.
+each('no answer from the check before the exchange: nothing moves', async (kind) => {
+  const { client, store, state } = rig(kind, { server: { '/device': () => ({ status: 200, body: { device_token: DEVICE, same_account: true, account_mark: P('A').account_mark } }) } });
+  store.set(KEYS.meet, { meetId: MEET });
+  as(state, client, P('A'));
+  const it = client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 'A' }); await settle();
+  state.profile = { state: 'unknown' }; state.now += 6000;
+  client.startLink({ meetId: MEET, token: TOKEN }); await client.continueLink(); await settle();
+  assert.equal(client.outbox.items()[it.id].owner, A.sessionMarkOf(P('A')));
+});
+
+// Why: another page's new mark is not this page's check: an account ballot of that mark must not go on this page's old check.
+each('another page\'s new mark closes this page\'s send gate', async (kind) => {
+  const { client, store, state, w } = rig(kind);
+  store.set(KEYS.meet, { meetId: MEET });
+  as(state, client, P('X')); await client.liveCheck();
+  const y = A.sessionMarkOf(P('Y'));
+  store.set(KEYS.outbox, { y1: { id: 'y1', meetId: MEET, panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2, rev: 1, payload: {}, status: 'waiting', tries: 0, nextAt: 0, owner: y } });
+  state.profile = { state: 'unknown' }; // this page's next check gets no answer
+  store.set(KEYS.session, { mark: y }); // another page wrote Y (no storage event here yet)
+  await client.outbox.online(); await settle();
+  assert.equal(w.calls.filter((c) => c.path.endsWith('/ballots')).length, 0, 'not on X\'s check');
+  w.fire('storage', { key: KEYS.session }); await settle(); await settle();
+  assert.equal(client.sessionOk(), false);
+  assert.equal(w.calls.filter((c) => c.path.endsWith('/ballots')).length, 0);
+});
+
+// Why: a page that went stale while its check before the exchange was out must not use up the one-time link.
+each('stale during the check before the exchange: no exchange', async (kind) => {
+  let alive = true;
+  const { client, state, w } = rig(kind, { live: () => alive });
+  const prof = state.profile;
+  Object.defineProperty(state, 'profile', { get: () => { alive = false; return prof; }, set: () => {}, configurable: true });
+  client.startLink({ meetId: MEET, token: TOKEN });
+  await client.continueLink(); await settle();
+  assert.equal(w.calls.filter((c) => c.path.endsWith('/device')).length, 0);
+});
+
+// Why: damaged outbox records must not stop a sweep or a send (Speech Events sweeps at every start).
+each('damaged outbox records are left out', async (kind) => {
+  const { client, store } = rig(kind);
+  store.set(KEYS.outbox, { a: null, b: 5, c: { id: 'c', meetId: MEET, panelId: 'p', status: 'waiting', rev: 1, payload: {} }, d: { id: 'x', meetId: MEET } });
+  assert.doesNotThrow(() => client.outbox.expire());
+  assert.deepEqual(Object.keys(client.outbox.items()), ['c']);
+});
+
+// Why: a tap on Submit after panel_changed, before the round is opened again, sends nothing.
+each('panel_changed: a tap with the old version sends nothing', async (kind) => {
+  const { client, store, w } = rig(kind, { server: { '/ballots': () => ({ status: 409, body: { error: 'panel_changed' } }) } });
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET });
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 1 }); await settle(); await settle();
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 1 }); await settle(); await settle();
+  assert.equal(w.calls.filter((c) => c.path.endsWith('/ballots')).length, 1);
+});
+
+// Why: a dead token's meet keeps no queued push call (it would go with no token), and the judge is told the link ended.
+each('a dead device token: its queued push calls go, and the judge is told', async (kind) => {
+  const { client, store, extra } = rig(kind, { server: { '/ballots': () => ({ status: 401, body: { error: 'device_invalid' } }) } });
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET });
+  store.set(KEYS.push, { queue: [{ id: 9, kind: 'meet', meetId: MEET }], last: '', registered: { [MEET]: 'x' }, n: 9 });
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 1 }); await settle(); await settle();
+  const p = store.get(KEYS.push, {});
+  assert.deepEqual([p.queue.length, MEET in p.registered], [0, false]);
+  assert.ok(extra.toasts.includes(A.TEXT.linkEnded));
+});
+
+// Why: a per-meet push call is checked again at send time; and a push call answered 401 device_invalid drops the token.
+each('push: a meet that lost its owner is not registered; device_invalid drops the token', async (kind) => {
+  const { client, store, w } = rig(kind, { server: { '/api/v1/meets/meet-0001/push': () => ({ status: 401, body: { error: 'device_invalid' } }) } });
+  store.set(KEYS.device, { [MEET]: DEVICE, [OTHER]: DEVICE }); store.set(KEYS.meet, { meetId: MEET });
+  client.outbox.setMeetMine(MEET, true); client.outbox.setMeetMine(OTHER, true);
+  await client.start(); await settle(); await settle(); await settle();
+  assert.deepEqual(Object.keys(store.get(KEYS.device, {})), [OTHER], 'the dead token went');
+  store.set(KEYS.device, {}); // OTHER loses its owner while a call is queued
+  client.pushQ.meets([OTHER]); await settle(); await settle();
+  const sentOther = w.calls.filter((c) => c.path === '/api/v1/meets/' + OTHER + '/push').length;
+  assert.equal(sentOther, 1, 'only the call made while it had an owner');
+});
+
+// Why: another page's change of the device tokens (a link, a dropped token) reaches this page at once.
+each('storage: a device-token change reaches the app', (kind) => {
+  const { w, extra } = rig(kind);
+  const n = extra.hidden.length;
+  w.fire('storage', { key: KEYS.device });
+  assert.equal(extra.hidden.length, n + 1);
+});
+
+// Why: a page that lost the right to write offers no alerts and subscribes to nothing.
+each('a stale page offers no alerts and does not subscribe', async (kind) => {
+  let alive = true;
+  const { client, store, w } = rig(kind, { live: () => alive });
+  w.sub = null; w.Notification.permission = 'granted';
+  await client.start(); await settle();
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET }); client.outbox.setMeetMine(MEET, true);
+  alive = false;
+  assert.equal(client.alertsOffer(), false);
+  client.pushQ.meets([MEET]); await client.meetsCall(); await client.start(); await settle();
+  assert.equal(w.sub, null);
+});
+
+// Why: a dead device token answered on accept or check-in must leave the device too, as it does on the list.
+each('401 device_invalid on accept or check-in drops the token', async (kind) => {
+  for (const p of ['/accept', '/check-in']) {
+    const { client, store } = rig(kind, { server: { [p]: () => ({ status: 401, body: { error: 'device_invalid' } }) } });
+    store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET });
+    await client.load(); // the statement comes
+    if (p === '/accept') await client.accept(); else await client.checkIn();
+    assert.deepEqual(store.get(KEYS.device, {}), {}, p);
+  }
+});
+
+// Why: a GET /meets answer that left a meet out must not hide it when the meet's token changed while the call was out (a link exchange).
+each('a GET /meets answer from before a link exchange does not hide the new link meet', async (kind) => {
+  for (const exchanged of [false, true]) {
+    let release; const gate = new Promise((r) => { release = r; });
+    const { client, store } = rig(kind, { server: { '/api/v1/meets': () => gate.then(() => ({ status: 200, body: { meets: [] } })) } });
+    store.set(KEYS.device, { [MEET]: 'E'.repeat(40) }); store.set(KEYS.meet, { meetId: MEET });
+    const call = client.meetsCall(); await settle();
+    if (exchanged) store.set(KEYS.device, { [MEET]: DEVICE }); // the exchange stored a new token meanwhile
+    release(); await call;
+    assert.equal(client.isHidden(MEET, 'panel-0001'), !exchanged, exchanged ? 'the new token is not judged by the old answer' : 'the same token: the meet is gated');
+  }
+});
+
+// Why: a damaged list record in storage (not an array) must not stop the client.
+each('a listed record that is not a list is ignored', async (kind) => {
+  const { client, store, state } = rig(kind);
+  store.set(KEYS.listed, { [MEET]: true }); store.set(KEYS.meet, { meetId: MEET });
+  as(state, client, P('A'));
+  await assert.doesNotReject(client.meetsCall());
+  await assert.doesNotReject(client.liveCheck());
+});
+
+// Why: a page that may no longer write must not put a ballot in the outbox.
+each('a stale page makes no ballot', async (kind) => {
+  let alive = true;
+  const { client, store } = rig(kind, { live: () => alive });
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET });
+  alive = false;
+  assert.equal(client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 1 }), null);
+  assert.equal(store.get(KEYS.outbox, null), null);
+});
+
+// Why: a ballot of a link must never go with the session cookie in place of its device token.
+each('a link ballot whose token is gone waits and is not sent', async (kind) => {
+  const { client, store, w, state } = rig(kind);
+  as(state, client, P('A')); await client.liveCheck(); await settle();
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET });
+  w.navigator.onLine = false;
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 1 }); await settle();
+  store.set(KEYS.device, {});
+  w.navigator.onLine = true; w.fire('online'); await settle(); await settle();
+  assert.equal(w.calls.filter((c) => c.path.endsWith('/ballots')).length, 0);
+  assert.equal(Object.values(store.get(KEYS.outbox, {}))[0].status, 'waiting');
+});
+
+// Why: opening My rounds, Check again, accept and check-in are the judge's own acts: each checks the session first, so another page's sign-out counts before the call.
+each('opening My rounds, Check again, accept and check-in check the session before their call', async (kind) => {
+  // for (const tap of ['checkAgain', 'accept', 'checkIn']) { // CHANGED: opening My rounds (loadChecked) checks first too
+  // CHANGED: Check again and opening My rounds check only for a meet with no device token (their list goes with the
+  // token alone), so they run on an account meet here; accept and check-in keep the link meet.
+  for (const tap of ['checkAgain', 'loadChecked', 'accept', 'checkIn']) {
+    const { client, store, state, w } = rig(kind);
+    if (tap === 'accept' || tap === 'checkIn') store.set(KEYS.device, { [MEET]: DEVICE });
+    store.set(KEYS.meet, { meetId: MEET });
+    as(state, client, P('A')); await client.load(); // the statement comes
+    state.now += 6000;
+    const at = []; const prof = state.profile;
+    Object.defineProperty(state, 'profile', { get: () => { at.push(w.calls.length); return prof; }, set: () => {}, configurable: true });
+    const n = w.calls.length;
+    await client[tap]();
+    assert.deepEqual([at[0], w.calls.length > n], [n, true], tap + ': the check comes before the call');
+  }
+});
+
+// Why: an account ballot may go only under the account the check saw, also when the app's own profile path failed or skipped the new mark.
+test('the session check takes the new mark itself when the app\'s profile path does not', async () => {
+  for (const applyProfile of [() => {}, () => { throw new Error('app failed'); }]) {
+    const { client, store, state } = rig('debate', { more: { applyProfile } });
+    as(state, client, P('A')); await client.liveCheck();
+    state.profile = { state: 'in', profile: P('B') };
+    state.now += 6000;
+    await client.liveCheck();
+    assert.equal(store.get(KEYS.session, null).mark, A.MARK_ACCOUNT + A.shortHash(P('B').account_mark));
+    assert.equal(client.sessionOk(), true);
+  }
+});
+
+// Why: a page that went stale while the browser asked about alerts must not keep the subscription or queue registrations.
+each('a page that goes stale during Turn on alerts queues nothing', async (kind) => {
+  let alive = true, grant;
+  const { client, store, w } = rig(kind, { live: () => alive });
+  w.sub = null;
+  await client.start(); await settle();
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET });
+  client.outbox.setMeetMine(MEET, true);
+  w.Notification.requestPermission = () => new Promise((r) => { grant = () => { w.Notification.permission = 'granted'; r('granted'); }; });
+  const going = client.turnOnAlerts(); await settle();
+  alive = false; grant(); await going; await settle();
+  assert.equal(w.calls.filter((c) => c.path.endsWith('/push')).length, 0);
+  assert.equal((store.get(KEYS.push, null) || { queue: [] }).queue.length, 0);
+  assert.notEqual(client.note(), A.TEXT.alertsOn, 'no "alerts on" from a stale page');
+});
+
+// Why: a ballot refused as changed at the same panel version must go again from a round copy whose list call went out after the refusal, else it is stuck for good; an edit alone, a copy from an older list, or a list called before the refusal and answered after it must not resend the refused codes.
+// CHANGED: the round copy passes the number of its list call (client.listSeq()) on submit; there is no reopen call and
+// no clock. Old assertions: client.reopened() after a newer client.load() released the ballot.
+each('panel_changed at the same version: the ballot goes from a copy of a newer list; not after an edit or an older list', async (kind) => {
+  let changed = true;
+  const { client, store, w, state } = rig(kind, { server: {
+    '/ballots': () => (changed ? { status: 409, body: { error: 'panel_changed' } } : { status: 200, body: { state: 'submitted' } }) } });
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET }); store.set(KEYS.accepted, { [MEET]: STATEMENT.version }); state.accepted = true;
+  await client.load(); // the list on screen, from before the refusal
+  const older = client.listSeq();
+  assert.ok(Number.isFinite(older));
+  const round = (listSeq) => ({ panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2, codes: ['A12'], listSeq });
+  client.submit(MEET, round(older), { codes: ['A12'] }); await settle(); await settle();
+  client.submit(MEET, round(older), { codes: ['A12'], rfd: 'An edit of the rest alone.' }); await settle(); await settle();
+  assert.equal(w.calls.filter((c) => c.path.endsWith('/ballots')).length, 1, 'nothing from a copy of the older list');
+  assert.equal(client.refusedChanged(MEET, 'panel-0001'), true);
+  changed = false;
+  await client.load(); // a list called after the refusal: the organiser put the same codes back
+  client.submit(MEET, round(client.listSeq()), { codes: ['A12'] }); await settle(); await settle();
+  const sent = w.calls.filter((c) => c.path.endsWith('/ballots'));
+  assert.deepEqual([sent.length, sent.at(-1).body.rev, client.itemOf(MEET, 'panel-0001').status], [2, 2, 'sent']);
+});
+
+// Why: a list whose call went out before a refusal shows the round as it was then, even when its answer comes after the refusal: a copy of it must not release the refused codes.
+each('a list called before the refusal and answered after it does not release the ballot', async (kind) => {
+  let answer = null;
+  const { client, store, w, state } = rig(kind, { server: {
+    '/ballots': () => ({ status: 409, body: { error: 'panel_changed' } }),
+    '/my-rounds': () => (answer ? new Promise((r) => { const prev = answer; answer = null; prev(r); }) : { status: 200, body: ROUNDS }) } });
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET }); store.set(KEYS.accepted, { [MEET]: STATEMENT.version }); state.accepted = true;
+  let respond;
+  answer = (r) => { respond = () => r({ status: 200, body: ROUNDS }); };
+  const loading = client.load(); await settle(); // the list call is out
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2, codes: ['A12'], listSeq: null }, { codes: ['A12'] }); await settle(); await settle();
+  assert.equal(client.refusedChanged(MEET, 'panel-0001'), true);
+  respond(); await loading; // its answer comes after the refusal
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2, codes: ['A12'], listSeq: client.listSeq() }, { codes: ['A12'] }); await settle(); await settle();
+  assert.equal(w.calls.filter((c) => c.path.endsWith('/ballots')).length, 1);
+});
+
+// Why: a late 409 panel_changed for an older rev must not refuse the fix the judge made after opening the round again.
+each('a late panel_changed for an older rev keeps the newer fix waiting, and it goes', async (kind) => {
+  let release, n = 0;
+  const { client, store, w } = rig(kind, { server: { '/ballots': () => (++n === 1 ? new Promise((r) => { release = () => r({ status: 409, body: { error: 'panel_changed' } }); }) : { status: 200, body: { state: 'submitted' } }) } });
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET });
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 1 }); await settle();
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 2, schemaVersion: 2 }, { v: 2 }); await settle();
+  release(); await settle(); await settle(); await settle();
+  const sent = w.calls.filter((c) => c.path.endsWith('/ballots'));
+  assert.deepEqual([sent.at(-1).body.rev, sent.at(-1).body.panel_version, client.itemOf(MEET, 'panel-0001').status], [2, 2, 'sent']);
+});
+
+// Why: a meet reached by a link lists with its device token alone, so opening My rounds must not wait for a session check; two Check again taps make one round of calls.
+each('a link meet lists with no session check; Check again taps while one runs join it', async (kind) => {
+  const { client, store, state, w } = rig(kind);
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET });
+  let reads = 0; const prof = state.profile;
+  Object.defineProperty(state, 'profile', { get: () => { reads++; return prof; }, set: () => {}, configurable: true });
+  await client.loadChecked();
+  assert.deepEqual([reads, w.calls.filter((c) => c.path.endsWith('/my-rounds')).length], [0, 1]);
+  const n = w.calls.length;
+  const m = w.calls.filter((c) => c.path === '/api/v1/meets').length;
+  await Promise.all([client.checkAgain(), client.checkAgain()]);
+  assert.equal(w.calls.filter((c) => c.path.endsWith('/my-rounds')).length, 2, 'one list call for two taps');
+  assert.equal(w.calls.filter((c) => c.path === '/api/v1/meets').length, m + 1, 'one meets call for two taps');
+  assert.ok(w.calls.length > n);
+});
+
+// Why: Check again on a link meet still sends GET /meets with the session, so the session is checked before that call (another site page may have signed in); a tap for another meet does not join the old run.
+each('Check again on a link meet: the list at once, the meets call after a session check; another meet starts its own run', async (kind) => {
+  const { client, store, state, w } = rig(kind);
+  store.set(KEYS.device, { [MEET]: DEVICE, [OTHER]: DEVICE }); store.set(KEYS.meet, { meetId: MEET });
+  state.now += 6000;
+  const at = []; const prof = state.profile;
+  Object.defineProperty(state, 'profile', { get: () => { at.push(w.calls.map((c) => c.path)); return prof; }, set: () => {}, configurable: true });
+  const n = w.calls.length;
+  const one = client.checkAgain();
+  store.set(KEYS.meet, { meetId: OTHER });
+  const two = client.checkAgain();
+  assert.notEqual(one, two, 'another meet: its own run');
+  await Promise.all([one, two]);
+  assert.ok(at.length >= 1, 'a session check ran');
+  assert.equal(at[0].slice(n).includes('/api/v1/meets'), false, 'no meets call before the check');
+  assert.ok(at[0].slice(n).some((p) => p.endsWith('/my-rounds')), 'the list went before the check');
+  assert.ok(w.calls.slice(n).some((c) => c.path === '/api/v1/meets'));
+});
+
+// Why: a list of another meet on screen must not count as this meet's list (its number is not this meet's).
+// CHANGED: listSeq() is null unless the list on screen is the current meet's (no reopen call any more).
+each('listSeq is only for the current meet\'s list', async (kind) => {
+  const { client, store, state } = rig(kind);
+  store.set(KEYS.device, { [MEET]: DEVICE, [OTHER]: DEVICE }); store.set(KEYS.accepted, { [OTHER]: STATEMENT.version }); state.accepted = true;
+  store.set(KEYS.meet, { meetId: OTHER }); await client.load();
+  assert.ok(Number.isFinite(client.listSeq()));
+  client.useMeet(MEET);
+  assert.equal(client.listSeq(), null);
+});
+
+// Why: a Check again while a load is out must get a list called after it (a refusal in between must be covered), not just the answer of the older call.
+each('a load asked for while one is out runs once more after it', async (kind) => {
+  let release;
+  const { client, store, w, state } = rig(kind, { server: { '/my-rounds': () => (release === undefined ? new Promise((r) => { release = () => r({ status: 200, body: ROUNDS }); }) : { status: 200, body: ROUNDS }) } });
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET }); store.set(KEYS.accepted, { [MEET]: STATEMENT.version }); state.accepted = true;
+  const first = client.load(); await settle();
+  const firstSeq = client.outbox.nextSeq(MEET) - 1; // the number the first call took
+  const second = client.load();
+  release(); await first; await second; await settle();
+  assert.equal(w.calls.filter((c) => c.path.endsWith('/my-rounds')).length, 2);
+  assert.ok(client.listSeq() > firstSeq, 'the list on screen comes from the later call');
+});
+
+// Why: Open must wait while the session check before a list runs (the list on screen is older), and only a list call out may queue another load (not an accept or a check-in).
+each('busy during the session check before a list; a load during an accept is not queued', async (kind) => {
+  let answer;
+  const { client, store, state, w } = rig(kind);
+  store.set(KEYS.meet, { meetId: MEET });
+  as(state, client, P('A')); state.now += 6000;
+  const prof = state.profile;
+  Object.defineProperty(state, 'profile', { get: () => new Promise((r) => { answer = () => r(prof); }), set: () => {}, configurable: true });
+  const going = client.loadChecked(); await settle();
+  assert.equal(client.busy(), true, 'busy while the check runs');
+  Object.defineProperty(state, 'profile', { value: prof, writable: true, configurable: true });
+  answer(); await going; await settle();
+  // An accept is out: a load asked for then is not queued after it.
+  let release;
+  const two = rig(kind, { server: { '/accept': () => new Promise((r) => { release = () => r({ status: 200 }); }) } });
+  two.store.set(KEYS.device, { [MEET]: DEVICE }); two.store.set(KEYS.meet, { meetId: MEET });
+  await two.client.load(); await settle();
+  const accepting = two.client.accept(); await settle();
+  await two.client.load();
+  release(); await accepting; await settle(); await settle();
+  assert.equal(two.w.calls.filter((c) => c.path.endsWith('/my-rounds')).length, 2, 'the first list and the one after the accept, no more');
+  void w;
+});
+
+// Why: a sign-in or sign-out must reach the server even on a device with no meet of this app's kind, using the subscription it already has (never a new one, never an ask); with none, nothing is sent.
+each('the meet-free call goes with the existing subscription when no meet of this kind is held', async (kind) => {
+  for (const hasSub of [true, false]) {
+    const { client, state, w } = rig(kind);
+    if (!hasSub) w.sub = null;
+    let made = 0; const sub = w.reg.pushManager.subscribe; w.reg.pushManager.subscribe = async (o) => { made++; return sub(o); };
+    await client.start(); await settle();
+    as(state, client, P('A')); await settle(); await settle(); await settle();
+    assert.equal(w.calls.some((c) => c.path === '/api/v1/meets/push'), hasSub, hasSub ? 'the call went' : 'no subscription: nothing sent');
+    assert.deepEqual([made, w.asked || 0], [0, 0], 'no new subscription, no ask');
+  }
+});
+
+// Why: a meet already registered is not sent again at each start, but every held meet is registered again at least once a day, in case the server dropped a binding.
+each('every held meet is registered again once a day; between, only unregistered ones', async (kind) => {
+  const { client, store, state, w } = rig(kind);
+  store.set(KEYS.device, { [MEET]: DEVICE }); client.outbox.setMeetMine(MEET, true);
+  const meetCalls = () => w.calls.filter((c) => c.path === '/api/v1/meets/' + MEET + '/push').length;
+  await client.start(); await settle(); await settle();
+  const first = meetCalls();
+  assert.ok(first >= 1);
+  state.now += 60 * 60 * 1000; await client.start(); await settle(); await settle();
+  assert.equal(meetCalls(), first, 'registered already: not again within a day');
+  state.now += 24 * 60 * 60 * 1000; await client.start(); await settle(); await settle();
+  assert.equal(meetCalls(), first + 1, 'again after a day');
+});
+
+// Why: a device first seen signed in (no mark yet) sends its meet-free call too, with the subscription it has, when it holds no meet of this kind.
+each('first sight signed in: the meet-free call goes with the existing subscription', async (kind) => {
+  const { client, w } = rig(kind, { profile: { state: 'in', profile: P('A') } });
+  await client.start(); await settle(); await settle(); await settle();
+  assert.equal(w.calls.some((c) => c.path === '/api/v1/meets/push'), true);
+});
+
+// Why: with no meet of this kind and no meet-free call waiting, a start must not take up the device's subscription or send any push call.
+each('a start with no meet of this kind and nothing waiting sends no push call', async (kind) => {
+  const { client, store, w } = rig(kind);
+  store.set(KEYS.push, { queue: [], last: 'https://push.example/old', registered: {}, n: 0, fullAt: 1 });
+  await client.start(); await settle(); await settle();
+  assert.equal(w.calls.filter((c) => c.path.endsWith('/push')).length, 0);
+});
+
+// Why: a notice tapped for another meet while a list call is out must still load that meet's list (the old answer is dropped).
+each('a switched meet during a list call loads after it', async (kind) => {
+  let release;
+  const { client, store, state, w } = rig(kind, { server: { '/my-rounds': (call) => (call.path.includes(MEET) && release === undefined ? new Promise((r) => { release = () => r({ status: 200, body: ROUNDS }); }) : { status: 200, body: ROUNDS }) } });
+  store.set(KEYS.device, { [MEET]: DEVICE, [OTHER]: DEVICE }); store.set(KEYS.accepted, { [MEET]: STATEMENT.version, [OTHER]: STATEMENT.version }); state.accepted = true;
+  store.set(KEYS.meet, { meetId: MEET });
+  const first = client.loadChecked(); await settle();
+  client.useMeet(OTHER); const second = client.loadChecked(); // what both apps do for a tapped notice
+  release(); await first; await second; await settle(); await settle();
+  assert.ok(w.calls.some((c) => c.path === '/api/v1/meets/' + OTHER + '/my-rounds'));
+  assert.ok(client.rounds() && client.listSeq() != null, 'the new meet\'s list is on screen');
+});
+
+// Why: a load asked for while an accept is out, when the accept loads nothing after it, must still run once the accept ends.
+each('a load asked for during an accept runs after it', async (kind) => {
+  let release;
+  const { client, store, w } = rig(kind, { server: { '/accept': () => new Promise((r) => { release = () => r({ status: 500 }); }) } });
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET });
+  await client.load(); await settle();
+  const n = w.calls.filter((c) => c.path.endsWith('/my-rounds')).length;
+  const accepting = client.accept(); await settle();
+  client.load(); // asked for while the accept is out
+  release(); await accepting; await settle(); await settle(); await settle();
+  assert.equal(w.calls.filter((c) => c.path.endsWith('/my-rounds')).length, n + 1);
+});
+
+// Why: a subscription taken up only for a meet-free call must still get the server-key check once a meet of this kind is held, so an old-key subscription is replaced.
+each('an adopted subscription gets the key check when a meet of this kind comes', async (kind) => {
+  const { client, store, state, w } = rig(kind);
+  w.Notification.permission = 'granted';
+  let unsubscribed = 0;
+  w.sub = { endpoint: 'https://push.example/oldkey', keys: { p256dh: 'p', auth: 'a' }, options: { applicationServerKey: new Uint8Array([9, 9, 9]).buffer }, unsubscribe: async () => { unsubscribed++; return true; } };
+  await client.start(); await settle();
+  as(state, client, P('A')); await settle(); await settle(); await settle();
+  assert.ok(w.calls.some((c) => c.path === '/api/v1/meets/push'), 'the meet-free call went with the adopted subscription');
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET }); client.outbox.setMeetMine(MEET, true);
+  store.set(KEYS.accepted, { [MEET]: STATEMENT.version }); state.accepted = true;
+  await client.load(); await settle(); await settle(); await settle();
+  assert.equal(unsubscribed, 1, 'the old-key subscription is replaced');
+  assert.ok(w.calls.some((c) => c.path === '/api/v1/meets/' + MEET + '/push' && JSON.stringify(c.body || {}).includes('push.example/new')));
+});
+
+// Why: a page resumed from memory for days must also register every held meet once a day, not only a reload.
+each('the daily registration also runs when the page shows again', async (kind) => {
+  const { client, store, state, w } = rig(kind);
+  store.set(KEYS.device, { [MEET]: DEVICE }); client.outbox.setMeetMine(MEET, true);
+  await client.start(); await settle(); await settle();
+  const meetCalls = () => w.calls.filter((c) => c.path === '/api/v1/meets/' + MEET + '/push').length;
+  const first = meetCalls();
+  state.now += 25 * 60 * 60 * 1000;
+  w.fireDoc('visibilitychange'); await settle(); await settle(); await settle();
+  assert.equal(meetCalls(), first + 1);
+});
+
+
+
+// Why: a page that lost the right to write must neither mark the daily registration as done (the writer would then skip it) nor write its old session into the worker record.
+each('a stale page shown again marks nothing as done and writes no worker record', async (kind) => {
+  let alive = true;
+  const { client, store, state, w } = rig(kind, { live: () => alive });
+  store.set(KEYS.device, { [MEET]: DEVICE }); client.outbox.setMeetMine(MEET, true);
+  await client.start(); await settle(); await settle();
+  const fullAt = client.pushQ.state().fullAt;
+  alive = false; state.now += 25 * 60 * 60 * 1000;
+  w.fireDoc('visibilitychange'); await settle(); await settle();
+  assert.equal(client.pushQ.state().fullAt, fullAt, 'not marked as done');
+  client.pushQ.stamp('fullAt', 1); // the queue's own guard too
+  assert.equal(client.pushQ.state().fullAt, fullAt, 'the queue writes nothing for a stale page');
+  // The worker record: a stale page never opens it.
+  let opened = 0; const had = globalThis.indexedDB;
+  globalThis.indexedDB = { open: () => { opened++; const r = {}; setTimeout(() => r.onerror && r.onerror()); return r; } };
+  try { await client.worker(); } finally { globalThis.indexedDB = had; }
+  assert.equal(opened, 0, 'no worker record from a stale page');
+});
+
+// Why: once Turn on alerts gives a fresh token, the adopted mark must go, or the button would still show next to "Alerts are on"; an adopted token the device no longer has must go too.
+each('Turn on alerts clears the adopted mark; an adopted token the device lost goes', async (kind) => {
+  const { client, store, state, w } = rig(kind);
+  await client.start(); await settle();
+  as(state, client, P('A')); await settle(); await settle(); await settle(); // the meet-free call adopts the subscription
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET }); client.outbox.setMeetMine(MEET, true);
+  w.Notification.permission = 'default';
+  assert.equal(client.alertsOffer(), true, 'adopted: alerts still offered');
+  await client.turnOnAlerts(); await settle();
+  assert.equal(client.alertsOffer(), false, 'a fresh token: no more offer');
+  // A second client whose adopted subscription is gone when a meet of this kind comes.
+  const two = rig(kind);
+  await two.client.start(); await settle();
+  as(two.state, two.client, P('A')); await settle(); await settle(); await settle();
+  two.w.sub = null; two.w.Notification.permission = 'denied';
+  two.store.set(KEYS.device, { [MEET]: DEVICE }); two.client.outbox.setMeetMine(MEET, true); two.store.set(KEYS.meet, { meetId: MEET });
+  const n = two.w.calls.filter((c) => c.path === '/api/v1/meets/' + MEET + '/push').length;
+  two.store.set(KEYS.accepted, { [MEET]: STATEMENT.version }); two.state.accepted = true;
+  await two.client.load(); await settle(); await settle(); await settle();
+  assert.equal(two.w.calls.filter((c) => c.path === '/api/v1/meets/' + MEET + '/push').length, n, 'no registration with a token the device no longer has');
+});

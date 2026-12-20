@@ -97,12 +97,15 @@ function slotTeamOn(p) { return PRACTICE_SLOT_ON || Boolean(p && p.practiceSend 
 function slotTeams() { return slotSignedIn() ? acctProfile.programs.filter(slotTeamOn) : []; }
 // Shown only while the judge is signed in and judging for a team, and the switch is on for that team.
 function slotShown() {
+  // An assigned round (js/assigned.js) carries meet_id and panel_id: it goes only to the organiser, so neither practice
+  // button shows ("Send to students" in the bar, "Send to both sides" in the sheet).
+  if (R.meet_id || R.panel_id || R.assigned) return false;
   return slotSignedIn() && Boolean(R.programId) && slotTeamOn(acctProfile.programs.find((p) => p.id === R.programId));
 }
 // A "Just me" round never gets the send button; once the round is set (after the first speech) and the judge has a
 // team the switch is on for, this says why, in its place. Before that the picker can still change it; with no such
 // team there is nothing to send to.
-function slotJustMe() { return slotSignedIn() && !R.programId && L.judgingLocked(R) && slotTeams().length > 0; }
+function slotJustMe() { return !(R.meet_id || R.panel_id || R.assigned) && slotSignedIn() && !R.programId && L.judgingLocked(R) && slotTeams().length > 0; }
 
 // The one adapter for the two network calls. -> { status, body } (status 0 when the server could not be reached).
 async function slotCall(path, body) {

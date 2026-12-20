@@ -18,6 +18,7 @@ import { downloadFile } from '../../core/store.js';
 import { isMacPlatform } from '../../core/keys.js';
 import { THEMES, RANKS_DUE_MAX, DRAW_GAPS, drawGapOf, STARTERS_KEY, STARTERS_CHOICES, startersModeOf, withSetting, validRanksDue, ranksDueMinOf, makeBackup, backupName, readBackup, restoreItems, keptText, CLEAR_WHAT, releaseId, feedbackMailto, KNOWN_ISSUES_URL } from './settings.js';
 import { PREFIX, BACKUP_AT_KEY, storageKept } from './store.js';
+import { unsentBallots, clearAssignedDevice } from './assigned.js';
 import { isStandalone } from '../../core/install-hint.js';
 import { KEYS_KEY } from './ai-key.js';
 import { sheetKeymap } from './keys.js';
@@ -364,11 +365,14 @@ export function createSettingsScreen(env) {
   async function clearDevice(from) {
     if (blockPendingRecovery()) return;
     const wrap = from === 'saved' || from === 'skipped';
+    // Ballots for the organiser not sent yet (assigned rounds) go with the rest: the judge is told first.
+    const unsent = unsentBallots(env.store);
+    const unsentLine = unsent ? [unsent === 1 ? '1 ballot for the organiser has not been sent yet. It will be lost.' : unsent + ' ballots for the organiser have not been sent yet. They will be lost.'] : [];
     const pick = await env.ui.ask({
       title: 'Clear this device?',
       body: wrap
-        ? ['This removes ' + CLEAR_WHAT, from === 'saved' ? 'Your backup is saved. Use Check a backup to restore it on any device.' : 'You skipped the backup. Once this tab closes, your rounds cannot come back.', 'Tabula Debate data on this browser is not touched.']
-        : ['This removes ' + CLEAR_WHAT, 'Download a backup first if you want to keep them. Tabula Debate data on this browser is not touched.'],
+        ? ['This removes ' + CLEAR_WHAT, ...unsentLine, from === 'saved' ? 'Your backup is saved. Use Check a backup to restore it on any device.' : 'You skipped the backup. Once this tab closes, your rounds cannot come back.', 'Tabula Debate data on this browser is not touched.']
+        : ['This removes ' + CLEAR_WHAT, ...unsentLine, 'Download a backup first if you want to keep them. Tabula Debate data on this browser is not touched.'],
       buttons: wrap
         ? [{ label: 'Cancel', value: null }, { label: 'Clear this device', value: 'clear', kind: 'danger' }]
         : [{ label: 'Cancel', value: null }, { label: 'Download backup first', value: 'backup' }, { label: 'Clear this device', value: 'clear', kind: 'danger' }],
@@ -392,6 +396,8 @@ export function createSettingsScreen(env) {
     finishClear();
     function finishClear() {
       env.ai.own.forget({ memoryOnly: true }); // Persistence is committed; clear only the runtime key.
+      clearAssignedDevice(); // assigned rounds: no device token stays for the worker; push off here
+      if (env.assigned) env.assigned.reset(); // and the page forgets what it held in memory (the list, the push token)
       recovery = null; checked = null; checkNo++;
       forgetRemoved(); // Only a successful clear discards the pending auto-delete recovery.
       env.ui.dismissToast(AUTO_DELETE_TOAST_KEY);

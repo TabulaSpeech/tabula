@@ -73,3 +73,7 @@ self.addEventListener('fetch', (event) => {
     .then((hit) => hit || fetch(event.request))
     .then((response) => event.request.mode === 'navigate' ? navigationResponse(response) : response));
 });
+
+// ---------- assigned rounds ----------
+// One file for both apps (assets/assigned-sw.js): a push is shown only after the notice is fetched.
+importScripts('../assets/assigned-sw.js');

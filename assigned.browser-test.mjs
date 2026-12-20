@@ -1,0 +1,1006 @@
+// Assigned rounds in the real built Debate app, with a fake server (page.route): the switch off, the link, "My rounds"
+// at 390 px and 1280 px, opening a round, what an assigned round hides, and Submit to organiser. Fictional data only.
+import test, { before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { createRequire } from 'node:module';
+import { build } from './build-app.mjs';
+import { serve } from './events/tools/serve.mjs';
+const { chromium } = createRequire(import.meta.url)('playwright');
+let temp, server, browser;
+before(async () => { temp = mkdtempSync(join(existsSync('/Volumes/cre-scratch') ? '/Volumes/cre-scratch' : tmpdir(), 'assigned-test-')); server = await serve(build(join(temp, 'app'))); browser = await chromium.launch(); });
+after(async () => { await browser?.close(); await server?.close(); if (temp) rmSync(temp, { recursive: true, force: true }); });
+
+const TOKEN = 'L'.repeat(40), DEVICE = 'D'.repeat(40);
+const LINK = '#/meet/meet-0001/link/' + TOKEN;
+// A neutral placeholder: the real statement text never appears in public code.
+const STATEMENT = { version: 'test-1', text: 'Placeholder statement.' };
+// The server always sends each round's kind and the meet's kinds.
+const ROUNDS = { schema_version: 2, statement: STATEMENT, meet_ends: Date.now() + 8 * 60 * 60 * 1000, kinds: ['debate'], rounds: [
+  { schema_version: 2, kind: 'debate', panel_id: 'panel-0001', panel_version: 1, round: 'Round 3', start: Date.now() - 10 * 60 * 1000, event: { id: 'ld', name: 'Lincoln-Douglas' },
+    rules: { points: { min: 25, max: 30, step: 0.5 } }, state: 'open', sides: { aff: { code: 'AB12' }, neg: { code: 'CD34' } }, room: 'B-114' },
+  { schema_version: 1, kind: 'debate', panel_id: 'panel-0002', panel_version: 1, round: 'Round 4', start: Date.now() + 2 * 60 * 60 * 1000, event: { id: 'ld', name: 'Lincoln-Douglas' },
+    rules: { points: { min: 25, max: 30, step: 0.5 } }, state: 'open', sides: { aff: { code: 'EF56' }, neg: { code: 'GH78' } }, room: 'C-201' },
+] };
+
+// A page with the fake server. calls: every request to /api/v1/meets/. ballot(body): the answer to a ballot.
+// over: { device, accept, checkin, push } answers that replace the default ones, each () => { status, body }.
+async function open(t, { viewport = { width: 1280, height: 800 }, ballot = () => ({ status: 200, body: { state: 'submitted', ballot_id: 'b-1' } }), over = {} } = {}) {
+  const mobile = viewport.width < 820;
+  const context = await browser.newContext({ viewport, isMobile: mobile, hasTouch: mobile, serviceWorkers: 'block' });
+  await context.addInitScript(() => { if (!localStorage.getItem('policyJudge.settings.v1')) localStorage.setItem('policyJudge.settings.v1', JSON.stringify({ setupDone: true, tourOffered: true, d2NoteShown: true })); });
+  // A fake push subscription and notification tray (the test context blocks real service workers).
+  await context.addInitScript(() => {
+    window.__tray = [];
+    // With 'fake.nosub' in storage the device has no subscription and no permission yet: subscribe() makes one, and
+    // requestPermission() counts the asks (window.__asked) and says yes.
+    window.__asked = 0; window.__perm = 'default'; window.__sub = null;
+    try { Object.defineProperty(Notification, 'permission', { get: () => (localStorage.getItem('fake.nosub') ? window.__perm : 'granted') }); Notification.requestPermission = async () => { window.__asked++; window.__perm = 'granted'; return 'granted'; }; } catch {}
+    const reg = { pushManager: {
+      getSubscription: async () => (localStorage.getItem('fake.nosub') ? window.__sub : ({ toJSON: () => ({ endpoint: 'https://push.example/' + (localStorage.getItem('fake.push') || 'sub-1'), keys: { p256dh: 'BKey1', auth: 'auth1' } }) })),
+      subscribe: async (o) => { window.__subOpts = { userVisibleOnly: o.userVisibleOnly, key: o.applicationServerKey.length }; window.__sub = { toJSON: () => ({ endpoint: 'https://push.example/new', keys: { p256dh: 'BKey2', auth: 'auth2' } }) }; return window.__sub; },
+    }, getNotifications: async () => window.__tray };
+    if (navigator.serviceWorker) navigator.serviceWorker.getRegistration = async () => reg;
+  });
+  const calls = [], errors = [];
+  let accepted = false; // the fake server asks for the statement until the judge accepts it
+  await context.route(/\/api\/v1\/meets(\/|$)/, async (route) => {
+    const req = route.request(), url = new URL(req.url());
+    calls.push({ method: req.method(), path: url.pathname, headers: req.headers(), body: req.postDataJSON?.() ?? null });
+    const name = url.pathname.split('/').pop().replace('-', '');
+    if (over[name]) { const o = over[name](); if (name === 'accept' && o.status < 300) accepted = true; return route.fulfill({ status: o.status, json: o.body }); }
+    if (url.pathname.endsWith('/push/key')) return route.fulfill({ status: 404, json: {} }); // no server key unless a test gives one
+    if (url.pathname === '/api/v1/meets') return route.fulfill({ json: { meets: [{ id: 'meet-0001' }] } });
+    if (url.pathname.endsWith('/device')) return route.fulfill({ json: { device_token: DEVICE } });
+    if (url.pathname.endsWith('/push') || url.pathname.endsWith('/check-in')) return route.fulfill({ status: 204, body: '' });
+    if (url.pathname.endsWith('/accept')) { accepted = calls.at(-1).body.version === STATEMENT.version; return route.fulfill({ status: accepted ? 200 : 409, json: {} }); }
+    if (url.pathname.endsWith('/my-rounds')) return accepted ? route.fulfill({ json: ROUNDS }) : route.fulfill({ status: 403, json: { error: 'statement_required', statement: STATEMENT } });
+    const r = ballot(calls.at(-1).body);
+    return route.fulfill({ status: r.status, json: r.body });
+  });
+  const page = await context.newPage();
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.setDefaultTimeout(10000);
+  t.after(() => context.close());
+  return { page, calls, errors };
+}
+// The accept screen shows the server's statement as text; Accept posts its version, then My rounds loads.
+async function accept(page) {
+  await page.locator('#asg-card [data-asg="continue"]').click(); // the link page: nothing is sent before this tap
+  await page.locator('#asg-card [data-asg-statement]', { hasText: 'Placeholder statement.' }).waitFor();
+  await page.locator('#asg-card [data-asg="accept"]').click();
+}
+const visible = (page, sel) => page.locator(sel).evaluateAll((els) => els.filter((e) => e.offsetParent !== null || getComputedStyle(e).position === 'fixed').length);
+
+// Why: the switch is off until the owner turns it on.
+// With it off, a link must change nothing on the page and call nothing; only the token leaves the address.
+test('switch off: no "My rounds", no Submit, no call to the meet server, and the link leaves the address', async (t) => {
+  const { page, calls, errors } = await open(t);
+  await page.goto(server.url + LINK);
+  await page.waitForFunction(() => typeof R !== 'undefined');
+  await page.waitForTimeout(300);
+  assert.equal(await page.evaluate(() => location.hash), '');
+  assert.equal(await page.locator('#asg-pill, #asg-submit, #asg-sheet').count(), 0);
+  // A link opened while the page is already open leaves the address too.
+  await page.evaluate((h) => { location.hash = h; }, LINK);
+  await page.waitForFunction(() => location.hash === '');
+  assert.deepEqual(calls, []);
+  assert.deepEqual(errors, []);
+});
+
+// Why: the judge with no account opens a one-time link.
+// It must be exchanged once for a device token that later calls send in a header, the link must leave the address, and
+// My rounds works only after the judge accepts the statement the server sent (a neutral placeholder here).
+test('switch on: the link is exchanged once, the statement is accepted, then My rounds lists the rounds', async (t) => {
+  const { page, calls, errors } = await open(t);
+  await page.goto(server.url + '?flags=assignedRounds:on' + LINK);
+  await accept(page);
+  await page.locator('#asg-card .asg-row').first().waitFor();
+  // assert.equal(await page.evaluate(() => location.hash), '#/meet/meet-0001'); // CHANGED: after the exchange the meet address goes too (a reload must not open the sheet again)
+  assert.equal(await page.evaluate(() => location.hash), '');
+  // The registration follows the list (after a session check): wait for it, at most 5 seconds, before the checks below.
+  for (let i = 0; i < 50 && !calls.some((c) => c.path === '/api/v1/meets/meet-0001/push'); i++) await page.waitForTimeout(100);
+  // assert.equal(calls.filter((c) => c.path === '/api/v1/meets/meet-0001/push').length, 2, 'push is registered at the link exchange and again at accept'); // CHANGED: push goes only to a meet whose list showed a round of this app's kind
+  assert.ok(calls.filter((c) => c.path === '/api/v1/meets/meet-0001/push').length >= 1, 'push is registered once the list shows a debate round');
+  // assert.ok(calls.findIndex((c) => c.path === '/api/v1/meets/meet-0001/push') > calls.findIndex((c) => c.path.endsWith('/accept')), 'not before the list'); // CHANGED: with no kinds from the server (an older server) the meet is registered at the link exchange too
+  assert.ok(calls.findIndex((c) => c.path === '/api/v1/meets/meet-0001/push') > calls.findIndex((c) => c.path.endsWith('/device')), 'after the link exchange');
+  // assert.deepEqual(calls.filter((c) => !c.path.endsWith('/push') && c.path !== '/api/v1/meets').map((c) => c.method + ' ' + c.path), ['POST /api/v1/meets/meet-0001/device', 'GET /api/v1/meets/meet-0001/my-rounds', // CHANGED: the server's public push key (no session) may be read at start
+  assert.deepEqual(calls.filter((c) => !c.path.endsWith('/push') && !c.path.endsWith('/push/key') && c.path !== '/api/v1/meets').map((c) => c.method + ' ' + c.path), ['POST /api/v1/meets/meet-0001/device', 'GET /api/v1/meets/meet-0001/my-rounds',
+    'POST /api/v1/meets/meet-0001/accept', 'GET /api/v1/meets/meet-0001/my-rounds']);
+  // assert.deepEqual(calls[0].body, { link_token: TOKEN }); // CHANGED: the push key may be read first
+  assert.deepEqual(calls.find((c) => c.path.endsWith('/device')).body, { link_token: TOKEN });
+  assert.deepEqual(calls.find((c) => c.path.endsWith('/accept')).body, { version: 'test-1' });
+  assert.equal(calls.find((c) => c.path.endsWith('/my-rounds')).headers['x-tabula-device'], DEVICE);
+  assert.deepEqual(await page.locator('#asg-card [data-asg-status]').evaluateAll((els) => els.map((e) => e.textContent)), ['Now', 'Upcoming']);
+  assert.deepEqual(errors, []);
+});
+
+for (const width of [390, 1280]) {
+  // Why: judges use phones in the hall and laptops at a desk.
+  // The list must fit both with no sideways scroll, and each Open button must be on screen and big enough to tap.
+  test(`My rounds fits at ${width} px: no sideways scroll, Open buttons on screen`, async (t) => {
+    const { page, errors } = await open(t, { viewport: { width, height: 800 } });
+    await page.goto(server.url + '?flags=assignedRounds:on' + LINK);
+    await accept(page);
+    await page.locator('#asg-card .asg-row').first().waitFor();
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no sideways scroll');
+    const boxes = await page.locator('#asg-card [data-asg-open]').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().toJSON()));
+    assert.equal(boxes.length, 2);
+    for (const b of boxes) { assert.ok(b.right <= width && b.left >= 0, 'on screen'); assert.ok(b.height >= 44, 'tall enough to tap: ' + b.height); }
+    assert.deepEqual(errors, []);
+  });
+}
+
+// Why: an assigned round must have no AI, no transcription, no practice path (neither button, also when only panel_id is set), no record control and no Save to History, and it shows the codes reminder.
+// Then Submit sends the ballot once and shows the receipt.
+test('an opened assigned round hides AI, recording and Send to both sides; Submit shows the receipt', async (t) => {
+  const { page, calls, errors } = await open(t);
+  await page.goto(server.url + '?flags=assignedRounds:on' + LINK);
+  await accept(page);
+  await Promise.all([page.waitForEvent('load'), page.locator('#asg-card [data-asg-open="panel-0001"]').click()]); // the page reloads into the round
+  await page.waitForFunction(() => typeof R !== 'undefined' && R.assigned && document.getElementById('asg-submit'));
+  assert.equal(await page.evaluate(() => [R.aff.team, R.neg.team, R.format].join(' ')), 'AB12 CD34 ld');
+  assert.deepEqual(await page.locator('[data-ai]').evaluateAll((els) => els.filter((e) => e.offsetParent !== null).map((e) => e.outerHTML.slice(0, 120))), [], 'no AI control shows');
+  assert.equal(await page.evaluate(() => can('transcription')), false);
+  assert.equal(await visible(page, '.rb-rec, .cv-rec'), 0, 'no record control');
+  // A judge signed in with a team that may send: the practice button still never shows on this round.
+  await page.evaluate(() => { acctProfile = { programs: [{ id: 'team-0001', name: 'Fictional High', role: 'coach', practiceSend: true }] }; R.programId = 'team-0001'; renderPracticeSlot(); });
+  assert.equal(await page.locator('#slot-btn').count(), 0);
+  // With only panel_id set (no other mark), both practice buttons still stay away.
+  assert.equal(await page.evaluate(() => { const keep = R.assigned; R.assigned = undefined; R.meet_id = undefined; const shown = slotShown(); R.assigned = keep; R.meet_id = 'meet-0001'; return shown; }), false);
+  // The codes reminder sits above the RFD; Save to History is gone.
+  await page.evaluate(() => showTab('ballot'));
+  assert.equal(await page.locator('#asg-codes-note').textContent(), 'Use entry codes, not names.');
+  assert.ok(await page.evaluate(() => document.getElementById('asg-codes-note').nextElementSibling.contains(document.getElementById('b-rfd'))));
+  assert.equal(await visible(page, '#b-save'), 0);
+  await page.evaluate(() => { R.ballot = { ...R.ballot, winner: 'aff', pts: { Aff: 28.5, Neg: 28 }, rfd: 'Aff won the framework.' }; save(); showTab('ballot'); });
+  await page.locator('#asg-submit').click();
+  await page.locator('#asg-line', { hasText: /^Received at \d\d:\d\d\.$/ }).waitFor();
+  const sent = calls.filter((c) => c.path.endsWith('/ballots'));
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].body.rev, 1);
+  assert.equal(sent[0].body.panel_id, 'panel-0001');
+  assert.equal(sent[0].body.kind, 'debate', 'the ballot says which app sent it');
+  assert.deepEqual(errors, []);
+});
+
+// Why: on 409 not_your_panel the app must show the moved words, and the ballot must stay on the screen and on the device.
+test('409 not_your_panel: the moved words show and the ballot stays', async (t) => {
+  const { page, errors } = await open(t, { ballot: () => ({ status: 409, body: { error: 'not_your_panel' } }) });
+  await page.goto(server.url + '?flags=assignedRounds:on' + LINK);
+  await accept(page);
+  await Promise.all([page.waitForEvent('load'), page.locator('#asg-card [data-asg-open="panel-0001"]').click()]); // the page reloads into the round
+  await page.waitForFunction(() => typeof R !== 'undefined' && R.assigned && document.getElementById('asg-submit'));
+  await page.evaluate(() => { R.ballot = { ...R.ballot, winner: 'neg', pts: { Aff: 27, Neg: 28 }, rfd: 'Neg won the weighing.' }; save(); showTab('ballot'); });
+  await page.locator('#asg-submit').click();
+  await page.locator('#asg-line', { hasText: 'The organiser moved you. They have your ballot and will place it.' }).waitFor();
+  assert.equal(await page.evaluate(() => R.ballot.rfd), 'Neg won the weighing.');
+  const box = await page.evaluate(() => Object.values(JSON.parse(localStorage.getItem('tabula.assignedOutbox.v1'))));
+  assert.equal(box.length, 1); assert.equal(box[0].status, 'moved'); assert.equal(box[0].payload.rfd, 'Neg won the weighing.');
+  assert.deepEqual(errors, []);
+});
+
+// Why: a judge may hear two rounds and go back to the first.
+// Opening another assigned round must keep the first one's ballot on the device, and opening it again must bring it
+// back.
+test('switching between assigned rounds keeps each round', async (t) => {
+  const { page, errors } = await open(t);
+  await page.goto(server.url + '?flags=assignedRounds:on' + LINK);
+  await accept(page);
+  const openRound = async (id) => {
+    await page.locator('#asg-card .asg-row').first().waitFor();
+    await Promise.all([page.waitForEvent('load'), page.locator(`#asg-card [data-asg-open="${id}"]`).click()]);
+    await page.waitForFunction((p) => typeof R !== 'undefined' && R.assigned && R.assigned.panelId === p, id);
+  };
+  await openRound('panel-0001');
+  await page.evaluate(() => { R.ballot = { ...R.ballot, rfd: 'Kept for round 3.' }; save(); });
+  await page.locator('#asg-pill').click();
+  await openRound('panel-0002');
+  assert.equal(await page.evaluate(() => R.ballot.rfd), '');
+  await page.locator('#asg-pill').click();
+  await openRound('panel-0001');
+  assert.equal(await page.evaluate(() => R.ballot.rfd), 'Kept for round 3.');
+  assert.deepEqual(errors, []);
+});
+
+// Why: local copies must end 2 days after the meet, with the switch on or off, even for a round that was never submitted.
+// And a backup must never hold an assigned round or its docs.
+test('sweep at page start: an ended meet\'s open round and kept rounds go; backups leave assigned rounds out', async (t) => {
+  const { page, calls, errors } = await open(t);
+  await page.goto(server.url);
+  await page.waitForFunction(() => typeof R !== 'undefined');
+  // A kept round and an open round of a meet that ended 3 days ago, as the switch-on page left them.
+  await page.evaluate(() => {
+    const a = (p) => ({ meetId: 'meet-0001', panelId: p, panelVersion: 1, schemaVersion: 2, rules: { points: { min: 25, max: 30, step: 0.5 } }, recordingAllowed: false });
+    localStorage.setItem('tabula.assignedDrafts.v1', JSON.stringify({ 'panel-0002': { ...R, id: 'kept-round', assigned: a('panel-0002'), meet_id: 'meet-0001', panel_id: 'panel-0002' } }));
+    localStorage.setItem('tabula.assignedMeets.v1', JSON.stringify({ 'meet-0001': { ends: Date.now() - 3 * 24 * 60 * 60 * 1000 } }));
+    localStorage.setItem('tabula.assignedDevice.v1', JSON.stringify({ 'meet-0001': 'D'.repeat(40) }));
+    R.assigned = a('panel-0001'); R.meet_id = 'meet-0001'; R.panel_id = 'panel-0001'; R.ballot.rfd = 'Assigned round words.'; save();
+  });
+  // Before the sweep: the backup filter leaves the assigned round and its docs out.
+  const parts = await page.evaluate(() => asgBackupParts({ [STORE]: JSON.stringify(R), 'policyJudge.settings.v1': '{}' }, [{ id: 'd1', roundId: R.id }, { id: 'd2', roundId: 'kept-round' }, { id: 'd3', roundId: 'own-round' }]));
+  assert.deepEqual(Object.keys(parts.storage), ['policyJudge.settings.v1']);
+  assert.deepEqual(parts.docs.map((d) => d.id), ['d3']);
+  await page.reload(); // switch off
+  await page.waitForFunction(() => typeof R !== 'undefined' && !R.assigned);
+  assert.equal(await page.evaluate(() => R.ballot.rfd), '');
+  assert.equal(await page.evaluate(() => localStorage.getItem('tabula.assignedDrafts.v1')), '{}');
+  assert.equal(await page.evaluate(() => localStorage.getItem('tabula.assignedDevice.v1')), '{}', 'the token of an ended meet goes');
+  assert.deepEqual(calls, []);
+  assert.deepEqual(errors, []);
+});
+
+// Why: the server may refuse with a text of its own (for this device, this account, or this check-in).
+// The app must show exactly that text (neutral placeholders here) and drop the link token on the device-only refusal.
+test('server texts: device message, cannot_accept and check-in refusal are shown as sent', async (t) => {
+  const device = await open(t, { over: { device: () => ({ status: 403, body: { error: 'device_gated', text: 'Placeholder device message.' } }) } });
+  await device.page.goto(server.url + '?flags=assignedRounds:on' + LINK);
+  await device.page.locator('#asg-card [data-asg="continue"]').click();
+  await device.page.locator('#asg-card [data-asg-link-msg]', { hasText: 'Placeholder device message. To try again, open the link again (in your email, or the one you were given).' }).waitFor();
+  assert.equal(await device.page.evaluate(() => asgLink), null, 'the token is dropped on the device-only refusal');
+  const refuse = await open(t, { over: { accept: () => ({ status: 403, body: { error: 'cannot_accept', text: 'Placeholder refusal.' } }) } });
+  await refuse.page.goto(server.url + '?flags=assignedRounds:on' + LINK);
+  await refuse.page.locator('#asg-card [data-asg="continue"]').click();
+  await refuse.page.locator('#asg-card [data-asg-statement]').waitFor();
+  await refuse.page.locator('#asg-card [data-asg="accept"]').click();
+  await refuse.page.locator('#asg-card [data-asg-msg]', { hasText: 'Placeholder refusal.' }).waitFor();
+  const { page, errors } = await open(t, { over: { checkin: () => ({ status: 403, body: { error: 'not_available', text: 'Placeholder unavailable text.' } }) } });
+  await page.goto(server.url + '?flags=assignedRounds:on' + LINK);
+  await accept(page);
+  await page.locator('#asg-card .asg-row').first().waitFor();
+  await page.locator('#asg-card [data-asg="checkin"]').click();
+  await page.locator('#asg-card [data-asg-msg]', { hasText: 'Placeholder unavailable text.' }).waitFor();
+  assert.deepEqual(errors, []);
+});
+
+// Opens round panel-0001 through the link, and fills a ballot that passes the round's rules.
+async function openAndFill(page, rfd = 'Kept on the device.') {
+  await page.goto(server.url + '?flags=assignedRounds:on' + LINK);
+  await accept(page);
+  await Promise.all([page.waitForEvent('load'), page.locator('#asg-card [data-asg-open="panel-0001"]').click()]);
+  await page.waitForFunction(() => typeof R !== 'undefined' && R.assigned && document.getElementById('asg-submit'));
+  await page.evaluate((text) => { R.ballot = { ...R.ballot, winner: 'aff', pts: { Aff: 28.5, Neg: 28 }, rfd: text }; save(); showTab('ballot'); }, rfd);
+}
+const outbox = (page) => page.evaluate(() => Object.values(JSON.parse(localStorage.getItem('tabula.assignedOutbox.v1') || '{}')));
+// A round of a meet reached through an account alone (no link, no device token here): only such a meet hides on a
+// session change. Signs in as Account A, opens panel-0001 from My rounds and writes an RFD.
+async function openAccountRound(page, rfd) {
+  await page.goto(server.url + '?flags=assignedRounds:on');
+  await page.waitForFunction(() => typeof R !== 'undefined' && asgReady);
+  await page.evaluate(() => { localStorage.setItem('tabula.assignedMeet.v1', JSON.stringify({ meetId: 'meet-0001' })); localStorage.setItem('tabula.assignedAccepted.v1', JSON.stringify({ 'meet-0001': 'test-1' })); });
+  await page.evaluate(() => asgAccountChanged({ displayName: 'Account A', account_mark: 'acct-mark-Account-Axxxxx', programs: [] }));
+  await page.route(/\/my-rounds$/, (route) => route.fulfill({ json: ROUNDS }));
+  await page.locator('#asg-pill').click();
+  await Promise.all([page.waitForEvent('load'), page.locator('#asg-card [data-asg-open="panel-0001"]').click()]);
+  await page.waitForFunction(() => typeof R !== 'undefined' && R.assigned && document.getElementById('asg-submit'));
+  await page.evaluate((text) => { R.ballot = { ...R.ballot, winner: 'aff', rfd: text }; save(); }, rfd);
+}
+
+// Why: 403 not_available with scope "device" means the session is refused, not the row.
+// The ballot stays queued and hidden (the round leaves the screen), is not sent again, and goes again after a session
+// change.
+test('not_available, scope device: the ballot is held and hidden, then goes again after a session change', async (t) => {
+  let n = 0;
+  const { page, calls, errors } = await open(t, { ballot: () => (++n === 1 ? { status: 403, body: { error: 'not_available', scope: 'device', text: 'Placeholder device text.' } } : { status: 200, body: { state: 'submitted' } }) });
+  await openAndFill(page);
+  await Promise.all([page.waitForEvent('load'), page.locator('#asg-submit').click()]); // hidden: the round leaves the screen
+  await page.waitForFunction(() => typeof R !== 'undefined' && !R.assigned);
+  assert.equal((await outbox(page))[0].status, 'held');
+  assert.equal(await page.evaluate(() => JSON.stringify(R).includes('Kept on the device.')), false, 'a hidden draft is not on the screen');
+  await page.evaluate(() => { asgAccountChanged(null); asgAccountChanged({ displayName: 'Fictional Judge', account_mark: 'acct-mark-Fictional-Judge', programs: [] }); });
+  await page.waitForFunction(() => Object.values(JSON.parse(localStorage.getItem('tabula.assignedOutbox.v1'))).every((x) => x.status === 'sent'));
+  assert.equal(calls.filter((c) => c.path.endsWith('/ballots')).length, 2);
+  assert.deepEqual(errors, []);
+});
+
+// Why: 403 not_available for the row stops the outbox for good.
+// The draft is never readable again, so the app deletes it at once with its outbox item, and shows the server's text.
+test('not_available, scope row: the ballot and the kept round are deleted at once; the server text shows', async (t) => {
+  const { page, calls, errors } = await open(t, { ballot: () => ({ status: 403, body: { error: 'not_available', scope: 'row', text: 'Placeholder row text.' } }) });
+  await openAndFill(page, 'Deleted for good.');
+  await Promise.all([page.waitForEvent('load'), page.locator('#asg-submit').click()]);
+  await page.waitForFunction(() => typeof R !== 'undefined' && !R.assigned);
+  assert.deepEqual(await outbox(page), []);
+  const kept = await page.evaluate(() => localStorage.getItem('tabula.assignedDrafts.v1') || '');
+  assert.equal(kept.includes('Deleted for good.'), false, 'no copy of the draft is left');
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await page.waitForTimeout(300);
+  assert.equal(calls.filter((c) => c.path.endsWith('/ballots')).length, 1, 'stopped for good');
+  assert.deepEqual(errors, []);
+});
+
+// Why: the link token is a one-time secret.
+// Opening the link page alone must send nothing; the token must leave the address before any request; it must never be
+// written to storage; and it must be dropped when the judge leaves.
+test('link page: no request on open, token out of the address at once, never stored, dropped on leaving', async (t) => {
+  const { page, calls, errors } = await open(t);
+  await page.goto(server.url + '?flags=assignedRounds:on' + LINK);
+  await page.locator('#asg-card [data-asg="continue"]').waitFor();
+  await page.waitForTimeout(300);
+  assert.equal(await page.evaluate(() => location.hash), '#/meet/meet-0001');
+  // assert.equal(calls.filter((c) => !c.path.endsWith('/push')).length, 0, 'nothing is sent before Continue'); // CHANGED: the server's public push key (no session) may be read at start
+  assert.equal(calls.filter((c) => !c.path.endsWith('/push') && !c.path.endsWith('/push/key')).length, 0, 'nothing is sent before Continue');
+  const stored = await page.evaluate(() => JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage }));
+  assert.equal(stored.includes('L'.repeat(40)), false, 'the token is never in storage');
+  await page.evaluate(() => { location.hash = '#/somewhere-else'; });
+  await page.waitForFunction(() => asgLink === null);
+  await page.evaluate(() => { location.hash = '#/meet/meet-0001'; });
+  assert.equal(await page.locator('#asg-card [data-asg="continue"]').count(), 0, 'no Continue once the token is gone');
+  assert.equal(calls.filter((c) => c.path.endsWith('/device')).length, 0);
+  assert.deepEqual(errors, []);
+});
+
+// Why: an expired link offers "Ask for a new link", which sends only { token } to links/renew, and then no token stays in memory.
+// The page gives the same words whatever the server decides.
+test('link page: link_invalid, then Ask for a new link sends only the token, then drops it', async (t) => {
+  const { page, calls, errors } = await open(t, { over: { device: () => ({ status: 403, body: { error: 'link_invalid' } }), renew: () => ({ status: 202, body: {} }) } });
+  await page.goto(server.url + '?flags=assignedRounds:on' + LINK);
+  await page.locator('#asg-card [data-asg="continue"]').click();
+  await page.locator('#asg-card [data-asg="renew"]').click();
+  await page.locator('#asg-card [data-asg-link-msg]', { hasText: 'Thank you. If a new link can be sent, it will come by email.' }).waitFor();
+  const renew = calls.find((c) => c.path.endsWith('/links/renew'));
+  assert.equal(renew.path, '/api/v1/meets/meet-0001/links/renew');
+  assert.deepEqual(renew.body, { token: TOKEN });
+  assert.equal(await page.evaluate(() => asgLink), null);
+  assert.deepEqual(errors, []);
+});
+
+// Why: on iPhone Safari outside the home-screen app, push needs that app.
+// The page offers "Use here" and "Copy the link"; copying builds the link from memory on the tap only, with no exchange
+// before it; pasted in the app's field, the link exchanges once, and the field never submits by itself and is empty
+// after the read.
+test('iPhone: Copy the link copies the full link on the tap only; the paste field exchanges it once', async (t) => {
+  const iphone = await browser.newContext({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1', viewport: { width: 390, height: 800 }, serviceWorkers: 'block' });
+  t.after(() => iphone.close());
+  await iphone.addInitScript(() => { localStorage.setItem('policyJudge.settings.v1', JSON.stringify({ setupDone: true, tourOffered: true, d2NoteShown: true })); window.__copied = []; navigator.clipboard.writeText = async (x) => { window.__copied.push(x); }; });
+  const calls = [];
+  await iphone.route('**/api/v1/meets/**', (route) => { calls.push(new URL(route.request().url()).pathname); return route.fulfill({ status: 403, json: { error: 'statement_required', statement: STATEMENT } }); });
+  const page = await iphone.newPage();
+  await page.goto(server.url + '?flags=assignedRounds:on' + LINK);
+  await page.locator('#asg-card [data-asg="copy"]').waitFor();
+  assert.equal(await page.locator('#asg-card [data-asg="continue"]').textContent(), 'Use here (no alerts)');
+  assert.deepEqual(await page.evaluate(() => window.__copied), [], 'nothing copied before the tap');
+  await page.locator('#asg-card [data-asg="copy"]').click();
+  const copied = await page.evaluate(() => window.__copied[0]);
+  assert.ok(copied.endsWith('#/meet/meet-0001/link/' + TOKEN));
+  assert.deepEqual(calls, [], 'no exchange before or for the copy');
+  // In the home-screen app: the paste field, with no meet yet on that device.
+  const app = await open(t);
+  await app.page.goto(server.url + '?flags=assignedRounds:on');
+  await app.page.locator('#asg-pill').click();
+  const field = app.page.locator('#asg-paste');
+  assert.equal(await field.getAttribute('autocomplete'), 'off');
+  await field.fill(copied);
+  await app.page.waitForTimeout(300);
+  assert.equal(app.calls.filter((c) => c.path.endsWith('/device')).length, 0, 'pasting alone sends nothing');
+  await app.page.locator('#asg-card [data-asg="paste"]').click();
+  assert.equal(await app.page.evaluate(() => asgLink !== null), true);
+  await accept(app.page);
+  assert.equal(app.calls.filter((c) => c.path.endsWith('/device')).length, 1, 'exchanged once');
+  assert.deepEqual(app.calls.find((c) => c.path.endsWith('/device')).body, { link_token: TOKEN });
+  assert.deepEqual(errors(app), []);
+});
+const errors = (x) => x.errors;
+// Waits until fn() is true (calls the fake server saw), at most 5 s: push registration runs after the list loads.
+async function until(fn, ms = 5000) { const end = Date.now() + ms; while (!fn() && Date.now() < end) await new Promise((r) => setTimeout(r, 25)); return fn(); }
+
+// Why: on a session change the meet-free push call must go first, then each meet with only its own device token.
+// After a sign-in, every meet GET /meets lists with the new session is registered; a profile edit is not a session
+// change.
+test('push: meet-free call first on a session change, then each meet; GET /meets after a sign-in', async (t) => {
+  // CHANGED: GET /meets says it used a session (signed_in), as the server does for a signed-in judge.
+  const { page, calls, errors } = await open(t, { over: { meets: () => ({ status: 200, body: { meets: [{ id: 'meet-0001' }, { id: 'meet-0002' }], signed_in: true } }) } });
+  await page.goto(server.url + '?flags=assignedRounds:on' + LINK);
+  await accept(page);
+  await page.locator('#asg-card .asg-row').first().waitFor();
+  const pushes = () => calls.filter((c) => c.path.endsWith('/push'));
+  // CHANGED: the meet is registered once its list says it is this app's (the device subscribes then), so the check waits
+  // for it; the assertion is the same.
+  await until(() => pushes().length >= 1);
+  const before = pushes().length;
+  assert.ok(before >= 1, 'the link exchange registers its meet');
+  // assert.deepEqual(pushes()[0].body, { push_token: JSON.stringify({ endpoint: 'https://push.example/sub-1' }) }); // CHANGED: the push token is the whole subscription object, not text
+  assert.deepEqual(pushes()[0].body, { push_token: { endpoint: 'https://push.example/sub-1', keys: { p256dh: 'BKey1', auth: 'auth1' } } });
+  await page.evaluate(() => asgOutbox.setMeetMine('meet-0002', true)); // an earlier list showed debate rounds there
+  await page.evaluate(() => asgAccountChanged(null)); // first sight: no change
+  await page.evaluate(() => asgAccountChanged({ displayName: 'Fictional Judge', account_mark: 'acct-mark-Fictional-Judge', paradigm: '', programs: [] }));
+  await page.waitForFunction((n) => true, before);
+  await page.waitForTimeout(400);
+  const after = pushes().slice(before).map((c) => c.path);
+  assert.equal(after[0], '/api/v1/meets/push', 'the meet-free call goes first');
+  assert.ok(after.includes('/api/v1/meets/meet-0001/push'));
+  assert.ok(after.includes('/api/v1/meets/meet-0002/push'), 'a meet GET /meets lists with the new session');
+  assert.equal(pushes().find((c) => c.path === '/api/v1/meets/push').headers['x-tabula-device'], undefined, 'the meet-free call carries no device token');
+  assert.equal(calls.find((c) => c.path === '/api/v1/meets').headers['x-tabula-device'], DEVICE, 'GET /meets carries the device tokens');
+  const n = pushes().length;
+  await page.evaluate(() => asgAccountChanged({ displayName: 'Fictional Judge', account_mark: 'acct-mark-Fictional-Judge', paradigm: 'A new paradigm.', programs: [] }));
+  await page.waitForTimeout(300);
+  assert.equal(pushes().length, n, 'a paradigm edit is not a session change');
+  assert.deepEqual(errors, []);
+});
+
+// Why: on a shared phone, a session change must hide every cached round and draft and close every shown meet notification.
+// Only a later call that returns content shows it again, and only what it returned.
+test('session change: the open round is put away hidden, notifications close, and content comes back only from a later call', async (t) => {
+  const { page, errors } = await open(t);
+  // await openAndFill(page, 'Account A words.'); // CHANGED: an account-only meet (a link meet does not hide on a session change now)
+  await openAccountRound(page, 'Account A words.');
+  await page.evaluate(() => { window.__tray.push({ tag: 'meet-meet-0001', close() { this.closed = true; } }, { tag: 'other', close() { this.closed = true; } }); });
+  await page.evaluate(() => asgAccountChanged({ displayName: 'Account A', account_mark: 'acct-mark-Account-Axxxxx', programs: [] }));
+  await Promise.all([page.waitForEvent('load'), page.evaluate(() => asgAccountChanged({ displayName: 'Account B', account_mark: 'acct-mark-Account-Bxxxxx', programs: [] }))]);
+  await page.waitForFunction(() => typeof R !== 'undefined' && !R.assigned);
+  assert.equal(await page.evaluate(() => JSON.stringify(R).includes('Account A words.')), false, 'the draft is not on the screen');
+  assert.equal(await page.evaluate(() => asgHide.isHidden('meet-0001', 'panel-0001')), true);
+  // A later call that returns the round shows it again; one it did not return stays hidden.
+  await page.locator('#asg-pill').click();
+  await page.locator('#asg-card .asg-row').first().waitFor();
+  assert.equal(await page.evaluate(() => asgHide.isHidden('meet-0001', 'panel-0001')), false);
+  await page.evaluate(() => { asgHide.hideMeets(['meet-0001']); asgHide.show('meet-0001', ['panel-0002']); });
+  assert.equal(await page.evaluate(() => asgHide.isHidden('meet-0001', 'panel-0001')), true);
+  assert.deepEqual(errors, []);
+});
+
+// Why: shown meet notifications must close on a session change (a parent's notice must leave the tray).
+test('session change: every shown meet notification closes; others stay', async (t) => {
+  const { page, errors } = await open(t);
+  await page.goto(server.url + '?flags=assignedRounds:on');
+  await page.waitForFunction(() => typeof R !== 'undefined');
+  await page.evaluate(() => { window.__tray.push({ tag: 'meet-meet-0001', close() { this.closed = true; } }, { tag: 'other', close() { this.closed = true; } }); });
+  await page.evaluate(() => asgAccountChanged({ displayName: 'Parent', account_mark: 'acct-mark-Parentxxxxxxxx', programs: [] }));
+  await page.evaluate(() => asgAccountChanged({ displayName: 'Child', account_mark: 'acct-mark-Childxxxxxxxxx', programs: [] }));
+  await page.waitForFunction(() => window.__tray[0].closed === true);
+  assert.equal(await page.evaluate(() => Boolean(window.__tray[1].closed)), false);
+  assert.deepEqual(errors, []);
+});
+
+// Why: a rounds answer to a call sent before a session change must not bring the cached rounds back under the new session (on a shared phone, the next person would see them).
+test('session change while My rounds loads: the late answer does not show the hidden rounds again', async (t) => {
+  const { page, errors } = await open(t);
+  // await page.goto(server.url + '?flags=assignedRounds:on' + LINK); // CHANGED: an account-only meet (a link meet does not hide now)
+  // await accept(page);
+  // await page.locator('#asg-card .asg-row').first().waitFor();
+  await page.goto(server.url + '?flags=assignedRounds:on');
+  await page.waitForFunction(() => typeof R !== 'undefined' && asgReady);
+  await page.evaluate(() => { localStorage.setItem('tabula.assignedMeet.v1', JSON.stringify({ meetId: 'meet-0001' })); localStorage.setItem('tabula.assignedAccepted.v1', JSON.stringify({ 'meet-0001': 'test-1' })); });
+  await page.evaluate(() => asgAccountChanged({ displayName: 'Account A', account_mark: 'acct-mark-Account-Axxxxx', programs: [] }));
+  await page.route(/\/my-rounds$/, (route) => route.fulfill({ json: ROUNDS }));
+  await page.locator('#asg-pill').click();
+  await page.locator('#asg-card .asg-row').first().waitFor();
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  // The late call is answered with the rounds; any later call (a load queued under the new session, B) gets an empty
+  // list, as the server gives an account with no rounds there, so only the late answer could show them.
+  let lists = 0;
+  await page.route(/\/my-rounds$/, async (route) => { if (++lists === 1) { await gate; await route.fulfill({ json: ROUNDS }); } else await route.fulfill({ json: { ...ROUNDS, rounds: [] } }); });
+  await page.evaluate(() => { asgAccountChanged({ displayName: 'Account A', account_mark: 'acct-mark-Account-Axxxxx', programs: [] }); asgLoad(); });
+  await page.evaluate(() => asgAccountChanged({ displayName: 'Account B', account_mark: 'acct-mark-Account-Bxxxxx', programs: [] })); // the session changes while the call is out
+  release();
+  await page.waitForFunction(() => !asgBusy);
+  await page.waitForTimeout(200);
+  assert.equal(await page.evaluate(() => asgHide.isHidden('meet-0001', 'panel-0001')), true, 'still hidden');
+  assert.deepEqual(errors, []);
+});
+
+// Why: a session change seen in one open page must put the hidden round away in every other open page too, not only after a reload.
+test('another open page hides the meet: this page puts its open round away at once', async (t) => {
+  const { page, errors } = await open(t);
+  await openAndFill(page, 'Seen in the first page.');
+  const other = await page.context().newPage();
+  await other.goto(server.url + '/sw.js'); // the same origin, without the app
+  await Promise.all([page.waitForEvent('load'), other.evaluate(() => localStorage.setItem('tabula.assignedHidden.v1', JSON.stringify({ 'meet-0001': { shown: [] } })))]);
+  await page.waitForFunction(() => typeof R !== 'undefined' && !R.assigned);
+  assert.equal(await page.evaluate(() => JSON.stringify(R).includes('Seen in the first page.')), false);
+  assert.deepEqual(errors, []);
+});
+
+// Why: a tapped meet notification opens the app at #/meet/<id>.
+// My rounds for that meet must open, and the address must go back to the page's own, so a reload does not open it again.
+// A meet the device does not hold opens nothing.
+test('#/meet/<id> opens My rounds for a meet the device holds, then leaves the address', async (t) => {
+  const { page, errors } = await open(t);
+  await page.goto(server.url + '?flags=assignedRounds:on' + LINK);
+  await accept(page);
+  await page.locator('#asg-card .asg-row').first().waitFor();
+  await page.locator('#asg-card .ask-x[data-asg="close"]').click();
+  await page.waitForFunction(() => document.getElementById('asg-sheet').hidden);
+  await page.evaluate(() => { location.hash = '#/meet/meet-9999'; });
+  await page.waitForTimeout(200);
+  assert.equal(await page.evaluate(() => document.getElementById('asg-sheet').hidden), true, 'an unknown meet opens nothing');
+  assert.equal(await page.evaluate(() => location.hash), '', 'and the address goes back to the page\'s own');
+  await page.evaluate(() => { location.hash = '#/meet/meet-0001'; });
+  await page.waitForFunction(() => !document.getElementById('asg-sheet').hidden);
+  assert.equal(await page.evaluate(() => location.hash), '');
+  assert.deepEqual(errors, []);
+});
+
+// Why: a new link exchange gives the device a new token.
+// A held ballot must go again with it, not wait for a session change that may never come (a judge with no account).
+test('not_available, scope device: a new link exchange sends the held ballot again', async (t) => {
+  let n = 0;
+  const { page, calls, errors } = await open(t, { ballot: () => (++n === 1 ? { status: 403, body: { error: 'not_available', scope: 'device', text: 'Placeholder device text.' } } : { status: 200, body: { state: 'submitted' } }) });
+  await openAndFill(page);
+  await Promise.all([page.waitForEvent('load'), page.locator('#asg-submit').click()]);
+  await page.waitForFunction(() => typeof R !== 'undefined' && !R.assigned);
+  await page.evaluate((h) => { location.hash = h; }, LINK);
+  await page.locator('#asg-card [data-asg="continue"]').click();
+  await page.waitForFunction(() => Object.values(JSON.parse(localStorage.getItem('tabula.assignedOutbox.v1'))).every((x) => x.status === 'sent'));
+  assert.equal(calls.filter((c) => c.path.endsWith('/ballots')).length, 2);
+  assert.deepEqual(errors, []);
+});
+
+// Why: the worker fetches a notice only when the page saw a live session.
+// A cached profile (offline) must not count, or a push could be fetched with a session that is gone. The record is the
+// app's own (key worker:<scope>).
+test('worker record: sessionOk only after a live profile answer; signedIn from the last known state', async (t) => {
+  let answer = { status: 503, body: {} };
+  const { page, errors } = await open(t);
+  await page.route('**/api/v1/me/profile', (route) => route.fulfill({ status: answer.status, json: answer.body }));
+  await page.addInitScript(() => localStorage.setItem('tabula.profile.v1', JSON.stringify({ displayName: 'Fictional Judge', account_mark: 'acct-mark-Fictional-Judge', paradigm: '', programs: [] })));
+  const record = () => page.evaluate(() => new Promise((resolve) => {
+    const open = indexedDB.open('tabula-assigned', 1);
+    open.onupgradeneeded = () => open.result.createObjectStore('kv');
+    open.onsuccess = () => { const g = open.result.transaction('kv').objectStore('kv').get('worker:/'); g.onsuccess = () => resolve(g.result || null); };
+  }));
+  await page.goto(server.url + '?flags=assignedRounds:on');
+  await page.waitForFunction(() => typeof R !== 'undefined' && typeof asgLiveCheck === 'function');
+  await page.evaluate(() => asgLiveCheck());
+  await page.waitForTimeout(200);
+  assert.equal((await record()).sessionOk, false, 'no live answer: no live session');
+  answer = { status: 200, body: { displayName: 'Fictional Judge', account_mark: 'acct-mark-Fictional-Judge', paradigm: '', programs: [] } };
+  await page.evaluate(() => asgLiveCheck());
+  await page.waitForFunction(() => asgSessionOk === true);
+  await page.waitForTimeout(200);
+  assert.deepEqual([(await record()).signedIn, (await record()).sessionOk], [true, true]);
+  assert.deepEqual(errors, []);
+});
+
+// Why: a round hidden after the list came (here by a gated answer on this page) must not open from that list.
+// Only a later call that returns it shows it again.
+test('a hidden round does not open from a list loaded before it was hidden', async (t) => {
+  const { page, errors } = await open(t);
+  await page.goto(server.url + '?flags=assignedRounds:on' + LINK);
+  await accept(page);
+  await page.locator('#asg-card .asg-row').first().waitFor();
+  await page.evaluate(() => { asgHide.hideMeets(['meet-0001']); return asgOpenRound('panel-0001'); });
+  await page.waitForTimeout(300);
+  assert.equal(await page.evaluate(() => Boolean(R.assigned)), false, 'the round did not open');
+  assert.deepEqual(errors, []);
+});
+
+// Why: alerts need the person's yes. The app must never ask by itself.
+// On the "Turn on alerts" tap it asks once, subscribes with the server's public key, and registers every meet with the
+// new subscription.
+test('Turn on alerts: no ask before the tap; one ask, a subscription with the server key, then every meet registers', async (t) => {
+  const key = Buffer.from(Uint8Array.from({ length: 65 }, (_, i) => (i === 0 ? 4 : i))).toString('base64url');
+  const { page, calls, errors } = await open(t, { over: { key: () => ({ status: 200, body: { key } }) } });
+  await page.addInitScript(() => localStorage.setItem('fake.nosub', '1'));
+  await page.goto(server.url + '?flags=assignedRounds:on' + LINK);
+  await accept(page);
+  await page.locator('#asg-card .asg-row').first().waitFor();
+  assert.equal(await page.evaluate(() => window.__asked), 0, 'never asked by itself');
+  assert.equal(calls.filter((c) => c.path.endsWith('/push')).length, 0, 'no subscription: nothing to register');
+  await page.locator('#asg-card [data-asg="alerts"]').click();
+  await page.waitForFunction(() => window.__sub !== null);
+  await page.waitForTimeout(300);
+  assert.equal(await page.evaluate(() => window.__asked), 1);
+  assert.deepEqual(await page.evaluate(() => window.__subOpts), { userVisibleOnly: true, key: 65 });
+  const push = calls.find((c) => c.path === '/api/v1/meets/meet-0001/push');
+  assert.deepEqual(push.body, { push_token: { endpoint: 'https://push.example/new', keys: { p256dh: 'BKey2', auth: 'auth2' } } });
+  assert.equal(await page.locator('#asg-card [data-asg="alerts"]').count(), 0, 'the button goes once alerts are on');
+  assert.deepEqual(errors, []);
+});
+
+// Why: the server's stable account_mark decides a session change when the profile has one.
+// A new mark hides the cached rounds even when the name and teams are the same.
+test('account_mark: a new mark with the same name and teams is a session change', async (t) => {
+  const { page, errors } = await open(t);
+  await page.goto(server.url + '?flags=assignedRounds:on');
+  await page.waitForFunction(() => typeof R !== 'undefined');
+  await page.evaluate(() => { asgAccountChanged(L.parseProfile({ displayName: 'Same Name', programs: [], account_mark: 'a'.repeat(32) })); asgHide.show('meet-0001', ['x']); });
+  // await page.evaluate(() => { localStorage.setItem('tabula.assignedDevice.v1', JSON.stringify({ 'meet-0001': 'D'.repeat(40) })); asgAccountChanged(L.parseProfile({ displayName: 'Same Name', programs: [], account_mark: 'b'.repeat(32) })); }); // CHANGED: an account's meet (no device token: a link meet does not hide now)
+  await page.evaluate(() => { localStorage.setItem('tabula.assignedMeet.v1', JSON.stringify({ meetId: 'meet-0001' })); asgAccountChanged(L.parseProfile({ displayName: 'Same Name', programs: [], account_mark: 'b'.repeat(32) })); });
+  assert.equal(await page.evaluate(() => asgHide.isHidden('meet-0001', 'panel-0001')), true);
+  // assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('tabula.assignedSession.v1')).mark), 'in:a:' + 'b'.repeat(32)); // CHANGED: the device keeps a hash of the mark, never the mark
+  // assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('tabula.assignedSession.v1')).mark), await page.evaluate(() => 'in:a:' + ASG.shortHash('b'.repeat(32)))); // CHANGED: marks carry a version
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('tabula.assignedSession.v1')).mark), await page.evaluate(() => ASG.MARK_ACCOUNT + ASG.shortHash('b'.repeat(32))));
+  assert.equal(await page.evaluate(() => localStorage.getItem('tabula.assignedSession.v1').includes('b'.repeat(32))), false);
+  assert.deepEqual(errors, []);
+});
+
+// Why: a session change seen by another open page must also stop a rounds answer that is still out in this page from showing the old session's rounds again.
+test('another page changes the session while My rounds loads: the late answer shows nothing', async (t) => {
+  const { page, errors } = await open(t);
+  await page.goto(server.url + '?flags=assignedRounds:on' + LINK);
+  await accept(page);
+  await page.locator('#asg-card .asg-row').first().waitFor();
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  let out = false;
+  await page.route(/\/my-rounds$/, async (route) => { out = true; await gate; await route.fulfill({ json: ROUNDS }); });
+  await page.evaluate(() => { asgLoad(); }); // not awaited: the call stays out
+  while (!out) await page.waitForTimeout(20);
+  const other = await page.context().newPage();
+  await other.goto(server.url + '/sw.js');
+  await other.evaluate(() => { localStorage.setItem('tabula.assignedSession.v1', JSON.stringify({ mark: 'in:other' })); localStorage.setItem('tabula.assignedHidden.v1', JSON.stringify({ 'meet-0001': { shown: [] } })); });
+  await page.waitForFunction(() => asgRounds === null);
+  release();
+  await page.waitForFunction(() => !asgBusy);
+  await page.waitForTimeout(200);
+  assert.equal(await page.evaluate(() => asgHide.isHidden('meet-0001', 'panel-0001')), true);
+  assert.equal(await page.locator('#asg-card .asg-row').count(), 0);
+  assert.deepEqual(errors, []);
+});
+
+// Why: the link token must go on every way out of the link page, also Esc, not only the Close button.
+test('link page: Esc drops the token', async (t) => {
+  const { page, calls, errors } = await open(t);
+  await page.goto(server.url + '?flags=assignedRounds:on' + LINK);
+  await page.locator('#asg-card [data-asg="continue"]').waitFor();
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => asgLink === null);
+  assert.equal(await page.evaluate(() => location.hash), '');
+  await page.evaluate(() => openAssignedSheet());
+  assert.equal(await page.locator('#asg-card [data-asg="continue"]').count(), 0);
+  assert.equal(calls.filter((c) => c.path.endsWith('/device')).length, 0);
+  assert.deepEqual(errors, []);
+});
+
+// Why: 403 not_available on my-rounds or accept is a gated answer for the meet.
+// Its cached content is hidden and the server's text shows (not "your link has ended").
+test('gated my-rounds: the meet is hidden and the server text shows', async (t) => {
+  let gated = false;
+  const { page, errors } = await open(t, { over: { myrounds: () => (gated ? { status: 403, body: { error: 'not_available', text: 'Placeholder gate text.' } } : { status: 200, body: ROUNDS }) } });
+  await page.goto(server.url + '?flags=assignedRounds:on' + LINK);
+  await accept(page);
+  await page.locator('#asg-card .asg-row').first().waitFor();
+  gated = true;
+  await page.locator('#asg-card [data-asg="reload"]').click();
+  await page.locator('#asg-card', { hasText: 'Placeholder gate text.' }).waitFor();
+  assert.equal(await page.evaluate(() => asgHide.isHidden('meet-0001', 'panel-0001')), true);
+  assert.equal(await page.locator('#asg-card .asg-row').count(), 0);
+  assert.deepEqual(errors, []);
+});
+
+// Why: a restore replaces every round key and doc.
+// The open assigned round must be kept (with its docs), and a file's round with an assigned mark must come back as an
+// ordinary round, never as a live assigned one.
+test('restore: the open assigned round and its docs are kept; the file\'s round loses the assigned mark', async (t) => {
+  const { page, errors } = await open(t);
+  await openAndFill(page, 'Kept through a restore.');
+  const out = await page.evaluate(() => {
+    const id = R.id;
+    const fileRound = { id: 'file-round', assigned: { meetId: 'meet-0001', panelId: 'panel-0009' }, meet_id: 'meet-0001', panel_id: 'panel-0009' };
+    const parts = asgRestoreParts({ [STORE]: JSON.stringify(fileRound) }, [{ id: 'doc-file', roundId: 'file-round' }], [{ id: 'doc-open', roundId: id }, { id: 'doc-other', roundId: 'gone' }]);
+    const r = JSON.parse(parts.storage[STORE]);
+    return { kept: JSON.stringify(JSON.parse(localStorage.getItem('tabula.assignedDrafts.v1'))).includes('Kept through a restore.'), marks: [r.assigned, r.meet_id, r.panel_id], docs: parts.docs.map((d) => d.id) };
+  });
+  assert.deepEqual(out, { kept: true, marks: [undefined, undefined, undefined], docs: ['doc-file', 'doc-open'] });
+  assert.deepEqual(errors, []);
+});
+
+// Why: a page back from the back-forward cache missed every storage event while frozen.
+// It must check again and put away a round that was hidden meanwhile.
+test('back from the back-forward cache: a round hidden meanwhile is put away', async (t) => {
+  const { page, errors } = await open(t);
+  await openAndFill(page, 'Hidden while frozen.');
+  await page.evaluate(() => localStorage.setItem('tabula.assignedHidden.v1', JSON.stringify({ 'meet-0001': { shown: [] } })));
+  await Promise.all([page.waitForEvent('load'), page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })))]);
+  await page.waitForFunction(() => typeof R !== 'undefined' && !R.assigned);
+  assert.equal(await page.evaluate(() => JSON.stringify(R).includes('Hidden while frozen.')), false);
+  assert.deepEqual(errors, []);
+});
+
+// Why: account_mark is required: a signed-in profile without it is an unknown session, a change that hides.
+// The same account (the same mark) hides nothing; another account with a mark is a change.
+// CHANGED: was 'account_mark: the first mark of the same account hides nothing; another account does' (no
+// name-and-teams mark now: the first mark after none is a change).
+test('account_mark: the same mark hides nothing; no mark, or another mark, does', async (t) => {
+  const { page, errors } = await open(t);
+  await page.goto(server.url + '?flags=assignedRounds:on');
+  await page.waitForFunction(() => typeof R !== 'undefined');
+  // await page.evaluate(() => { localStorage.setItem('tabula.assignedDevice.v1', JSON.stringify({ 'meet-0001': 'D'.repeat(40) })); asgAccountChanged(L.parseProfile({ displayName: 'Same Name', programs: [], account_mark: 'a'.repeat(32) })); }); // CHANGED: an account's meet (no device token)
+  await page.evaluate(() => { localStorage.setItem('tabula.assignedMeet.v1', JSON.stringify({ meetId: 'meet-0001' })); asgAccountChanged(L.parseProfile({ displayName: 'Same Name', programs: [], account_mark: 'a'.repeat(32) })); });
+  await page.evaluate(() => asgAccountChanged(L.parseProfile({ displayName: 'Same Name', programs: [], account_mark: 'a'.repeat(32) })));
+  assert.equal(await page.evaluate(() => asgHide.isHidden('meet-0001', 'panel-0001')), false, 'the same account');
+  await page.evaluate(() => asgAccountChanged(L.parseProfile({ displayName: 'Same Name', programs: [] })));
+  assert.equal(await page.evaluate(() => asgHide.isHidden('meet-0001', 'panel-0001')), true, 'no mark: an unknown session');
+  await page.evaluate(() => asgAccountChanged(L.parseProfile({ displayName: 'Same Name', programs: [], account_mark: 'a'.repeat(32) })));
+  await page.evaluate(() => asgHide.show('meet-0001', ['panel-0001']));
+  await page.evaluate(() => asgAccountChanged(L.parseProfile({ displayName: 'Same Name', programs: [], account_mark: 'b'.repeat(32) })));
+  assert.equal(await page.evaluate(() => asgHide.isHidden('meet-0001', 'panel-0001')), true, 'another account');
+  assert.deepEqual(errors, []);
+});
+
+// Why: an assigned round is never saved to a file.
+// Save round file must say so (not break), and opening a round file over it must keep it on the device with its docs,
+// not drop it.
+test('round files: Save says the assigned round stays; opening a file keeps the assigned round', async (t) => {
+  const { page, errors } = await open(t);
+  await openAndFill(page, 'Kept when a file opens.');
+  await page.evaluate(() => saveRoundFile(false));
+  await page.getByText('An assigned round stays on this device. It is not saved to a file.').first().waitFor();
+  const file = { name: 'other.tab', mimeType: 'application/json', buffer: Buffer.from(await page.evaluate(() => JSON.stringify(L.buildRoundFile(freshRound(), [])))) };
+  await page.locator('#round-open').setInputFiles(file);
+  await page.locator('#ask-btns button', { hasText: 'Open round' }).waitFor();
+  await page.getByText('The assigned round stays on this device, in My rounds.').waitFor(); // not the promise of a download
+  await Promise.all([page.waitForEvent('load'), page.locator('#ask-btns button', { hasText: 'Open round' }).click()]);
+  await page.waitForFunction(() => typeof R !== 'undefined' && !R.assigned);
+  assert.equal(await page.evaluate(() => JSON.stringify(JSON.parse(localStorage.getItem('tabula.assignedDrafts.v1')) || {}).includes('Kept when a file opens.')), true);
+  assert.deepEqual(errors, []);
+});
+
+// Why: with the switch off, a session change seen in one open page must still put away the assigned round in another open page (a shared device).
+// Nothing is sent.
+test('switch off: another open page hides the meet, and this page puts its round away', async (t) => {
+  const { page, calls, errors } = await open(t);
+  await openAndFill(page, 'Seen with the switch off.');
+  await page.goto(server.url); // the same round, now with the switch off
+  await page.waitForFunction(() => typeof R !== 'undefined' && R.assigned);
+  const before = calls.length;
+  const other = await page.context().newPage();
+  await other.goto(server.url + '/sw.js');
+  await Promise.all([page.waitForEvent('load'), other.evaluate(() => localStorage.setItem('tabula.assignedHidden.v1', JSON.stringify({ 'meet-0001': { shown: [] } })))]);
+  await page.waitForFunction(() => typeof R !== 'undefined' && !R.assigned);
+  assert.equal(await page.evaluate(() => JSON.stringify(R).includes('Seen with the switch off.')), false);
+  assert.equal(calls.length, before, 'nothing is sent with the switch off');
+  assert.deepEqual(errors, []);
+});
+
+// Why: the device must never keep the server's account_mark on disk; the cached profile holds only its hash.
+test('the cached profile keeps only a hash of account_mark', async (t) => {
+  const { page, errors } = await open(t);
+  await page.goto(server.url + '?flags=assignedRounds:on');
+  await page.waitForFunction(() => typeof R !== 'undefined');
+  await page.evaluate(() => applyProfile(L.parseProfile({ displayName: 'Fictional Judge', paradigm: '', programs: [], account_mark: 'q'.repeat(32) })));
+  const cached = await page.evaluate(() => localStorage.getItem('tabula.profile.v1'));
+  assert.equal(cached.includes('q'.repeat(32)), false);
+  assert.match(cached, /"account_mark_hash":"[0-9a-f]{16}"/);
+  assert.deepEqual(errors, []);
+});
+
+// Why: after a reload the cached profile (with only the mark's hash) must give the same session mark as the live profile, or every page start would count as a session change and hide every meet.
+test('account_mark: a reload with the cached profile is not a session change', async (t) => {
+  const { page, errors } = await open(t);
+  await page.goto(server.url + '?flags=assignedRounds:on');
+  await page.waitForFunction(() => typeof R !== 'undefined');
+  await page.evaluate(() => { localStorage.setItem('tabula.assignedDevice.v1', JSON.stringify({ 'meet-0001': 'D'.repeat(40) })); applyProfile(L.parseProfile({ displayName: 'Fictional Judge', paradigm: '', programs: [], account_mark: 'r'.repeat(32) })); });
+  await page.reload();
+  await page.waitForFunction(() => typeof R !== 'undefined' && asgReady);
+  await page.waitForTimeout(300);
+  assert.equal(await page.evaluate(() => asgHide.isHidden('meet-0001', 'panel-0001')), false);
+  // The cached profile itself, as js/account.js reads it at start, gives the same mark (whatever the load order).
+  await page.evaluate(() => asgAccountChanged(L.cachedProfile(JSON.parse(localStorage.getItem('tabula.profile.v1')))));
+  assert.equal(await page.evaluate(() => asgHide.isHidden('meet-0001', 'panel-0001')), false, 'the cached profile is the same session');
+  assert.deepEqual(errors, []);
+});
+
+// Why: on a shared device two accounts may judge the same panel.
+// After a session change, the second account's list shows that panel again, but the first account's kept round must not
+// open for it: the second gets a fresh round. (An account-only meet: no link on this device. A meet reached by a link is
+// the device's, whoever signs in.)
+test('two accounts, one panel: the second account never opens the first account\'s round', async (t) => {
+  const { page, errors } = await open(t);
+  // await page.goto(server.url + '?flags=assignedRounds:on'); // CHANGED: an account-only meet (no link), set up below
+  await page.goto(server.url + '?flags=assignedRounds:on');
+  await page.waitForFunction(() => typeof R !== 'undefined' && asgReady);
+  await page.evaluate(() => { localStorage.setItem('tabula.assignedMeet.v1', JSON.stringify({ meetId: 'meet-0001' })); localStorage.setItem('tabula.assignedAccepted.v1', JSON.stringify({ 'meet-0001': 'test-1' })); });
+  await page.evaluate(() => asgAccountChanged({ displayName: 'Account A', account_mark: 'acct-mark-Account-Axxxxx', programs: [] }));
+  // await openAndFill(page, 'Account A private words.'); // CHANGED: opened from My rounds, with no link
+  await page.route(/\/my-rounds$/, (route) => route.fulfill({ json: ROUNDS }));
+  await page.locator('#asg-pill').click();
+  await Promise.all([page.waitForEvent('load'), page.locator('#asg-card [data-asg-open="panel-0001"]').click()]);
+  await page.waitForFunction(() => typeof R !== 'undefined' && R.assigned && document.getElementById('asg-submit'));
+  await page.evaluate(() => { R.ballot = { ...R.ballot, winner: 'aff', rfd: 'Account A private words.' }; save(); });
+  assert.equal(await page.evaluate(() => R.assigned.owner.startsWith('in:')), true, 'owned by the account');
+  await Promise.all([page.waitForEvent('load'), page.evaluate(() => asgAccountChanged({ displayName: 'Account B', account_mark: 'acct-mark-Account-Bxxxxx', programs: [] }))]);
+  await page.waitForFunction(() => typeof R !== 'undefined' && asgReady && !R.assigned);
+  await page.locator('#asg-pill').click();
+  await page.locator('#asg-card [data-asg-open="panel-0001"]').waitFor();
+  await Promise.all([page.waitForEvent('load'), page.locator('#asg-card [data-asg-open="panel-0001"]').click()]);
+  await page.waitForFunction(() => typeof R !== 'undefined' && R.assigned);
+  assert.equal(await page.evaluate(() => JSON.stringify(R).includes('Account A private words.')), false, 'a fresh round for B');
+  assert.equal(await page.evaluate(() => JSON.stringify(JSON.parse(localStorage.getItem('tabula.assignedDrafts.v1'))).includes('Account A private words.')), true, 'A\'s round stays kept for A');
+  assert.deepEqual(errors, []);
+});
+
+// Why: the link token must leave the address in <head>, before anything draws or any request goes out.
+// The head script hands it over once and keeps nothing after.
+test('link page: the head script takes the link before anything else and hands it over once', async (t) => {
+  const { page, errors } = await open(t);
+  await page.addInitScript(() => { window.__hashAtFirstScript = null; document.addEventListener('readystatechange', () => { if (window.__hashAtFirstScript === null) window.__hashAtFirstScript = location.hash; }, { once: true }); });
+  await page.goto(server.url + '?flags=assignedRounds:on' + LINK);
+  await page.locator('#asg-card [data-asg="continue"]').waitFor();
+  assert.equal(await page.evaluate(() => window.__hashAtFirstScript), '#/meet/meet-0001', 'already out when the document became interactive');
+  assert.equal(await page.evaluate(() => window.TabulaLinkBoot.take()), null, 'nothing kept after the hand-over');
+  assert.deepEqual(errors, []);
+});
+
+// Why: a meet reached by a link belongs to the device token: a link judge who signs in or out keeps their round open.
+// CHANGED: the round is no longer put away and opened again; a link meet does not hide on a session change, so it stays.
+test('a link judge who signs in keeps their own round', async (t) => {
+  const { page, errors } = await open(t);
+  await openAndFill(page, 'My own words, before sign-in.');
+  await page.evaluate(() => asgAccountChanged(null));
+  // await Promise.all([page.waitForEvent('load'), page.evaluate(() => asgAccountChanged({ displayName: 'Fictional Judge', account_mark: 'acct-mark-Fictional-Judge', programs: [] }))]);
+  // await page.waitForFunction(() => typeof R !== 'undefined' && asgReady && !R.assigned); // put away by the hide
+  // await page.locator('#asg-pill').click();
+  // await Promise.all([page.waitForEvent('load'), page.locator('#asg-card [data-asg-open="panel-0001"]').click()]);
+  // await page.waitForFunction(() => typeof R !== 'undefined' && R.assigned);
+  await page.evaluate(() => asgAccountChanged({ displayName: 'Fictional Judge', account_mark: 'acct-mark-Fictional-Judge', programs: [] }));
+  await page.waitForTimeout(300);
+  assert.equal(await page.evaluate(() => Boolean(R.assigned) && asgHide.isHidden('meet-0001', 'panel-0001') === false), true, 'still open, not hidden');
+  assert.equal(await page.evaluate(() => JSON.stringify(R).includes('My own words, before sign-in.')), true, 'their own round came back');
+  // assert.equal(await page.evaluate(() => R.assigned.owner), 'device:meet-0001'); // CHANGED: a link meet's owner is its link's own (meet and token)
+  assert.equal(await page.evaluate(() => R.assigned.owner === asgClient.ownerFor('meet-0001') && R.assigned.owner.startsWith('device:meet-0001:')), true);
+  assert.deepEqual(errors, []);
+});
+
+// Why: a link for a meet the account reached first must move only that meet's kept and open rounds of that account to the device.
+// A backup made before this file finished loading must still leave the open assigned round out; and a ballot the server
+// answered for good cannot be sent again.
+test('reown for one meet; a backup before the page part is ready; a final ballot\'s button is off', async (t) => {
+  const { page, errors } = await open(t);
+  await page.goto(server.url + '?flags=assignedRounds:on');
+  await page.waitForFunction(() => typeof R !== 'undefined' && asgReady);
+  const out = await page.evaluate(() => {
+    const a = (meetId, p, owner) => ({ meetId, panelId: p, panelVersion: 1, schemaVersion: 2, rules: { points: { min: 25, max: 30, step: 0.5 } }, recordingAllowed: false, owner });
+    const d = {};
+    for (const x of [a('meet-0001', 'panel-0002', 'in:a1:x'), a('meet-0002', 'panel-0003', 'in:a1:x'), a('meet-0001', 'panel-0004', 'in:a1:y')]) d[asgDraftKey(x)] = { ...R, id: 'k-' + x.panelId, assigned: x };
+    store.set(ASG_DRAFTS, d);
+    R.assigned = a('meet-0001', 'panel-0001', 'in:a1:x'); save();
+    const n = asgReown('in:a1:x', 'device:meet-0001', 'meet-0001');
+    const owners = Object.values(store.get(ASG_DRAFTS, {})).map((r) => r.assigned.panelId + '=' + r.assigned.owner).sort();
+    asgReady = false;
+    const parts = asgBackupParts({ [STORE]: JSON.stringify(R), 'policyJudge.settings.v1': '{}' }, [{ id: 'd1', roundId: R.id }, { id: 'd2', roundId: 'k-panel-0003' }, { id: 'd3', roundId: 'own-round' }]);
+    asgReady = true;
+    return { n, owners, open: R.assigned.owner, keys: Object.keys(parts.storage), docs: parts.docs.map((x) => x.id) };
+  });
+  assert.equal(out.n, 2, 'one kept round and the open round');
+  assert.deepEqual(out.owners, ['panel-0002=device:meet-0001', 'panel-0003=in:a1:x', 'panel-0004=in:a1:y']);
+  assert.equal(out.open, 'device:meet-0001');
+  assert.deepEqual([out.keys, out.docs], [['policyJudge.settings.v1'], ['d3']], 'no assigned round in the backup');
+  await page.evaluate(() => {
+    store.set(ASG_KEYS.device, { 'meet-0001': 'D'.repeat(40) }); // the link round's meet: the device holds its token
+    const x = asgOutbox.items(); const id = 'cb-final';
+    x[id] = { id, meetId: R.assigned.meetId, panelId: R.assigned.panelId, owner: asgClient.ownerFor(R.assigned.meetId), status: 'final', error: 'ballot_exists', rev: 1, payload: {}, receipt: null };
+    store.set(ASG_KEYS.outbox, x); renderAssigned();
+  });
+  assert.equal(await page.locator('#asg-submit').isDisabled(), true);
+  assert.deepEqual(errors, []);
+});
+
+// Why: a device not opened for weeks after a meet ended must still delete the open assigned round, also when the same sweep prunes the meet record that says the meet is over.
+test('a long gap: the open round of a meet that ended long ago goes, and is not kept', async (t) => {
+  const { page, calls, errors } = await open(t);
+  await page.goto(server.url);
+  await page.waitForFunction(() => typeof R !== 'undefined');
+  await page.evaluate(() => {
+    const a = { meetId: 'meet-0001', panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2, rules: { points: { min: 25, max: 30, step: 0.5 } }, recordingAllowed: false, owner: 'device:meet-0001' };
+    localStorage.setItem('tabula.assignedMeets.v1', JSON.stringify({ 'meet-0001': { ends: Date.now() - 40 * 24 * 60 * 60 * 1000 } }));
+    localStorage.setItem('tabula.assignedDevice.v1', JSON.stringify({ 'meet-0001': 'D'.repeat(40) }));
+    R.assigned = a; R.ballot.rfd = 'Assigned round words.'; save();
+  });
+  await page.reload();
+  await page.waitForFunction(() => typeof R !== 'undefined' && !R.assigned);
+  assert.equal(await page.evaluate(() => R.ballot.rfd), '');
+  assert.equal(await page.evaluate(() => localStorage.getItem('tabula.assignedDrafts.v1') || '{}'), '{}', 'not kept as a hidden round');
+  assert.equal(await page.evaluate(() => 'meet-0001' in JSON.parse(localStorage.getItem('tabula.assignedMeets.v1') || '{}')), false, 'the record went too');
+  assert.deepEqual(calls, []);
+  assert.deepEqual(errors, []);
+});
+
+// Why: a notice tapped while a link page is open drops the link and still opens the tapped meet (not a dead address).
+test('a tapped notice while a link page is open opens that meet', async (t) => {
+  const { page, errors } = await open(t);
+  await page.addInitScript(() => localStorage.setItem('tabula.assignedDevice.v1', JSON.stringify({ 'meet-0002': 'D'.repeat(40) })));
+  await page.goto(server.url + '?flags=assignedRounds:on' + LINK);
+  await page.locator('#asg-card [data-asg="continue"]').waitFor();
+  await page.evaluate(() => { location.hash = '#/meet/meet-0002'; });
+  await page.waitForFunction(() => asgLink === null && !location.hash.includes('meet-0002'));
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('tabula.assignedMeet.v1')).meetId), 'meet-0002');
+  assert.deepEqual(errors, []);
+});
+
+// Why: when the organiser changed the open round, My rounds offers Open again and that takes the new panel version.
+test('the open round, changed by the organiser, opens again with the new panel version', async (t) => {
+  const { page, errors } = await open(t);
+  await openAndFill(page, 'Kept words.');
+  assert.equal(await page.evaluate(() => R.assigned.panelVersion), 1);
+  const next = { ...ROUNDS, rounds: ROUNDS.rounds.map((r) => (r.panel_id === 'panel-0001' ? { ...r, panel_version: 2 } : r)) };
+  await page.route(/\/my-rounds$/, (route) => route.fulfill({ json: next }));
+  await page.locator('#asg-pill').click();
+  const btn = page.locator('#asg-card [data-asg-open="panel-0001"]');
+  await btn.waitFor();
+  assert.equal(await btn.isDisabled(), false, 'Open, not "Open now"');
+  await Promise.all([page.waitForEvent('load'), btn.click()]);
+  await page.waitForFunction(() => typeof R !== 'undefined' && R.assigned);
+  assert.deepEqual(await page.evaluate(() => [R.assigned.panelVersion, R.ballot.rfd]), [2, 'Kept words.']);
+  assert.deepEqual(errors, []);
+});
+
+// Why: reopening a round whose neg team changed must clear the winner, points and that side's comments, keep the RFD, show the check line until the next submit, and send the new codes.
+test('a changed team: winner and points clear, the RFD stays, the check line shows until the submit', async (t) => {
+  const { page, calls, errors } = await open(t);
+  await openAndFill(page, 'Kept words.');
+  await page.evaluate(() => { R.ballot = { ...R.ballot, affFb: 'For aff.', negFb: 'For the old neg.' }; save(); });
+  // The team codes are the organiser's: read-only, and no Paste or Swap.
+  assert.deepEqual(await page.evaluate(() => [document.querySelector('[data-bind="neg.team"]').readOnly, getComputedStyle(document.getElementById('paste-round')).display]), [true, 'none']);
+  const next = { ...ROUNDS, rounds: ROUNDS.rounds.map((r) => (r.panel_id === 'panel-0001' ? { ...r, panel_version: 2, sides: { aff: { code: 'AB12' }, neg: { code: 'XY99' } } } : r)) };
+  await page.route(/\/my-rounds$/, (route) => route.fulfill({ json: next }));
+  await page.locator('#asg-pill').click();
+  const btn = page.locator('#asg-card [data-asg-open="panel-0001"]');
+  await btn.waitFor();
+  await Promise.all([page.waitForEvent('load'), btn.click()]);
+  await page.waitForFunction(() => typeof R !== 'undefined' && R.assigned && document.getElementById('asg-line'));
+  assert.deepEqual(await page.evaluate(() => [R.neg.team, R.ballot.winner, R.ballot.pts, R.ballot.rfd]), ['XY99', '', {}, 'Kept words.']);
+  assert.deepEqual(await page.evaluate(() => [R.ballot.affFb, R.ballot.negFb]), ['For aff.', ''], 'the changed side loses its comments');
+  assert.equal(await page.locator('#asg-line').textContent(), 'The organiser changed this round. Check it before you send.');
+  await page.evaluate(() => { R.ballot = { ...R.ballot, winner: 'neg', pts: { Aff: 27, Neg: 28 } }; save(); showTab('ballot'); });
+  await page.locator('#asg-submit').click();
+  await page.locator('#asg-line', { hasText: /^Received at \d\d:\d\d\.$/ }).waitFor();
+  const sent = calls.filter((c) => c.path.endsWith('/ballots'));
+  assert.deepEqual([sent.at(-1).body.panel_version, sent.at(-1).body.payload.aff_code, sent.at(-1).body.payload.neg_code], [2, 'AB12', 'XY99']);
+  assert.equal(await page.evaluate(() => R.assigned.changed), false);
+  assert.deepEqual(errors, []);
+});
+
+// Why: after 409 panel_changed at the same version the judge must be able to open the round again (Open is on) and send it as the next rev; Swap does nothing on an assigned round.
+test('panel_changed at the same version: Open again is on, and the next submit goes as the next rev', async (t) => {
+  let n = 0;
+  const { page, calls, errors } = await open(t, { ballot: () => (++n === 1 ? { status: 409, body: { error: 'panel_changed' } } : { status: 200, body: { state: 'submitted', ballot_id: 'b-1' } }) });
+  await openAndFill(page, 'Kept words.');
+  await page.evaluate(() => document.getElementById('paste-round-swap').click());
+  assert.deepEqual(await page.evaluate(() => [R.aff.team, R.neg.team]), ['AB12', 'CD34'], 'Swap does nothing here');
+  await page.locator('#asg-submit').click();
+  await page.locator('#asg-line', { hasText: 'The organiser changed this round. Open it again from My rounds.' }).waitFor();
+  await page.locator('#asg-pill').click();
+  const btn = page.locator('#asg-card [data-asg-open="panel-0001"]');
+  await btn.waitFor();
+  assert.equal(await btn.isDisabled(), false, 'Open, not "Open now"');
+  await Promise.all([page.waitForEvent('load'), btn.click()]);
+  await page.waitForFunction(() => typeof R !== 'undefined' && R.assigned && document.getElementById('asg-submit'));
+  await page.evaluate(() => { R.ballot = { ...R.ballot, winner: 'aff', pts: { Aff: 28.5, Neg: 28 } }; save(); showTab('ballot'); });
+  await page.locator('#asg-submit').click();
+  await page.locator('#asg-line', { hasText: /^Received at \d\d:\d\d\.$/ }).waitFor();
+  const sent = calls.filter((c) => c.path.endsWith('/ballots'));
+  assert.deepEqual([sent.length, sent.at(-1).body.rev, sent.at(-1).body.panel_version], [2, 2, 1]);
+  assert.deepEqual(errors, []);
+});
+
+// Why: a kept round from a newer list (another page) must not be rewritten from an older list on this page, or the judge's work on it is lost.
+test('a kept round from a newer list is not rewritten by an open from an older list', async (t) => {
+  const { page, errors } = await open(t);
+  await openAndFill(page, 'Kept words.');
+  await page.evaluate(() => { R.assigned = { ...R.assigned, listSeq: 1000 }; save(); }); // another page took it from a newer list
+  const next = { ...ROUNDS, rounds: ROUNDS.rounds.map((r) => (r.panel_id === 'panel-0001' ? { ...r, panel_version: 2, sides: { aff: { code: 'AB12' }, neg: { code: 'XY99' } } } : r)) };
+  await page.route(/\/my-rounds$/, (route) => route.fulfill({ json: next }));
+  await page.locator('#asg-pill').click();
+  const btn = page.locator('#asg-card [data-asg-open="panel-0001"]:not([disabled])');
+  await btn.waitFor();
+  await Promise.all([page.waitForEvent('load'), btn.click()]);
+  await page.waitForFunction(() => typeof R !== 'undefined' && R.assigned && document.getElementById('asg-submit'));
+  assert.deepEqual(await page.evaluate(() => [R.assigned.panelVersion, R.neg.team, R.ballot.winner, R.assigned.listSeq]), [1, 'CD34', 'aff', 1000]);
+  assert.deepEqual(errors, []);
+});
+
+// Why: when the open assigned round cannot be kept (storage full), opening another round or starting a new one must change nothing, so its unsent ballot is never lost.
+test('storage full: Open another round and New round leave the open assigned round as it is', async (t) => {
+  const { page, errors } = await open(t);
+  await openAndFill(page, 'Unsent words.');
+  await page.evaluate(() => { // the kept-rounds write fails, as with storage full
+    const set = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (k, v) { if (k === 'tabula.assignedDrafts.v1') throw new DOMException('full', 'QuotaExceededError'); return set.call(this, k, v); };
+  });
+  await page.locator('#asg-pill').click();
+  const other = page.locator('#asg-card [data-asg-open="panel-0002"]:not([disabled])');
+  await other.waitFor();
+  await other.click();
+  // await page.getByText('The assigned round could not be kept, so nothing was changed.').first().waitFor(); // CHANGED: the line says the clock is paused
+  await page.getByText('The assigned round could not be kept, so nothing else was changed. Its clock is paused.').first().waitFor();
+  assert.deepEqual(await page.evaluate(() => [R.assigned.panelId, R.ballot.rfd]), ['panel-0001', 'Unsent words.']);
+  await page.evaluate(() => startNewRound());
+  assert.deepEqual(await page.evaluate(() => [R.assigned && R.assigned.panelId, R.ballot.rfd]), ['panel-0001', 'Unsent words.']);
+  assert.deepEqual(errors, []);
+});

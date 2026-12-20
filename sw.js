@@ -84,3 +84,7 @@ self.addEventListener('fetch', (event) => {
     .then((cache) => cache.match(key))
     .then((hit) => hit || fetch(event.request)));
 });
+
+// ---------- assigned rounds ----------
+// One file for both apps (assets/assigned-sw.js): a push is shown only after the notice is fetched.
+importScripts('assets/assigned-sw.js');
