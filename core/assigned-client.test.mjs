@@ -20,13 +20,13 @@ function fakeWindow(route) {
     calls, listeners, location: loc,
     history: { replaceState: (s, t, url) => { const u = new URL(url, 'https://app.example'); loc.pathname = u.pathname; loc.search = u.search; loc.hash = u.hash; loc.href = u.href; } },
     navigator: { onLine: true, clipboard: { writeText: async (t) => { w.copied = t; } },
-      serviceWorker: { getRegistration: async () => w.reg } },
+      serviceWorker: { getRegistration: async () => w.reg, addEventListener: (t, f) => { w.swListeners[t] = f; } } }, swListeners: {},
     Notification: { permission: 'default', requestPermission: async () => { w.asked = (w.asked || 0) + 1; w.Notification.permission = 'granted'; return 'granted'; } },
     reg: { pushManager: { getSubscription: async () => w.sub, subscribe: async () => { w.sub = { endpoint: 'https://push.example/new', keys: { p256dh: 'p', auth: 'a' } }; return w.sub; } }, getNotifications: async () => [] },
     sub: { endpoint: 'https://push.example/one', keys: { p256dh: 'p', auth: 'a' } },
     document: { visibilityState: 'visible', addEventListener: (t, f) => { docListeners[t] = f; } },
     addEventListener: (t, f) => { listeners[t] = f; },
-    setTimeout: (fn, ms) => { w.timers.push({ ms }); return 0; }, clearTimeout: () => {}, timers: [], // timers are noted, never run
+    setTimeout: (fn, ms) => { w.timers.push({ ms, fn }); return w.timers.length; }, clearTimeout: (id) => { if (w.timers[id - 1]) w.timers[id - 1].cleared = true; }, timers: [], // noted; a test may run one
     crypto: { randomUUID: () => 'cb-' + (++w.ids) }, ids: 0,
     fetch: async (url, init) => {
       const path = new URL(url, 'https://app.example').pathname;
@@ -53,10 +53,14 @@ const ADAPTERS = {
 };
 
 // A client with a fake window and server. server: { path: (call) => answer } overrides; profile: the profile answer.
-function rig(kind, { on = true, server = {}, profile = { state: 'out' } } = {}) {
+function rig(kind, { on = true, server = {}, profile = { state: 'out' }, live } = {}) {
   const store = memStore();
   const state = { accepted: false, profile, now: 1_000_000 }; // now: the clock (tests may move it)
-  const route = (path, call) => {
+  // The server always sends each round's kind: a my-rounds answer whose rounds leave it out gets this app's kind here.
+  const withKind = (path, out) => (path.endsWith('/my-rounds') && out && out.body && Array.isArray(out.body.rounds)
+    ? { ...out, body: { ...out.body, rounds: out.body.rounds.map((r) => ({ kind, ...r })) } } : out);
+  const route = (path, call) => withKind(path, answer(path, call));
+  const answer = (path, call) => {
     for (const [p, f] of Object.entries(server)) if (path.endsWith(p)) return f(call);
     if (path === '/api/v1/meets') return { status: 200, body: { meets: [{ id: MEET }] } };
     if (path.endsWith('/device')) return { status: 200, body: { device_token: DEVICE } };
@@ -76,6 +80,7 @@ function rig(kind, { on = true, server = {}, profile = { state: 'out' } } = {}) 
     readProfile: async () => state.profile,
     hidden: (ids) => extra.hidden.push(ids), dropped: () => { extra.dropped++; }, toast: (t) => extra.toasts.push(t), linked: (m) => extra.linked.push(m),
     ...own,
+    ...(live ? { live } : {}), // a page that may still write, or not
   });
   extra.client = client;
   return { client, store, w, state, extra };
@@ -201,7 +206,8 @@ each('switch off: a session change hides and sends nothing; no listener', async 
 // Offline, the last known state stays and no live session is claimed. A new signed-in state goes through the app's own
 // profile path when it has one.
 each('live check: sessionOk only from a live answer; a change goes through the app\'s profile path', async (kind) => {
-  const { client, state, extra } = rig(kind, { profile: { state: 'in', profile: P('A') } });
+  // The account lists no meet here (GET /meets is empty), so nothing is held.
+  const { client, state, extra } = rig(kind, { profile: { state: 'in', profile: P('A') }, server: { '/api/v1/meets': () => ({ status: 200, body: { meets: [] } }) } });
   await client.liveCheck();
   assert.equal(client.sessionOk(), true);
   state.profile = { state: 'unknown' };
@@ -378,7 +384,9 @@ test('homeScreenNeeded: iPhone and iPad Safari outside the home-screen app only'
 // app registers it).
 each('kind: only this app\'s rounds list; a list of the other kind hides nothing and registers no push', async (kind) => {
   const other = kind === 'debate' ? 'speech' : 'debate';
-  let body = { ...ROUNDS, rounds: [{ ...ROUND('panel-0001'), kind: other }] };
+  // CHANGED: the lists carry the meet's kinds (the server always sends them; the app no longer guesses from rounds).
+  // let body = { ...ROUNDS, rounds: [{ ...ROUND('panel-0001'), kind: other }] };
+  let body = { ...ROUNDS, kinds: [other], rounds: [{ ...ROUND('panel-0001'), kind: other }] };
   const { client, store, w } = rig(kind, { server: { '/my-rounds': () => ({ status: 200, body }) } });
   // store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET }); store.set(KEYS.accepted, { [MEET]: 'test-1' }); // CHANGED: the start comes first, while the device holds no meet (a start registers a meet of unknown kind)
   // await client.start(); await settle();
@@ -389,7 +397,8 @@ each('kind: only this app\'s rounds list; a list of the other kind hides nothing
   assert.equal(client.isHidden(MEET, 'panel-0001'), false, 'not gated');
   assert.equal(client.outbox.isMine(MEET), false);
   assert.equal(w.calls.filter((c) => c.path === '/api/v1/meets/meet-0001/push').length, 0, 'no push for the other app\'s meet');
-  body = { ...ROUNDS, rounds: [{ ...ROUND('panel-0001'), kind: other }, { ...ROUND('panel-0002'), kind }] };
+  // body = { ...ROUNDS, rounds: [{ ...ROUND('panel-0001'), kind: other }, { ...ROUND('panel-0002'), kind }] }; // CHANGED: with the kinds
+  body = { ...ROUNDS, kinds: [other, kind], rounds: [{ ...ROUND('panel-0001'), kind: other }, { ...ROUND('panel-0002'), kind }] };
   await client.load(); await settle();
   assert.deepEqual(client.rounds().map((r) => r.panelId), ['panel-0002']);
   assert.equal(client.outbox.isMine(MEET), true);
@@ -934,4 +943,175 @@ each('a wrong_kind ballot is not sent again', async (kind) => {
   client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 1 }); await settle(); await settle();
   assert.equal(w.calls.filter((c) => c.path.endsWith('/ballots')).length, 1);
   assert.equal(A.sentForGood(client.itemOf(MEET, 'panel-0001')), true);
+});
+
+// Why: a meet held only from another account (its kept ballot), with no owner now, must get no push registration.
+each('a held meet of another account gets no push registration after a sign-out', async (kind) => {
+  const { client, store, state, w } = rig(kind);
+  store.set(KEYS.meet, { meetId: MEET });
+  as(state, client, P('A'));
+  store.set(KEYS.listed, [MEET]); client.outbox.setMeetMine(MEET, true);
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 'A' }); await settle(); await settle();
+  as(state, client, null);
+  const before = w.calls.filter((c) => c.path === '/api/v1/meets/' + MEET + '/push').length;
+  await client.start(); await settle(); await settle();
+  assert.equal(w.calls.filter((c) => c.path === '/api/v1/meets/' + MEET + '/push').length, before);
+});
+
+// Why: a GET /meets answer to a call sent before a session change is the old account's: it must change nothing now.
+each('a late GET /meets answer after a session change changes nothing', async (kind) => {
+  const held = []; // every GET /meets waits until released (the first sight sends one too); A's list MEET, B's OTHER
+  const { client, store, state, w } = rig(kind, { server: { '/api/v1/meets': () => new Promise((r) => { const forA = held.length < 2; held.push(() => r({ status: 200, body: { meets: [{ id: forA ? MEET : OTHER, kinds: [kind] }] } })); }) } });
+  as(state, client, P('A')); await settle();
+  const call = client.meetsCall({ hideMissing: false }); await settle();
+  as(state, client, P('B')); await settle();
+  held.splice(0, 2).forEach((f) => f()); assert.equal(await call, null);
+  held.forEach((f) => f()); await settle(); // the call B's sign-in made answers with B's session
+  assert.deepEqual(store.get(KEYS.listed, null), [OTHER], 'B\'s list is B\'s answer, not A\'s');
+  assert.equal(w.calls.filter((c) => c.path === '/api/v1/meets/' + MEET + '/push').length, 0);
+});
+
+// Why: a meet with no owner now (signed out, no device token) is not loaded: nothing could be opened or kept.
+each('no owner for the meet: no rounds call, and the sign-in line shows', async (kind) => {
+  const { client, store, w } = rig(kind);
+  store.set(KEYS.meet, { meetId: MEET }); store.set(KEYS.accepted, { [MEET]: 'test-1' });
+  await client.load();
+  assert.equal(w.calls.filter((c) => c.path.endsWith('/my-rounds')).length, 0);
+  assert.equal(client.message(), A.TEXT.signin);
+});
+
+// Why: a page that lost the right to write must not check the session, call the server or write anything.
+each('a stale page: no session check, list, accept, check-in or meets call', async (kind) => {
+  let alive = true;
+  const { client, store, w, state } = rig(kind, { live: () => alive });
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET });
+  await client.load(); // while live: the statement comes
+  assert.ok(client.statement());
+  alive = false;
+  const n = w.calls.length;
+  let reads = 0; const prof = state.profile; Object.defineProperty(state, 'profile', { get: () => { reads++; return prof; }, set: () => {}, configurable: true });
+  await client.liveCheck(); await client.load(); await client.accept(); await client.checkIn(); await client.meetsCall();
+  assert.equal(client.sessionSeen(P('A')), false);
+  assert.deepEqual([w.calls.length, reads], [n, 0]);
+  assert.equal(store.get(KEYS.session, null), null);
+});
+
+// Why: "Turn on alerts" is offered only when the device holds a meet of this app's kind (no subscription before).
+each('alerts are offered only for a meet of this app\'s kind', async (kind) => {
+  const { client, store, w } = rig(kind);
+  w.sub = null;
+  await client.start(); await settle();
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET });
+  assert.equal(client.alertsOffer(), false, 'kind not known');
+  client.outbox.setMeetMine(MEET, false);
+  assert.equal(client.alertsOffer(), false, 'the other app\'s');
+  client.outbox.setMeetMine(MEET, true);
+  assert.equal(client.alertsOffer(), true);
+});
+
+// Why: an accept answer to a call sent before a session change must not load or show anything under the new session.
+each('a late accept answer after a session change shows nothing', async (kind) => {
+  let release;
+  const { client, store, state, w } = rig(kind, { server: { '/accept': () => new Promise((r) => { release = () => r({ status: 200 }); }) } });
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET });
+  await client.load(); await settle();
+  assert.ok(client.statement());
+  const going = client.accept(); await settle();
+  as(state, client, P('B'));
+  release(); await going;
+  assert.equal(client.statement(), null);
+  assert.equal((store.get(KEYS.accepted, null) || {})[MEET], undefined, 'not stored as accepted');
+  assert.equal(w.calls.filter((c) => c.path.endsWith('/my-rounds')).length, 1, 'no load after it');
+});
+
+// Why: a notice tapped in a window the worker cannot move asks this page to open the meet itself.
+each('a message from the worker opens the meet', (kind) => {
+  const { w } = rig(kind);
+  w.swListeners.message({ data: { type: 'tabula-assigned-open', meetId: MEET } });
+  assert.equal(w.location.hash, '#/meet/' + MEET);
+  w.swListeners.message({ data: { type: 'tabula-assigned-open', meetId: 'bad id!' } });
+  assert.equal(w.location.hash, '#/meet/' + MEET, 'a bad id changes nothing');
+});
+
+// Why: an ended meet's queued push calls must go with it, or they go later with no token.
+test('dropEndedMeets: the ended meet\'s queued push calls go too', async () => {
+  const { dropEndedMeets } = await import('./assigned-client.js');
+  const store = memStore();
+  store.set(KEYS.push, { queue: [{ id: 1, kind: 'free' }, { id: 2, kind: 'meet', meetId: MEET }, { id: 3, kind: 'meet', meetId: OTHER }], last: '', registered: {}, n: 3 });
+  dropEndedMeets(store, KEYS, { meetsOver: () => [MEET], pruneMeets: () => 0 });
+  assert.deepEqual(store.get(KEYS.push, {}).queue.map((e) => e.id), [1, 3]);
+});
+
+// Why: after "Clear this device" the page must not keep the old list, statement or push token in memory.
+each('reset: the page forgets what it held', async (kind) => {
+  const { client, store, state, w } = rig(kind);
+  state.accepted = true;
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET }); store.set(KEYS.accepted, { [MEET]: 'test-1' });
+  client.outbox.setMeetMine(MEET, true);
+  await client.start(); await settle(); await settle(); // the push token
+  await client.load(); await settle();
+  assert.ok(client.rounds());
+  client.reset();
+  assert.deepEqual([client.rounds(), client.statement(), client.sessionOk()], [null, null, false]);
+  // The push token went too: the next registration asks the browser for the subscription again.
+  let asked = 0; const get = w.reg.pushManager.getSubscription; w.reg.pushManager.getSubscription = async () => { asked++; return get(); };
+  client.outbox.setMeetMine(MEET, true); await client.meetsCall({ hideMissing: false }); await settle(); await settle();
+  assert.ok(asked >= 1);
+});
+
+// Why: a device whose first view is signed in must still learn the account's meets and send the meet-free call.
+each('first sight signed in: GET /meets and the meet-free call', async (kind) => {
+  const { client, w, state } = rig(kind, { profile: { state: 'in', profile: P('A') } });
+  await client.liveCheck(); await settle(); await settle();
+  assert.equal(w.calls.filter((c) => c.path === '/api/v1/meets').length, 1);
+  void state;
+});
+
+// Why: back online, the session is checked first (it may have changed while offline).
+each('the online event checks the session', async (kind) => {
+  const { client, state, w } = rig(kind, { profile: { state: 'in', profile: P('A') } });
+  let reads = 0; const prof = state.profile; Object.defineProperty(state, 'profile', { get: () => { reads++; return prof; }, set: () => {}, configurable: true });
+  w.listeners.online(); await settle();
+  assert.equal(reads, 1);
+  void client;
+});
+
+// Why: the session check with no answer is tried again later, doubling up to 5 minutes; an answer stops it.
+each('no answer: the next check doubles, and an answer stops the retries', async (kind) => {
+  const { client, store, state, w } = rig(kind, { server: { '/ballots': () => ({ status: 503 }) } });
+  store.set(KEYS.meet, { meetId: MEET });
+  as(state, client, P('A'));
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 'A' }); await settle(); await settle();
+  state.profile = { state: 'unknown' };
+  const run = async (ms) => { const t = w.timers.filter((x) => x.ms === ms && !x.cleared && !x.ran).at(-1); t.ran = true; state.now += ms; t.fn(); await settle(); await settle(); };
+  state.now += 6000; await client.liveCheck();
+  await run(5000);
+  assert.ok(w.timers.some((x) => x.ms === 10000), 'then 10 s');
+  state.profile = { state: 'in', profile: P('A') };
+  await run(10000);
+  assert.equal(w.timers.some((x) => x.ms === 20000), false, 'an answer: no more');
+  state.profile = { state: 'unknown' }; state.now += 6000; await client.liveCheck(); // a new wait starts again at 5 s
+  const pending = w.timers.filter((x) => x.ms === 5000 && !x.ran).at(-1);
+  state.profile = { state: 'in', profile: P('A') }; state.now += 6000; await client.liveCheck();
+  assert.equal(pending.cleared, true, 'an answer clears the pending retry');
+});
+
+// Why: when the browser dropped the subscription and none can be made now, the old endpoint is still retired.
+each('a dropped subscription is retired even with no new one', async (kind) => {
+  const { client, store, w } = rig(kind);
+  w.sub = null; w.Notification.permission = 'default';
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET });
+  client.outbox.setMeetMine(MEET, true);
+  store.set(KEYS.push, { queue: [], last: 'https://push.example/old', registered: {}, n: 0 });
+  await client.start(); await settle(); await settle();
+  assert.ok(w.calls.some((c) => c.path.endsWith('/push') && c.body && c.body.retire === true), 'the retire call went');
+});
+
+// Why: a list with no kinds must not change whether a meet is this app's (no guess from its rounds).
+each('a list with no kinds keeps the meet\'s kind as it was', async (kind) => {
+  const { client, store } = rig(kind, { server: { '/my-rounds': () => ({ status: 200, body: { ...ROUNDS, rounds: [] } }) } });
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET }); store.set(KEYS.accepted, { [MEET]: 'test-1' });
+  client.outbox.setMeetMine(MEET, true);
+  await client.load();
+  assert.equal(client.outbox.isMine(MEET), true);
 });

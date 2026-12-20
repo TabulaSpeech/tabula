@@ -17,10 +17,11 @@ const TOKEN = 'L'.repeat(40), DEVICE = 'D'.repeat(40);
 const LINK = '#/meet/meet-0001/link/' + TOKEN;
 // A neutral placeholder: the real statement text never appears in public code.
 const STATEMENT = { version: 'test-1', text: 'Placeholder statement.' };
-const ROUNDS = { schema_version: 2, statement: STATEMENT, meet_ends: Date.now() + 8 * 60 * 60 * 1000, rounds: [
-  { schema_version: 2, panel_id: 'panel-0001', panel_version: 1, round: 'Round 3', start: Date.now() - 10 * 60 * 1000, event: { id: 'ld', name: 'Lincoln-Douglas' },
+// The server always sends each round's kind and the meet's kinds.
+const ROUNDS = { schema_version: 2, statement: STATEMENT, meet_ends: Date.now() + 8 * 60 * 60 * 1000, kinds: ['debate'], rounds: [
+  { schema_version: 2, kind: 'debate', panel_id: 'panel-0001', panel_version: 1, round: 'Round 3', start: Date.now() - 10 * 60 * 1000, event: { id: 'ld', name: 'Lincoln-Douglas' },
     rules: { points: { min: 25, max: 30, step: 0.5 } }, state: 'open', sides: { aff: { code: 'AB12' }, neg: { code: 'CD34' } }, room: 'B-114' },
-  { schema_version: 1, panel_id: 'panel-0002', panel_version: 1, round: 'Round 4', start: Date.now() + 2 * 60 * 60 * 1000, event: { id: 'ld', name: 'Lincoln-Douglas' },
+  { schema_version: 1, kind: 'debate', panel_id: 'panel-0002', panel_version: 1, round: 'Round 4', start: Date.now() + 2 * 60 * 60 * 1000, event: { id: 'ld', name: 'Lincoln-Douglas' },
     rules: { points: { min: 25, max: 30, step: 0.5 } }, state: 'open', sides: { aff: { code: 'EF56' }, neg: { code: 'GH78' } }, room: 'C-201' },
 ] };
 

@@ -200,8 +200,8 @@ export async function subscribePush(o) {
     return pushTokenFrom(await pm.subscribe({ userVisibleOnly: true, applicationServerKey: key }));
   } catch { return null; }
 }
-// The signed-in state as a short mark: a hash of the server's account_mark (stable, opaque) when the profile has one,
-// else a hash of the name and teams from fallback(profile). 'out' when signed out. The device keeps only the hash.
+// The signed-in state as a short mark: a hash of the server's account_mark (stable, opaque); with no valid mark, an
+// unknown session (MARK_UNKNOWN); 'out' when signed out. The device keeps only the hash.
 export const accountMarkOk = (v) => typeof v === 'string' && /^[A-Za-z0-9_-]{16,128}$/.test(v);
 // 64 bits of FNV-1a (two 32-bit runs with different seeds), as hex. Not a secret: it only tells one mark from another.
 export function shortHash(text) {
@@ -328,12 +328,15 @@ export function roundsOutcome(status, body, { accepted = '', fallback, kind = nu
   if (!out.ok) return { state: 'error', reason: out.reason };
   // Rounds came, but this copy could read none of them (a newer schema): not a gated answer, the app is too old.
   if (!out.rounds.length && body.rounds.length) return { state: 'error', reason: 'schema' };
-  const ofMine = (k) => !kind || !k || k === kind;
+  // Every round carries its kind. A round with no known kind is not readable here (never this app's by a guess).
+  const ofMine = (k) => (kind ? k === kind : KINDS.includes(k));
   const mine = out.rounds.filter((r) => ofMine(r.kind));
-  // This app's own rounds came in a schema it cannot read (another kind's could be read): update, not "none yet".
-  const unread = body.rounds.filter((r) => r && typeof r === 'object' && ofMine(KINDS.includes(r.kind) ? r.kind : null)).length - mine.length;
+  const others = out.rounds.filter((r) => KINDS.includes(r.kind) && !ofMine(r.kind)).length;
+  // This app's own rounds, or rounds of no known kind, came in a form it cannot read (another kind's could be read):
+  // update, not "none yet".
+  const unread = body.rounds.filter((r) => r && typeof r === 'object' && (!KINDS.includes(r.kind) || ofMine(r.kind))).length - mine.length;
   if (!mine.length && unread > 0) return { state: 'error', reason: 'schema' };
-  return { state: 'rounds', rounds: mine, others: out.rounds.length - mine.length, kinds: kindsFrom(body.kinds), recordingAllowed: out.recordingAllowed, meetEnds: out.meetEnds };
+  return { state: 'rounds', rounds: mine, others, kinds: kindsFrom(body.kinds), recordingAllowed: out.recordingAllowed, meetEnds: out.meetEnds };
 }
 
 // The kinds a meet holds ("debate", "speech"), from the server; null when it does not say (an older server).
@@ -398,10 +401,13 @@ export function roundStatus(round, item, now) {
 // navigator.locks lock): only one page sends at a time, and an older rev never goes out after a newer one. The server
 // also keeps the newest rev of a client_ballot_id and answers an older one with the stored receipt.
 //
-// o: { store: { get(key, fallback), set(key, value) }, key, meetsKey, kind ('debate' | 'speech', sent with each ballot), fetch, now(), deviceToken(meetId), online(), dropped(item),
+// o: { store: { get(key, fallback), set(key, value) }, key, meetsKey, kind ('debate' | 'speech', sent with each ballot), fetch, now(),
+//      deviceToken(meetId, item) (the token a ballot goes with: '' for none), online(), dropped(item),
 //      stopped(item), gated(meetId) (the three optional),
 //      setTimer(fn, ms), clearTimer(id), random(), newId(), changed(), lock(fn) (optional: runs fn alone, returns its promise),
-//      active() (optional: false on a stale page, which then sends nothing) }
+//      active() (optional: false when nothing may be sent: the switch off, or a stale page),
+//      canSend(item) (optional: whether this ballot may go now), refresh(items) (optional: a session check before a send),
+//      confirm(item) (optional, async: whether a refusal of this ballot is taken for good), mark() (optional: the session now) }
 // An item: { id, meetId, panelId, panelVersion, schemaVersion, rev, payload, status, tries, nextAt, receipt, error }
 //   status: 'waiting' (to send) | 'sending' | 'sent' (a receipt for this rev) | 'moved' | 'final' | 'held' | 'refused'
 export const RETRY_MS = Object.freeze({ first: 2000, max: 5 * 60 * 1000 });

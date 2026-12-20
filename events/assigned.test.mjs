@@ -265,13 +265,15 @@ test('switch off: clearAssignedWorker ends the push subscription where push was 
   let ended = 0;
   const nav = { serviceWorker: { getRegistration: async () => ({ pushManager: { getSubscription: async () => ({ unsubscribe: async () => { ended++; return true; } }) } }) } };
   const m = new Map();
-  const store = { get: (k, d) => (m.has(k) ? m.get(k) : d) };
+  // const store = { get: (k, d) => (m.has(k) ? m.get(k) : d) }; // CHANGED: the store deletes the queue key once push is off
+  const store = { get: (k, d) => (m.has(k) ? m.get(k) : d), del: (k) => m.delete(k) };
   assert.equal(await clearAssignedWorker(store, nav), false, 'never used here: nothing');
   assert.equal(ended, 0);
   m.set(ASSIGNED_PUSH_KEY, { queue: [] });
   const had = globalThis.indexedDB; globalThis.indexedDB = undefined; // no record store in node: the record part is a no-op
-  try { await clearAssignedWorker(store, nav); } finally { globalThis.indexedDB = had; }
+  try { await clearAssignedWorker(store, nav); await clearAssignedWorker(store, nav); } finally { globalThis.indexedDB = had; }
   assert.equal(ended, 1);
+  assert.equal(m.has(ASSIGNED_PUSH_KEY), false, 'once done, not again at the next start');
 });
 
 // Why: the My rounds status of a round must come from this owner's ballot, not from another account's on the device.
@@ -292,8 +294,10 @@ test('Clear this device: push used here is turned off', async () => {
   const had = globalThis.indexedDB; globalThis.indexedDB = undefined;
   try {
     // assert.equal(await clearAssignedDevice(false, nav), false); // CHANGED: Clear always clears the record and the subscription
-    assert.equal(await clearAssignedDevice(false, nav), true);
-    assert.equal(await clearAssignedDevice(true, nav), true);
+    // assert.equal(await clearAssignedDevice(false, nav), true); // CHANGED: no flag (it no longer decides anything)
+    // assert.equal(await clearAssignedDevice(true, nav), true);
+    assert.equal(await clearAssignedDevice(nav), true);
+    assert.equal(await clearAssignedDevice(nav), true);
   } finally { globalThis.indexedDB = had; }
   // assert.equal(ended, 1); // CHANGED: both calls end it now
   assert.equal(ended, 2);

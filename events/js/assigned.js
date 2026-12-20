@@ -114,7 +114,8 @@ export function sweepAssigned(store, now, outbox = quietOutbox(store, now)) {
 // record. The same as Debate's client does with the switch off.
 export function clearAssignedWorker(store, nav = globalThis.navigator) {
   if (store.get(ASSIGNED_PUSH_KEY, null) == null) return Promise.resolve(false);
-  return turnOffPush(WORKER_SCOPE, nav);
+  // Once done, the queue key goes, so later starts do not turn it off again.
+  return turnOffPush(WORKER_SCOPE, nav).then(() => { store.del(ASSIGNED_PUSH_KEY); return true; });
 }
 
 // Clear this device (settings-screen.js): before, how many ballots for the organiser have not been sent (the judge is
@@ -123,10 +124,8 @@ export function clearAssignedWorker(store, nav = globalThis.navigator) {
 export function unsentBallots(store) {
   return Object.values(store.get(ASSIGNED_OUTBOX_KEY, null) || {}).filter((x) => x && ['waiting', 'sending', 'held'].includes(x.status)).length;
 }
-// The record and the subscription are local and cheap to clear, so Clear this device always clears them (hadPush is
-// kept for the caller, and no longer decides).
-export async function clearAssignedDevice(hadPush, nav = globalThis.navigator) {
-  void hadPush;
+// The record and the subscription are local and cheap to clear, so Clear this device always clears them.
+export async function clearAssignedDevice(nav = globalThis.navigator) {
   return turnOffPush(WORKER_SCOPE, nav);
 }
 

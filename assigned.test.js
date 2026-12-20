@@ -114,7 +114,8 @@ test('page code: with the switch off, js/assigned.js sends nothing and adds no l
   // assert.match(js, /if \(!asgOn\) return store\.get\(ASG_PUSH, null\) == null \? Promise\.resolve\(false\) : ASG\.writeWorkerState\(\{\}, /, 'with the switch off: no record, or an emptied one'); // CHANGED: the worker record is the client's
   // assert.match(client, /if \(!env\.on\) return store\.get\(K\.push, null\) == null \? Promise\.resolve\(false\) : writeWorkerState\(\{\}, env\.workerScope\);/, 'with the switch off: no record, or an emptied one'); // CHANGED: the emptied record is also pending, so the worker fetches nothing
   // assert.match(client, /if \(!env\.on\) return store\.get\(K\.push, null\) == null \? Promise\.resolve\(false\) : clearWorker\(env\.workerScope\);/, 'with the switch off: no record, or an emptied one'); // CHANGED: and push is turned off here (offPush)
-  assert.match(client, /if \(!env\.on\) return store\.get\(K\.push, null\) == null \? Promise\.resolve\(false\) : offPush\(\);/, 'with the switch off: no record, or an emptied one');
+  // assert.match(client, /if \(!env\.on\) return store\.get\(K\.push, null\) == null \? Promise\.resolve\(false\) : offPush\(\);/, 'with the switch off: no record, or an emptied one'); // CHANGED: once done, the queue key goes
+  assert.match(client, /if \(!env\.on\) return store\.get\(K\.push, null\) == null \? Promise\.resolve\(false\) : offPush\(\)\.then\(\(\) => \{ store\.del\(K\.push\); return true; \}\);/, 'with the switch off: no record, or an emptied one');
   // assert.match(client, /async function offPush\(\) \{\n {4}await clearWorker\(env\.workerScope\);/); // CHANGED: one shared routine (turnOffPush), also for Speech Events
   assert.match(client, /const offPush = \(\) => turnOffPush\(env\.workerScope, w\.navigator\);/);
   assert.match(client, /export async function turnOffPush\(scope, nav = globalThis\.navigator\) \{\n {2}await clearWorker\(scope\);/);

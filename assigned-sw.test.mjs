@@ -149,6 +149,22 @@ test('notificationclick: at the root scope, a window of another page is never us
   assert.deepEqual([went, opened], [[], ['https://app.example/#/meet/meet-0001']]);
 });
 
+// Why: a window the worker does not control cannot be navigated: it gets a message to open the meet, not a second window.
+test('notificationclick: an uncontrolled window gets a message, and no new window opens', async () => {
+  const listeners = {}, opened = [], told = [];
+  const win = { url: 'https://app.example/#/', focus: async () => win, navigate: async () => { throw new TypeError('not controlled'); }, postMessage: (m) => told.push(m) };
+  const ctx = { URL, setTimeout, clearTimeout, indexedDB: memIdb(), fetch: async () => ({ status: 500 }),
+    self: { location: new URL('https://app.example/sw.js'), addEventListener: (t, f) => { listeners[t] = f; },
+      registration: { scope: 'https://app.example/', showNotification: async () => {} },
+      clients: { matchAll: async () => [win], openWindow: async (u) => { opened.push(u); } } } };
+  vm.createContext(ctx);
+  vm.runInContext(block('sw.js'), ctx);
+  let until = null;
+  listeners.notificationclick({ notification: { data: { meetId: MEET }, close: () => {} }, waitUntil: (p) => { until = p; } });
+  await until;
+  assert.deepEqual([JSON.parse(JSON.stringify(told)), opened], [[{ type: 'tabula-assigned-open', meetId: MEET }], []]);
+});
+
 // Why: the worker repeats a few names from core/assigned.js (it cannot import it).
 // They must stay the same, and a record of another version must not be trusted.
 test('the worker uses core\'s device header, and shows only the neutral line for a record of another version', async () => {

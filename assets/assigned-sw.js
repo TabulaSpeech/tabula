@@ -75,6 +75,9 @@ self.addEventListener('notificationclick', (event) => {
     const own = (u) => { const x = new URL(u); return x.origin + x.pathname === self.registration.scope || x.origin + x.pathname === self.registration.scope + 'index.html'; };
     const win = list.find((c) => own(c.url) && typeof c.focus === 'function');
     if (!win) return self.clients.openWindow(url);
-    return win.focus().then((w) => (w && typeof w.navigate === 'function' ? w.navigate(url) : w)).catch(() => self.clients.openWindow(url));
+    // A window this worker does not control cannot be navigated from here: it gets a message and goes itself, so a tap
+    // never opens a second window of the app.
+    const tell = (w) => { if (w && typeof w.postMessage === 'function') w.postMessage({ type: 'tabula-assigned-open', meetId }); return w; };
+    return win.focus().then((w) => (w && typeof w.navigate === 'function' ? w.navigate(url).catch(() => tell(w)) : tell(w))).catch(() => self.clients.openWindow(url));
   }));
 });

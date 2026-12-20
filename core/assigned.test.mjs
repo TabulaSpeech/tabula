@@ -257,7 +257,8 @@ const PLACEHOLDER = { version: 'test-1', text: 'Placeholder statement.' };
 // The server's statement_required answer, and a statement this device has not accepted yet, must both show the accept
 // screen, never the rounds.
 test('roundsOutcome: accept first (statement_required, or a version not accepted here), then the rounds', () => {
-  const rounds = { schema_version: A.SCHEMA_VERSION, statement: PLACEHOLDER, meet_ends: '2026-12-20T22:00:00Z', rounds: [{ panel_id: 'p-0001', panel_version: 1 }] };
+  // const rounds = { schema_version: A.SCHEMA_VERSION, statement: PLACEHOLDER, meet_ends: '2026-12-20T22:00:00Z', rounds: [{ panel_id: 'p-0001', panel_version: 1 }] }; // CHANGED: every round carries its kind
+  const rounds = { schema_version: A.SCHEMA_VERSION, statement: PLACEHOLDER, meet_ends: '2026-12-20T22:00:00Z', rounds: [{ panel_id: 'p-0001', panel_version: 1, kind: 'debate' }] };
   assert.deepEqual(A.roundsOutcome(403, { error: 'statement_required', statement: PLACEHOLDER }), { state: 'accept', statement: PLACEHOLDER });
   assert.deepEqual(A.roundsOutcome(200, rounds), { state: 'accept', statement: PLACEHOLDER });
   assert.deepEqual(A.roundsOutcome(200, rounds, { accepted: 'test-0' }), { state: 'accept', statement: PLACEHOLDER }, 'a new version asks again');
@@ -845,7 +846,9 @@ test('roundsOutcome: kind filter after the gated and schema rules', () => {
   const r = (id, kind) => ({ schema_version: 2, panel_id: id, panel_version: 1, event: { id: 'x' }, rules: {}, state: 'open', ...(kind ? { kind } : {}) });
   const body = (rounds) => ({ schema_version: 2, statement: { version: 'v', text: 't' }, rounds });
   const out = A.roundsOutcome(200, body([r('panel-0001', 'speech'), r('panel-0002', 'debate'), r('panel-0003')]), { accepted: 'v', kind: 'debate' });
-  assert.deepEqual([out.rounds.map((x) => x.panelId), out.others], [['panel-0002', 'panel-0003'], 1]);
+  // assert.deepEqual([out.rounds.map((x) => x.panelId), out.others], [['panel-0002', 'panel-0003'], 1]); // CHANGED: a round with no kind is not this app's by a guess
+  assert.deepEqual([out.rounds.map((x) => x.panelId), out.others], [['panel-0002'], 1]);
+  assert.equal(A.roundsOutcome(200, body([r('panel-0003')]), { accepted: 'v', kind: 'debate' }).reason, 'schema', 'only rounds of no kind: update, not "none yet"');
   assert.equal(out.rounds[0].kind, 'debate');
   const only = A.roundsOutcome(200, body([r('panel-0001', 'speech')]), { accepted: 'v', kind: 'debate' });
   assert.deepEqual([only.state, only.rounds, only.others], ['rounds', [], 1]);

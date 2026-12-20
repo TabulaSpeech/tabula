@@ -17,7 +17,7 @@ import { foldSummaryHtml } from './fold.js';
 import { downloadFile } from '../../core/store.js';
 import { isMacPlatform } from '../../core/keys.js';
 import { THEMES, RANKS_DUE_MAX, DRAW_GAPS, drawGapOf, STARTERS_KEY, STARTERS_CHOICES, startersModeOf, withSetting, validRanksDue, ranksDueMinOf, makeBackup, backupName, readBackup, restoreItems, keptText, CLEAR_WHAT, releaseId, feedbackMailto, KNOWN_ISSUES_URL } from './settings.js';
-import { PREFIX, BACKUP_AT_KEY, ASSIGNED_PUSH_KEY, storageKept } from './store.js';
+import { PREFIX, BACKUP_AT_KEY, storageKept } from './store.js';
 import { unsentBallots, clearAssignedDevice } from './assigned.js';
 import { isStandalone } from '../../core/install-hint.js';
 import { KEYS_KEY } from './ai-key.js';
@@ -396,7 +396,8 @@ export function createSettingsScreen(env) {
     finishClear();
     function finishClear() {
       env.ai.own.forget({ memoryOnly: true }); // Persistence is committed; clear only the runtime key.
-      clearAssignedDevice(ASSIGNED_PUSH_KEY in before); // assigned rounds: no device token stays for the worker; push off here
+      clearAssignedDevice(); // assigned rounds: no device token stays for the worker; push off here
+      if (env.assigned) env.assigned.reset(); // and the page forgets what it held in memory (the list, the push token)
       recovery = null; checked = null; checkNo++;
       forgetRemoved(); // Only a successful clear discards the pending auto-delete recovery.
       env.ui.dismissToast(AUTO_DELETE_TOAST_KEY);

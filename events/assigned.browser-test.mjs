@@ -16,10 +16,11 @@ const TOKEN = 'L'.repeat(40), DEVICE = 'D'.repeat(40);
 const LINK = '#/meet/meet-0001/link/' + TOKEN;
 // A neutral placeholder: the real statement text never appears in public code.
 const STATEMENT = { version: 'test-1', text: 'Placeholder statement.' };
-const ROUNDS = { schema_version: 2, statement: STATEMENT, meet_ends: Date.now() + 8 * 60 * 60 * 1000, rounds: [
-  { panel_id: 'panel-0001', panel_version: 1, round: 'Round 2', start: Date.now() - 5 * 60 * 1000, room: 'D-12', event: { id: 'hi', name: 'Humorous Interpretation' },
+// The server always sends each round's kind and the meet's kinds.
+const ROUNDS = { schema_version: 2, statement: STATEMENT, meet_ends: Date.now() + 8 * 60 * 60 * 1000, kinds: ['speech'], rounds: [
+  { kind: 'speech', panel_id: 'panel-0001', panel_version: 1, round: 'Round 2', start: Date.now() - 5 * 60 * 1000, room: 'D-12', event: { id: 'hi', name: 'Humorous Interpretation' },
     rules: { points: { min: 70, max: 100, step: 1 } }, state: 'open', speakers: [{ code: 'B07', order: 2 }, { code: 'A12', order: 1 }] },
-  { panel_id: 'panel-0002', panel_version: 1, round: 'Round 3', start: Date.now() + 3 * 60 * 60 * 1000, room: 'D-14', event: { id: 'oo', name: 'Original Oratory' },
+  { kind: 'speech', panel_id: 'panel-0002', panel_version: 1, round: 'Round 3', start: Date.now() + 3 * 60 * 60 * 1000, room: 'D-14', event: { id: 'oo', name: 'Original Oratory' },
     rules: { points: { min: 70, max: 100, step: 1 } }, state: 'open', speakers: [{ code: 'C33', order: 1 }] },
 ] };
 
