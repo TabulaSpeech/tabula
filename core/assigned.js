@@ -9,7 +9,8 @@
 //                                     account's own, with that account's account_mark echoed (work moves only when
 //                                     it is the page's own live account);
 //                                     row_mark: an opaque mark of the judge row, the same for every link of that row)
-//   GET  my-rounds                 -> { schema_version, statement: { version, text }, recording_allowed, meet_ends, rounds: [...] }
+//   GET  my-rounds                 -> { schema_version, statement: { version, text }, recording_allowed, meet_ends, kinds,
+//                                     rounds: [...] }   (kinds: the meet's ballot kinds; each round has its own kind)
 //                                     or 403 { error: 'statement_required', statement } until the judge accepts
 //   POST accept    { version }     -> 2xx when the judge accepts the statement (once per meet and statement version)
 //   POST push      { push_token }  -> 204 (sent again on every sign-in and sign-out, so the server can check the account)
@@ -485,8 +486,9 @@ export function createOutbox(o) {
     let item = find(meetId, round.panelId, owner);
     // The server's last word on this round (moved, or final): nothing more goes, so the line stays what it said.
     if (sentForGood(item)) return item;
-    // Refused as changed by the organiser: nothing goes until the round is opened again (it then has the new version).
-    if (item && item.status === 'refused' && item.error === 'panel_changed' && item.panelVersion === round.panelVersion) return item;
+    // Refused as changed by the organiser: the same ballot does not go again. Opening the round again takes the
+    // organiser's fields (a new version, or new codes at the same version), and that changed ballot goes as the next rev.
+    if (item && item.status === 'refused' && item.error === 'panel_changed' && item.panelVersion === round.panelVersion && same(item.payload, payload)) return item;
     if (!item) {
       const ends = (meets()[meetId] || {}).ends; // a ballot sent after the last list load still ends 2 days after the meet
       item = { id: o.newId(), meetId, panelId: round.panelId, panelVersion: round.panelVersion, schemaVersion: SCHEMA_VERSION, rev: 1, payload, status: 'waiting', tries: 0, nextAt: 0, receipt: null, error: '',
@@ -610,7 +612,8 @@ export function createOutbox(o) {
     } else if (status === 409 && body && body.error === 'panel_changed') {
       // The organiser changed the round since it was opened: kept, not sent again; opening it again from My rounds
       // takes the new version (the next submit sends it).
-      all[snap.id] = { ...cur, status: 'refused', error: 'panel_changed' };
+      // A fix the judge made while this send was out (after opening the round again) is not refused by it: it waits.
+      all[snap.id] = newer ? { ...cur, status: 'waiting', nextAt: 0 } : { ...cur, status: 'refused', error: 'panel_changed' };
     } else if (status === 409 && body && body.error === 'ballot_exists') {
       all[snap.id] = { ...cur, status: 'final', error: 'ballot_exists' }; // another ballot for this panel and row is in
     } else if (status === 403 && body && body.error === 'not_available' && body.scope !== 'row') {
@@ -889,6 +892,8 @@ export async function closeMeetNotifications(reg, meetIds = null) {
 // The line under the Submit button for one ballot on the device, or '' for none.
 // True when the server answered this ballot for good: moved, final, or refused as the other app's kind (422
 // wrong_kind). Another tap sends nothing; the submit button is off.
+// True when a submit left a ballot that will go (now, or after a release): not refused, not the server's last word.
+export const queued = (item) => Boolean(item && (item.status === 'waiting' || item.status === 'sending' || item.status === 'held'));
 export const sentForGood = (item) => Boolean(item && (item.status === 'final' || item.status === 'moved' || (item.status === 'refused' && item.error === 'wrong_kind')));
 export function itemLine(item) {
   if (!item) return '';
@@ -904,4 +909,4 @@ export function itemLine(item) {
 
 (globalThis.TabulaCore = globalThis.TabulaCore || {}).assigned = Object.freeze({ SCHEMA_VERSION, schemaOk, KINDS, kindsFrom, meetKindsFrom, MARK_ACCOUNT, MARK_UNKNOWN, NO_END_KEEP_MS, API_BASE, DEVICE_HEADER, meetIdOk, tokenOk, TEXT,
   STATUS_LABEL, receiptText, linkFromHash, hashHasLink, deviceRequest, roundsRequest, acceptRequest, pushRequest, checkInRequest, serverText, deviceOutcome, acceptOutcome, checkInOutcome, freePushRequest, shortHash, sessionChanged, cacheableProfile, MEETS_TOKENS_MAX, MEETS_HEADER_MAX, pushTokenFrom, pushEndpoint, pushKeyRequest, pushKeyFrom, subscribePush, accountMarkOk, sessionMarkOf, retireRequest, meetsRequest, meetIdsFrom, renewRequest, noticeRequest, meetHash, linkUrl, pastedLink, TRY_AGAIN, createLinkPage, createPushQueue, createHideState, writeWorkerState, clearWorker, workerKey, closeMeetNotifications, ballotRequest, deviceTokenFrom, pointsRule, statementFrom, roundsOutcome, parseRounds, KEEP_AFTER_MEET_MS,
-  roundStatus, RETRY_MS, retryDelay, createOutbox, itemLine, sentForGood });
+  roundStatus, RETRY_MS, retryDelay, createOutbox, itemLine, sentForGood, queued });

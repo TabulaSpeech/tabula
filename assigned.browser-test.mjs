@@ -100,6 +100,8 @@ test('switch on: the link is exchanged once, the statement is accepted, then My 
   await page.locator('#asg-card .asg-row').first().waitFor();
   // assert.equal(await page.evaluate(() => location.hash), '#/meet/meet-0001'); // CHANGED: after the exchange the meet address goes too (a reload must not open the sheet again)
   assert.equal(await page.evaluate(() => location.hash), '');
+  // The registration follows the list (after a session check): wait for it, at most 5 seconds, before the checks below.
+  for (let i = 0; i < 50 && !calls.some((c) => c.path === '/api/v1/meets/meet-0001/push'); i++) await page.waitForTimeout(100);
   // assert.equal(calls.filter((c) => c.path === '/api/v1/meets/meet-0001/push').length, 2, 'push is registered at the link exchange and again at accept'); // CHANGED: push goes only to a meet whose list showed a round of this app's kind
   assert.ok(calls.filter((c) => c.path === '/api/v1/meets/meet-0001/push').length >= 1, 'push is registered once the list shows a debate round');
   // assert.ok(calls.findIndex((c) => c.path === '/api/v1/meets/meet-0001/push') > calls.findIndex((c) => c.path.endsWith('/accept')), 'not before the list'); // CHANGED: with no kinds from the server (an older server) the meet is registered at the link exchange too
@@ -915,10 +917,13 @@ test('the open round, changed by the organiser, opens again with the new panel v
   assert.deepEqual(errors, []);
 });
 
-// Why: reopening a round whose neg team changed must clear the winner and points, keep the RFD, show the check line until the next submit, and send the new codes.
+// Why: reopening a round whose neg team changed must clear the winner, points and that side's comments, keep the RFD, show the check line until the next submit, and send the new codes.
 test('a changed team: winner and points clear, the RFD stays, the check line shows until the submit', async (t) => {
   const { page, calls, errors } = await open(t);
   await openAndFill(page, 'Kept words.');
+  await page.evaluate(() => { R.ballot = { ...R.ballot, affFb: 'For aff.', negFb: 'For the old neg.' }; save(); });
+  // The team codes are the organiser's: read-only, and no Paste or Swap.
+  assert.deepEqual(await page.evaluate(() => [document.querySelector('[data-bind="neg.team"]').readOnly, getComputedStyle(document.getElementById('paste-round')).display]), [true, 'none']);
   const next = { ...ROUNDS, rounds: ROUNDS.rounds.map((r) => (r.panel_id === 'panel-0001' ? { ...r, panel_version: 2, sides: { aff: { code: 'AB12' }, neg: { code: 'XY99' } } } : r)) };
   await page.route(/\/my-rounds$/, (route) => route.fulfill({ json: next }));
   await page.locator('#asg-pill').click();
@@ -927,6 +932,7 @@ test('a changed team: winner and points clear, the RFD stays, the check line sho
   await Promise.all([page.waitForEvent('load'), btn.click()]);
   await page.waitForFunction(() => typeof R !== 'undefined' && R.assigned && document.getElementById('asg-line'));
   assert.deepEqual(await page.evaluate(() => [R.neg.team, R.ballot.winner, R.ballot.pts, R.ballot.rfd]), ['XY99', '', {}, 'Kept words.']);
+  assert.deepEqual(await page.evaluate(() => [R.ballot.affFb, R.ballot.negFb]), ['For aff.', ''], 'the changed side loses its comments');
   assert.equal(await page.locator('#asg-line').textContent(), 'The organiser changed this round. Check it before you send.');
   await page.evaluate(() => { R.ballot = { ...R.ballot, winner: 'neg', pts: { Aff: 27, Neg: 28 } }; save(); showTab('ballot'); });
   await page.locator('#asg-submit').click();

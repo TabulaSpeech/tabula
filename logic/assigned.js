@@ -27,8 +27,9 @@
       const names = Array.isArray(x.speakers) ? x.speakers : [];
       return { team: str(x.code, 40), d1: str(names[0], 80), d2: str(names[1], 80) };
     };
+    const raw = (s) => (sides[s] && typeof sides[s].code === 'string' ? sides[s].code : ''); // the server's code as sent
     const p = round.rules.points;
-    const raw = round.rules.source || {}; // the Debate rules: off unless the server says true
+    const ruleSrc = round.rules.source || {}; // the Debate rules: off unless the server says true
     return {
       roundName: str(round.label, 80), room: str(src.room, 40), start: '', flight: '',
       meet_id: meetId, panel_id: round.panelId, // the wire names: js/judging.js slotShown checks them
@@ -37,26 +38,40 @@
       assigned: {
         meetId, panelId: round.panelId, panelVersion: round.panelVersion, schemaVersion: round.schemaVersion, owner, kind: round.kind,
         label: str(round.label, 80), event: str(round.event && round.event.name, 80),
-        rules: { points: { ...p }, lowPointWin: raw.low_point_win === true, ties: raw.ties === true }, recordingAllowed: round.recordingAllowed === true,
+        rules: { points: { ...p }, lowPointWin: ruleSrc.low_point_win === true, ties: ruleSrc.ties === true }, recordingAllowed: round.recordingAllowed === true,
+        codes: { aff: raw('aff'), neg: raw('neg') }, // what the ballot names (the fields on screen may be edited)
       },
     };
   }
 
-  // A kept round the organiser changed since it was opened (a new panel version): the round takes the server's fields
+  // A kept round the organiser changed since it was opened (a new panel version, or other codes): the round takes the server's fields
   // again (round name, room, sides with their codes and names, points range, rules). If the aff or neg code changed, the
-  // winner, the points and the speaker ranks go (they were for other teams); the RFD and the comments stay. changed: the
+  // winner, the points and the speaker ranks go (they were for other teams), and so do the comments of a side whose code
+  // changed; the RFD stays. changed: the
   // line "Check it before you send." shows until the next submit.
   function refreshAssignedRound(kept, round, meetId) {
     const fresh = assignedRoundFields(round, meetId, kept.assigned.owner);
-    const codesChanged = (kept.aff && kept.aff.team) !== fresh.aff.team || (kept.neg && kept.neg.team) !== fresh.neg.team;
+    const codesChanged = assignedCodesChanged(kept, round);
+    const now = fresh.assigned.codes, had = kept.assigned.codes || { aff: kept.aff && kept.aff.team, neg: kept.neg && kept.neg.team };
     const b = kept.ballot || {};
+    // A side whose team changed loses its comments too (they were for another team); the RFD stays.
+    const fb = { ...(had.aff !== now.aff ? { affFb: '' } : {}), ...(had.neg !== now.neg ? { negFb: '' } : {}) };
     return Object.assign({}, kept, {
       roundName: fresh.roundName, room: fresh.room, meet_id: fresh.meet_id, panel_id: fresh.panel_id,
       aff: Object.assign({}, kept.aff, fresh.aff), neg: Object.assign({}, kept.neg, fresh.neg), ptsRange: fresh.ptsRange,
       assigned: Object.assign({}, fresh.assigned, { changed: true }),
-      ballot: codesChanged ? Object.assign({}, b, { winner: '', pts: {}, ranks: {} }) : b,
+      ballot: codesChanged ? Object.assign({}, b, { winner: '', pts: {}, ranks: {} }, fb) : b,
     });
   }
+
+  // True when the kept round must take the server's fields again: a new panel version, or other codes at the same one
+  // (a ballot refused as changed at the same version). An older kept round has no stored codes: its fields on screen.
+  function assignedCodesChanged(kept, round) {
+    const now = assignedRoundFields(round, '', '').assigned.codes, had = kept.assigned.codes;
+    const was = had ? had : { aff: kept.aff && kept.aff.team, neg: kept.neg && kept.neg.team };
+    return was.aff !== now.aff || was.neg !== now.neg;
+  }
+  const assignedRoundChanged = (kept, round) => kept.assigned.panelVersion !== round.panelVersion || assignedCodesChanged(kept, round);
 
   // The round as core/assigned.js outbox wants it.
   const assignedOutboxRound = (a) => ({ panelId: a.panelId, panelVersion: a.panelVersion, schemaVersion: a.schemaVersion, kind: a.kind });
@@ -95,10 +110,11 @@
     const rfd = String(b.rfd || '').trim();
     if (!rfd) return { err: 'Write a reason for decision first.' };
     // The codes the judge saw: the server refuses a ballot for other teams (409 panel_changed).
-    return { payload: { aff_code: str(round.aff && round.aff.team, 40), neg_code: str(round.neg && round.neg.team, 40), winner: b.winner, low_point_win: lowPointWin, points, ranks: out, rfd, comments: { aff: String(b.affFb || ''), neg: String(b.negFb || '') } } };
+    const codes = a.codes || { aff: round.aff && round.aff.team, neg: round.neg && round.neg.team }; // the server's, as sent
+    return { payload: { aff_code: String(codes.aff || ''), neg_code: String(codes.neg || ''), winner: b.winner, low_point_win: lowPointWin, points, ranks: out, rfd, comments: { aff: String(b.affFb || ''), neg: String(b.negFb || '') } } };
   }
 
-  const api = { assignedFormat, assignedRoundFields, refreshAssignedRound, assignedOutboxRound, assignedPayload };
+  const api = { assignedFormat, assignedRoundFields, refreshAssignedRound, assignedRoundChanged, assignedOutboxRound, assignedPayload };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else (root.PolicyLogicParts = root.PolicyLogicParts || {}).assigned = api;
 })(typeof window !== 'undefined' ? window : globalThis);

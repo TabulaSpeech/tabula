@@ -34,7 +34,8 @@ test('assignedRoundFields: codes, room and range from the round, and the round i
   assert.equal(f.aff.d1, 'Avery Bell'); assert.equal(f.room, 'B-114'); assert.equal(f.roundName, 'Round 3');
   assert.deepEqual(f.ptsRange, { min: 25, max: 30 });
   // assert.deepEqual(f.assigned, { meetId: 'meet-0001', panelId: 'panel-0001', panelVersion: 2, schemaVersion: 2, label: 'Round 3', event: 'Lincoln-Douglas', rules: rules(), recordingAllowed: false }, // CHANGED: owner and kind
-  assert.deepEqual(f.assigned, { meetId: 'meet-0001', panelId: 'panel-0001', panelVersion: 2, schemaVersion: 2, owner: 'in:a:0123456789abcdef', kind: 'debate', label: 'Round 3', event: 'Lincoln-Douglas', rules: rules(), recordingAllowed: false },
+  // assert.deepEqual(f.assigned, { meetId: 'meet-0001', panelId: 'panel-0001', panelVersion: 2, schemaVersion: 2, owner: 'in:a:0123456789abcdef', kind: 'debate', label: 'Round 3', event: 'Lincoln-Douglas', rules: rules(), recordingAllowed: false }, // CHANGED: the round keeps the server's codes (what the ballot names)
+  assert.deepEqual(f.assigned, { meetId: 'meet-0001', panelId: 'panel-0001', panelVersion: 2, schemaVersion: 2, owner: 'in:a:0123456789abcdef', kind: 'debate', label: 'Round 3', event: 'Lincoln-Douglas', rules: rules(), recordingAllowed: false, codes: { aff: 'AB12', neg: 'CD34' } },
     'low-point win and ties are off unless the server says true');
   assert.equal(L.assignedOutboxRound(f.assigned).kind, 'debate', 'the ballot kind comes from the round');
   const on = L.assignedRoundFields(parsed({ rules: { points: { min: 25, max: 30, step: 0.5 }, source: { low_point_win: true, ties: true } } }), 'meet-0001');
@@ -59,7 +60,7 @@ test('assignedPayload: range, step and low-point win follow the round rules', ()
 });
 
 // Why: a kept round the organiser changed must take the new teams and rules, and points given to the old teams must not go with the new codes.
-test('refreshAssignedRound: new codes clear the winner and the points; the RFD and comments stay', () => {
+test('refreshAssignedRound: new codes clear the winner and the points, and the changed side\'s comments; the RFD stays', () => {
   const kept = { ...L.assignedRoundFields(parsed(), 'meet-0001', 'device:meet-0001:r1'), ballot: { winner: 'aff', pts: { Aff: 28, Neg: 27 }, ranks: { Aff: 1 }, rfd: 'Kept RFD.', affFb: 'Kept aff.', negFb: 'Kept neg.' } };
   const changed = parsed({ panelVersion: 3, label: 'Round 3B', rules: { points: { min: 20, max: 30, step: 1 }, source: { ties: true } },
     source: { room: 'C-9', sides: { aff: { code: 'AB12', speakers: ['Avery Bell'] }, neg: { code: 'XY99', speakers: ['Riley Fox'] } } } });
@@ -67,7 +68,8 @@ test('refreshAssignedRound: new codes clear the winner and the points; the RFD a
   assert.deepEqual([r.neg.team, r.neg.d1, r.room, r.roundName, r.ptsRange], ['XY99', 'Riley Fox', 'C-9', 'Round 3B', { min: 20, max: 30 }]);
   assert.deepEqual([r.assigned.panelVersion, r.assigned.owner, r.assigned.rules.ties, r.assigned.changed], [3, 'device:meet-0001:r1', true, true]);
   assert.deepEqual([r.ballot.winner, r.ballot.pts, r.ballot.ranks], ['', {}, {}], 'nothing given to the old teams');
-  assert.deepEqual([r.ballot.rfd, r.ballot.affFb, r.ballot.negFb], ['Kept RFD.', 'Kept aff.', 'Kept neg.']);
+  // assert.deepEqual([r.ballot.rfd, r.ballot.affFb, r.ballot.negFb], ['Kept RFD.', 'Kept aff.', 'Kept neg.']); // CHANGED: the side whose team changed loses its comments
+  assert.deepEqual([r.ballot.rfd, r.ballot.affFb, r.ballot.negFb], ['Kept RFD.', 'Kept aff.', ''], 'the neg team changed: its comments go');
   const same = L.refreshAssignedRound(kept, parsed({ panelVersion: 3, source: { room: 'C-9', sides: { aff: { code: 'AB12' }, neg: { code: 'CD34' } } } }), 'meet-0001');
   assert.deepEqual([same.ballot.winner, same.ballot.pts, same.room], ['aff', { Aff: 28, Neg: 27 }, 'C-9'], 'same codes: the ballot stays');
 });
@@ -144,7 +146,8 @@ test('page code: with the switch off, js/assigned.js sends nothing and adds no l
   assert.equal((client.match(/outbox\.flush\(/g) || []).length, 2, 'two flushes, each behind env.on');
   assert.equal((client.match(/if \(env\.on[^\n]*\) outbox\.flush\(\);/g) || []).length, 2, 'each one is behind env.on');
   assert.match(js, /history\.replaceState\(null, '', location\.pathname \+ location\.search \+ \(asgOn && link \? ASG\.meetHash\(link\.meetId\) : ''\)\);\n {2}if \(!asgOn \|\| !link\) return;/);
-  assert.match(js, /function renderAssigned\(\) \{\n(?: {2}.*\n){6} {2}if \(!asgOn\) return;/);
+  // assert.match(js, /function renderAssigned\(\) \{\n(?: {2}.*\n){6} {2}if \(!asgOn\) return;/); // CHANGED: the code-field locks also hold with the switch off
+  assert.match(js, /function renderAssigned\(\) \{\n(?: {2}.*\n){11} {2}if \(!asgOn\) return;/);
   assert.doesNotMatch(js, /console\./, 'nothing here writes to the console, so a token never reaches a log');
 });
 
@@ -185,4 +188,45 @@ test('link-boot.js runs right after the demo sandbox in both apps, before any fo
 test('Check again: both apps call the client checkAgain', () => {
   assert.match(read('js/assigned.js'), /else if \(a === 'reload'\) asgClient\.checkAgain\(\);/);
   assert.match(read('events/js/assigned-screen.js'), /if \(d\.asgReload !== undefined\) \{ part\.checkAgain\(\); return; \}/);
+});
+
+// Why: the server compares a ballot's codes exactly, so the ballot must name the codes the server sent, never the fields on screen.
+test('assignedPayload: the codes are the server\'s as stored, also when the screen fields changed', () => {
+  const f = L.assignedRoundFields(parsed({ source: { room: 'B-114', sides: { aff: { code: 'ab12' }, neg: { code: 'CD34' } } } }), 'meet-0001', 'device:meet-0001:r1');
+  const r = { ...L.formatFields(LD), ...f, aff: { ...f.aff, team: 'XX' }, ballot: { winner: 'aff', pts: { Aff: 28.5, Neg: 28 }, rfd: 'Clear.', affFb: '', negFb: '' } };
+  const p = L.assignedPayload(r, LD).payload;
+  assert.deepEqual([p.aff_code, p.neg_code], ['ab12', 'CD34']);
+});
+
+// Why: a ballot refused as changed at the same panel version must let the round take the organiser's codes again on reopen; an unchanged round must not reset.
+test('assignedRoundChanged: a new version or other codes at the same version; not when nothing changed', () => {
+  const kept = L.assignedRoundFields(parsed(), 'meet-0001', 'x');
+  assert.equal(L.assignedRoundChanged(kept, parsed()), false);
+  assert.equal(L.assignedRoundChanged(kept, parsed({ panelVersion: 3 })), true);
+  assert.equal(L.assignedRoundChanged(kept, parsed({ source: { room: 'B-114', sides: { aff: { code: 'AB12' }, neg: { code: 'ZZ01' } } } })), true);
+  assert.equal(L.assignedRoundChanged({ ...kept, aff: { ...kept.aff, team: 'XX' } }, parsed()), false, 'an edit on screen is not a change of the round');
+});
+
+// Why: on an assigned round the teams are the organiser's, so the team codes are read-only and Paste and Swap do nothing, also with the switch off.
+test('page code: an assigned round locks the team codes and the paste panel', () => {
+  const js = read('js/assigned.js'), pairing = read('js/pairing.js');
+  assert.match(js, /for \(const el of document\.querySelectorAll\('\[data-bind="aff\.team"\], \[data-bind="neg\.team"\]'\)\) el\.readOnly = Boolean\(R\.assigned\);/);
+  assert.match(js, /if \(paste\) paste\.style\.display = R\.assigned \? 'none' : '';/);
+  assert.match(pairing, /pasteFill\.addEventListener\('click', \(\) => \{\n {2}if \(R\.assigned\) return;/);
+  assert.match(pairing, /\$\('#paste-round-swap'\)\.addEventListener\('click', async \(\) => \{\n {2}if \(R\.assigned\) return;/);
+});
+
+// Why: "Check it before you send." must not cover the server's last word, and must end only when a ballot was queued; My rounds opens with a session check.
+test('page code: the check line and the first My rounds load', () => {
+  const js = read('js/assigned.js');
+  assert.match(js, /line\.textContent = R\.assigned\.changed && !ASG\.sentForGood\(item\) \? ASG\.TEXT\.roundChanged : ASG\.itemLine\(item\);/);
+  assert.match(js, /if \(R\.assigned\.changed && ASG\.queued\(item\)\) \{/);
+  assert.match(js, /if \(!asgClient\.link\(\)\) asgClient\.loadChecked\(\);/);
+  assert.match(read('events/js/assigned-screen.js'), /if \(part\.meet\(\) && !part\.link\(\)\) part\.loadChecked\(\);/);
+});
+
+// Why: a ballot refused as changed at the same panel version is stuck unless reopening takes other codes too, so both apps reopen on the full change test.
+test('page code: both apps reopen a round on a new version or other codes', () => {
+  assert.match(read('js/assigned.js'), /if \(R\.assigned && L\.assignedRoundChanged\(R, r\)\) R = L\.refreshAssignedRound\(R, r, asgMeet\(\)\);/);
+  assert.match(read('events/js/assigned.js'), /if \(assignedRoomChanged\(have, round\)\) env\.saveRoom\(refreshAssignedRoom\(have, round\)\);/);
 });

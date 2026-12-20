@@ -983,3 +983,21 @@ test('push queue: a stale page queues nothing', async () => {
   q.changedSession(['meet-0001']);
   assert.ok(store.get('k.push', null).queue.length > 0, 'a live page queues');
 });
+
+// Why: a ballot of a link must never go without its device token (it would go with the session cookie), even when the send gate lets it through.
+test('outbox: a device ballot with no device token waits and is not sent', async () => {
+  const saved = new Map(), calls = [];
+  const store = { get: (k, d) => (saved.has(k) ? JSON.parse(saved.get(k)) : d), set: (k, v) => { saved.set(k, JSON.stringify(v)); return true; } };
+  const outbox = A.createOutbox({ store, key: 'k.outbox', fetch: async (url, init) => { calls.push(url); return { status: 200, json: async () => ({}) }; }, now: () => 1, deviceToken: () => '', online: () => true, random: () => 0.5,
+    setTimer: () => 0, clearTimer: () => {}, newId: () => 'cb-0001', canSend: () => true });
+  outbox.submit(MEET, ROUND, BALLOT, 'device:' + MEET + ':tabc'); await settle(); await settle();
+  assert.deepEqual([calls.length, Object.values(outbox.items())[0].status], [0, 'waiting']);
+  outbox.submit(MEET, ROUND, BALLOT, 'in:a1:0123456789abcdef'); await settle(); await settle(); // an account's goes with the session
+  assert.equal(calls.length, 1);
+});
+
+// Why: the apps end "Check it before you send." only when a submit left a ballot that will go.
+test('queued: waiting, sending or held; not refused, final, moved or none', () => {
+  assert.deepEqual(['waiting', 'sending', 'held', 'refused', 'final', 'moved', 'sent'].map((status) => A.queued({ status })), [true, true, true, false, false, false, false]);
+  assert.equal(A.queued(null), false);
+});

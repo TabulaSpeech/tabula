@@ -507,8 +507,14 @@ export function createAssignedClient(env) {
     else if (out.state === 'error') message = out.reason === 'schema' ? TEXT.schema : out.reason === 'signin' ? TEXT.signin : TEXT.loadFailed;
     tell();
   }
-  // The judge's own Check again: a fresh session check first (another site page may have changed the session), then
-  // the list and the meets call.
+  // The list when the judge opens My rounds: a session check first (another site page may have changed the session;
+  // a check of the last 5 seconds is used again).
+  async function loadChecked() {
+    if (!active()) return;
+    await recentCheck();
+    await load();
+  }
+  // The judge's own Check again: the same, and the meets call.
   async function checkAgain() {
     if (!active()) return;
     await recentCheck();
@@ -634,7 +640,7 @@ export function createAssignedClient(env) {
 
   return Object.freeze({
     on: Boolean(env.on), meet, allMeets, token, outbox, hide, pushQ, start, worker, sessionSeen, liveCheck, meetsCall, hideMeets,
-    load, checkAgain, accept, checkIn, listed, useMeet, alertsOffer, turnOnAlerts, reset,
+    load, loadChecked, checkAgain, accept, checkIn, listed, useMeet, alertsOffer, turnOnAlerts, reset,
     startLink, dropLink, continueLink, renewLink, copyLink, usePasted, clearLinkMsg: () => { linkMsg = ''; tell(); },
     // A ballot to the outbox: round { panelId, panelVersion, schemaVersion, kind }, payload the app's own fields. It is
     // this account's (owner); another account's ballot for the same round is never shown or reused.

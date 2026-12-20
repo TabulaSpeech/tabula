@@ -218,8 +218,9 @@ function asgRowHtml(r, now) {
   const code = (s) => escapeHtml(String((sides[s] && sides[s].code) || '?'));
   const time = r.start == null ? '' : new Date(r.start).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   const fmt = L.assignedFormat(r);
-  // The open round shows "Open now" (off), unless the organiser changed it since: then Open takes the new version.
-  const open = R.assigned && R.assigned.meetId === asgMeet() && R.assigned.panelId === r.panelId && R.assigned.owner === asgClient.ownerFor(asgMeet()) && R.assigned.panelVersion === r.panelVersion;
+  // The open round shows "Open now" (off), unless the organiser changed it since (a new version, or other codes): then
+  // Open takes the organiser's fields again.
+  const open = R.assigned && R.assigned.meetId === asgMeet() && R.assigned.panelId === r.panelId && R.assigned.owner === asgClient.ownerFor(asgMeet()) && !L.assignedRoundChanged(R, r);
   const btn = !fmt ? '<span class="muted">This copy of Tabula does not have this format.</span>'
     : `<button class="b${st === 'now' || st === 'due' ? ' primary' : ''}" type="button" data-asg-open="${escapeHtml(r.panelId)}"${open ? ' disabled' : ''}>${open ? ASG.TEXT.openNow : ASG.TEXT.open}</button>`;
   return `<li class="asg-row" data-asg-row="${escapeHtml(r.panelId)}"><div class="asg-main"><strong>${escapeHtml(r.label || ASG.TEXT.round)}</strong>
@@ -283,7 +284,7 @@ function openAssignedSheet() {
   drawAssignedSheet();
   if (!wrap.hidden) return;
   asgDlg.open(document.querySelector('#asg-card [data-asg="close"]'));
-  if (!asgClient.link()) asgLoad();
+  if (!asgClient.link()) asgClient.loadChecked(); // a session check first
 }
 
 // Keeps the open assigned round on the device (all of it: flow, ballot, notes; its docs stay too), so opening another
@@ -316,7 +317,7 @@ async function asgOpenRound(panelId) {
   R = back && back.assigned ? Object.assign(freshRound(back, fmt), back, { programId: null, aiConsent: null, run: null, prepRun: null })
     : Object.assign(freshRound(R, fmt), L.assignedRoundFields(r, asgMeet(), asgClient.ownerFor(asgMeet())), { programId: null, aiConsent: null, started: true });
   // The organiser changed the round since it was kept (a new panel version): it takes the server's fields again.
-  if (R.assigned && R.assigned.panelVersion !== r.panelVersion) R = L.refreshAssignedRound(R, r, asgMeet());
+  if (R.assigned && L.assignedRoundChanged(R, r)) R = L.refreshAssignedRound(R, r, asgMeet());
   delete drafts[key];
   store.set(ASG_DRAFTS, drafts);
   save();
@@ -330,8 +331,9 @@ function asgSubmit() {
   if (asgOutbox.isGone(R.assigned.meetId, R.assigned.panelId) || !asgClient.visible(R.assigned.meetId, R.assigned.panelId, R.assigned.owner)) { asgSweep(); return; } // deleted or hidden since
   const out = L.assignedPayload(R, FMT());
   if (out.err) { toast(out.err, { kind: 'error', key: 'assigned' }); return; }
-  asgClient.submit(R.assigned.meetId, L.assignedOutboxRound(R.assigned), out.payload);
-  if (R.assigned.changed) { R.assigned = { ...R.assigned, changed: false }; save(); } // the judge checked it and sent it
+  const item = asgClient.submit(R.assigned.meetId, L.assignedOutboxRound(R.assigned), out.payload);
+  // The judge checked it and it goes: the line "Check it before you send." ends (not when nothing was queued).
+  if (R.assigned.changed && ASG.queued(item)) { R.assigned = { ...R.assigned, changed: false }; save(); }
   renderAssigned();
 }
 
@@ -344,6 +346,11 @@ function renderAssigned() {
   if (!R.assigned && note) note.remove();
   const save = document.getElementById('b-save');
   if (save) save.hidden = Boolean(R.assigned); // an assigned round never goes into the local History
+  // The teams of an assigned round are the organiser's: the team codes cannot be typed over, and Paste and Swap are
+  // gone (the ballot names the server's codes; a change comes only from My rounds).
+  for (const el of document.querySelectorAll('[data-bind="aff.team"], [data-bind="neg.team"]')) el.readOnly = Boolean(R.assigned);
+  const paste = document.getElementById('paste-round');
+  if (paste) paste.style.display = R.assigned ? 'none' : '';
   if (!asgOn) return;
   const pill = document.getElementById('asg-pill');
   if (!pill) {
@@ -361,7 +368,7 @@ function renderAssigned() {
     bar.before(btn); btn.after(line);
   }
   const item = asgClient.itemOf(R.assigned.meetId, R.assigned.panelId);
-  line.textContent = R.assigned.changed ? ASG.TEXT.roundChanged : ASG.itemLine(item);
+  line.textContent = R.assigned.changed && !ASG.sentForGood(item) ? ASG.TEXT.roundChanged : ASG.itemLine(item); // never over the server's last word
   btn.textContent = item && item.receipt ? ASG.TEXT.fix : ASG.TEXT.submit;
   btn.disabled = ASG.sentForGood(item); // the server's last word: nothing more goes
 }

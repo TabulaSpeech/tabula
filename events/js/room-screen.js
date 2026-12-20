@@ -58,7 +58,7 @@ export function rowMenuItems(room, entry, place) {
   ];
   if (e.status === 'waiting') out.push({ id: 'cross', label: 'Cross-entered', group: 'status' });
   else if (e.status === 'crossEntered') out.push({ id: 'uncross', label: 'Back in the room', group: 'status' });
-  out.push({ id: 'remove', label: 'Remove', danger: true });
+  if (!room.assigned) out.push({ id: 'remove', label: 'Remove', danger: true }); // an assigned round's entries are the organiser's
   return out;
 }
 
@@ -138,7 +138,7 @@ export function roomMenuItems(s, extra) {
   if (!o.noClock) out.push(o.speakerOn ? { id: 'speaker', label: 'Speaker view', group: 'speaker' } : { id: 'speaker', label: 'Speaker view', group: 'speaker', disabled: true, hint: 'When a speaker is up' });
   out.push({ id: 'listen', label: 'What to listen for', group: 'help' });
   if (o.narrow) out.push({ id: 'roster', label: o.rosterOpen ? 'Hide roster' : 'Show roster', group: 'room' });
-  out.push({ id: 'add', label: 'Add entry', group: 'room' });
+  if (!o.assigned) out.push({ id: 'add', label: 'Add entry', group: 'room' }); // an assigned round's entries are the organiser's
   for (const it of extra || []) out.push(Object.assign({ group: 'room' }, it));
   if (o.aboutHref && !o.running) out.push({ id: 'about', label: 'About this event', group: 'about' });
   // Delete (moved here from History's rows): last, in a group of its own, in body colour. It has Undo in its toast.
@@ -287,6 +287,8 @@ export function createRoomScreen(env, parts) {
     const r = room();
     if (!r) return;
     if (action === 'pick') return pick(id);
+    // An assigned round's entries are the organiser's: none is added or removed here (the ballot names the server's codes).
+    if (r.assigned && (action === 'add' || action === 'remove')) return;
     if (['up', 'down', 'end', 'noshow', 'show', 'remove'].includes(action)) {
       if (action === 'remove') stopFor(id);
       const res = rosterAction(room(), action, id, env.now());
@@ -339,7 +341,7 @@ export function createRoomScreen(env, parts) {
       delete: () => { const id = roomId; if (id) env.deleteRound(id, () => location.replace(routeHash('history'))); },
     };
     const extra = views.flatMap((v) => (v.menuItems ? v.menuItems(r, ctx) : []));
-    return roomMenuItems({ narrow: narrow(), rosterOpen, speakerOn: Boolean(speakerButton()), noClock: recorded(), aboutHref: aboutHref(r), running: live(), canDelete: typeof env.deleteRound === 'function' }, extra)
+    return roomMenuItems({ narrow: narrow(), rosterOpen, speakerOn: Boolean(speakerButton()), noClock: recorded(), aboutHref: aboutHref(r), running: live(), canDelete: typeof env.deleteRound === 'function', assigned: Boolean(r.assigned) }, extra)
       .map((it) => (it.run ? it : Object.assign({}, it, { run: run[it.id] })));
   }
   // Speaker view: the timer card keeps its own button (timer-view.js) and the code behind it; the room hides that

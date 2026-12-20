@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { ASSIGNED_ROUNDS_ON } from './js/assigned-flags.js';
 import { parseRoute, SCREENS } from './js/routes.js';
-import { speakingOrder, assignedPayload, refreshAssignedRoom, takeLink, submitLineHtml, sweepAssigned, assignedGone, DEVICE_KEY, ACCEPTED_KEY, MEET_KEY, CODES_NOTE } from './js/assigned.js';
+import { speakingOrder, assignedPayload, refreshAssignedRoom, assignedRoomChanged, serverCodes, takeLink, submitLineHtml, sweepAssigned, assignedGone, DEVICE_KEY, ACCEPTED_KEY, MEET_KEY, CODES_NOTE } from './js/assigned.js';
 import { historyRows, exportTable } from './js/history.js';
 import { speechSeasonRounds } from './season/season.js';
 import { ROOMS_KEY, ASSIGNED_MEETS_KEY } from './js/store.js';
@@ -335,4 +335,40 @@ test('both apps draw the link page, the list and the submit button with core TEX
     for (const [name, src] of Object.entries(files)) assert.equal(copies.some((c) => src.includes(c)), false, name + ' keeps a copy of ' + k);
   }
   assert.ok(files.debate.includes('ASG.TEXT.submit') && files.events.includes('TEXT.submit') && files.screen.includes('TEXT.askNew'));
+});
+
+// Why: the server compares codes exactly (case, order), so the ballot names the server's raw codes in panel order, with ranks and comments under them.
+test('assignedPayload: codes, ranks and comments under the server\'s raw codes, in panel order', () => {
+  const r = room([entry('B07', '2'), entry('A12', '1', { comment: 'Kept.' })]);
+  r.assigned.codes = ['a12', 'B07']; // the server's strings; the room moved B07 first
+  const p = assignedPayload(r).payload;
+  assert.deepEqual([p.codes, p.ranks, p.comments.a12], [['a12', 'B07'], { B07: 2, a12: 1 }, 'Kept.']);
+  assert.deepEqual(serverCodes({ source: { speakers: [{ code: 'B07', order: 2 }, { code: 'a12', order: 1 }] } }), ['a12', 'B07']);
+});
+
+// Why: a room must take the organiser's codes again on reopen when they differ at the same version (a ballot refused as changed), and not reset when nothing changed.
+test('assignedRoomChanged: a new version or other codes; a Move or nothing is no change', () => {
+  const r = room([entry('B07', '2'), entry('A12', '1')]);
+  r.assigned.codes = ['A12', 'B07'];
+  const round = (speakers, v = 1) => ({ panelVersion: v, source: { speakers } });
+  assert.equal(assignedRoomChanged(r, round([{ code: 'A12', order: 1 }, { code: 'B07', order: 2 }])), false, 'the room moved B07 first: no change');
+  assert.equal(assignedRoomChanged(r, round([{ code: 'A12', order: 1 }, { code: 'B07', order: 2 }], 2)), true);
+  assert.equal(assignedRoomChanged(r, round([{ code: 'A12', order: 1 }, { code: 'C33', order: 2 }])), true);
+});
+
+// Why: on an assigned room the entries are the organiser's: no Add and no Remove in the menus (Move and No show stay).
+test('roster menus: no Add or Remove on an assigned room', async () => {
+  const { rowMenuItems, roomMenuItems } = await import('./js/room-screen.js');
+  const r = room([entry('A12', '1'), entry('B07', '2')]);
+  assert.deepEqual(rowMenuItems(r, r.entries[0], 1).map((i) => i.id), ['up', 'down', 'end', 'noshow']);
+  assert.ok(rowMenuItems({ ...r, assigned: undefined }, r.entries[0], 1).some((i) => i.id === 'remove'));
+  assert.equal(roomMenuItems({ assigned: true }).some((i) => i.id === 'add'), false);
+  assert.ok(roomMenuItems({}).some((i) => i.id === 'add'));
+  assert.match(read('js/room-screen.js'), /if \(r\.assigned && \(action === 'add' \|\| action === 'remove'\)\) return;/);
+});
+
+// Why: "Check it before you send." must not cover the server's last word, and ends only when a ballot was queued.
+test('submit line: the check line never covers a final answer; the room keeps it when nothing was queued', () => {
+  assert.doesNotMatch(submitLineHtml({ status: 'final', error: 'ballot_final' }, escapeHtml, true), /Check it before you send/);
+  assert.match(read('js/assigned.js'), /if \(a\.changed && queued\(item\)\) env\.saveRoom/);
 });

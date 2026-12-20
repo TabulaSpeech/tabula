@@ -1649,9 +1649,10 @@ each('a link ballot whose token is gone waits and is not sent', async (kind) => 
   assert.equal(Object.values(store.get(KEYS.outbox, {}))[0].status, 'waiting');
 });
 
-// Why: Check again, accept and check-in are the judge's own taps: each checks the session first, so another page's sign-out counts before the call.
-each('Check again, accept and check-in check the session before their call', async (kind) => {
-  for (const tap of ['checkAgain', 'accept', 'checkIn']) {
+// Why: opening My rounds, Check again, accept and check-in are the judge's own acts: each checks the session first, so another page's sign-out counts before the call.
+each('opening My rounds, Check again, accept and check-in check the session before their call', async (kind) => {
+  // for (const tap of ['checkAgain', 'accept', 'checkIn']) { // CHANGED: opening My rounds (loadChecked) checks first too
+  for (const tap of ['checkAgain', 'loadChecked', 'accept', 'checkIn']) {
     const { client, store, state, w } = rig(kind);
     store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET });
     as(state, client, P('A')); await client.load(); // the statement comes
@@ -1691,4 +1692,31 @@ each('a page that goes stale during Turn on alerts queues nothing', async (kind)
   assert.equal(w.calls.filter((c) => c.path.endsWith('/push')).length, 0);
   assert.equal((store.get(KEYS.push, null) || { queue: [] }).queue.length, 0);
   assert.notEqual(client.note(), A.TEXT.alertsOn, 'no "alerts on" from a stale page');
+});
+
+// Why: a ballot refused as changed at the same panel version must go again once the round took the organiser's new codes, else it is stuck for good.
+each('panel_changed at the same version: a ballot with new codes goes as the next rev; the same one does not', async (kind) => {
+  let changed = true;
+  const { client, store, w } = rig(kind, { server: { '/ballots': () => (changed ? { status: 409, body: { error: 'panel_changed' } } : { status: 200, body: { state: 'submitted' } }) } });
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET });
+  const round = { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 };
+  client.submit(MEET, round, { codes: ['A12'] }); await settle(); await settle();
+  client.submit(MEET, round, { codes: ['A12'] }); await settle(); await settle();
+  assert.equal(w.calls.filter((c) => c.path.endsWith('/ballots')).length, 1, 'the same ballot does not go again');
+  changed = false;
+  client.submit(MEET, round, { codes: ['B07'] }); await settle(); await settle();
+  const sent = w.calls.filter((c) => c.path.endsWith('/ballots'));
+  assert.deepEqual([sent.length, sent.at(-1).body.rev, sent.at(-1).body.payload.codes, client.itemOf(MEET, 'panel-0001').status], [2, 2, ['B07'], 'sent']);
+});
+
+// Why: a late 409 panel_changed for an older rev must not refuse the fix the judge made after opening the round again.
+each('a late panel_changed for an older rev keeps the newer fix waiting, and it goes', async (kind) => {
+  let release, n = 0;
+  const { client, store, w } = rig(kind, { server: { '/ballots': () => (++n === 1 ? new Promise((r) => { release = () => r({ status: 409, body: { error: 'panel_changed' } }); }) : { status: 200, body: { state: 'submitted' } }) } });
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET });
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 1 }); await settle();
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 2, schemaVersion: 2 }, { v: 2 }); await settle();
+  release(); await settle(); await settle(); await settle();
+  const sent = w.calls.filter((c) => c.path.endsWith('/ballots'));
+  assert.deepEqual([sent.at(-1).body.rev, sent.at(-1).body.panel_version, client.itemOf(MEET, 'panel-0001').status], [2, 2, 'sent']);
 });

@@ -91,7 +91,7 @@ export function createAssignedScreen(env) {
       env.el.addEventListener('click', onClick);
       stop = part.onChange(draw);
       draw();
-      if (part.meet() && !part.link()) part.load();
+      if (part.meet() && !part.link()) part.loadChecked(); // a session check first
       $('#screen-title').focus();
     },
     hide() { env.el.removeEventListener('click', onClick); if (stop) stop(); stop = null; },

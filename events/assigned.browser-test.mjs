@@ -563,9 +563,9 @@ test('opening a round again takes the panel version the list shows now', async (
   assert.deepEqual(errors, []);
 });
 
-// Why: reopening a room whose speaking order changed must keep the work only for codes still present and show the check line until the next submit.
+// Why: reopening a room whose speaking order changed must keep the work only for codes still present, show the check line until the next submit, and send the new codes.
 test('a changed speaking order: kept codes keep their work, a gone code goes, the check line shows', async (t) => {
-  const { page, errors } = await fixture(t);
+  const { page, calls, errors } = await fixture(t);
   const id = await openRanked(page);
   const next = { ...ROUNDS, rounds: ROUNDS.rounds.map((r) => (r.panel_id === 'panel-0001' ? { ...r, panel_version: 2, speakers: [{ code: 'C40', order: 1 }, { code: 'B07', order: 2 }] } : r)) };
   await page.route(/\/my-rounds$/, (route) => route.fulfill({ json: next }));
@@ -577,5 +577,19 @@ test('a changed speaking order: kept codes keep their work, a gone code goes, th
   assert.equal(r.assigned.changed, true);
   await page.evaluate((rid) => { location.hash = '#/round/' + rid + '/review'; }, id);
   await page.locator('[data-asg-line]', { hasText: 'The organiser changed this round. Check it before you send.' }).waitFor();
+  // The judge ranks the new entry and sends: the new version, the server's codes in panel order; the check line ends.
+  await page.evaluate((rid) => {
+    const rooms = JSON.parse(localStorage.getItem('tabulaEvents.rooms.v1'));
+    const r = rooms.find((x) => x.id === rid);
+    r.entries.forEach((e, i) => { e.rank = String(i + 1); e.status = 'done'; });
+    r.state = 'review';
+    localStorage.setItem('tabulaEvents.rooms.v1', JSON.stringify(rooms));
+  }, id);
+  await page.reload(); await ready(page);
+  await page.locator('[data-vact="asg-submit"]').click();
+  await page.locator('[data-asg-line]', { hasText: /^Received at \d\d:\d\d\.$/ }).waitFor();
+  const sent = calls.filter((c) => c.path.endsWith('/ballots')).at(-1).body;
+  assert.deepEqual([sent.panel_version, sent.payload.codes, sent.payload.ranks], [2, ['C40', 'B07'], { C40: 1, B07: 2 }]);
+  assert.equal((await roomOf(page, id)).assigned.changed, false);
   assert.deepEqual(errors, []);
 });
