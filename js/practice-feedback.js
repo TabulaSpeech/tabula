@@ -17,8 +17,9 @@ const ppTrustUrl = () => L.accountUrl(location.hostname).replace(/\/account\/$/,
 function ppDate(n) { return new Date(n).toLocaleString(undefined,{dateStyle:'long',timeStyle:'short'}); }
 function renderPracticeFeedbackState(s) {
   if(!ppRoot)return;
-  ppRoot.hidden=demoOn;
-  if(demoOn){ppRoot.replaceChildren();return;}
+  const off=demoOn||Boolean(R.assigned); // an assigned round goes only to the organiser (js/assigned.js)
+  ppRoot.hidden=off;
+  if(off){ppRoot.replaceChildren();return;}
   const active=ppRoot.contains(document.activeElement)?document.activeElement:null;
   const oldFocus=active?.id;
   const oldSelection=active?.tagName==='TEXTAREA'?{start:active.selectionStart,end:active.selectionEnd,direction:active.selectionDirection,scrollTop:active.scrollTop}:null;

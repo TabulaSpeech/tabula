@@ -1,0 +1,123 @@
+// Assigned rounds, the Debate side (logic/assigned.js, js/assigned.js and the switches that hide the practice and AI
+// paths on such a round). The shared rules have their own tests in core/assigned.test.mjs. Run with: node --test
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const L = require('./logic.js');
+
+const read = (f) => fs.readFileSync(path.join(__dirname, f), 'utf8');
+const LD = L.getFormat('ld');
+const POLICY = L.getFormat('policy-hs');
+const rules = (o = {}) => ({ points: { min: 25, max: 30, step: 0.5 }, lowPointWin: false, ties: false, ...o });
+const parsed = (o = {}) => ({ panelId: 'panel-0001', panelVersion: 2, schemaVersion: 2, label: 'Round 3', start: null, end: null,
+  event: { id: 'ld', name: 'Lincoln-Douglas' }, rules: { points: { min: 25, max: 30, step: 0.5 }, source: { points: { min: 25, max: 30, step: 0.5 }, low_point_win: 'yes' } }, recordingAllowed: false, state: 'open',
+  source: { room: 'B-114', sides: { aff: { code: 'AB12', speakers: ['Avery Bell'] }, neg: { code: 'CD34', speakers: ['Casey Diaz'] } } }, ...o });
+const round = (ballot, r = rules(), fmt = LD) => ({ ...L.formatFields(fmt), assigned: { meetId: 'meet-0001', panelId: 'panel-0001', panelVersion: 2, schemaVersion: 2, rules: r, recordingAllowed: false }, ballot });
+
+// Why: the switch must be off until the owner turns it on. If it shipped on, judges would see "My rounds" and the app
+// would call a server that is not ready.
+test('flags: assignedRounds is off by default and cannot be turned on from a link on the website', () => {
+  assert.equal(L.FLAGS.assignedRounds, false);
+  assert.equal(L.flagOn('assignedRounds', {}), false);
+  assert.equal(L.flagOn('assignedRounds', { search: '?flags=assignedRounds:on', local: false }), false);
+  assert.equal(L.flagOn('assignedRounds', { search: '?flags=assignedRounds:on', local: true }), true);
+});
+
+// Why: opening a round must fill the judging screen with the round's codes, room and points range, and mark the
+// round, so the AI, practice and record rules apply to it.
+test('assignedRoundFields: codes, room and range from the round, and the round is marked assigned', () => {
+  const f = L.assignedRoundFields(parsed(), 'meet-0001');
+  assert.equal(f.aff.team, 'AB12'); assert.equal(f.neg.team, 'CD34');
+  assert.equal(f.aff.d1, 'Avery Bell'); assert.equal(f.room, 'B-114'); assert.equal(f.roundName, 'Round 3');
+  assert.deepEqual(f.ptsRange, { min: 25, max: 30 });
+  assert.deepEqual(f.assigned, { meetId: 'meet-0001', panelId: 'panel-0001', panelVersion: 2, schemaVersion: 2, label: 'Round 3', event: 'Lincoln-Douglas', rules: rules(), recordingAllowed: false },
+    'low-point win and ties are off unless the server says true');
+  const on = L.assignedRoundFields(parsed({ rules: { points: { min: 25, max: 30, step: 0.5 }, source: { low_point_win: true, ties: true } } }), 'meet-0001');
+  assert.deepEqual([on.assigned.rules.lowPointWin, on.assigned.rules.ties], [true, true]);
+  assert.equal(L.assignedFormat(parsed()).id, 'ld');
+  assert.equal(L.assignedFormat(parsed({ event: { id: 'worlds', name: '' } })), null, 'a format this copy lacks is never guessed');
+});
+
+// Why: the app checks the round's rules before it submits. A ballot outside the range or step, or a low-point win the
+// event does not allow, must be stopped on the device with a plain reason, not sent.
+test('assignedPayload: range, step and low-point win follow the round rules', () => {
+  const ok = { winner: 'aff', pts: { Aff: 28.5, Neg: 28 }, rfd: 'Aff won the framework.', affFb: 'Good.', negFb: '' };
+  assert.deepEqual(L.assignedPayload(round(ok), LD).payload, { winner: 'aff', low_point_win: false, points: { Aff: 28.5, Neg: 28 }, ranks: {}, rfd: 'Aff won the framework.', comments: { aff: 'Good.', neg: '' } });
+  assert.match(L.assignedPayload(round({ ...ok, pts: { Aff: 28.3, Neg: 28 } }), LD).err, /steps of 0.5/);
+  assert.match(L.assignedPayload(round({ ...ok, pts: { Aff: 31, Neg: 28 } }), LD).err, /Use 25 to 30/);
+  const low = { ...ok, pts: { Aff: 27, Neg: 28 } };
+  assert.match(L.assignedPayload(round(low), LD).err, /does not allow a low-point win/);
+  assert.equal(L.assignedPayload(round(low, rules({ lowPointWin: true })), LD).payload.low_point_win, true);
+  assert.match(L.assignedPayload(round({ ...ok, rfd: ' ' }), LD).err, /reason for decision/);
+});
+
+// Why: in policy the app submits the ranks too. Tied ranks must be refused unless the round allows ties.
+test('assignedPayload: tied ranks only when the round allows ties', () => {
+  const b = { winner: 'aff', pts: { '1A': 29, '2A': 28.5, '1N': 28, '2N': 27.5 }, ranks: { '1A': 1, '2A': 2, '1N': 2, '2N': 4 }, rfd: 'Aff.' };
+  assert.match(L.assignedPayload(round(b, rules(), POLICY), POLICY).err, /does not allow ties/);
+  assert.deepEqual(L.assignedPayload(round(b, rules({ ties: true }), POLICY), POLICY).payload.ranks, { '1A': 1, '2A': 2, '1N': 2, '2N': 4 });
+});
+
+// Why: an assigned round has no AI and no transcription. If the gate did not check the round, AI controls would show
+// before the page code runs (the boot file) or after it (js/caps.js).
+test('page code: an assigned round turns the AI gate off in the boot file and in js/caps.js', () => {
+  assert.match(read('assets/caps-boot.js'), /off: q\.get\('ai'\) === 'off' \|\| q\.has\('caps'\) \|\| Boolean\(round\.assigned\),/);
+  assert.match(read('js/caps.js'), /if \(R\.assigned\) return \{ mode: 'none', features: \{\} \};/);
+});
+
+// Why: the app submits this round only to the organiser. Both practice buttons ("Send to students" in the bar and "Send to both
+// sides" in its sheet) come from slotShown, so it must be false as soon as meet_id or panel_id is set.
+test('page code: slotShown is false when meet_id or panel_id is set', () => {
+  assert.match(read('js/judging.js'), /function slotShown\(\) \{\n(?: {2}\/\/.*\n)+ {2}if \(R\.meet_id \|\| R\.panel_id \|\| R\.assigned\) return false;/);
+  const f = L.assignedRoundFields(parsed(), 'meet-0001');
+  assert.equal(f.meet_id, 'meet-0001'); assert.equal(f.panel_id, 'panel-0001');
+});
+
+// Why: coach feedback is a practice path to a team. On an assigned round its panel must stay hidden.
+test('page code: coach feedback checks for an assigned round', () => {
+  assert.match(read('js/practice-feedback.js'), /const off=demoOn\|\|Boolean\(R\.assigned\);/);
+});
+
+// Why: an assigned round's ballot must never enter the local History; it leaves the device on lock + receipt or 2 days
+// after the meet. Save to History is hidden, and its handler refuses too (the palette can still press it).
+test('page code: Save to History refuses an assigned round', () => {
+  assert.match(read('js/decide.js'), /\$\('#b-save'\)\.addEventListener\('click', async \(\) => \{\n {2}if \(R\.assigned\) return;/);
+  assert.match(read('js/assigned.js'), /if \(save\) save\.hidden = Boolean\(R\.assigned\);/);
+});
+
+// Why: with the switch off, the page must not change and must call nothing new. The outbox exists only to delete old
+// copies (no flush, no listener); the one-time link only leaves the address, so the token is not left on screen.
+test('page code: with the switch off, js/assigned.js sends nothing and adds no listener', () => {
+  const js = read('js/assigned.js');
+  assert.match(js, /if \(asgOn\) \{\n {2}document\.addEventListener\('click'/);
+  assert.match(js, /if \(asgOn\) \{[\s\S]*window\.addEventListener\('online', \(\) => asgOutbox\.online\(\)\);\n {2}asgOutbox\.flush\(\);\n {2}asgPush\.run\(\);[^\n]*\n\}/);
+  assert.match(js, /\n {2}if \(asgOn\) asgPush\.run\(\);\n\}/, 'a sign-in change registers push only with the switch on');
+  assert.equal((js.match(/asgOutbox\.flush\(/g) || []).length, 1, 'the only flush is inside the switch');
+  assert.match(js, /history\.replaceState\(null, '', location\.pathname \+ location\.search\);\n {2}if \(!asgOn \|\| !link\) return;/);
+  assert.match(js, /function renderAssigned\(\) \{\n(?: {2}.*\n){6} {2}if \(!asgOn\) return;/);
+  assert.doesNotMatch(js, /console\./, 'nothing here writes to the console, so a token never reaches a log');
+});
+
+// Why: a saved round file can go to another judge. If it carried the assigned mark, that judge's app would submit the
+// ballot to the first judge's panel. Opening a file drops it, as it drops another judge's school.
+test('page code: opening a round file drops the assigned mark; a link opened on a running page leaves the address', () => {
+  assert.match(read('js/core.js'), /programId: null, assigned: undefined, meet_id: undefined, panel_id: undefined, aiConsent: null \}\);/);
+  assert.match(read('js/assigned.js'), /window\.addEventListener\('hashchange', asgTakeLink\);/);
+});
+
+// Why: an assigned round must never leave the device in a round file or a backup, and a dropped ballot must clear its
+// round at once. These lines are the wiring; assigned.browser-test.mjs runs the sweep and the backup filter.
+test('page code: round files refuse an assigned round, backups filter it, a dropped ballot sweeps', () => {
+  assert.match(read('js/core.js'), /async function saveRoundFile\(strict\) \{\n {2}if \(R\.assigned\) \{ toast\(ASG_STAYS\); return; \}/);
+  assert.match(read('js/decide.js'), /const kept = asgBackupParts\(all, await readAllDocs\(\)\);[^\n]*\n {4}backup = L\.buildBackup\(kept\.storage, kept\.docs, \{ includeKeys \}\);/);
+  assert.match(read('js/assigned.js'), /dropped: \(\) => asgSweep\(\),/);
+  assert.match(read('js/assigned.js'), /\nasgSweep\(\); \/\/ with the switch on or off/);
+});
+
+// Why: push must be registered again on every sign-in and sign-out. applyProfile is the one place that changes the
+// signed-in state, so the hook must be there.
+test('page code: the sign-in state change calls the push registration', () => {
+  assert.match(read('js/account.js'), /function applyProfile\(next\) \{[\s\S]*?acctProfile = next;\n.*\n {2}if \(typeof asgAccountChanged === 'function'\) asgAccountChanged\(next\);/);
+});

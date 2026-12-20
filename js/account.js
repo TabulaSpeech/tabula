@@ -53,6 +53,7 @@ function applyProfile(next) {
   const was = acctProfile;
   acctProfile = next;
   if (next) store.set(PROFILE_CACHE, next); else store.del(PROFILE_CACHE);
+  if (typeof asgAccountChanged === 'function') asgAccountChanged(next); // assigned rounds: push again with the session (js/assigned.js)
   syncJudging(next);
   // Signed out with no account before, the round keeps its own paradigm text, as it always did.
   if (next || was) R.ai.customParadigm = myParadigm();

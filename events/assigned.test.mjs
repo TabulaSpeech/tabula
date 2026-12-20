@@ -1,0 +1,180 @@
+// Speech Events: assigned rounds (events/js/assigned.js, the #/meet route, the backup rule, the review finish line).
+// The shared rules have their own tests in core/assigned.test.mjs. Run with: node --test
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { ASSIGNED_ROUNDS_ON } from './js/assigned-flags.js';
+import { parseRoute, SCREENS } from './js/routes.js';
+import { speakingOrder, assignedPayload, takeLink, submitLineHtml, sweepAssigned, assignedGone, DEVICE_KEY, ACCEPTED_KEY, MEET_KEY, CODES_NOTE } from './js/assigned.js';
+import { historyRows, exportTable } from './js/history.js';
+import { speechSeasonRounds } from './season/season.js';
+import { ROOMS_KEY, ASSIGNED_MEETS_KEY } from './js/store.js';
+import { makeBackup, restoreItems } from './js/settings.js';
+import { DEVICE_ONLY_KEYS } from './js/store.js';
+import { escapeHtml } from '../core/sheets.js';
+import { createPracticeFeedbackLink } from './js/practice-feedback.js';
+
+const read = (f) => readFileSync(new URL(f, import.meta.url), 'utf8');
+const rules = (o = {}) => ({ points: { min: 70, max: 100, step: 1 }, lowPointWin: false, ties: false, ...o });
+const entry = (code, rank, o = {}) => ({ id: 'e' + code, code, name: '', order: 0, status: 'done', rank, notes: 'Notes for ' + code + '.', comment: null, timing: {}, ...o });
+// A room as room.js makes it, with ranks on the entries, and a rules profile with ranks on.
+const room = (entries, r = rules()) => ({ id: 'r1', profile: { id: 'rules-1', ranks: true }, entries, reasonForRank: 'Clear arc.', state: 'review',
+  assigned: { meetId: 'meet-0001', panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2, rules: r, recordingAllowed: false } });
+
+// Why: the switch must be off until the owner turns it on; with it off, #/meet is My day and no screen is made for it.
+test('switch: off by default; #/meet is My day while off and My rounds while on', () => {
+  assert.equal(ASSIGNED_ROUNDS_ON, false);
+  assert.equal(SCREENS.includes('meet'), false);
+  assert.deepEqual(parseRoute('#/meet'), { screen: 'rooms', id: null });
+  assert.deepEqual(parseRoute('#/meet', { assignedOn: true }), { screen: 'meet', id: null });
+  assert.deepEqual(parseRoute('#/meet/meet-0001', { assignedOn: true }), { screen: 'rooms', id: null });
+});
+
+// Why: the one-time token must never stay in the address, with the switch on or off. With the switch off it is not
+// even read, so nothing is exchanged.
+test('takeLink: the link leaves the address; it is returned only with the switch on', () => {
+  const token = 'T'.repeat(32);
+  const run = (on) => {
+    let to = null;
+    const out = takeLink(on, { hash: '#/meet/meet-0001/link/' + token, pathname: '/', search: '' }, { replaceState: (a, b, url) => { to = url; } });
+    return { out, to };
+  };
+  assert.deepEqual(run(true), { out: { meetId: 'meet-0001', token }, to: '/#/meet' });
+  assert.deepEqual(run(false), { out: null, to: '/#/' });
+  assert.equal(takeLink(true, { hash: '#/history', pathname: '/', search: '' }, { replaceState: () => assert.fail('no change') }), null);
+});
+
+// Why: the room must follow the round's speaking order, or the judge times and ranks the wrong speakers.
+test('speakingOrder: codes in the order the round gives', () => {
+  assert.deepEqual(speakingOrder({ source: { speakers: [{ code: 'B07', order: 2 }, { code: 'A12', order: 1 }, { code: '', order: 3 }, { code: 'C33', order: 3 }] } }), [{ code: 'A12' }, { code: 'B07' }, { code: 'C33' }]);
+  assert.deepEqual(speakingOrder({ source: {} }), []);
+});
+
+// Why: the app submits the ballot by entry code. The payload must carry each code's rank and comment, and a board
+// with a tie or a missing rank must be stopped on the device (the board never allows ties, even when the round does).
+test('assignedPayload: ranks and comments by code; a tie is refused', () => {
+  const ok = assignedPayload(room([entry('A12', '2'), entry('B07', '1', { comment: 'Strong open.' })]));
+  assert.deepEqual(ok.payload, { ranks: { A12: 2, B07: 1 }, ratings: {}, no_show: [], comments: { A12: 'Notes for A12.', B07: 'Strong open.' }, reason: 'Clear arc.' });
+  assert.match(assignedPayload(room([entry('A12', '1'), entry('B07', '1')])).err, /More than one speaker has rank 1/);
+  assert.match(assignedPayload(room([entry('A12', '1'), entry('B07', '1')], rules({ ties: true }))).err, /More than one speaker has rank 1/);
+  assert.match(assignedPayload(room([entry('A12', '1', { rating: 101 }), entry('B07', '2')])).err, /Use 70 to 100 in steps of 1/);
+  assert.match(assignedPayload({ entries: [] }).err, /not an assigned round/);
+});
+
+// Why: the device token is a sign-in for this device. A backup file is easy to share by mistake, so the token must
+// never go in it, even when the judge includes the AI key.
+test('makeBackup: the device token for assigned rounds is never in a backup file', () => {
+  const file = makeBackup({ [DEVICE_KEY]: JSON.stringify({ 'meet-0001': 'D'.repeat(40) }), 'tabulaEvents.rooms.v1': '[]' }, { includeKeys: true, now: '2026-12-19T10:00:00Z' });
+  assert.equal(DEVICE_KEY in file.storage, false);
+  assert.equal('tabulaEvents.rooms.v1' in file.storage, true);
+});
+
+// Why: on an assigned round the finish line must offer Submit to organiser and show the server's answer, not the
+// copy-and-paste line for other rounds.
+test('submitLineHtml: Submit to organiser, then the receipt, the moved words or the final words', () => {
+  assert.match(submitLineHtml(null, escapeHtml), /data-vact="asg-submit"[^>]*>Submit to organiser</);
+  assert.match(submitLineHtml({ status: 'sent', rev: 1, receipt: { at: new Date(2026, 11, 19, 10, 42).getTime(), rev: 1 } }, escapeHtml), /Received at 10:42\.[\s\S]*Send the fix/);
+  assert.match(submitLineHtml({ status: 'moved' }, escapeHtml), /The organiser moved you\. They have your ballot and will place it\./);
+  assert.match(submitLineHtml({ status: 'final' }, escapeHtml), /The organiser has this ballot\. Ask them to change it\./);
+});
+
+// Why: no AI on an assigned round, and no new screen or call while the switch is off. These lines are the wiring.
+test('page code: an assigned round gets a gate with nothing on; nothing assigned is made while the switch is off', () => {
+  const app = read('js/app.js');
+  assert.match(app, /return createPageAI\(store, \{ assignedOpen: \(\) => \{ const t = roundTarget\(parseRoute\(location\.hash\)\); const r = t && findRoom\(readRooms\(\), t\.id\); return Boolean\(r && r\.assigned\); \} \}\);/);
+  assert.match(read('js/page-ai.js'), /return Object\.freeze\(\{ get gate\(\) \{ return assignedOpen\(\) \? none : gate; \}, own \}\);/);
+  assert.match(app, /\{ const link = takeLink\(ASSIGNED_ROUNDS_ON\); if \(link && env\.assigned\)/, 'a link opened on a running page is taken too');
+  assert.match(app, /if \(ASSIGNED_ROUNDS_ON\) \{\n {4}env\.assigned = createAssigned\(env\);/);
+  assert.match(app, /let pendingLink = takeLink\(ASSIGNED_ROUNDS_ON\);/);
+  assert.match(read('js/review-screen.js'), /const submitLine = \(r\) => \(r\.assigned && env\.assigned \?/);
+});
+
+// Why: practice feedback is a path to a team, not to the organiser. On an assigned round its link must not show, even
+// for a room that also holds practice feedback.
+test('practice link: never on an assigned round', () => {
+  const link = createPracticeFeedbackLink();
+  const practiceFeedback = { program: 'team-0001', student: 'student-0001' };
+  assert.notEqual(link.footHtml({ practiceFeedback }), '');
+  assert.equal(link.footHtml({ practiceFeedback, assigned: { meetId: 'meet-0001' } }), '');
+});
+
+// Why: the outbox and the device token belong to this device. A restore of an older backup must not bring back an
+// older ballot (it could go out again), and must not sign the judge out of the meet.
+test('backup and restore: the assigned-round keys never go in a file, and a restore keeps the device\'s own', () => {
+  const mine = Object.fromEntries(DEVICE_ONLY_KEYS.map((k) => [k, JSON.stringify({ mine: k })]));
+  const file = makeBackup({ ...mine, 'tabulaEvents.rooms.v1': '[]' }, { includeKeys: true, now: '2026-12-19T10:00:00Z' });
+  for (const k of DEVICE_ONLY_KEYS) assert.equal(k in file.storage, false, k);
+  const old = Object.fromEntries(DEVICE_ONLY_KEYS.map((k) => [k, JSON.stringify({ old: k })]));
+  const items = restoreItems(mine, { storage: { ...old, 'tabulaEvents.rooms.v1': '[]' }, includesKeys: false });
+  for (const k of DEVICE_ONLY_KEYS) assert.equal(items[k], mine[k], k);
+  assert.equal(restoreItems({}, { storage: old, includesKeys: false })[DEVICE_ONLY_KEYS[1]], undefined, 'a file never sets an outbox');
+});
+
+// Why: the practice paths check the wire names a round of a meet carries. A room with only meet_id or panel_id set
+// must still never show the practice link.
+test('practice link: never when only meet_id or panel_id is set', () => {
+  const link = createPracticeFeedbackLink();
+  const practiceFeedback = { program: 'team-0001', student: 'student-0001' };
+  assert.equal(link.footHtml({ practiceFeedback, meet_id: 'meet-0001' }), '');
+  assert.equal(link.footHtml({ practiceFeedback, panel_id: 'panel-0001' }), '');
+});
+
+
+
+// A fake events store (get, set, del) over a Map.
+const fakeStore = () => { const m = new Map(); return { m, get: (k, d) => (m.has(k) ? JSON.parse(m.get(k)) : d), set: (k, v) => { m.set(k, JSON.stringify(v)); return true; }, del: (k) => m.delete(k) }; };
+const own = { id: 'r-own', createdAt: 1, eventId: 'hi', eventVersion: 1, entries: [], profile: {} };
+const mine = (panel) => ({ id: 'r-' + panel, createdAt: 2, eventId: 'hi', eventVersion: 1, entries: [{ id: 'e1', code: 'A12', order: 1, status: 'done' }], profile: {}, assigned: { meetId: 'meet-0001', panelId: panel }, meet_id: 'meet-0001', panel_id: panel });
+
+// Why: an assigned round never enters the local History, so it must not be in its rows, its export or the season file,
+// whichever screen reads them.
+test('History, its export and the season file leave assigned rounds out', () => {
+  const rooms = [own, mine('panel-0001')];
+  assert.deepEqual(historyRows(rooms, null).map((r) => r.id), ['r-own']);
+  assert.equal(exportTable(rooms, null, ['r-own', 'r-panel-0001']).length, 1, 'the header only: the own round has no entries, and the assigned one (with an entry) is left out');
+  assert.equal(speechSeasonRounds(rooms, null, {}).length, 1);
+});
+
+// Why: the codes reminder must show above the comments on an assigned round's Review screen.
+test('page code: Review shows the codes reminder on an assigned round', () => {
+  assert.equal((read('js/review-screen.js').match(/\.assigned \? `<p class="warn" data-asg-codes>\$\{esc\(CODES_NOTE\)\}<\/p>` : ''/g) || []).length, 2);
+  assert.equal(CODES_NOTE, 'Use entry codes, not names.');
+});
+
+// Why: local copies must end 2 days after the meet, also rooms never submitted, with the switch on or off; and a room
+// the device deleted must never be written back by a screen that still holds it.
+test('sweepAssigned: rooms of an ended meet go with the token and answer; a gone room is refused', () => {
+  const st = fakeStore();
+  st.set(ROOMS_KEY, [own, mine('panel-0001'), mine('panel-0002')]);
+  st.set(ASSIGNED_MEETS_KEY, { 'meet-0001': { ends: 0 } });
+  st.set(DEVICE_KEY, { 'meet-0001': 'D'.repeat(40) }); st.set(ACCEPTED_KEY, { 'meet-0001': 'test-1' }); st.set(MEET_KEY, { meetId: 'meet-0001' });
+  assert.equal(sweepAssigned(st, () => 2 * 24 * 60 * 60 * 1000 - 1), 0, 'not yet 2 days');
+  assert.equal(sweepAssigned(st, () => 2 * 24 * 60 * 60 * 1000), 2);
+  assert.deepEqual(st.get(ROOMS_KEY, []).map((r) => r.id), ['r-own']);
+  assert.deepEqual([st.get(DEVICE_KEY, {}), st.get(ACCEPTED_KEY, {}), st.m.has(MEET_KEY)], [{}, {}, false]);
+  assert.equal(assignedGone(st, () => 2 * 24 * 60 * 60 * 1000, mine('panel-0001')), true);
+  assert.equal(assignedGone(st, () => 2 * 24 * 60 * 60 * 1000, own), false);
+  const fresh = fakeStore();
+  fresh.set(ASSIGNED_MEETS_KEY, { 'meet-0001': { ends: 0, gone: ['panel-0001'] } });
+  assert.equal(assignedGone(fresh, () => 0, mine('panel-0001')), true, 'lock + receipt: gone at once');
+  assert.equal(assignedGone(fresh, () => 0, mine('panel-0002')), false);
+});
+
+// Why: assigned rooms leave the device only to the organiser. A backup must not hold them, and a restore must keep
+// the device's own assigned rooms and take none from the file.
+test('backup and restore: assigned rooms are left out of the file, and the device keeps its own', () => {
+  const file = makeBackup({ [ROOMS_KEY]: JSON.stringify([own, mine('panel-0001')]) }, { now: '2026-12-19T10:00:00Z' });
+  assert.deepEqual(JSON.parse(file.storage[ROOMS_KEY]).map((r) => r.id), ['r-own']);
+  const items = restoreItems({ [ROOMS_KEY]: JSON.stringify([mine('panel-0002')]) }, { storage: { [ROOMS_KEY]: JSON.stringify([own, mine('panel-0009')]) }, includesKeys: false });
+  assert.deepEqual(JSON.parse(items[ROOMS_KEY]).map((r) => r.id), ['r-own', 'r-panel-0002']);
+});
+
+// Why: the sweep must run at every start with the switch on or off, the page part must run it when a ballot leaves
+// the outbox, and saveRoom must refuse a gone room. These lines are the wiring in app.js and assigned.js.
+test('page code: the sweep runs at start and on each dropped ballot; saveRoom refuses a gone room', () => {
+  const app = read('js/app.js');
+  assert.match(app, /\n {2}sweepAssigned\(store, env\.now\); \/\/ with the switch on or off/);
+  assert.doesNotMatch(app.slice(0, app.indexOf('sweepAssigned(store, env.now);')), /if \(ASSIGNED_ROUNDS_ON\) \{\n {4}env\.assigned/, 'the sweep is not inside the switch');
+  assert.match(app, /saveRoom: \(room\) => \(assignedGone\(store, env\.now, room\) \? false : store\.set\(ROOMS_KEY/);
+  assert.match(read('js/assigned.js'), /dropped: \(\) => \{ if \(sweepAssigned\(store, env\.now, outbox\)\) env\.refresh\(\); \},/);
+});

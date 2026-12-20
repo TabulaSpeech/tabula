@@ -333,7 +333,8 @@ async function downloadBackup(includeKeys, label) {
   try {
     const all = readAllStorage();
     if (includeKeys && !S.rememberKeys && Object.keys(keys).length) all[KEYS] = JSON.stringify(keys); // keys kept for this tab only
-    backup = L.buildBackup(all, await readAllDocs(), { includeKeys });
+    const kept = asgBackupParts(all, await readAllDocs()); // an assigned round and its docs never leave the device (js/assigned.js)
+    backup = L.buildBackup(kept.storage, kept.docs, { includeKeys });
   } catch (err) { S.lastBackupAt = before; saveSettings(); throw err; } // no file made: no backup time either
   download('tabula-' + (label || 'backup') + '-' + stamp() + '.json', JSON.stringify(backup), 'application/json');
   saveSettings(); renderBackup();
@@ -578,6 +579,7 @@ function renderSaveStatus() {
 // store.set does not return. LOG is a policyJudge.* key, so it stays inside debate's names.
 function storeLog(list) { try { localStorage.setItem(LOG, JSON.stringify(list)); return ''; } catch (err) { return L.storageErrorKind(err); } }
 $('#b-save').addEventListener('click', async () => {
+  if (R.assigned) return; // an assigned round never goes into the local History (js/assigned.js)
   const issues = L.checkBallot(R.ballot, { range: ptsRangeNow(), format: FMT() });
   if (issues.length) {
     // "Fix it" gets first focus and goes to the first field with a problem; there is no danger button (spec 2.4 #15).

@@ -1,0 +1,400 @@
+// Tests for core/assigned.js: the link, the round list, the status, and the ballot outbox (resend, offline, rev order,
+// the 409 answers). Fakes stand in for fetch, storage, the clock and timers. Run with: node --test
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as A from './assigned.js';
+
+const MEET = 'meet-0001';
+const ROUND = { panelId: 'panel-0001', panelVersion: 3, schemaVersion: A.SCHEMA_VERSION };
+const BALLOT = { winner: 'one', rfd: 'Clear weighing.' };
+
+// A fake server and device. reply(body, n): the answer for the n-th call, as { status, body } or 'offline'.
+function rig(reply = () => ({ status: 200, body: { state: 'submitted', ballot_id: 'b-1' } })) {
+  const saved = new Map();
+  const calls = [];
+  let t = 1_000_000, online = true, timers = [], idn = 0;
+  const store = { get: (k, d) => (saved.has(k) ? JSON.parse(saved.get(k)) : d), set: (k, v) => { saved.set(k, JSON.stringify(v)); return true; } };
+  const fetch = async (url, init) => {
+    const body = JSON.parse(init.body || 'null');
+    calls.push({ url, init, body });
+    const r = reply(body, calls.length);
+    if (r === 'offline') throw new TypeError('Failed to fetch');
+    return { status: r.status, json: async () => r.body };
+  };
+  const outbox = A.createOutbox({ store, key: 'k.outbox', fetch, now: () => t, deviceToken: () => 'tok', online: () => online, random: () => 0.5,
+    setTimer: (fn, ms) => { timers.push({ fn, at: t + ms }); return timers.length; }, clearTimer: (id) => { if (timers[id - 1]) timers[id - 1].fn = null; },
+    newId: () => 'cb-' + String(++idn).padStart(4, '0') });
+  return {
+    outbox, calls, saved,
+    set online(v) { online = v; },
+    // Move the clock and run the timers that are due.
+    async tick(ms) { t += ms; for (const x of timers.filter((y) => y.fn && y.at <= t)) { const fn = x.fn; x.fn = null; await fn(); } await settle(); },
+  };
+}
+const settle = () => new Promise((r) => setTimeout(r, 0));
+
+// Why: a judge taps Submit twice, or the app retries after a lost answer. If a resend got a new client_ballot_id, the
+// app would send two ballots for one judge.
+test('outbox: a resend of the same ballot uses the same client_ballot_id and the same rev', async () => {
+  const r = rig();
+  r.outbox.submit(MEET, ROUND, BALLOT); await settle();
+  r.outbox.submit(MEET, ROUND, { ...BALLOT }); await settle();
+  r.outbox.submit(MEET, ROUND, { ...BALLOT }); await settle(); // Submit again with no change: the same ballot goes again
+  assert.equal(r.calls.length, 3);
+  assert.deepEqual(r.calls.map((c) => c.body.client_ballot_id), ['cb-0001', 'cb-0001', 'cb-0001']);
+  assert.deepEqual(r.calls.map((c) => c.body.rev), [1, 1, 1]);
+  assert.equal(r.calls[0].url, '/api/v1/meets/meet-0001/ballots');
+  assert.deepEqual(Object.keys(r.calls[0].body).sort(), ['client_ballot_id', 'panel_id', 'panel_version', 'payload', 'rev', 'schema_version']);
+});
+
+// Why: judges lose signal in school halls. A ballot submitted offline must be sent once, when the device
+// is back online, never zero times and never twice.
+test('outbox: a ballot submitted offline sends once when the device is online again', async () => {
+  const r = rig();
+  r.online = false;
+  r.outbox.submit(MEET, ROUND, BALLOT); await settle();
+  assert.equal(r.calls.length, 0);
+  assert.equal(r.outbox.items()['cb-0001'].status, 'waiting');
+  r.online = true;
+  await r.outbox.online(); await r.outbox.online(); await settle();
+  assert.equal(r.calls.length, 1);
+  assert.equal(r.outbox.items()['cb-0001'].status, 'sent');
+  await r.tick(10 * 60 * 1000);
+  assert.equal(r.calls.length, 1, 'a sent ballot is not sent again by a timer');
+});
+
+// Why: the network can fail while the device says it is online. The outbox must try again later with a wait that
+// grows, and stop when the server answers.
+test('outbox: a failed send tries again with a growing wait, then stops after the receipt', async () => {
+  const r = rig((b, n) => (n < 3 ? 'offline' : { status: 200, body: { state: 'submitted' } }));
+  r.outbox.submit(MEET, ROUND, BALLOT); await settle();
+  assert.equal(r.calls.length, 1);
+  await r.tick(A.retryDelay(1, () => 0.5) - 1); assert.equal(r.calls.length, 1, 'not before the wait');
+  await r.tick(1); assert.equal(r.calls.length, 2);
+  await r.tick(A.retryDelay(2, () => 0.5)); assert.equal(r.calls.length, 3);
+  assert.equal(r.outbox.items()['cb-0001'].status, 'sent');
+  assert.ok(A.retryDelay(2, () => 0.5) > A.retryDelay(1, () => 0.5));
+  assert.equal(A.retryDelay(50, () => 0.5), A.RETRY_MS.max);
+});
+
+// Why: a fix after sending must replace the first ballot. If an old rev went out after a new one, the last ballot sent would
+// keep the ballot the judge corrected.
+test('outbox: a fix sends rev 2, and rev 1 is never sent after rev 2', async () => {
+  const calls = [];
+  const r = rig((b) => { calls.push(b.rev); return { status: 200, body: { state: 'submitted' } }; });
+  r.outbox.submit(MEET, ROUND, BALLOT); await settle();
+  assert.equal(r.outbox.items()['cb-0001'].status, 'sent');
+  r.outbox.submit(MEET, ROUND, { ...BALLOT, rfd: 'Fixed.' }); await settle();
+  assert.deepEqual(calls, [1, 2]);
+  // A fix while rev 1 is still on its way: rev 2 goes after it, and nothing older goes after rev 2.
+  const order = [];
+  let hold = null;
+  const s = A.createOutbox({ store: { m: {}, get(k, d) { return k in this.m ? JSON.parse(this.m[k]) : d; }, set(k, v) { this.m[k] = JSON.stringify(v); } }, key: 'k',
+    fetch: async (url, init) => { const b = JSON.parse(init.body); order.push(b.rev); if (b.rev === 1) await new Promise((res) => { hold = res; }); return { status: 200, json: async () => ({}) }; },
+    now: () => 0, deviceToken: () => '', online: () => true, random: () => 0.5, setTimer: () => 0, clearTimer: () => {}, newId: () => 'cb-9999' });
+  s.submit(MEET, ROUND, BALLOT); await settle();
+  s.submit(MEET, ROUND, { ...BALLOT, rfd: 'Fixed while sending.' }); await settle();
+  hold(); await settle(); await settle(); await settle();
+  assert.deepEqual(order, [1, 2]);
+  const item = s.items()['cb-9999'];
+  assert.equal(item.rev, 2); assert.equal(item.status, 'sent'); assert.equal(item.receipt.rev, 2);
+});
+
+// Why: on 409 not_your_panel the app must keep the draft and stop retrying. If it dropped the draft, the judge
+// could not show it again; if it retried, it would spin for ever.
+test('outbox: 409 not_your_panel keeps the ballot and stops retrying, with the moved words', async () => {
+  const r = rig(() => ({ status: 409, body: { error: 'not_your_panel' } }));
+  r.outbox.submit(MEET, ROUND, BALLOT); await settle();
+  const item = r.outbox.items()['cb-0001'];
+  assert.equal(item.status, 'moved');
+  assert.deepEqual(item.payload, BALLOT, 'the ballot stays on the device');
+  assert.equal(A.itemLine(item), 'The organiser moved you. They have your ballot and will place it.');
+  await r.tick(60 * 60 * 1000);
+  assert.equal(r.calls.length, 1);
+});
+
+// Why: on 409 ballot_final the app must keep the draft, show the message, and must not retry.
+test('outbox: 409 ballot_final keeps the ballot and stops retrying, with the final words', async () => {
+  const r = rig(() => ({ status: 409, body: { error: 'ballot_final' } }));
+  r.outbox.submit(MEET, ROUND, BALLOT); await settle();
+  const item = r.outbox.items()['cb-0001'];
+  assert.equal(item.status, 'final');
+  assert.deepEqual(item.payload, BALLOT);
+  assert.equal(A.itemLine(item), 'The organiser has this ballot. Ask them to change it.');
+  await r.tick(60 * 60 * 1000);
+  assert.equal(r.calls.length, 1);
+});
+
+// Why: after a server restore the app may need to send a ballot again. A sent ballot must stay on the device until its
+// round is locked, and only then go.
+test('outbox: a sent ballot stays until its round is locked; the receipt reads "Received at HH:MM."', async () => {
+  const r = rig();
+  r.outbox.submit(MEET, ROUND, BALLOT); await settle();
+  assert.equal(r.outbox.prune(MEET, ['panel-other']), 0);
+  const item = r.outbox.items()['cb-0001'];
+  assert.match(A.itemLine(item), /^Received at \d\d:\d\d\.$/);
+  assert.equal(A.receiptText(new Date(2026, 11, 19, 10, 42).getTime()), 'Received at 10:42.');
+  assert.equal(r.outbox.prune(MEET, ['panel-0001']), 1);
+  assert.deepEqual(r.outbox.items(), {});
+});
+
+// Why: a page closed in the middle of a send leaves the ballot marked "sending". Without a fix on the next start it
+// would never send again.
+test('outbox: a ballot left "sending" by a closed page is waiting again on the next start', async () => {
+  const r = rig();
+  r.saved.set('k.outbox', JSON.stringify({ 'cb-0001': { id: 'cb-0001', meetId: MEET, ...ROUND, rev: 1, payload: BALLOT, status: 'sending', tries: 0, nextAt: 0, receipt: null, error: '' } }));
+  const again = A.createOutbox({ store: { get: (k, d) => (r.saved.has(k) ? JSON.parse(r.saved.get(k)) : d), set: (k, v) => r.saved.set(k, JSON.stringify(v)) }, key: 'k.outbox',
+    fetch: async () => ({ status: 200, json: async () => ({}) }), now: () => 0, deviceToken: () => '', online: () => false, random: () => 0.5, setTimer: () => 0, clearTimer: () => {}, newId: () => 'x' });
+  await again.flush();
+  assert.equal(again.items()['cb-0001'].status, 'waiting');
+});
+
+// Why: the server may be one release ahead or behind. The app must read schema N and N-1, and must not guess at any
+// other version (a guess could show the wrong sides or rules).
+test('parseRounds: schema N and N-1 are read; other versions are left out', () => {
+  const round = (v, id) => ({ schema_version: v, panel_id: id, panel_version: 1, round: 'Round 1', start: '2026-12-19T09:00:00Z', rules: { points: { min: 25, max: 30, step: 0.5 } } });
+  const out = A.parseRounds({ rounds: [round(A.SCHEMA_VERSION, 'p-new1'), round(A.SCHEMA_VERSION - 1, 'p-old1'), round(A.SCHEMA_VERSION + 1, 'p-next'), round(A.SCHEMA_VERSION - 2, 'p-gone')] });
+  assert.equal(out.ok, true);
+  assert.deepEqual(out.rounds.map((x) => x.panelId).sort(), ['p-new1', 'p-old1']);
+  assert.equal(A.parseRounds({ schema_version: A.SCHEMA_VERSION + 1, rounds: [] }).reason, 'schema');
+  assert.equal(A.parseRounds({ schema_version: A.SCHEMA_VERSION - 1, rounds: [] }).ok, true);
+  assert.equal(A.parseRounds(null).ok, false);
+});
+
+// Why: the ballot rules come from the server. Recording (one setting for the meet) must stay off unless the server
+// allows it, a bad points range must fall back to the app's own, and the app's other rules must reach it as sent.
+test('parseRounds: a safe points range, recording off unless the meet says true, other rules kept for the app', () => {
+  const [r] = A.parseRounds({ schema_version: A.SCHEMA_VERSION, rounds: [{ panel_id: 'p-0001', panel_version: 1, rules: { points: { min: 20, max: 30, step: 0.1 }, low_point_win: 'yes' } }] }).rounds;
+  assert.equal(r.recordingAllowed, false);
+  assert.deepEqual(r.rules.points, { min: 20, max: 30, step: 0.1 });
+  assert.equal(r.rules.source.low_point_win, 'yes', 'kept as sent; the app decides what it means');
+  assert.deepEqual(A.pointsRule({ min: 30, max: 20 }, { min: 25, max: 30, step: 0.5 }), { min: 25, max: 30, step: 0.5 });
+  const perRound = A.parseRounds({ schema_version: A.SCHEMA_VERSION, rounds: [{ panel_id: 'p-0001', panel_version: 1, recording_allowed: true }] });
+  assert.equal(perRound.recordingAllowed, false, 'a round cannot turn recording on; only the meet can');
+  const meet = A.parseRounds({ schema_version: A.SCHEMA_VERSION, recording_allowed: true, rounds: [{ panel_id: 'p-0001', panel_version: 1 }] });
+  assert.equal(meet.recordingAllowed, true); assert.equal(meet.rounds[0].recordingAllowed, true);
+});
+
+// Why: the status pill tells a judge what to do next. A wrong pill means a ballot that is never sent, or a judge who
+// thinks a ballot is in when it is not.
+test('roundStatus: Upcoming, Now, Ballot due, Submitted, Confirmed', () => {
+  const start = Date.UTC(2026, 11, 19, 9), end = start + 90 * 60 * 1000;
+  const round = { start, end, state: 'open' };
+  assert.equal(A.roundStatus(round, null, start - 1), 'upcoming');
+  assert.equal(A.roundStatus(round, null, start), 'now');
+  assert.equal(A.roundStatus(round, null, end), 'due');
+  assert.equal(A.roundStatus(round, { status: 'waiting', rev: 1 }, start), 'due');
+  assert.equal(A.roundStatus(round, { status: 'sent', rev: 2, receipt: { rev: 1 } }, start), 'now', 'a receipt for an older rev is not "Submitted"');
+  assert.equal(A.roundStatus(round, { status: 'sent', rev: 1, receipt: { rev: 1 } }, start), 'submitted');
+  assert.equal(A.roundStatus({ ...round, state: 'locked' }, null, start), 'confirmed');
+  assert.equal(A.STATUS_LABEL.due, 'Ballot due');
+});
+
+// Why: the link token is a one-time secret. The app must find it only in the fragment (never sent to a server), and the
+// exchange must not send a referrer.
+test('link: read from the fragment only; requests send no referrer and carry the device token in a header', () => {
+  const token = 'a'.repeat(32);
+  assert.deepEqual(A.linkFromHash('#/meet/meet-0001/link/' + token), { meetId: 'meet-0001', token });
+  assert.equal(A.linkFromHash('#/meet/meet-0001/link/short'), null);
+  assert.equal(A.hashHasLink('#/meet/x/link/short'), true);
+  const d = A.deviceRequest('meet-0001', token);
+  assert.equal(d.url, '/api/v1/meets/meet-0001/device');
+  assert.equal(d.init.referrerPolicy, 'no-referrer');
+  assert.deepEqual(JSON.parse(d.init.body), { link_token: token });
+  const g = A.roundsRequest('meet-0001', 'device-token-0001');
+  assert.equal(g.init.headers[A.DEVICE_HEADER], 'device-token-0001');
+  assert.equal(A.deviceTokenFrom(200, { device_token: 'b'.repeat(40) }), 'b'.repeat(40));
+  assert.equal(A.deviceTokenFrom(409, { device_token: 'b'.repeat(40) }), null);
+});
+
+// Why: a judge with no signal must not have a page that spins. While offline the outbox sets no timer at all; the
+// app's online event sends the ballot.
+test('outbox: no timer while offline, so an offline page does not spin', async () => {
+  let timers = 0, online = false;
+  const store = { m: {}, get(k, d) { return k in this.m ? JSON.parse(this.m[k]) : d; }, set(k, v) { this.m[k] = JSON.stringify(v); } };
+  const o = A.createOutbox({ store, key: 'k', fetch: async () => ({ status: 200, json: async () => ({}) }), now: () => 0, deviceToken: () => '', online: () => online, random: () => 0.5,
+    setTimer: () => { timers++; return timers; }, clearTimer: () => {}, newId: () => 'cb-0001' });
+  o.submit(MEET, ROUND, BALLOT); await settle(); await o.flush(); await settle();
+  assert.equal(timers, 0);
+  online = true; await o.online();
+  assert.equal(o.items()['cb-0001'].status, 'sent');
+});
+
+// Why: two pages of the app on one device share the outbox. Without one lock, a second page could send rev 2 while
+// the first still sends rev 1, and the older ballot could be the last one sent.
+test('outbox: two pages with one lock send rev 1 then rev 2, never rev 1 after rev 2', async () => {
+  const store = { m: {}, get(k, d) { return k in this.m ? JSON.parse(this.m[k]) : d; }, set(k, v) { this.m[k] = JSON.stringify(v); } };
+  let tail = Promise.resolve();
+  const lock = (fn) => { const run = tail.then(fn); tail = run.catch(() => {}); return run; };
+  const order = [];
+  let hold = null;
+  const make = (who) => A.createOutbox({ store, key: 'k', lock, now: () => 0, deviceToken: () => '', online: () => true, random: () => 0.5, setTimer: () => 0, clearTimer: () => {}, newId: () => 'cb-0001',
+    fetch: async (url, init) => { const b = JSON.parse(init.body); order.push(who + b.rev); if (b.rev === 1) await new Promise((res) => { hold = res; }); return { status: 200, json: async () => ({}) }; } });
+  const a = make('A'), b = make('B');
+  a.submit(MEET, ROUND, BALLOT); await settle();
+  b.submit(MEET, ROUND, { ...BALLOT, rfd: 'Fixed in the second page.' }); await settle(); await settle();
+  assert.deepEqual(order, ['A1'], 'the second page waits for the lock');
+  hold(); for (let i = 0; i < 6; i++) await settle();
+  assert.equal(order.indexOf('A1'), 0);
+  assert.ok(order.includes('A2') || order.includes('B2'));
+  assert.ok(order.slice(order.findIndex((x) => x.endsWith('2'))).every((x) => x.endsWith('2')), 'no rev 1 after rev 2: ' + order);
+  assert.equal(store.get('k', {})['cb-0001'].status, 'sent');
+});
+
+// Why: the round list may be one schema behind, but this copy writes ballots in its own schema only. Sending N-1 with
+// an N payload would make the server read the ballot wrong.
+test('outbox: a ballot is always written in SCHEMA_VERSION, even for a round read in N-1', async () => {
+  const r = rig();
+  r.outbox.submit(MEET, { ...ROUND, schemaVersion: A.SCHEMA_VERSION - 1 }, BALLOT); await settle();
+  assert.equal(r.calls[0].body.schema_version, A.SCHEMA_VERSION);
+});
+
+const PLACEHOLDER = { version: 'test-1', text: 'Placeholder statement.' };
+// Why: the judge must accept the meet's statement once before "My rounds" works. The server's statement_required
+// answer, and a statement this device has not accepted yet, must both show the accept screen, never the rounds.
+test('roundsOutcome: accept first (statement_required, or a version not accepted here), then the rounds', () => {
+  const rounds = { schema_version: A.SCHEMA_VERSION, statement: PLACEHOLDER, meet_ends: '2026-12-20T22:00:00Z', rounds: [{ panel_id: 'p-0001', panel_version: 1 }] };
+  assert.deepEqual(A.roundsOutcome(403, { error: 'statement_required', statement: PLACEHOLDER }), { state: 'accept', statement: PLACEHOLDER });
+  assert.deepEqual(A.roundsOutcome(200, rounds), { state: 'accept', statement: PLACEHOLDER });
+  assert.deepEqual(A.roundsOutcome(200, rounds, { accepted: 'test-0' }), { state: 'accept', statement: PLACEHOLDER }, 'a new version asks again');
+  const ok = A.roundsOutcome(200, rounds, { accepted: 'test-1' });
+  assert.equal(ok.state, 'rounds'); assert.equal(ok.rounds.length, 1); assert.equal(ok.meetEnds, Date.parse('2026-12-20T22:00:00Z'));
+  assert.equal(A.roundsOutcome(403, { error: 'not_allowed' }).reason, 'signin');
+  assert.equal(A.roundsOutcome(0, null).reason, 'offline');
+  assert.deepEqual(JSON.parse(A.acceptRequest('meet-0001', 'test-1', 'tok-0001').init.body), { version: 'test-1' });
+  assert.equal(A.acceptRequest('meet-0001', 'test-1').url, '/api/v1/meets/meet-0001/accept');
+});
+
+// Why: the device keeps a sent ballot only while it may be needed again. It must go once its round is locked and its
+// receipt is in, never before the receipt, and in any case 2 days after the meet, telling the app so it can delete
+// its own copies too.
+test('outbox: a ballot goes on lock + receipt, or 2 days after the meet; the app hears of each one', async () => {
+  const dropped = [];
+  let now = 0;
+  const store = { m: {}, get(k, d) { return k in this.m ? JSON.parse(this.m[k]) : d; }, set(k, v) { this.m[k] = JSON.stringify(v); } };
+  let ids = 0, online = false;
+  const o = A.createOutbox({ store, key: 'k', fetch: async () => ({ status: 200, json: async () => ({}) }), now: () => now, deviceToken: () => '', online: () => online, random: () => 0.5,
+    setTimer: () => 0, clearTimer: () => {}, newId: () => 'cb-000' + (++ids), dropped: (x) => dropped.push(x.panelId) });
+  o.submit(MEET, ROUND, BALLOT); await settle();
+  assert.equal(o.prune(MEET, ['panel-0001']), 0, 'no receipt yet: it stays, so it can still be sent');
+  online = true; await o.online();
+  assert.equal(o.prune(MEET, ['panel-0001']), 1);
+  assert.deepEqual(dropped, ['panel-0001']);
+  o.submit(MEET, { ...ROUND, panelId: 'panel-0002' }, BALLOT); await settle();
+  o.setMeetEnd(MEET, 1000);
+  now = 1000 + A.KEEP_AFTER_MEET_MS - 1; assert.equal(o.expire(), 0);
+  now = 1000 + A.KEEP_AFTER_MEET_MS; assert.equal(o.expire(), 1);
+  assert.deepEqual(dropped, ['panel-0001', 'panel-0002']);
+  assert.deepEqual(o.items(), {});
+});
+
+// Why: the normal flow is load the list, open a round, submit, and never open My rounds again. A ballot submitted after
+// the last load must still end 2 days after the meet, and every copy of a round (also one never submitted) must be
+// known as gone, so the app can delete it and refuse to save it again.
+test('outbox: the meet record ends late ballots too, and isGone covers dropped rounds and ended meets', async () => {
+  let now = 0;
+  const store = { m: {}, get(k, d) { return k in this.m ? JSON.parse(this.m[k]) : d; }, set(k, v) { this.m[k] = JSON.stringify(v); } };
+  const o = A.createOutbox({ store, key: 'k', meetsKey: 'k.meets', fetch: async () => ({ status: 200, json: async () => ({}) }), now: () => now, deviceToken: () => '', online: () => false,
+    random: () => 0.5, setTimer: () => 0, clearTimer: () => {}, newId: () => 'cb-0001' });
+  o.setMeetEnd(MEET, 1000); // the list loaded once, with no ballot yet
+  o.submit(MEET, ROUND, BALLOT); await settle();
+  assert.equal(o.items()['cb-0001'].deleteAt, 1000 + A.KEEP_AFTER_MEET_MS);
+  assert.equal(o.isGone(MEET, 'panel-never-sent'), false);
+  now = 1000 + A.KEEP_AFTER_MEET_MS;
+  assert.equal(o.expire(), 1);
+  assert.equal(o.isGone(MEET, 'panel-never-sent'), true, 'a round opened but never submitted goes too');
+  assert.deepEqual(o.meetsOver(), [MEET]);
+  const p = A.createOutbox({ store: { m: {}, get(k, d) { return k in this.m ? JSON.parse(this.m[k]) : d; }, set(k, v) { this.m[k] = JSON.stringify(v); } }, key: 'k', meetsKey: 'k.meets',
+    fetch: async () => ({ status: 200, json: async () => ({}) }), now: () => 0, deviceToken: () => '', online: () => true, random: () => 0.5, setTimer: () => 0, clearTimer: () => {}, newId: () => 'cb-0002' });
+  p.submit(MEET, ROUND, BALLOT); await settle(); await settle();
+  p.prune(MEET, ['panel-0001']);
+  assert.equal(p.isGone(MEET, 'panel-0001'), true, 'lock + receipt: the round is gone');
+  assert.equal(p.isGone(MEET, 'panel-other'), false);
+});
+
+// Why: the judge must accept exactly what the server sent. An answer without a statement must show no rounds, and a
+// statement too long to keep must be refused, never cut.
+test('roundsOutcome: no statement, or one too long, is an error, never the rounds', () => {
+  const rounds = [{ panel_id: 'p-0001', panel_version: 1 }];
+  assert.deepEqual(A.roundsOutcome(200, { schema_version: A.SCHEMA_VERSION, rounds }), { state: 'error', reason: 'bad' });
+  assert.deepEqual(A.roundsOutcome(200, { schema_version: A.SCHEMA_VERSION, rounds, statement: { version: 'test-1', text: 'x'.repeat(20001) } }), { state: 'error', reason: 'bad' });
+  assert.deepEqual(A.statementFrom({ version: 'v'.repeat(200), text: 'Placeholder statement.' }), { version: 'v'.repeat(200), text: 'Placeholder statement.' });
+});
+
+// Why: on 403 not_available the server will not take the ballot. The app must stop retrying, keep the draft, and show
+// the server's own text (a neutral placeholder here), never a text of its own.
+test('outbox: 403 not_available stops retrying, keeps the ballot, and shows the server text', async () => {
+  const r = rig(() => ({ status: 403, body: { error: 'not_available', text: 'Placeholder unavailable text.' } }));
+  r.outbox.submit(MEET, ROUND, BALLOT); await settle();
+  const item = r.outbox.items()['cb-0001'];
+  assert.equal(item.status, 'unavailable');
+  assert.deepEqual(item.payload, BALLOT);
+  assert.equal(A.itemLine(item), 'Placeholder unavailable text.');
+  await r.tick(60 * 60 * 1000);
+  assert.equal(r.calls.length, 1);
+});
+
+// Why: the server may refuse a link for this device, or refuse an accept for this account, with a text of its own.
+// The app must show that text (placeholders here), and a 200 with no rounds and no statement must show no rounds.
+test('server texts: device message, cannot_accept, and an empty round list', () => {
+  assert.deepEqual(A.deviceOutcome(200, { device_token: 'b'.repeat(40) }), { token: 'b'.repeat(40) });
+  assert.deepEqual(A.deviceOutcome(403, { error: 'device_refused', text: 'Placeholder device message.' }), { text: 'Placeholder device message.' });
+  assert.deepEqual(A.deviceOutcome(404, { error: 'link_invalid' }), { invalid: true, offline: false });
+  assert.deepEqual(A.deviceOutcome(0, null), { invalid: true, offline: true });
+  assert.deepEqual(A.acceptOutcome(403, { error: 'cannot_accept', text: 'Placeholder refusal.' }), { text: 'Placeholder refusal.' });
+  assert.equal(A.acceptOutcome(204, null), 'ok');
+  assert.equal(A.acceptOutcome(409, {}), 'changed');
+  assert.equal(A.acceptOutcome(401, {}), 'signin');
+  assert.deepEqual(A.roundsOutcome(200, { schema_version: A.SCHEMA_VERSION, rounds: [] }), { state: 'rounds', rounds: [], recordingAllowed: false, meetEnds: null });
+  assert.equal(A.serverText({ text: 'x'.repeat(2001) }), '', 'a text too long is not shown');
+});
+
+// Why: the server checks the signed-in account on every call, so every meets request must carry the session (the
+// same-site cookie, through same-origin credentials), and push and check-in go to their own routes.
+test('requests: every meets call carries the session; push and check-in routes', () => {
+  const reqs = [A.deviceRequest('meet-0001', 'L'.repeat(32)), A.roundsRequest('meet-0001', 'tok'), A.acceptRequest('meet-0001', 'test-1', 'tok'),
+    A.ballotRequest({ meetId: 'meet-0001', id: 'cb-0001', rev: 1, panelId: 'p-0001', panelVersion: 1, schemaVersion: 2, payload: {} }, 'tok'),
+    A.pushRequest('meet-0001', 'tok'), A.checkInRequest('meet-0001', 'tok')];
+  for (const r of reqs) assert.equal(r.init.credentials, 'same-origin', r.url);
+  assert.deepEqual([reqs[4].url, reqs[4].init.method], ['/api/v1/meets/meet-0001/push', 'POST']);
+  assert.deepEqual([reqs[5].url, reqs[5].init.method], ['/api/v1/meets/meet-0001/check-in', 'POST']);
+  assert.equal(reqs[4].init.headers[A.DEVICE_HEADER], 'tok');
+});
+
+// Why: a ballot the server will not take must not go again when the judge presses Submit with no change; a changed
+// ballot (a fix) still goes, as rev 2.
+test('outbox: after not_available, the same ballot is not sent again; a changed one is', async () => {
+  const r = rig(() => ({ status: 403, body: { error: 'not_available', text: 'Placeholder unavailable text.' } }));
+  r.outbox.submit(MEET, ROUND, BALLOT); await settle();
+  r.outbox.submit(MEET, ROUND, { ...BALLOT }); await settle();
+  assert.equal(r.calls.length, 1);
+  r.outbox.submit(MEET, ROUND, { ...BALLOT, rfd: 'Changed.' }); await settle();
+  assert.deepEqual(r.calls.map((c) => c.body.rev), [1, 2]);
+});
+
+// Why: only the server's own refusal texts may show. A device message needs a 403 that is not link_invalid, and a
+// check-in refusal needs 403 not_available; any other answer shows the app's own plain words.
+test('outcomes: device message and check-in text only for their own answers', () => {
+  assert.deepEqual(A.deviceOutcome(404, { text: 'Placeholder device message.' }), { invalid: true, offline: false });
+  assert.deepEqual(A.deviceOutcome(403, { error: 'link_invalid', text: 'Placeholder device message.' }), { invalid: true, offline: false });
+  assert.deepEqual(A.checkInOutcome(403, { error: 'not_available', text: 'Placeholder unavailable text.' }), { text: 'Placeholder unavailable text.' });
+  assert.equal(A.checkInOutcome(500, { text: 'Placeholder server text.' }), 'failed');
+  assert.equal(A.checkInOutcome(204, null), 'ok');
+  assert.equal(A.checkInOutcome(401, {}), 'signin');
+  assert.equal(A.checkInOutcome(0, null), 'offline');
+});
+
+// Why: push registration may be asked for from several places at once (page start, a sign-in change, a link
+// exchange). One run at a time with one queued rerun means no lost registration for a new meet and no pile-up.
+test('createPushSync: one run at a time; a call during a run gives exactly one more run with the newest meets', async () => {
+  let meets = ['meet-0001'];
+  const sent = [];
+  let hold = null;
+  const p = A.createPushSync({ meets: () => meets, token: (m) => 'tok-' + m, fetch: async (url) => { sent.push(url); if (sent.length === 1) await new Promise((res) => { hold = res; }); return { status: 204 }; } });
+  const first = p.run();
+  await settle();
+  meets = ['meet-0001', 'meet-0002']; // a link exchange adds a meet while the first run is out
+  p.run(); p.run();
+  hold(); await first; await settle(); await settle();
+  assert.deepEqual(sent, ['/api/v1/meets/meet-0001/push', '/api/v1/meets/meet-0001/push', '/api/v1/meets/meet-0002/push']);
+});
