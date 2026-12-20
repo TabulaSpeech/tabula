@@ -10,7 +10,7 @@ import { ballotComment } from './comments.js';
 import { ASSIGNED_DEVICE_KEY, ASSIGNED_OUTBOX_KEY, ASSIGNED_MEET_KEY, ASSIGNED_ACCEPTED_KEY, ASSIGNED_MEETS_KEY, ASSIGNED_PUSH_KEY, ASSIGNED_HIDDEN_KEY, ASSIGNED_SESSION_KEY, ROOMS_KEY } from './store.js';
 import { ranksProblems, noShows } from './ballot.js';
 import { createOutbox, roundsRequest, acceptRequest, checkInRequest, acceptOutcome, checkInOutcome, roundsOutcome, linkFromHash, hashHasLink, meetIdOk, tokenOk, itemLine, TEXT,
-  createLinkPage, createPushQueue, createHideState, meetsRequest, meetIdsFrom, meetHash, pastedLink, TRY_AGAIN, writeWorkerState, closeMeetNotifications } from '../../core/assigned.js';
+  createLinkPage, createPushQueue, createHideState, meetsRequest, meetIdsFrom, meetHash, pastedLink, TRY_AGAIN, writeWorkerState, closeMeetNotifications, subscribePush, sessionMarkOf } from '../../core/assigned.js';
 
 // The keys live in store.js: never in a backup file, and a restore keeps the device's own (settings.js).
 // The service-worker scope of this app (the same as offline.js registers): the key of the worker's record.
@@ -113,7 +113,8 @@ export function sweepAssigned(store, now, outbox = quietOutbox(store, now)) {
 export const hideState = (store) => createHideState({ store, key: ASSIGNED_HIDDEN_KEY });
 export const roomHidden = (hide, room) => Boolean(room && room.assigned && hide.isHidden(room.assigned.meetId, room.assigned.panelId));
 // The signed-in state as a hash of the profile's name and teams (GET /api/v1/me/profile; it has no account id).
-const markOf = (profile) => (profile ? 'in:' + hashOf(JSON.stringify([profile.displayName || '', (Array.isArray(profile.programs) ? profile.programs : []).map((p) => p && p.id)])) : 'out');
+// The server's account_mark when the profile has one; else a hash of the name and teams (core/assigned.js sessionMarkOf).
+const markOf = (profile) => sessionMarkOf(profile, (p) => hashOf(JSON.stringify([p.displayName || '', (Array.isArray(p.programs) ? p.programs : []).map((x) => x && x.id)])));
 
 // The page part. env: the app env (store, now, ui, data, rooms, saveRoom, go, refresh).
 export function createAssigned(env) {
@@ -128,7 +129,8 @@ export function createAssigned(env) {
   const hide = hideState(store);
   // signedIn: the last known state (kept, also offline); sessionOk: this page saw a live session (a 200 profile
   // answer). gen counts session changes: an answer to a call sent before a change is not shown.
-  let pushToken = '', sessionOk = false, gen = 0;
+  let pushToken = null, canPush = false, sessionOk = false, gen = 0; // pushToken: core/assigned.js pushTokenFrom
+  const permission = () => (typeof Notification === 'undefined' ? 'denied' : Notification.permission);
   const lastMark = () => (store.get(ASSIGNED_SESSION_KEY, null) || {}).mark;
   const signedInNow = () => String(lastMark() || '').startsWith('in:');
   const swReg = () => (navigator.serviceWorker ? navigator.serviceWorker.getRegistration().catch(() => null) : Promise.resolve(null));
@@ -207,6 +209,16 @@ export function createAssigned(env) {
     pushQ.meets(pushQ.unregistered(ids));
     if (hideMissing) hideMeets(allMeets().filter((m) => !ids.includes(m)));
     return ids;
+  }
+
+  // "Turn on alerts" on My rounds: only on the person's tap is permission asked. Then every meet is registered.
+  const alertsOffer = () => canPush && !pushToken && permission() !== 'denied' && Boolean(meet());
+  async function turnOnAlerts() {
+    if (!alertsOffer() || busy) return;
+    const t = await subscribePush({ reg: await swReg(), fetch: net, permission, ask: () => Notification.requestPermission() });
+    if (t) { pushToken = t; pushQ.checkToken(allMeets()); pushQ.meets(allMeets()); note = 'Alerts are on for this device.'; }
+    else message = permission() === 'denied' ? 'Alerts are blocked for this site in the browser settings.' : 'Could not turn on alerts. Try again later.';
+    tell();
   }
 
   // ---------- the link page ----------
@@ -332,11 +344,10 @@ export function createAssigned(env) {
   // Each start: the push token as the device has it now (a change retires the old one first), then every meet; and
   // the session as it is now. The session is checked again when the page shows after a minute or more.
   async function start() {
-    try {
-      const reg = await swReg();
-      const sub = reg && reg.pushManager ? await reg.pushManager.getSubscription() : null;
-      pushToken = sub ? JSON.stringify(sub.toJSON ? sub.toJSON() : sub) : '';
-    } catch { pushToken = ''; }
+    const reg = await swReg();
+    canPush = Boolean(reg && reg.pushManager);
+    // The device's subscription, or a new one when the person already allowed alerts. The app never asks by itself.
+    pushToken = await subscribePush({ reg, fetch: net, permission, ask: null });
     await checkSession();
     pushQ.checkToken(allMeets());
     pushQ.meets(allMeets());
@@ -350,7 +361,7 @@ export function createAssigned(env) {
   start();
   return Object.freeze({
     meet, load, accept, checkIn, open, submit, itemOf, outbox, hide, pushQ, checkSession, meetsCall,
-    startLink, dropLink, continueLink, renewLink, copyLink, usePasted,
+    alertsOffer, turnOnAlerts, startLink, dropLink, continueLink, renewLink, copyLink, usePasted,
     link: () => link, linkMsg: () => linkMsg, clearLinkMsg: () => { linkMsg = ''; tell(); },
     rounds: () => rounds, statement: () => statement, message: () => message, note: () => note, busy: () => busy,
     roomEvent: (room) => roomEvent(env.data.events, room),

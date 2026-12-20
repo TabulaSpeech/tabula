@@ -121,11 +121,57 @@ function jsonInit(method, body, deviceToken) {
 const base = (meetId) => API_BASE + encodeURIComponent(meetId) + '/';
 export const deviceRequest = (meetId, token) => ({ url: base(meetId) + 'device', init: jsonInit('POST', { link_token: token }) });
 export const roundsRequest = (meetId, deviceToken) => ({ url: base(meetId) + 'my-rounds', init: jsonInit('GET', null, deviceToken) });
-// Push registration carries the platform push token. A per-meet call sends only that meet's device token; the meet-free
-// call sends none. The retire call (the old push token after a change) sends no session either: credentials 'omit'.
+// The push token is the whole push subscription as an object: { endpoint, keys: { p256dh, auth } } (the server needs
+// the keys to encrypt even a payload of ids only; it looks a subscription up by its endpoint). -> it, or null.
+const B64URL = /^[A-Za-z0-9_-]+={0,2}$/;
+export function pushTokenFrom(sub) {
+  let j = null;
+  try { j = sub && typeof sub.toJSON === 'function' ? sub.toJSON() : sub; } catch { j = null; }
+  const k = j && j.keys;
+  if (!j || typeof j.endpoint !== 'string' || !/^https:\/\/[^\s]{1,2000}$/.test(j.endpoint) || !k) return null;
+  if (typeof k.p256dh !== 'string' || !B64URL.test(k.p256dh) || typeof k.auth !== 'string' || !B64URL.test(k.auth)) return null;
+  return { endpoint: j.endpoint, keys: { p256dh: k.p256dh, auth: k.auth } };
+}
+// What the device keeps of a push token: its endpoint only (never the keys). '' for none.
+export const pushEndpoint = (token) => (token && typeof token.endpoint === 'string' ? token.endpoint : '');
+// Push registration carries the push token. A per-meet call sends only that meet's device token; the meet-free call
+// sends none. The retire call (the old push token after a change) sends only its endpoint, and no session: credentials
+// 'omit'.
 export const pushRequest = (meetId, deviceToken, pushToken) => ({ url: base(meetId) + 'push', init: jsonInit('POST', { push_token: pushToken }, deviceToken) });
 export const freePushRequest = (pushToken) => ({ url: API_BASE + 'push', init: jsonInit('POST', { push_token: pushToken }) });
-export const retireRequest = (oldPushToken) => ({ url: API_BASE + 'push', init: { ...jsonInit('POST', { push_token: oldPushToken, retire: true }), credentials: 'omit' } });
+export const retireRequest = (oldEndpoint) => ({ url: API_BASE + 'push', init: { ...jsonInit('POST', { push_token: { endpoint: oldEndpoint }, retire: true }), credentials: 'omit' } });
+// The server's public push key (no session; it may be cached): { key: base64url }. -> the key as bytes, or null.
+export const pushKeyRequest = () => ({ url: API_BASE + 'push/key', init: { method: 'GET', headers: { accept: 'application/json', 'x-tabula': '1' }, credentials: 'omit', referrerPolicy: 'no-referrer' } });
+export function pushKeyFrom(status, body) {
+  const k = status === 200 && body && typeof body.key === 'string' ? body.key.replace(/=+$/, '') : '';
+  if (!/^[A-Za-z0-9_-]{80,100}$/.test(k)) return null;
+  const bin = atob(k.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (k.length % 4)) % 4));
+  const out = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+  return out.length === 65 && out[0] === 4 ? out : null; // an uncompressed P-256 point
+}
+// Gets this device's push subscription, or makes one. o: { reg (the service worker registration), fetch, permission()
+// ('granted' | 'denied' | 'default'), ask() (asks the person; only on their tap) or null (never ask) }.
+// -> the push token (pushTokenFrom), or null (no push here, no permission, or no key).
+export async function subscribePush(o) {
+  const pm = o.reg && o.reg.pushManager;
+  if (!pm) return null;
+  try {
+    const now = await pm.getSubscription();
+    if (now) return pushTokenFrom(now);
+    let perm = o.permission();
+    if (perm === 'default' && o.ask) perm = await o.ask();
+    if (perm !== 'granted') return null;
+    const req = pushKeyRequest();
+    const res = await o.fetch(req.url, req.init);
+    const key = pushKeyFrom(res.status, await res.json().catch(() => null));
+    if (!key) return null;
+    return pushTokenFrom(await pm.subscribe({ userVisibleOnly: true, applicationServerKey: key }));
+  } catch { return null; }
+}
+// The signed-in state as a short mark: the server's account_mark (stable, opaque) when the profile has one, else a hash
+// of the name and teams from fallback(profile). 'out' when signed out.
+export const accountMarkOk = (v) => typeof v === 'string' && /^[A-Za-z0-9_-]{16,128}$/.test(v);
+export const sessionMarkOf = (profile, fallback) => (!profile ? 'out' : accountMarkOk(profile.account_mark) ? 'in:a:' + profile.account_mark : 'in:' + fallback(profile));
 // GET /api/v1/meets: the client sends every device token it holds (one header, comma-separated); every other call for
 // one meet carries only that meet's token.
 export const meetsRequest = (deviceTokens) => ({ url: '/api/v1/meets', init: jsonInit('GET', null, (deviceTokens || []).filter(tokenOk).join(', ')) });
@@ -182,26 +228,6 @@ export function checkInOutcome(status, body) {
   if (status === 403 && body && body.error === 'not_available' && serverText(body)) return { text: serverText(body) };
   if (status === 401) return 'signin';
   return status === 0 ? 'offline' : 'failed';
-}
-
-// Push registration. The client registers push again, with its session, for every meet it knows: at each page start
-// (a sign-in or sign-out comes back to the page as a new start), when the app sees the signed-in state change, and
-// after a link exchange. The server reads the session on each call, so the client keeps no account state. One run at
-// a time; a call during a run queues one more run after it. o: { meets(), token(meetId), fetch }.
-export function createPushSync(o) {
-  let running = null, again = false;
-  async function once() {
-    for (const meetId of [...new Set(o.meets().filter(meetIdOk))]) {
-      const req = pushRequest(meetId, o.token(meetId));
-      try { await o.fetch(req.url, req.init); } catch {} // a failed call tries again at the next start
-    }
-  }
-  function run() {
-    if (running) { again = true; return running; }
-    running = (async () => { do { again = false; await once(); } while (again); })().finally(() => { running = null; });
-    return running;
-  }
-  return Object.freeze({ run });
 }
 
 // What the answer to POST accept means: 'ok' | 'changed' (409: load the new statement) | { text } (403 cannot_accept,
@@ -488,7 +514,7 @@ export function createOutbox(o) {
 // after the page was closed. The queue holds no credentials: at send time the client refreshes its session
 // (o.refresh()), and attaches the current push token and, for a per-meet call only, that meet's current device token.
 // Items: { kind: 'free' } (the meet-free call, on every sign-in and sign-out, before any per-meet call),
-// { kind: 'meet', meetId }, and { kind: 'retire', token } (the old push token after a change; the only item that
+// { kind: 'meet', meetId }, and { kind: 'retire', token } (the old push token's endpoint after a change; the only item that
 // stores a value; it stays first and no newer call replaces it). A newer meet-free call replaces every older item
 // except the retire item. o: { store, key, fetch, refresh(), pushToken(), deviceToken(meetId), sessionMark(),
 // changed(pending) (optional), setTimer, clearTimer, now }
@@ -508,7 +534,7 @@ export function createPushQueue(o) {
     } else if (!has(v.queue, e)) v.queue.push({ id: nextId(v), kind: 'meet', meetId: e.meetId });
     put(v);
   }
-  const mark = () => o.sessionMark() + '|' + (o.pushToken() || '');
+  const mark = () => o.sessionMark() + '|' + pushEndpoint(o.pushToken());
   // Queue the meet-free call (sign-in, sign-out) and then one call per meet.
   function changedSession(meetIds) { add({ kind: 'free' }); (meetIds || []).filter(meetIdOk).forEach((m) => add({ kind: 'meet', meetId: m })); flush(); }
   // Queue one call per meet (link exchange, accept, each start).
@@ -518,7 +544,7 @@ export function createPushQueue(o) {
   // At each start: if the push token changed (or is gone), retire the old one first, then register every meet with
   // the new one.
   function checkToken(meetIds) {
-    const now = o.pushToken() || '', v = st();
+    const now = pushEndpoint(o.pushToken()), v = st();
     if (v.last && v.last !== now) { add({ kind: 'retire', token: v.last }); if (now) meets(meetIds); else flush(); }
   }
   // -> { status (0: no answer), mark (the session and push token the call went with) }
@@ -547,8 +573,8 @@ export function createPushQueue(o) {
           const v = st();
           v.queue = v.queue.filter((x) => x.id !== e.id);
           if (ok && e.kind === 'meet') v.registered[e.meetId] = r.mark;
-          if (ok && e.kind !== 'retire' && r.token) v.last = r.token;
-          if (ok && e.kind === 'retire' && v.last === e.token) v.last = o.pushToken() || '';
+          if (ok && e.kind !== 'retire' && r.token) v.last = pushEndpoint(r.token);
+          if (ok && e.kind === 'retire' && v.last === e.token) v.last = pushEndpoint(o.pushToken());
           put(v);
         }
       } while (again);
@@ -627,5 +653,5 @@ export function itemLine(item) {
 }
 
 (globalThis.TabulaCore = globalThis.TabulaCore || {}).assigned = Object.freeze({ SCHEMA_VERSION, schemaOk, API_BASE, DEVICE_HEADER, meetIdOk, tokenOk, TEXT,
-  STATUS_LABEL, receiptText, linkFromHash, hashHasLink, deviceRequest, roundsRequest, acceptRequest, pushRequest, checkInRequest, serverText, deviceOutcome, acceptOutcome, checkInOutcome, createPushSync, freePushRequest, retireRequest, meetsRequest, meetIdsFrom, renewRequest, noticeRequest, meetHash, linkUrl, pastedLink, TRY_AGAIN, createLinkPage, createPushQueue, createHideState, writeWorkerState, workerKey, closeMeetNotifications, ballotRequest, deviceTokenFrom, pointsRule, statementFrom, roundsOutcome, parseRounds, KEEP_AFTER_MEET_MS,
+  STATUS_LABEL, receiptText, linkFromHash, hashHasLink, deviceRequest, roundsRequest, acceptRequest, pushRequest, checkInRequest, serverText, deviceOutcome, acceptOutcome, checkInOutcome, freePushRequest, pushTokenFrom, pushEndpoint, pushKeyRequest, pushKeyFrom, subscribePush, accountMarkOk, sessionMarkOf, retireRequest, meetsRequest, meetIdsFrom, renewRequest, noticeRequest, meetHash, linkUrl, pastedLink, TRY_AGAIN, createLinkPage, createPushQueue, createHideState, writeWorkerState, workerKey, closeMeetNotifications, ballotRequest, deviceTokenFrom, pointsRule, statementFrom, roundsOutcome, parseRounds, KEEP_AFTER_MEET_MS,
   roundStatus, RETRY_MS, retryDelay, createOutbox, itemLine });

@@ -60,11 +60,12 @@ export function createAssignedScreen(env) {
         : '<p class="muted">The organiser has not assigned you a round yet.</p>';
     const note = part.note();
     box.innerHTML = (msg ? `<p class="warn" role="alert" data-asg-msg>${esc(msg)}</p>` : '') + (note ? `<p class="muted" role="status" data-asg-note>${esc(note)}</p>` : '') + list
-      + `<div class="row mt-3"><button class="b" type="button" data-asg-checkin${part.busy() ? ' disabled' : ''}>Check in</button><button class="b" type="button" data-asg-reload>Check again</button></div>` + pasteHtml();
+      + `<div class="row mt-3"><button class="b" type="button" data-asg-checkin${part.busy() ? ' disabled' : ''}>Check in</button><button class="b" type="button" data-asg-reload>Check again</button>`
+      + (part.alertsOffer() ? '<button class="b" type="button" data-asg-alerts>Turn on alerts</button>' : '') + '</div>' + pasteHtml();
     if (typed) $('#asg-paste').value = typed; // a redraw keeps what the judge pasted until they use it
   }
   function onClick(ev) {
-    const b = ev.target.closest('[data-asg-open], [data-asg-reload], [data-asg-accept], [data-asg-checkin], [data-asg-continue], [data-asg-renew], [data-asg-copy], [data-asg-paste], [data-asg-done]');
+    const b = ev.target.closest('[data-asg-open], [data-asg-reload], [data-asg-accept], [data-asg-checkin], [data-asg-continue], [data-asg-renew], [data-asg-copy], [data-asg-paste], [data-asg-done], [data-asg-alerts]');
     if (!b) return;
     const d = b.dataset;
     if (d.asgReload !== undefined) { part.load(); part.meetsCall(); return; }
@@ -74,6 +75,7 @@ export function createAssignedScreen(env) {
     if (d.asgRenew !== undefined) { part.renewLink(); return; }
     if (d.asgCopy !== undefined) { part.copyLink(); return; }
     if (d.asgDone !== undefined) { part.clearLinkMsg(); return; }
+    if (d.asgAlerts !== undefined) { part.turnOnAlerts(); return; }
     if (d.asgPaste !== undefined) { const f = $('#asg-paste'); const text = f ? f.value : ''; if (f) f.value = ''; part.usePasted(text); return; }
     const id = part.open(d.asgOpen);
     if (id) env.go('round', id);

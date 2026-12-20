@@ -363,21 +363,6 @@ test('outcomes: device message and check-in text only for their own answers', ()
   assert.equal(A.checkInOutcome(0, null), 'offline');
 });
 
-// Why: push registration may be asked for from several places at once (page start, a sign-in change, a link
-// exchange). One run at a time with one queued rerun means no lost registration for a new meet and no pile-up.
-test('createPushSync: one run at a time; a call during a run gives exactly one more run with the newest meets', async () => {
-  let meets = ['meet-0001'];
-  const sent = [];
-  let hold = null;
-  const p = A.createPushSync({ meets: () => meets, token: (m) => 'tok-' + m, fetch: async (url) => { sent.push(url); if (sent.length === 1) await new Promise((res) => { hold = res; }); return { status: 204 }; } });
-  const first = p.run();
-  await settle();
-  meets = ['meet-0001', 'meet-0002']; // a link exchange adds a meet while the first run is out
-  p.run(); p.run();
-  hold(); await first; await settle(); await settle();
-  assert.deepEqual(sent, ['/api/v1/meets/meet-0001/push', '/api/v1/meets/meet-0001/push', '/api/v1/meets/meet-0002/push']);
-});
-
 // Why: on 403 not_available for the judge row the outbox stops for good: the draft is never readable again, so the
 // ballot is deleted at once (the app deletes its copies through dropped) and the server's text is shown.
 test('outbox: not_available with scope row deletes the ballot at once and shows the server text', async () => {
@@ -438,12 +423,14 @@ test('createLinkPage: nothing sent before Continue; token dropped on any answer;
   assert.equal(A.pastedLink('no link here'), null);
 });
 
+// A fake push subscription (core/assigned.js pushTokenFrom) for a short name, or null for none.
+const sub = (name) => (name ? { endpoint: 'https://push.example/' + name, keys: { p256dh: 'BKey' + name, auth: 'auth' + name } } : null);
 // A fake push setup: a store, the calls made, and the current push token, session mark and device tokens.
 function pushRig(answer = () => 204) {
   const store = { m: {}, get(k, d) { return k in this.m ? JSON.parse(this.m[k]) : d; }, set(k, v) { this.m[k] = JSON.stringify(v); } };
   const env = { push: 'P1', mark: 'out', devices: { 'meet-0001': 'D1'.padEnd(20, 'x'), 'meet-0002': 'D2'.padEnd(20, 'x') }, refreshes: 0 };
   const calls = [];
-  const q = A.createPushQueue({ store, key: 'k.push', refresh: async () => { env.refreshes++; }, pushToken: () => env.push, deviceToken: (m) => env.devices[m] || '',
+  const q = A.createPushQueue({ store, key: 'k.push', refresh: async () => { env.refreshes++; }, pushToken: () => sub(env.push), deviceToken: (m) => env.devices[m] || '',
     sessionMark: () => env.mark, setTimer: () => 0, clearTimer: () => {},
     fetch: async (url, init) => { calls.push({ url, body: JSON.parse(init.body), device: init.headers[A.DEVICE_HEADER] || '', credentials: init.credentials }); return { status: answer(url, calls.length) }; } });
   return { q, env, calls, store };
@@ -457,7 +444,8 @@ test('push queue: meet-free call first on a session change, then each meet with 
   assert.deepEqual(calls.map((c) => c.url), ['/api/v1/meets/push', '/api/v1/meets/meet-0001/push', '/api/v1/meets/meet-0002/push']);
   assert.equal(calls[0].device, '', 'the meet-free call carries no device token');
   assert.equal(calls[1].device, env.devices['meet-0001']); assert.equal(calls[2].device, env.devices['meet-0002']);
-  assert.deepEqual(calls[1].body, { push_token: 'P1' });
+  // assert.deepEqual(calls[1].body, { push_token: 'P1' }); // CHANGED: the push token is the whole subscription object
+  assert.deepEqual(calls[1].body, { push_token: sub('P1') });
   assert.ok(env.refreshes >= 1);
   assert.equal(q.pending(), false);
 });
@@ -474,7 +462,7 @@ test('push queue: durable, retried until 2xx, sent with current tokens; a newer 
   // The app is closed; a new start reads the same store.
   env.devices['meet-0002'] = 'D3'.padEnd(20, 'y'); env.push = 'P1';
   up = true;
-  const again = A.createPushQueue({ store, key: 'k.push', refresh: async () => {}, pushToken: () => env.push, deviceToken: (m) => env.devices[m] || '', sessionMark: () => env.mark,
+  const again = A.createPushQueue({ store, key: 'k.push', refresh: async () => {}, pushToken: () => sub(env.push), deviceToken: (m) => env.devices[m] || '', sessionMark: () => env.mark,
     setTimer: () => 0, clearTimer: () => {}, fetch: async (url, init) => { calls.push({ url, device: init.headers[A.DEVICE_HEADER] || '' }); return { status: 204 }; } });
   await again.flush();
   assert.equal(calls.at(-1).device, env.devices['meet-0002'], 'the device token at send time');
@@ -494,13 +482,16 @@ test('push queue: a token change retires the old token first, keeps it first, th
   assert.equal(q.state().queue[0].kind, 'retire', 'the retire item goes first, before items that already waited');
   q.changedSession([]); await settle();
   assert.deepEqual(q.state().queue.map((e) => e.kind), ['retire', 'free']);
-  assert.equal(q.state().queue[0].token, 'P1');
+  // assert.equal(q.state().queue[0].token, 'P1'); // CHANGED: the device keeps only the endpoint
+  assert.equal(q.state().queue[0].token, 'https://push.example/P1');
   up = true; await q.flush();
   const retire = calls.find((c) => c.body && c.body.retire);
-  assert.deepEqual(retire.body, { push_token: 'P1', retire: true });
+  // assert.deepEqual(retire.body, { push_token: 'P1', retire: true }); // CHANGED: retire sends only the old endpoint
+  assert.deepEqual(retire.body, { push_token: { endpoint: 'https://push.example/P1' }, retire: true });
   assert.equal(retire.credentials, 'omit', 'the retire call sends no session');
   assert.equal(q.pending(), false);
-  assert.equal(q.state().last, 'P2');
+  // assert.equal(q.state().last, 'P2'); // CHANGED: the device keeps only the endpoint
+  assert.equal(q.state().last, 'https://push.example/P2');
 });
 
 // Why: a meet listed by GET /meets that is not registered with this session and push token must be registered; one
@@ -520,7 +511,7 @@ test('push queue: unregistered() lists only meets not registered with this sessi
 test('push queue: an answer removes the item that was sent, not a newer equal one; registered keeps the send-time session', async () => {
   const store = { m: {}, get(k, d) { return k in this.m ? JSON.parse(this.m[k]) : d; }, set(k, v) { this.m[k] = JSON.stringify(v); } };
   const env = { mark: 'A' }, calls = [], waits = [];
-  const q = A.createPushQueue({ store, key: 'k.push', refresh: async () => {}, pushToken: () => 'PT', deviceToken: () => 'D'.repeat(20), sessionMark: () => env.mark,
+  const q = A.createPushQueue({ store, key: 'k.push', refresh: async () => {}, pushToken: () => sub('PT'), deviceToken: () => 'D'.repeat(20), sessionMark: () => env.mark,
     setTimer: () => 0, clearTimer: () => {},
     fetch: (url) => { calls.push({ url, mark: env.mark }); return new Promise((r) => waits.push(() => r({ status: 204 }))); } });
   q.changedSession(['meet-0001']); await settle();
@@ -531,12 +522,14 @@ test('push queue: an answer removes the item that was sent, not a newer equal on
   while (waits.length) { waits.shift()(); await settle(); await settle(); }
   assert.deepEqual(calls.map((c) => c.url + ':' + c.mark), ['/api/v1/meets/push:A', '/api/v1/meets/push:B', '/api/v1/meets/meet-0001/push:B']);
   assert.equal(q.pending(), false);
-  assert.equal(q.state().registered['meet-0001'], 'B|PT');
+  // assert.equal(q.state().registered['meet-0001'], 'B|PT'); // CHANGED: the mark holds the endpoint
+  assert.equal(q.state().registered['meet-0001'], 'B|https://push.example/PT');
   // A per-meet call sent under one session and answered under the next counts for the session it went with.
   q.meets(['meet-0002']); await settle();
   env.mark = 'C';
   waits.shift()(); await settle(); await settle();
-  assert.equal(q.state().registered['meet-0002'], 'B|PT');
+  // assert.equal(q.state().registered['meet-0002'], 'B|PT'); // CHANGED: the mark holds the endpoint
+  assert.equal(q.state().registered['meet-0002'], 'B|https://push.example/PT');
   assert.deepEqual(q.unregistered(['meet-0002']), ['meet-0002'], 'so the new session registers it again');
 });
 
@@ -556,7 +549,8 @@ test('push queue: a final 4xx drops the item; the items after it still go; 401 a
   assert.ok(calls.some((c) => c.body && c.body.retire), 'the retire call went and got 410');
   assert.equal(q.pending(), false, 'nothing is stuck');
   assert.ok(calls.some((c) => c.url === '/api/v1/meets/meet-0002/push'), 'the meet after the refused one went');
-  assert.notEqual(q.state().registered['meet-0001'], 'out|P2', 'a refused meet is not registered with the new token');
+  // assert.notEqual(q.state().registered['meet-0001'], 'out|P2', 'a refused meet is not registered with the new token'); // CHANGED: the mark holds the endpoint
+  assert.notEqual(q.state().registered['meet-0001'], 'out|https://push.example/P2', 'a refused meet is not registered with the new token');
   for (const code of [401, 408, 429, 503, 0]) {
     answers = { retire: 204, 'meet-0001': code };
     q.meets(['meet-0001']); await settle(); await settle();
@@ -572,7 +566,8 @@ test('push queue: a gone push subscription still retires the old token', async (
   q.meets(['meet-0001']); await settle(); await settle();
   env.push = '';
   q.checkToken(['meet-0001']); await settle(); await settle();
-  assert.deepEqual(calls.at(-1).body, { push_token: 'P1', retire: true });
+  // assert.deepEqual(calls.at(-1).body, { push_token: 'P1', retire: true }); // CHANGED: retire sends only the old endpoint
+  assert.deepEqual(calls.at(-1).body, { push_token: { endpoint: 'https://push.example/P1' }, retire: true });
   assert.equal(q.pending(), false);
   assert.equal(q.state().last, '');
 });
@@ -628,4 +623,60 @@ test('writeWorkerState: writes the worker record with the four fields only', asy
   // assert.equal(await A.writeWorkerState({}, null), false); // CHANGED: the scope comes second
   assert.equal(await A.writeWorkerState({}, '/', null), false);
   assert.equal(await A.writeWorkerState({}, '', idb), false, 'no scope, no record');
+});
+
+// Why: the server needs the whole subscription (endpoint and both keys) to encrypt a push; a part or a bad value must
+// not be sent, and the device must keep only the endpoint, never the keys.
+test('pushTokenFrom: the whole subscription object or null; the device keeps only the endpoint', () => {
+  const s = { toJSON: () => ({ endpoint: 'https://push.example/abc', expirationTime: null, keys: { p256dh: 'BPk_-1', auth: 'au_-1' } }) };
+  assert.deepEqual(A.pushTokenFrom(s), { endpoint: 'https://push.example/abc', keys: { p256dh: 'BPk_-1', auth: 'au_-1' } });
+  for (const bad of [null, {}, { endpoint: 'http://push.example/x', keys: { p256dh: 'a', auth: 'b' } }, { endpoint: 'https://push.example/x' }, { endpoint: 'https://push.example/x', keys: { p256dh: 'a b', auth: 'b' } }]) assert.equal(A.pushTokenFrom(bad), null);
+  assert.equal(A.pushEndpoint(A.pushTokenFrom(s)), 'https://push.example/abc');
+  assert.equal(A.pushEndpoint(null), '');
+});
+
+// Why: a push subscription needs the server's public key; a wrong key would make a subscription no push can reach.
+// The key call sends no session.
+test('pushKeyFrom and pushKeyRequest: only a 65-byte uncompressed P-256 key; no session on the key call', () => {
+  const bytes = new Uint8Array(65); bytes[0] = 4; bytes.fill(7, 1);
+  const key = Buffer.from(bytes).toString('base64url');
+  assert.deepEqual([...A.pushKeyFrom(200, { key })], [...bytes]);
+  assert.equal(A.pushKeyFrom(200, { key: Buffer.from(bytes.slice(1)).toString('base64url') }), null, 'not 65 bytes');
+  const notPoint = new Uint8Array(65); notPoint[0] = 3;
+  assert.equal(A.pushKeyFrom(200, { key: Buffer.from(notPoint).toString('base64url') }), null, 'not uncompressed');
+  assert.equal(A.pushKeyFrom(500, { key }), null);
+  assert.deepEqual([A.pushKeyRequest().url, A.pushKeyRequest().init.credentials], ['/api/v1/meets/push/key', 'omit']);
+});
+
+// Why: the app must never ask for notification permission by itself (only on the person's tap), must reuse a
+// subscription the device has, and must subscribe with the server's key and userVisibleOnly.
+test('subscribePush: reuses a subscription; asks only when given ask; subscribes with the server key', async () => {
+  const bytes = new Uint8Array(65); bytes[0] = 4;
+  const key = Buffer.from(bytes).toString('base64url');
+  const made = [];
+  const rig = (existing, perm) => ({
+    reg: { pushManager: { getSubscription: async () => existing, subscribe: async (opts) => { made.push(opts); return { endpoint: 'https://push.example/new', keys: { p256dh: 'p', auth: 'a' } }; } } },
+    fetch: async () => ({ status: 200, json: async () => ({ key }) }), permission: () => perm,
+  });
+  assert.equal((await A.subscribePush(rig({ endpoint: 'https://push.example/old', keys: { p256dh: 'p', auth: 'a' } }, 'default'))).endpoint, 'https://push.example/old');
+  let asked = 0;
+  assert.equal(await A.subscribePush({ ...rig(null, 'default'), ask: null }), null, 'never asks without a tap');
+  assert.equal(await A.subscribePush({ ...rig(null, 'default'), ask: async () => { asked++; return 'denied'; } }), null);
+  assert.equal(asked, 1);
+  assert.equal(made.length, 0);
+  const t = await A.subscribePush({ ...rig(null, 'default'), ask: async () => 'granted' });
+  assert.equal(t.endpoint, 'https://push.example/new');
+  assert.equal(made[0].userVisibleOnly, true);
+  assert.deepEqual([...made[0].applicationServerKey], [...bytes]);
+  assert.equal(await A.subscribePush({ reg: {}, fetch: async () => ({}), permission: () => 'granted' }), null, 'no push here');
+});
+
+// Why: the session mark decides when cached content is hidden; the server's stable account_mark must win over the
+// name-and-teams hash, which two accounts could share.
+test('sessionMarkOf: account_mark when valid, else the fallback hash; out when signed out', () => {
+  const fb = () => 'h1';
+  assert.equal(A.sessionMarkOf({ account_mark: 'm'.repeat(32), displayName: 'X' }, fb), 'in:a:' + 'm'.repeat(32));
+  assert.equal(A.sessionMarkOf({ account_mark: 'bad mark', displayName: 'X' }, fb), 'in:h1');
+  assert.equal(A.sessionMarkOf({ displayName: 'X' }, fb), 'in:h1');
+  assert.equal(A.sessionMarkOf(null, fb), 'out');
 });

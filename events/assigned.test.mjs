@@ -187,3 +187,10 @@ test('page code: a link token waiting for boot is dropped on pagehide and on any
   assert.match(app, /let pendingLink = takeLink\(ASSIGNED_ROUNDS_ON\);\n(?:\/\/.*\n)*window\.addEventListener\('hashchange', \(\) => \{ pendingLink = null; \}\);/);
   assert.match(app, /window\.addEventListener\('pagehide', \(\) => \{\n {2}pendingLink = null;/);
 });
+
+// Why: the session mark decides when cached rooms are hidden; Speech Events must use the server's account_mark through
+// the shared rule (core/assigned.js sessionMarkOf), not only its own hash.
+test('page code: the session mark goes through sessionMarkOf', () => {
+  const src = readFileSync(new URL('./js/assigned.js', import.meta.url), 'utf8');
+  assert.match(src, /const markOf = \(profile\) => sessionMarkOf\(profile, /);
+});

@@ -34,7 +34,8 @@ let asgMsg = ''; // a problem, shown as a warning
 let asgNote = ''; // a plain note ("You are checked in.")
 let asgBusy = false;
 let asgDlg = null;
-let asgPushToken = ''; // the platform push token (the push subscription), when the device has one
+let asgPushToken = null; // the push subscription (core/assigned.js pushTokenFrom), when the device has one
+let asgCanPush = false; // this browser has push (not iPhone Safari outside the home-screen app)
 let asgSessionOk = false; // the last live profile answer said signed in (offline, or before one: false)
 let asgGen = 0; // counts session changes: an answer to a call sent before a change is not shown
 
@@ -45,9 +46,10 @@ const asgToken = (meetId) => { const all = asgDevices(); return ASG.tokenOk(all[
 // Every meet this device holds something for: the current one, those with a device token, and those of kept rounds.
 const asgAllMeets = () => [...new Set([asgMeet(), ...Object.keys(asgDevices()),
   ...Object.values(store.get(ASG_DRAFTS, null) || {}).map((r) => r && r.assigned && r.assigned.meetId), R.assigned && R.assigned.meetId].filter(ASG.meetIdOk))];
-// The signed-in state, as a hash of the account's name and teams (the profile has no account id). 'out' when signed out.
+// The signed-in state: the server's account_mark when the profile has one, else a hash of the account's name and teams.
+// 'out' when signed out.
 const asgLastMark = () => (store.get(ASG_SESSION, null) || {}).mark || 'out';
-const asgSessionMark = (profile) => (profile ? 'in:' + L.hashText(JSON.stringify([profile.displayName, (profile.programs || []).map((p) => p.id)])) : 'out');
+const asgSessionMark = (profile) => ASG.sessionMarkOf(profile, (p) => L.hashText(JSON.stringify([p.displayName, (p.programs || []).map((x) => x.id)])));
 const asgHide = ASG.createHideState({ store, key: ASG_HIDDEN });
 
 // The outbox is made with the switch on or off: with it off it never sends (no flush, no listener), and only the
@@ -373,7 +375,8 @@ function asgSheetHtml() {
     + `<div class="ask-btns"><button class="b" type="button" data-asg="close">Not now</button><button class="b primary" type="button" data-asg="accept"${asgBusy ? ' disabled' : ''}>Accept</button></div>`;
   const list = asgRounds == null ? `<p class="muted" role="status">${asgBusy ? 'Loading your rounds…' : ''}</p>`
     : asgRounds.length ? `<ul class="asg-list">${asgRounds.map((r) => asgRowHtml(r, Date.now())).join('')}</ul>` : '<p class="muted">The organiser has not assigned you a round yet.</p>';
-  return head + msg + list + asgPasteHtml() + `<div class="ask-btns"><button class="b" type="button" data-asg="checkin"${asgBusy ? ' disabled' : ''}>Check in</button><button class="b" type="button" data-asg="reload"${asgBusy ? ' disabled' : ''}>Check again</button><button class="b" type="button" data-asg="close">Close</button></div>`;
+  return head + msg + list + asgPasteHtml() + `<div class="ask-btns"><button class="b" type="button" data-asg="checkin"${asgBusy ? ' disabled' : ''}>Check in</button><button class="b" type="button" data-asg="reload"${asgBusy ? ' disabled' : ''}>Check again</button>`
+    + (asgAlertsOffer() ? '<button class="b" type="button" data-asg="alerts">Turn on alerts</button>' : '') + '<button class="b" type="button" data-asg="close">Close</button></div>';
 }
 function drawAssignedSheet() {
   const card = document.getElementById('asg-card');
@@ -477,14 +480,23 @@ function renderAssigned() {
 
 // Each page start: the push token as the device has it now (a change retires the old one first), then every meet.
 async function asgPushStart() {
-  try {
-    const reg = await asgSwReg();
-    const sub = reg && reg.pushManager ? await reg.pushManager.getSubscription() : null;
-    asgPushToken = sub ? JSON.stringify(sub.toJSON ? sub.toJSON() : sub) : '';
-  } catch { asgPushToken = ''; }
+  const reg = await asgSwReg();
+  asgCanPush = Boolean(reg && reg.pushManager);
+  // The device's subscription, or a new one when the person already allowed alerts. The app never asks by itself.
+  asgPushToken = await ASG.subscribePush({ reg, fetch: asgFetch, permission: asgPermission, ask: null });
   asgPushQ.checkToken(asgAllMeets());
   asgPushQ.meets(asgAllMeets());
   await asgLiveCheck(); // sessionOk only from a live answer
+}
+// "Turn on alerts" on My rounds: only on the person's tap is permission asked. Then every meet is registered.
+const asgPermission = () => (typeof Notification === 'undefined' ? 'denied' : Notification.permission);
+const asgAlertsOffer = () => asgCanPush && !asgPushToken && asgPermission() !== 'denied' && Boolean(asgMeet());
+async function asgTurnOnAlerts() {
+  if (!asgAlertsOffer() || asgBusy) return;
+  const t = await ASG.subscribePush({ reg: await asgSwReg(), fetch: asgFetch, permission: asgPermission, ask: () => Notification.requestPermission() });
+  if (t) { asgPushToken = t; asgPushQ.checkToken(asgAllMeets()); asgPushQ.meets(asgAllMeets()); asgNote = 'Alerts are on for this device.'; asgMsg = ''; }
+  else asgMsg = asgPermission() === 'denied' ? 'Alerts are blocked for this site in the browser settings.' : 'Could not turn on alerts. Try again later.';
+  if (asgDlg) drawAssignedSheet();
 }
 
 if (asgOn) {
@@ -504,6 +516,7 @@ if (asgOn) {
     else if (a === 'renew') asgRenew();
     else if (a === 'copy') asgCopyLink();
     else if (a === 'paste') asgUsePasted();
+    else if (a === 'alerts') asgTurnOnAlerts();
     else if (a === 'close' && asgDlg) { asgDlg.close(); asgDropLink(); asgLinkMsg = ''; }
   });
   window.addEventListener('online', () => { asgOutbox.online(); asgPushQ.flush(); });

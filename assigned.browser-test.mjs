@@ -33,7 +33,14 @@ async function open(t, { viewport = { width: 1280, height: 800 }, ballot = () =>
   // A fake push subscription and notification tray (the test context blocks real service workers).
   await context.addInitScript(() => {
     window.__tray = [];
-    const reg = { pushManager: { getSubscription: async () => ({ toJSON: () => ({ endpoint: 'https://push.example/' + (localStorage.getItem('fake.push') || 'sub-1') }) }) }, getNotifications: async () => window.__tray };
+    // With 'fake.nosub' in storage the device has no subscription and no permission yet: subscribe() makes one, and
+    // requestPermission() counts the asks (window.__asked) and says yes.
+    window.__asked = 0; window.__perm = 'default'; window.__sub = null;
+    try { Object.defineProperty(Notification, 'permission', { get: () => (localStorage.getItem('fake.nosub') ? window.__perm : 'granted') }); Notification.requestPermission = async () => { window.__asked++; window.__perm = 'granted'; return 'granted'; }; } catch {}
+    const reg = { pushManager: {
+      getSubscription: async () => (localStorage.getItem('fake.nosub') ? window.__sub : ({ toJSON: () => ({ endpoint: 'https://push.example/' + (localStorage.getItem('fake.push') || 'sub-1'), keys: { p256dh: 'BKey1', auth: 'auth1' } }) })),
+      subscribe: async (o) => { window.__subOpts = { userVisibleOnly: o.userVisibleOnly, key: o.applicationServerKey.length }; window.__sub = { toJSON: () => ({ endpoint: 'https://push.example/new', keys: { p256dh: 'BKey2', auth: 'auth2' } }) }; return window.__sub; },
+    }, getNotifications: async () => window.__tray };
     if (navigator.serviceWorker) navigator.serviceWorker.getRegistration = async () => reg;
   });
   const calls = [], errors = [];
@@ -361,7 +368,8 @@ test('push: meet-free call first on a session change, then each meet; GET /meets
   const pushes = () => calls.filter((c) => c.path.endsWith('/push'));
   const before = pushes().length;
   assert.ok(before >= 1, 'the link exchange registers its meet');
-  assert.deepEqual(pushes()[0].body, { push_token: JSON.stringify({ endpoint: 'https://push.example/sub-1' }) });
+  // assert.deepEqual(pushes()[0].body, { push_token: JSON.stringify({ endpoint: 'https://push.example/sub-1' }) }); // CHANGED: the push token is the whole subscription object, not text
+  assert.deepEqual(pushes()[0].body, { push_token: { endpoint: 'https://push.example/sub-1', keys: { p256dh: 'BKey1', auth: 'auth1' } } });
   await page.evaluate(() => asgAccountChanged(null)); // first sight: no change
   await page.evaluate(() => asgAccountChanged({ displayName: 'Fictional Judge', paradigm: '', programs: [] }));
   await page.waitForFunction((n) => true, before);
@@ -512,5 +520,40 @@ test('a hidden round does not open from a list loaded before it was hidden', asy
   await page.evaluate(() => { asgHide.hideMeets(['meet-0001']); return asgOpenRound('panel-0001'); });
   await page.waitForTimeout(300);
   assert.equal(await page.evaluate(() => Boolean(R.assigned)), false, 'the round did not open');
+  assert.deepEqual(errors, []);
+});
+
+// Why: alerts need the person's yes. The app must never ask by itself; on the "Turn on alerts" tap it asks once,
+// subscribes with the server's public key, and registers every meet with the new subscription.
+test('Turn on alerts: no ask before the tap; one ask, a subscription with the server key, then every meet registers', async (t) => {
+  const key = Buffer.from(Uint8Array.from({ length: 65 }, (_, i) => (i === 0 ? 4 : i))).toString('base64url');
+  const { page, calls, errors } = await open(t, { over: { key: () => ({ status: 200, body: { key } }) } });
+  await page.addInitScript(() => localStorage.setItem('fake.nosub', '1'));
+  await page.goto(server.url + '?flags=assignedRounds:on' + LINK);
+  await accept(page);
+  await page.locator('#asg-card .asg-row').first().waitFor();
+  assert.equal(await page.evaluate(() => window.__asked), 0, 'never asked by itself');
+  assert.equal(calls.filter((c) => c.path.endsWith('/push')).length, 0, 'no subscription: nothing to register');
+  await page.locator('#asg-card [data-asg="alerts"]').click();
+  await page.waitForFunction(() => window.__sub !== null);
+  await page.waitForTimeout(300);
+  assert.equal(await page.evaluate(() => window.__asked), 1);
+  assert.deepEqual(await page.evaluate(() => window.__subOpts), { userVisibleOnly: true, key: 65 });
+  const push = calls.find((c) => c.path === '/api/v1/meets/meet-0001/push');
+  assert.deepEqual(push.body, { push_token: { endpoint: 'https://push.example/new', keys: { p256dh: 'BKey2', auth: 'auth2' } } });
+  assert.equal(await page.locator('#asg-card [data-asg="alerts"]').count(), 0, 'the button goes once alerts are on');
+  assert.deepEqual(errors, []);
+});
+
+// Why: the server's stable account_mark decides a session change when the profile has one: a new mark hides the
+// cached rounds even when the name and teams are the same.
+test('account_mark: a new mark with the same name and teams is a session change', async (t) => {
+  const { page, errors } = await open(t);
+  await page.goto(server.url + '?flags=assignedRounds:on');
+  await page.waitForFunction(() => typeof R !== 'undefined');
+  await page.evaluate(() => { asgAccountChanged(L.parseProfile({ displayName: 'Same Name', programs: [], account_mark: 'a'.repeat(32) })); asgHide.show('meet-0001', ['x']); });
+  await page.evaluate(() => { localStorage.setItem('tabula.assignedDevice.v1', JSON.stringify({ 'meet-0001': 'D'.repeat(40) })); asgAccountChanged(L.parseProfile({ displayName: 'Same Name', programs: [], account_mark: 'b'.repeat(32) })); });
+  assert.equal(await page.evaluate(() => asgHide.isHidden('meet-0001', 'panel-0001')), true);
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('tabula.assignedSession.v1')).mark), 'in:a:' + 'b'.repeat(32));
   assert.deepEqual(errors, []);
 });

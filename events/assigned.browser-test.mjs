@@ -52,7 +52,14 @@ async function fixture(t, { on = true, width = 1280, over = {}, profile = () => 
   // A fake push subscription and notification tray (the test context blocks real service workers).
   await context.addInitScript(() => {
     window.__tray = [];
-    const reg = { pushManager: { getSubscription: async () => ({ toJSON: () => ({ endpoint: 'https://push.example/sub-1' }) }) }, getNotifications: async () => window.__tray };
+    // With 'fake.nosub' in storage the device has no subscription and no permission yet: subscribe() makes one, and
+    // requestPermission() counts the asks (window.__asked) and says yes.
+    window.__asked = 0; window.__perm = 'default'; window.__sub = null;
+    try { Object.defineProperty(Notification, 'permission', { get: () => (localStorage.getItem('fake.nosub') ? window.__perm : 'granted') }); Notification.requestPermission = async () => { window.__asked++; window.__perm = 'granted'; return 'granted'; }; } catch {}
+    const reg = { pushManager: {
+      getSubscription: async () => (localStorage.getItem('fake.nosub') ? window.__sub : ({ toJSON: () => ({ endpoint: 'https://push.example/sub-1', keys: { p256dh: 'BKey1', auth: 'auth1' } }) })),
+      subscribe: async (o) => { window.__subOpts = { userVisibleOnly: o.userVisibleOnly, key: o.applicationServerKey.length }; window.__sub = { toJSON: () => ({ endpoint: 'https://push.example/new', keys: { p256dh: 'BKey2', auth: 'auth2' } }) }; return window.__sub; },
+    }, getNotifications: async () => window.__tray };
     if (navigator.serviceWorker) navigator.serviceWorker.getRegistration = async () => reg;
   });
   await context.route('**/*', async (route) => {
@@ -353,5 +360,28 @@ test('worker record: offline keeps signedIn from the last state and sets no live
   await page.evaluate(() => window.dispatchEvent(new Event('online'))); // the push queue checks the session: no answer
   await page.waitForTimeout(400);
   assert.deepEqual([(await record()).signedIn, (await record()).sessionOk], [true, false]);
+  assert.deepEqual(errors, []);
+});
+
+// Why: alerts need the person's yes. The app must never ask by itself; on the "Turn on alerts" tap it asks once,
+// subscribes with the server's public key, and registers every meet with the new subscription.
+test('Turn on alerts: no ask before the tap; one ask, a subscription with the server key, then every meet registers', async (t) => {
+  const key = Buffer.from(Uint8Array.from({ length: 65 }, (_, i) => (i === 0 ? 4 : i))).toString('base64url');
+  const { page, context, calls, errors } = await fixture(t, { over: { key: () => ({ status: 200, body: { key } }) } });
+  await context.addInitScript(() => localStorage.setItem('fake.nosub', '1'));
+  await page.goto(ORIGIN + '/' + LINK);
+  await ready(page);
+  await accept(page);
+  await page.locator('.asg-row [data-asg-open]').first().waitFor();
+  assert.equal(await page.evaluate(() => window.__asked), 0, 'never asked by itself');
+  assert.equal(calls.filter((c) => c.path.endsWith('/push')).length, 0, 'no subscription: nothing to register');
+  await page.locator('[data-asg-alerts]').click();
+  await page.waitForFunction(() => window.__sub !== null);
+  await page.waitForTimeout(300);
+  assert.equal(await page.evaluate(() => window.__asked), 1);
+  assert.deepEqual(await page.evaluate(() => window.__subOpts), { userVisibleOnly: true, key: 65 });
+  const push = calls.find((c) => c.path === '/api/v1/meets/meet-0001/push');
+  assert.deepEqual(push.body, { push_token: { endpoint: 'https://push.example/new', keys: { p256dh: 'BKey2', auth: 'auth2' } } });
+  assert.equal(await page.locator('[data-asg-alerts]').count(), 0, 'the button goes once alerts are on');
   assert.deepEqual(errors, []);
 });
