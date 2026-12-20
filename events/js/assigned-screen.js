@@ -16,9 +16,9 @@ export function roundRowHtml(r, item, now, known) {
   const time = r.start == null ? '' : new Date(r.start).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   const codes = (Array.isArray(src.speakers) ? src.speakers : []).map((s) => s && s.code).filter((c) => typeof c === 'string');
   const meta = [time, src.room ? 'Room ' + String(src.room) : '', r.event.name].filter(Boolean).map(esc).join(' · ');
-  const btn = known ? `<button class="b${st === 'now' || st === 'due' ? ' primary' : ''}" type="button" data-asg-open="${esc(r.panelId)}">Open</button>`
+  const btn = known ? `<button class="b${st === 'now' || st === 'due' ? ' primary' : ''}" type="button" data-asg-open="${esc(r.panelId)}">${TEXT.open}</button>`
     : '<span class="muted">This copy of Tabula does not have this event.</span>';
-  return `<li class="asg-row" data-asg-row="${esc(r.panelId)}"><div class="asg-main"><strong>${esc(r.label || 'Round')}</strong>
+  return `<li class="asg-row" data-asg-row="${esc(r.panelId)}"><div class="asg-main"><strong>${esc(r.label || TEXT.round)}</strong>
     ${statusPillHtml(TONE[st], STATUS_LABEL[st], '', { attrs: `data-asg-status="${st}"` })}
     <span class="muted asg-meta">${meta}</span><span class="asg-codes">${codes.map(esc).join(', ')}</span></div>${btn}</li>`;
 }

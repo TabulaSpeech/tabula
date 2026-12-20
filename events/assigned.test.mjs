@@ -307,7 +307,7 @@ test('Clear this device: push used here is turned off', async () => {
 // Why: the words judges see on the link page, the list and the submit button come from core TEXT, never from copies.
 test('both apps draw the link page, the list and the submit button with core TEXT', async () => {
   const { TEXT } = await import('../core/assigned.js');
-  const keys = ['myRounds', 'submit', 'fix', 'linkIntro', 'useHere', 'copyLink', 'askNew', 'pasteLabel', 'pasteUse', 'noMeet', 'loading', 'none', 'checkIn', 'checkAgain', 'alerts', 'accept'];
+  const keys = ['myRounds', 'submit', 'fix', 'linkIntro', 'useHere', 'copyLink', 'askNew', 'pasteLabel', 'pasteUse', 'noMeet', 'loading', 'none', 'checkIn', 'checkAgain', 'alerts', 'accept', 'open', 'openNow', 'round', 'notOpenHere'];
   const code = (src) => src.split('\n').map((l) => l.replace(/(^|\s)\/\/ .*$/, '')).join('\n'); // the code, not its comments
   const files = { debate: code(readFileSync(new URL('../js/assigned.js', import.meta.url), 'utf8')), screen: code(read('js/assigned-screen.js')), events: code(read('js/assigned.js')), app: code(read('js/app.js')) };
   for (const k of keys) {

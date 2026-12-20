@@ -156,7 +156,10 @@ export function createAssigned(env) {
     const meetId = client.meet();
     const by = client.ownerFor(meetId); // the device's for a meet reached by a link, else this account's
     const have = (store.get(ROOMS_KEY, []) || []).find((x) => x && x.assigned && x.assigned.meetId === meetId && x.assigned.panelId === panelId && x.assigned.owner === by);
-    if (have) return have.id; // this account's own room only
+    if (have) { // this account's own room only; with the panel version as the server lists it now
+      if (have.assigned.panelVersion !== round.panelVersion) env.saveRoom({ ...have, assigned: { ...have.assigned, panelVersion: round.panelVersion } });
+      return have.id;
+    }
     const opts = assignedRoomOpts(round, env.data, meetId, env.now(), by);
     if (!opts) return null;
     const room = assignedRoom(opts);
@@ -167,7 +170,7 @@ export function createAssigned(env) {
     const out = assignedPayload(room);
     if (out.err) { env.ui.toast(out.err, { kind: 'error', key: 'assigned' }); return false; }
     const a = room.assigned;
-    if (!client.visible(a.meetId, a.panelId, a.owner)) { env.ui.toast('This round is not open on this device now. Open it again from My rounds.', { kind: 'error', key: 'assigned' }); return false; } // hidden, or another account's
+    if (!client.visible(a.meetId, a.panelId, a.owner)) { env.ui.toast(TEXT.notOpenHere, { kind: 'error', key: 'assigned' }); return false; } // hidden, or another account's
     client.submit(a.meetId, { panelId: a.panelId, panelVersion: a.panelVersion, schemaVersion: a.schemaVersion, kind: a.kind }, out.payload);
     return true;
   }

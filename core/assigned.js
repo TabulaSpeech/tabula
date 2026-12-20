@@ -70,6 +70,10 @@ export const TEXT = Object.freeze({
   copied: 'Copied. Open the home-screen app and paste the link there.',
   copyBlocked: 'This browser blocked copying. Open the link again in the home-screen app.',
   notLink: 'That is not a link to a meet. Paste the whole link.',
+  panelChanged: 'The organiser changed this round. Open it again from My rounds.', // 409 panel_changed
+  linkEnded: 'Your link for this meet has ended. Ask the organiser for a new link.', // 401 device_invalid: the token is dropped
+  open: 'Open', openNow: 'Open now', round: 'Round', // a list row (where the round is held stays in each app's own words)
+  notOpenHere: 'This round is not open on this device now. Open it again from My rounds.',
 });
 // The ballot's kind marker: which app's payload shape it carries (the server refuses a mismatch with 422 wrong_kind).
 export const KINDS = Object.freeze(['debate', 'speech']);
@@ -145,11 +149,13 @@ export function createLinkPage(o) {
 }
 
 // ---------- requests: { url, init } ----------
+// A call with a device token sends no cookie (credentials 'omit'): the device token is its only identity, so a link
+// judge's call never goes with another account's session on a shared device. Every other call carries the session.
 function jsonInit(method, body, deviceToken) {
   const headers = { accept: 'application/json', 'x-tabula': '1' };
   if (body) headers['content-type'] = 'application/json';
   if (deviceToken) headers[DEVICE_HEADER] = deviceToken;
-  return { method, headers, credentials: 'same-origin', cache: 'no-store', referrerPolicy: 'no-referrer', ...(body ? { body: JSON.stringify(body) } : {}) };
+  return { method, headers, credentials: deviceToken ? 'omit' : 'same-origin', cache: 'no-store', referrerPolicy: 'no-referrer', ...(body ? { body: JSON.stringify(body) } : {}) };
 }
 const base = (meetId) => API_BASE + encodeURIComponent(meetId) + '/';
 export const deviceRequest = (meetId, token) => ({ url: base(meetId) + 'device', init: jsonInit('POST', { link_token: token }) });
@@ -241,7 +247,18 @@ export const sessionChanged = (was, profile) => was !== undefined && was !== ses
 // one meet carries only that meet's token.
 // At most MEETS_TOKENS_MAX tokens, comma-separated with no space; the caller puts the current meet's token first.
 export const MEETS_TOKENS_MAX = 20;
-export const meetsRequest = (deviceTokens) => ({ url: '/api/v1/meets', init: jsonInit('GET', null, [...new Set((deviceTokens || []).filter(tokenOk))].slice(0, MEETS_TOKENS_MAX).join(',')) });
+// The header also stays within MEETS_HEADER_MAX characters (common server limits are 8 KB): the first tokens go.
+export const MEETS_HEADER_MAX = 4096;
+export function meetsRequest(deviceTokens) {
+  const out = [];
+  let size = 0;
+  for (const t of [...new Set((deviceTokens || []).filter(tokenOk))].slice(0, MEETS_TOKENS_MAX)) {
+    if (size + t.length + (out.length ? 1 : 0) > MEETS_HEADER_MAX) break;
+    size += t.length + (out.length ? 1 : 0); out.push(t);
+  }
+  // GET /api/v1/meets lists the account's meets too: it carries the session as well as the tokens.
+  return { url: '/api/v1/meets', init: { ...jsonInit('GET', null, out.join(',')), credentials: 'same-origin' } };
+}
 // The answer to GET /api/v1/meets: the meet ids it lists (a meet left out is gated or unknown).
 export const meetIdsFrom = (status, body) => (status === 200 && body && Array.isArray(body.meets) ? body.meets.map((m) => m && (m.id || m.meet_id)).filter(meetIdOk) : null);
 // "Ask for a new link": only the token, in the body.
@@ -285,7 +302,8 @@ export const serverText = (body) => (body && typeof body.text === 'string' && bo
 export function deviceOutcome(status, body) {
   const token = deviceTokenFrom(status, body);
   // rowMark: the server's opaque mark of the link's judge row (the same for every link of that row), when it sends one.
-  if (token) return { token, sameAccount: body.same_account === true, rowMark: typeof body.row_mark === 'string' && /^[A-Za-z0-9_-]{8,128}$/.test(body.row_mark) ? body.row_mark : null };
+  // accountMark: the session's account_mark, echoed with same_account (the client compares it with its own; never kept).
+  if (token) return { token, sameAccount: body.same_account === true, accountMark: accountMarkOk(body.account_mark) ? body.account_mark : null, rowMark: typeof body.row_mark === 'string' && /^[A-Za-z0-9_-]{8,128}$/.test(body.row_mark) ? body.row_mark : null };
   const text = status === 403 && body && body.error !== 'link_invalid' ? serverText(body) : '';
   if (text) return { text };
   // No answer, a server error or too many calls: the link may still work, so the line says the server was not reached.
@@ -297,6 +315,7 @@ export function deviceOutcome(status, body) {
 export function checkInOutcome(status, body) {
   if (status >= 200 && status < 300) return 'ok';
   if (status === 403 && body && body.error === 'not_available') return { gated: true, text: serverText(body) };
+  if (status === 401 && body && body.error === 'device_invalid') return 'device'; // the device token is dead
   if (status === 401) return 'signin';
   return status === 0 ? 'offline' : 'failed';
 }
@@ -308,6 +327,7 @@ export function acceptOutcome(status, body) {
   if (status === 409) return 'changed';
   if (status === 403 && body && body.error === 'cannot_accept' && serverText(body)) return { text: serverText(body) };
   if (status === 403 && body && body.error === 'not_available') return { gated: true, text: serverText(body) }; // a gated answer for the meet
+  if (status === 401 && body && body.error === 'device_invalid') return 'device'; // the device token is dead
   if (status === 401) return 'signin';
   return status === 0 ? 'offline' : 'failed';
 }
@@ -331,6 +351,7 @@ export function roundsOutcome(status, body, { accepted = '', fallback, kind = nu
   if (status === 403 && body && body.error === 'statement_required') return statement ? { state: 'accept', statement } : { state: 'error', reason: 'bad' };
   if (status === 0) return { state: 'error', reason: 'offline' };
   if (status === 403 && body && body.error === 'not_available') return { state: 'gated', text: serverText(body) };
+  if (status === 401 && body && body.error === 'device_invalid') return { state: 'error', reason: 'device' }; // the device token is dead
   if (status === 401 || status === 403) return { state: 'error', reason: 'signin' };
   if (status !== 200) return { state: 'error', reason: 'bad' };
   if (!statement) {
@@ -459,7 +480,8 @@ export function createOutbox(o) {
       // the next rev, and goes after the release.
       if (!same(item.payload, payload)) { item = { ...item, rev: item.rev + 1, payload, panelVersion: round.panelVersion, schemaVersion: SCHEMA_VERSION }; all[item.id] = item; put(all); changed(); }
       return item;
-    } else if (!same(item.payload, payload)) {
+    } else if (!same(item.payload, payload) || item.panelVersion !== round.panelVersion) {
+      // (A new panel version is sent as the next rev too: the organiser changed the round.)
       // A fix: the next rev. Also while an earlier rev is still waiting, because the server may have it already.
       item = { ...item, rev: item.rev + 1, payload, panelVersion: round.panelVersion, schemaVersion: SCHEMA_VERSION, status: 'waiting', tries: 0, nextAt: 0, error: '' };
     } else {
@@ -565,6 +587,10 @@ export function createOutbox(o) {
       all[snap.id] = { ...cur, status: 'moved', error: 'not_your_panel' };
     } else if (status === 409 && body && body.error === 'ballot_final') {
       all[snap.id] = { ...cur, status: 'final', error: 'ballot_final' };
+    } else if (status === 409 && body && body.error === 'panel_changed') {
+      // The organiser changed the round since it was opened: kept, not sent again; opening it again from My rounds
+      // takes the new version (the next submit sends it).
+      all[snap.id] = { ...cur, status: 'refused', error: 'panel_changed' };
     } else if (status === 409 && body && body.error === 'ballot_exists') {
       all[snap.id] = { ...cur, status: 'final', error: 'ballot_exists' }; // another ballot for this panel and row is in
     } else if (status === 403 && body && body.error === 'not_available' && body.scope !== 'row') {
@@ -592,6 +618,8 @@ export function createOutbox(o) {
       // for the ballot, also when the judge fixed it while this send was out (a fix cannot change its kind).
       const wrongKind = status === 422 && body && body.error === 'wrong_kind';
       all[snap.id] = newer && !wrongKind ? { ...cur, status: 'waiting', nextAt: 0 } : { ...cur, status: 'refused', error: status === 401 ? 'signin' : str(body && body.error, 60) || 'refused' };
+      // o.tokenDead(meetId) (optional): 401 device_invalid: the meet's device token is dead (the client drops it).
+      if (status === 401 && body && body.error === 'device_invalid' && o.tokenDead) { put(all); o.tokenDead(cur.meetId); return; }
     }
     put(all);
   }
@@ -838,12 +866,12 @@ export function itemLine(item) {
   if (item.status === 'moved') return TEXT.moved;
   if (item.status === 'final') return item.error === 'ballot_exists' ? TEXT.exists : TEXT.final;
   if (item.status === 'sending') return TEXT.sending;
-  if (item.status === 'refused') return item.error === 'signin' ? TEXT.signin : item.error === 'wrong_kind' ? TEXT.wrongKind : TEXT.refused;
+  if (item.status === 'refused') return item.error === 'signin' ? TEXT.signin : item.error === 'wrong_kind' ? TEXT.wrongKind : item.error === 'panel_changed' ? TEXT.panelChanged : TEXT.refused;
   if (item.status === 'held') return item.errorText || TEXT.refused;
   if (item.status === 'waiting') return TEXT.waiting;
   return '';
 }
 
 (globalThis.TabulaCore = globalThis.TabulaCore || {}).assigned = Object.freeze({ SCHEMA_VERSION, schemaOk, KINDS, kindsFrom, meetKindsFrom, MARK_ACCOUNT, MARK_UNKNOWN, NO_END_KEEP_MS, API_BASE, DEVICE_HEADER, meetIdOk, tokenOk, TEXT,
-  STATUS_LABEL, receiptText, linkFromHash, hashHasLink, deviceRequest, roundsRequest, acceptRequest, pushRequest, checkInRequest, serverText, deviceOutcome, acceptOutcome, checkInOutcome, freePushRequest, shortHash, sessionChanged, cacheableProfile, MEETS_TOKENS_MAX, pushTokenFrom, pushEndpoint, pushKeyRequest, pushKeyFrom, subscribePush, accountMarkOk, sessionMarkOf, retireRequest, meetsRequest, meetIdsFrom, renewRequest, noticeRequest, meetHash, linkUrl, pastedLink, TRY_AGAIN, createLinkPage, createPushQueue, createHideState, writeWorkerState, clearWorker, workerKey, closeMeetNotifications, ballotRequest, deviceTokenFrom, pointsRule, statementFrom, roundsOutcome, parseRounds, KEEP_AFTER_MEET_MS,
+  STATUS_LABEL, receiptText, linkFromHash, hashHasLink, deviceRequest, roundsRequest, acceptRequest, pushRequest, checkInRequest, serverText, deviceOutcome, acceptOutcome, checkInOutcome, freePushRequest, shortHash, sessionChanged, cacheableProfile, MEETS_TOKENS_MAX, MEETS_HEADER_MAX, pushTokenFrom, pushEndpoint, pushKeyRequest, pushKeyFrom, subscribePush, accountMarkOk, sessionMarkOf, retireRequest, meetsRequest, meetIdsFrom, renewRequest, noticeRequest, meetHash, linkUrl, pastedLink, TRY_AGAIN, createLinkPage, createPushQueue, createHideState, writeWorkerState, clearWorker, workerKey, closeMeetNotifications, ballotRequest, deviceTokenFrom, pointsRule, statementFrom, roundsOutcome, parseRounds, KEEP_AFTER_MEET_MS,
   roundStatus, RETRY_MS, retryDelay, createOutbox, itemLine, sentForGood });

@@ -218,10 +218,11 @@ function asgRowHtml(r, now) {
   const code = (s) => escapeHtml(String((sides[s] && sides[s].code) || '?'));
   const time = r.start == null ? '' : new Date(r.start).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   const fmt = L.assignedFormat(r);
-  const open = R.assigned && R.assigned.meetId === asgMeet() && R.assigned.panelId === r.panelId && R.assigned.owner === asgClient.ownerFor(asgMeet());
+  // The open round shows "Open now" (off), unless the organiser changed it since: then Open takes the new version.
+  const open = R.assigned && R.assigned.meetId === asgMeet() && R.assigned.panelId === r.panelId && R.assigned.owner === asgClient.ownerFor(asgMeet()) && R.assigned.panelVersion === r.panelVersion;
   const btn = !fmt ? '<span class="muted">This copy of Tabula does not have this format.</span>'
-    : `<button class="b${st === 'now' || st === 'due' ? ' primary' : ''}" type="button" data-asg-open="${escapeHtml(r.panelId)}"${open ? ' disabled' : ''}>${open ? 'Open now' : 'Open'}</button>`;
-  return `<li class="asg-row" data-asg-row="${escapeHtml(r.panelId)}"><div class="asg-main"><strong>${escapeHtml(r.label || 'Round')}</strong>
+    : `<button class="b${st === 'now' || st === 'due' ? ' primary' : ''}" type="button" data-asg-open="${escapeHtml(r.panelId)}"${open ? ' disabled' : ''}>${open ? ASG.TEXT.openNow : ASG.TEXT.open}</button>`;
+  return `<li class="asg-row" data-asg-row="${escapeHtml(r.panelId)}"><div class="asg-main"><strong>${escapeHtml(r.label || ASG.TEXT.round)}</strong>
     <span class="asg-pill" data-asg-status="${st}">${ASG.STATUS_LABEL[st]}</span>
     <span class="muted asg-meta">${[time, src.room ? 'Room ' + escapeHtml(String(src.room)) : '', escapeHtml(r.event.name || '')].filter(Boolean).join(' · ')}</span>
     <span class="asg-codes">${code('aff')} vs ${code('neg')}</span></div>${btn}</li>`;
@@ -314,6 +315,8 @@ async function asgOpenRound(panelId) {
   const back = drafts[key];
   R = back && back.assigned ? Object.assign(freshRound(back, fmt), back, { programId: null, aiConsent: null, run: null, prepRun: null })
     : Object.assign(freshRound(R, fmt), L.assignedRoundFields(r, asgMeet(), asgClient.ownerFor(asgMeet())), { programId: null, aiConsent: null, started: true });
+  // The panel version as the server lists it now (the organiser may have changed the round since it was opened).
+  if (R.assigned) R.assigned = { ...R.assigned, panelVersion: r.panelVersion };
   delete drafts[key];
   store.set(ASG_DRAFTS, drafts);
   save();

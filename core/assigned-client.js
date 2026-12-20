@@ -41,19 +41,23 @@ export async function readProfile(fetch) {
 }
 // For each meet that ended 2 days ago (outbox.meetsOver), the client's own keys forget it: its device token, its
 // statement answer, its hide record, and the current meet when it is that one. -> true when a device token went.
+// A stored value that is a plain object (a damaged or older record may hold anything).
+const plain = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 export function dropEndedMeets(store, keys, outbox) {
   let tokensGone = false;
   for (const meetId of outbox.meetsOver()) {
-    for (const key of [keys.device, keys.accepted]) { const all = store.get(key, null) || {}; if (meetId in all) { delete all[meetId]; store.set(key, all); tokensGone = tokensGone || key === keys.device; } }
+    // One damaged record never stops the sweep: the next meet, and the record prune, still run.
+    try {
+    for (const key of [keys.device, keys.accepted]) { const all = store.get(key, null); if (plain(all) && meetId in all) { delete all[meetId]; store.set(key, all); tokensGone = tokensGone || key === keys.device; } }
     const m = store.get(keys.meet, null);
-    if (m && m.meetId === meetId) store.del(keys.meet);
+    if (plain(m) && m.meetId === meetId) store.del(keys.meet);
     // Its hide record goes too (nothing of the meet is kept), so the record does not grow for ever.
     const h = store.get(keys.hidden, null);
-    if (h && typeof h === 'object' && meetId in h) { delete h[meetId]; store.set(keys.hidden, h); }
+    if (plain(h) && meetId in h) { delete h[meetId]; store.set(keys.hidden, h); }
     // Its push registration mark and its place in the account's meet list go too.
     const p = keys.push ? store.get(keys.push, null) : null;
-    if (p && typeof p === 'object') {
-      const had = Boolean(p.registered && meetId in p.registered);
+    if (plain(p)) {
+      const had = plain(p.registered) && meetId in p.registered;
       if (had) delete p.registered[meetId];
       const queue = Array.isArray(p.queue) ? p.queue : [];
       const kept = queue.filter((e) => !(e && e.kind === 'meet' && e.meetId === meetId)); // nor its queued calls
@@ -61,6 +65,7 @@ export function dropEndedMeets(store, keys, outbox) {
     }
     const l = keys.listed ? store.get(keys.listed, null) : null;
     if (Array.isArray(l) && l.includes(meetId)) store.set(keys.listed, l.filter((x) => x !== meetId));
+    } catch { /* this meet's keys stay as they are; the sweep goes on */ }
   }
   outbox.pruneMeets(); // only now: the meet record is what told the keys above that the meet is over
   return tokensGone;
@@ -180,9 +185,19 @@ export function createAssignedClient(env) {
     canSend: (x) => (isDevice(x.owner) ? x.owner === ownerFor(x.meetId) : sessionOk && Boolean(x.owner) && x.owner === account()),
     refresh: (due) => (due.some((x) => !isDevice(x.owner)) ? recentCheck() : null),
     // Before a refusal of an account's ballot is taken for good: a fresh check that the session is still its owner's.
-    confirm: async (x) => (isDevice(x.owner) ? true : (await liveCheck(), sessionOk && x.owner === account())),
+    // A check already out may have been sent before the refusal: it is waited for, then a new one runs.
+    confirm: async (x) => { if (isDevice(x.owner)) return true; if (checking) await checking; await liveCheck(); return sessionOk && x.owner === account(); },
     mark: () => lastMark(),
+    tokenDead: (meetId) => dropToken(meetId),
   });
+  // 401 device_invalid: the meet's device token is dead (revoked or replaced). It goes from the device, the worker's
+  // record and GET /meets; the link's own work stays on the device (its owner names the old token) until the meet ends.
+  function dropToken(meetId) {
+    const all = devices();
+    if (!(meetId in all)) return;
+    delete all[meetId]; store.set(K.device, all);
+    worker(); tell();
+  }
   // What the service worker reads before it shows a push. With the switch off the record (if push was ever used
   // here) holds nothing, so no old device token stays in it; a device that never used the feature gets no record.
   function worker() {
@@ -247,6 +262,9 @@ export function createAssignedClient(env) {
     if (!env.on && was === undefined && !allMeets().length && !hide.hiddenMeets().length) return false;
     const changed = changedFrom(profile);
     if (changed || was !== mark) store.set(K.session, { mark });
+    // A new mark that did not come from this page's own live check (the app's own profile call, maybe a late one): no
+    // live session counts until a check sees it, so no account ballot goes on an older check's word.
+    if (was !== mark && !fromCheck) { sessionOk = false; liveMark = null; checkedLast = -Infinity; }
     worker();
     // First sight on this device, signed in to an account: its meets and the meet-free call, as after a sign-in.
     // A list the page could not load yet (no owner before this answer) loads now.
@@ -268,7 +286,7 @@ export function createAssignedClient(env) {
   // check of the last 5 seconds is used again), and before a refusal of an account's ballot is taken for good.
   // sessionOk comes only from here. No answer (offline, a server error): sessionOk is false and, while a ballot of
   // an account waits, the check runs again later (5 s, doubling up to 5 min).
-  let checking = null, checkedLast = -Infinity, noAnswer = false, retryMs = 0, retryTimer = null;
+  let checking = null, checkedLast = -Infinity, noAnswer = false, retryMs = 0, retryTimer = null, owed = false, fromCheck = false;
   // A check of the last 5 seconds is used again; when that one had no answer, the next check is set for later.
   function recentCheck() {
     if (checking || env.now() - checkedLast >= 5000) return liveCheck();
@@ -290,7 +308,7 @@ export function createAssignedClient(env) {
       try { out = await read(net); } catch { out = { state: 'unknown' }; }
       // The session changed while the check was out (another page wrote a new mark), or the page went stale: the
       // answer may be the old session's. It is dropped, nothing counts as checked, and the next check runs afresh.
-      if (lastMark() !== sentMark || gen !== sentGen || !live()) { sessionOk = false; liveMark = null; checkedLast = -Infinity; return; }
+      if (lastMark() !== sentMark || gen !== sentGen || !live()) { sessionOk = false; liveMark = null; checkedLast = -Infinity; owed = true; return; }
       checkedLast = env.now();
       noAnswer = out.state === 'unknown';
       if (noAnswer) { sessionOk = false; liveMark = null; worker(); checkLater(); return; } // the last known state stays
@@ -299,12 +317,16 @@ export function createAssignedClient(env) {
       sessionOk = out.state === 'in';
       checkedAt = sessionOk ? env.now() : 0;
       const profile = out.state === 'in' ? out.profile : null;
-      if (changedFrom(profile) && env.applyProfile) env.applyProfile(profile);
-      else sessionSeen(profile);
+      fromCheck = true;
+      try { if (changedFrom(profile) && env.applyProfile) env.applyProfile(profile); else sessionSeen(profile); } finally { fromCheck = false; }
       const was = liveMark;
       liveMark = lastMark() || null;
       if (env.on && sessionOk && was !== liveMark) outbox.flush(); // this account's waiting ballots may go now
-    })().finally(() => { checking = null; });
+    })().finally(() => {
+      checking = null;
+      // A dropped answer owes a fresh check (else an account's ballots would wait for the next page event).
+      if (owed) { owed = false; if (env.on && live()) liveCheck(); }
+    });
     return checking;
   }
   // GET /api/v1/meets with every device token: registers any meet not yet registered with this session and push token,
@@ -324,16 +346,21 @@ export function createAssignedClient(env) {
     const r = await getJson(req);
     // The session changed while the call was out (here or in another page): its answer is the old session's.
     if (sent !== gen || sentMark !== lastMark() || !live()) return null;
-    const ids = meetIdsFrom(r.status, r.body);
-    if (!ids) return null;
+    const listedIds = meetIdsFrom(r.status, r.body);
+    if (!listedIds) return null;
+    const over = new Set(outbox.meetsOver()); // an ended meet the server still lists does not come back here
+    const ids = listedIds.filter((m) => !over.has(m));
     // The kinds each meet holds: push is registered for a meet of this app's kind, even before any round (unknown: none).
     const kindsOf = meetKindsFrom(r.status, r.body) || {};
-    for (const m of Object.keys(kindsOf)) { if (kindsOf[m]) outbox.setMeetMine(m, kindsOf[m].includes(env.kind)); outbox.setMeetSeen(m); } // seen: still listed
+    for (const m of Object.keys(kindsOf).filter((x) => !over.has(x))) { if (kindsOf[m]) outbox.setMeetMine(m, kindsOf[m].includes(env.kind)); outbox.setMeetSeen(m); } // seen: still listed
     // The account's meets (a tapped notice can open one): the answer is this account's (the mark did not change).
-    if (K.listed && account()) store.set(K.listed, ids);
+    // signed_in: the server used a session for this answer. Only then are its meets the account's, and only then can a
+    // held account meet it leaves out be gated (an expired cookie must not hide every account meet).
+    const answeredSignedIn = Boolean(r.body && r.body.signed_in === true);
+    if (K.listed && account() && answeredSignedIn) store.set(K.listed, ids);
     pushMeets(pushQ.unregistered(ids));
     // Hidden as gated: a meet left out whose token was sent; when signed in, also a held meet with no token here.
-    const asked = (m) => sentTokens.includes(all[m]) || (sessionOk && !all[m]);
+    const asked = (m) => sentTokens.includes(all[m]) || (answeredSignedIn && !all[m]);
     if (hideMissing) hideMeets(allMeets().filter((m) => !ids.includes(m) && asked(m)));
     return ids;
   }
@@ -361,10 +388,14 @@ export function createAssignedClient(env) {
   function dropLink() { if (link) link.drop(); link = null; linkMsg = ''; tell(); }
   async function continueLink() {
     if (!link || busy) return;
+    if (!active()) return; // a page that may no longer write does not use up the one-time link
     busy = true; linkMsg = ''; tell();
     const l = link;
-    // The session as the exchange went: same_account speaks of that session only.
-    const sentMark = lastMark(), sentGen = gen, sentAccount = account(), hadToken = Boolean(token(l.meetId));
+    // A fresh check first: same_account speaks of the cookie that goes with the exchange, and the stored mark may lag
+    // it (a sign-in on another site page). Work moves only when that check saw an account and nothing changed since.
+    if (checking) await checking;
+    await liveCheck();
+    const sentMark = lastMark(), sentGen = gen, sentAccount = sessionOk ? account() : null, hadToken = Boolean(token(l.meetId));
     const out = await l.exchange();
     busy = false;
     if (!out) { tell(); return; }
@@ -374,7 +405,9 @@ export function createAssignedClient(env) {
       // (same_account), and the session is still the one the exchange went with. Else it stays the account's: another
       // judge's link on a shared device never takes it.
       const same = sentMark === lastMark() && sentGen === gen;
-      const from = out.sameAccount && same && !hadToken ? sentAccount : null;
+      // The server echoes the session's account_mark with same_account: it must be this page's live account too.
+      const echoed = out.accountMark ? MARK_ACCOUNT + shortHash(out.accountMark) : null;
+      const from = out.sameAccount && same && !hadToken && echoed && echoed === sentAccount ? sentAccount : null;
       store.set(K.device, { ...devices(), [l.meetId]: out.token });
       outbox.setMeetRow(l.meetId, out.rowMark); // this token's judge row (or none): never an old token's
       outbox.setMeetSeen(l.meetId); // the 30-day keep starts now, also when no list ever loads
@@ -397,7 +430,7 @@ export function createAssignedClient(env) {
     tell();
   }
   async function renewLink() {
-    if (!link || !link.canRenew() || busy) return;
+    if (!link || !link.canRenew() || busy || !active()) return;
     busy = true; tell();
     const out = await link.renew();
     busy = false; link = null;
@@ -450,6 +483,7 @@ export function createAssignedClient(env) {
       outbox.prune(meetId, rounds.filter((x) => x.state === 'locked').map((x) => x.panelId));
       outbox.expire();
     } else if (out.state === 'gated') { hideMeets([meetId]); rounds = null; message = out.text || TEXT.notAvailable; } // a gated answer
+    else if (out.state === 'error' && out.reason === 'device') { dropToken(meetId); message = TEXT.linkEnded; }
     else if (out.state === 'error') message = out.reason === 'schema' ? TEXT.schema : out.reason === 'signin' ? TEXT.signin : TEXT.loadFailed;
     tell();
   }
@@ -467,6 +501,7 @@ export function createAssignedClient(env) {
     if (out === 'ok') { store.set(K.accepted, { ...(store.get(K.accepted, null) || {}), [meetId]: st.version }); statement = null; pushMeets([meetId]); await load(); return; }
     if (out === 'changed') { statement = null; await load(); return; } // the statement changed: load the new one
     if (out.gated) hideMeets([meetId]); // a gated answer for this meet
+    if (out === 'device') { dropToken(meetId); message = TEXT.linkEnded; tell(); return; }
     message = out.text || (out.gated ? TEXT.notAvailable : out === 'offline' ? TEXT.offline : out === 'signin' ? TEXT.signin : TEXT.notAccepted);
     tell();
   }
@@ -482,6 +517,7 @@ export function createAssignedClient(env) {
     if (sent !== gen || sentMark !== lastMark() || meet() !== meetId || !live()) { tell(); return; }
     const out = checkInOutcome(r.status, r.body);
     if (out && out.gated) hideMeets([meetId]); // a gated answer for this meet
+    if (out === 'device') { dropToken(meetId); note = ''; message = TEXT.linkEnded; tell(); return; }
     note = out === 'ok' ? TEXT.checkedIn : '';
     message = out === 'ok' ? '' : out.text || (out.gated ? TEXT.notAvailable : out === 'offline' ? TEXT.offline : out === 'signin' ? TEXT.signin : TEXT.checkInFailed);
     tell();
@@ -507,12 +543,12 @@ export function createAssignedClient(env) {
   // it is now. The session is checked again when the page shows (at least 5 seconds apart).
   async function start() {
     if (!env.on) { worker(); return; }
+    const calls = meetsCalls; // from the top: a first view signed in may make its call during the waits below
     const reg = await swReg();
     canPush = Boolean(reg && reg.pushManager);
     // The device's subscription only once it holds a meet of this app's kind (ensurePush). The app never asks by itself.
     await ensurePush();
     pushMeets(pushQ.unregistered(allMeets())); // a meet already registered with this session and push token is not sent again
-    const calls = meetsCalls;
     await liveCheck();
     // A meet the device holds that GET /meets leaves out is gated: hidden. Not twice: a first view signed in made one.
     if (allMeets().length && meetsCalls === calls) await meetsCall();

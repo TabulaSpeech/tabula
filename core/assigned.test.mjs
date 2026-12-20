@@ -333,9 +333,12 @@ test('roundsOutcome: no statement, or one too long, is an error, never the round
 test('server texts: device message, cannot_accept, and an empty round list', () => {
   // assert.deepEqual(A.deviceOutcome(200, { device_token: 'b'.repeat(40) }), { token: 'b'.repeat(40) }); // CHANGED: it also says whether the link is the account's own
   // assert.deepEqual(A.deviceOutcome(200, { device_token: 'b'.repeat(40) }), { token: 'b'.repeat(40), sameAccount: false }); // CHANGED: with the judge row's mark (none here)
-  assert.deepEqual(A.deviceOutcome(200, { device_token: 'b'.repeat(40) }), { token: 'b'.repeat(40), sameAccount: false, rowMark: null });
+  // assert.deepEqual(A.deviceOutcome(200, { device_token: 'b'.repeat(40) }), { token: 'b'.repeat(40), sameAccount: false, rowMark: null }); // CHANGED: with the echoed account mark (none)
+  assert.deepEqual(A.deviceOutcome(200, { device_token: 'b'.repeat(40) }), { token: 'b'.repeat(40), sameAccount: false, accountMark: null, rowMark: null });
   // assert.deepEqual(A.deviceOutcome(200, { device_token: 'b'.repeat(40), same_account: true }), { token: 'b'.repeat(40), sameAccount: true }); // CHANGED: with the judge row's mark (none here)
-  assert.deepEqual(A.deviceOutcome(200, { device_token: 'b'.repeat(40), same_account: true }), { token: 'b'.repeat(40), sameAccount: true, rowMark: null });
+  // assert.deepEqual(A.deviceOutcome(200, { device_token: 'b'.repeat(40), same_account: true }), { token: 'b'.repeat(40), sameAccount: true, rowMark: null }); // CHANGED: with the echoed account mark
+  assert.deepEqual(A.deviceOutcome(200, { device_token: 'b'.repeat(40), same_account: true, account_mark: 'm'.repeat(32) }), { token: 'b'.repeat(40), sameAccount: true, accountMark: 'm'.repeat(32), rowMark: null });
+  assert.equal(A.deviceOutcome(200, { device_token: 'b'.repeat(40), account_mark: 'bad mark' }).accountMark, null, 'a malformed mark is none');
   assert.equal(A.deviceOutcome(200, { device_token: 'b'.repeat(40), same_account: 'yes' }).sameAccount, false, 'only true counts');
   assert.equal(A.deviceOutcome(200, { device_token: 'b'.repeat(40), row_mark: 'row-mark-0001' }).rowMark, 'row-mark-0001');
   assert.equal(A.deviceOutcome(200, { device_token: 'b'.repeat(40), row_mark: 'bad mark!' }).rowMark, null, 'a malformed mark is none');
@@ -353,12 +356,15 @@ test('server texts: device message, cannot_accept, and an empty round list', () 
   assert.equal(A.serverText({ text: 'x'.repeat(2001) }), '', 'a text too long is not shown');
 });
 
-// Why: the server checks the signed-in account on every call, so every meets request must carry the session (the same-site cookie, through same-origin credentials), and push and check-in go to their own routes.
-test('requests: every meets call carries the session; push and check-in routes', () => {
+// Why: a call with a device token carries no cookie (the token is its only identity); other calls carry the session.
+// CHANGED: the name said 'every meets call carries the session'; a device-token call now sends credentials 'omit'.
+test('requests: device-token calls send no cookie, the rest carry the session; push and check-in routes', () => {
   const reqs = [A.deviceRequest('meet-0001', 'L'.repeat(32)), A.roundsRequest('meet-0001', 'tok'), A.acceptRequest('meet-0001', 'test-1', 'tok'),
     A.ballotRequest({ meetId: 'meet-0001', id: 'cb-0001', rev: 1, panelId: 'p-0001', panelVersion: 1, schemaVersion: 2, payload: {} }, 'tok'),
     A.pushRequest('meet-0001', 'tok'), A.checkInRequest('meet-0001', 'tok')];
-  for (const r of reqs) assert.equal(r.init.credentials, 'same-origin', r.url);
+  // for (const r of reqs) assert.equal(r.init.credentials, 'same-origin', r.url); // CHANGED: with a device token, no cookie
+  assert.deepEqual(reqs.map((r) => r.init.credentials), ['same-origin', 'omit', 'omit', 'omit', 'omit', 'omit']);
+  assert.deepEqual([A.roundsRequest('meet-0001', '').init.credentials, A.meetsRequest(['tok-tok-tok-tok-tok-tok']).init.credentials], ['same-origin', 'same-origin'], 'no token: the session; GET /meets: the session too');
   assert.deepEqual([reqs[4].url, reqs[4].init.method], ['/api/v1/meets/meet-0001/push', 'POST']);
   assert.deepEqual([reqs[5].url, reqs[5].init.method], ['/api/v1/meets/meet-0001/check-in', 'POST']);
   assert.equal(reqs[4].init.headers[A.DEVICE_HEADER], 'tok');
@@ -428,7 +434,8 @@ test('createLinkPage: nothing sent before Continue; token dropped on any answer;
   assert.equal(ok.copyText('https://app.example/x?y=1#old'), 'https://app.example/x?y=1#/meet/meet-0001/link/' + token);
   // assert.deepEqual(await ok.exchange(), { token: 'D'.repeat(40) }); // CHANGED: with sameAccount
   // assert.deepEqual(await ok.exchange(), { token: 'D'.repeat(40), sameAccount: false }); // CHANGED: with the judge row's mark (none here)
-  assert.deepEqual(await ok.exchange(), { token: 'D'.repeat(40), sameAccount: false, rowMark: null });
+  // assert.deepEqual(await ok.exchange(), { token: 'D'.repeat(40), sameAccount: false, rowMark: null }); // CHANGED: with accountMark
+  assert.deepEqual(await ok.exchange(), { token: 'D'.repeat(40), sameAccount: false, accountMark: null, rowMark: null });
   assert.equal(ok.has(), false);
   const gated = A.createLinkPage({ meetId: MEET, token, fetch: fetcher([{ status: 403, body: { error: 'device_gated', text: 'Placeholder device message.' } }]) });
   assert.deepEqual(await gated.exchange(), { text: 'Placeholder device message.' });
@@ -938,4 +945,20 @@ test('outbox: dropped hears a batch once', async () => {
   o.submit(MEET, ROUND, BALLOT); o.submit(MEET, { ...ROUND, panelId: 'panel-0002' }, BALLOT);
   now = 1000 + A.KEEP_AFTER_MEET_MS; o.expire();
   assert.deepEqual(calls, [2]);
+});
+
+// Why: one header of many long device tokens must stay within common server limits.
+test('meetsRequest: the device header stays within its size limit', () => {
+  const tokens = Array.from({ length: 20 }, (_, i) => String(i).padStart(2, '0') + 'x'.repeat(498));
+  const h = A.meetsRequest(tokens).init.headers[A.DEVICE_HEADER];
+  assert.ok(h.length <= A.MEETS_HEADER_MAX);
+  assert.equal(h.split(',')[0], tokens[0], 'the first (current meet\'s) token goes first');
+});
+
+// Why: the outcomes name a dead device token, so the client can drop it.
+test('outcomes: 401 device_invalid names a dead device token', () => {
+  assert.deepEqual(A.roundsOutcome(401, { error: 'device_invalid' }), { state: 'error', reason: 'device' });
+  assert.equal(A.acceptOutcome(401, { error: 'device_invalid' }), 'device');
+  assert.equal(A.checkInOutcome(401, { error: 'device_invalid' }), 'device');
+  assert.equal(A.checkInOutcome(401, {}), 'signin');
 });

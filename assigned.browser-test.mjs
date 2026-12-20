@@ -388,7 +388,8 @@ async function until(fn, ms = 5000) { const end = Date.now() + ms; while (!fn() 
 // After a sign-in, every meet GET /meets lists with the new session is registered; a profile edit is not a session
 // change.
 test('push: meet-free call first on a session change, then each meet; GET /meets after a sign-in', async (t) => {
-  const { page, calls, errors } = await open(t, { over: { meets: () => ({ status: 200, body: { meets: [{ id: 'meet-0001' }, { id: 'meet-0002' }] } }) } });
+  // CHANGED: GET /meets says it used a session (signed_in), as the server does for a signed-in judge.
+  const { page, calls, errors } = await open(t, { over: { meets: () => ({ status: 200, body: { meets: [{ id: 'meet-0001' }, { id: 'meet-0002' }], signed_in: true } }) } });
   await page.goto(server.url + '?flags=assignedRounds:on' + LINK);
   await accept(page);
   await page.locator('#asg-card .asg-row').first().waitFor();
@@ -894,5 +895,22 @@ test('a tapped notice while a link page is open opens that meet', async (t) => {
   await page.evaluate(() => { location.hash = '#/meet/meet-0002'; });
   await page.waitForFunction(() => asgLink === null && !location.hash.includes('meet-0002'));
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('tabula.assignedMeet.v1')).meetId), 'meet-0002');
+  assert.deepEqual(errors, []);
+});
+
+// Why: when the organiser changed the open round, My rounds offers Open again and that takes the new panel version.
+test('the open round, changed by the organiser, opens again with the new panel version', async (t) => {
+  const { page, errors } = await open(t);
+  await openAndFill(page, 'Kept words.');
+  assert.equal(await page.evaluate(() => R.assigned.panelVersion), 1);
+  const next = { ...ROUNDS, rounds: ROUNDS.rounds.map((r) => (r.panel_id === 'panel-0001' ? { ...r, panel_version: 2 } : r)) };
+  await page.route(/\/my-rounds$/, (route) => route.fulfill({ json: next }));
+  await page.locator('#asg-pill').click();
+  const btn = page.locator('#asg-card [data-asg-open="panel-0001"]');
+  await btn.waitFor();
+  assert.equal(await btn.isDisabled(), false, 'Open, not "Open now"');
+  await Promise.all([page.waitForEvent('load'), btn.click()]);
+  await page.waitForFunction(() => typeof R !== 'undefined' && R.assigned);
+  assert.deepEqual(await page.evaluate(() => [R.assigned.panelVersion, R.ballot.rfd]), [2, 'Kept words.']);
   assert.deepEqual(errors, []);
 });

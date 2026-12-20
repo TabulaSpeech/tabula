@@ -1,8 +1,9 @@
 // Tabula Debate and Tabula Speech Events: assigned rounds in the service worker. One classic file, loaded with
 // importScripts by both workers (sw.js and events/sw.js), so the two can never drift apart.
 // ---------- assigned rounds: a push is shown only after the notice is fetched ----------
-// A push carries only a meet id and an opaque notice id. The worker fetches that notice with the session (same-origin credentials) and only
-// that meet's device token, and shows only what the server returns. Otherwise it shows one fixed neutral line: when
+// A push carries only a meet id and an opaque notice id. The worker fetches that notice with that meet's device token only
+// (no cookie) when the device holds one, else with the session (same-origin credentials), and shows only what the
+// server returns. Otherwise it shows one fixed neutral line: when
 // the page has a registration waiting for its answer, when the page is signed in but saw no live session, or when the
 // fetch gives anything else, or the push has no valid ids. One notification tag per meet. The page writes what the
 // worker needs (record 'worker:<scope path>' in IndexedDB 'tabula-assigned', one per app: { pending, signedIn,
@@ -51,7 +52,9 @@ async function assignedNotice(data) {
   const device = st.devices && st.devices[meetId];
   if (typeof device === 'string' && device) headers['x-tabula-device'] = device;
   try {
-    const res = await assignedWithin(fetch('/api/v1/meets/' + meetId + '/notices/' + noticeId, { method: 'GET', headers, credentials: 'same-origin', cache: 'no-store', referrerPolicy: 'no-referrer' }), null);
+    // With the meet's device token: no cookie (the token is the only identity, as in the page's calls); else the session.
+    const credentials = headers['x-tabula-device'] ? 'omit' : 'same-origin';
+    const res = await assignedWithin(fetch('/api/v1/meets/' + meetId + '/notices/' + noticeId, { method: 'GET', headers, credentials, cache: 'no-store', referrerPolicy: 'no-referrer' }), null);
     if (!res || res.status !== 200) return neutral;
     const body = await assignedWithin(res.json(), null);
     const text = body && typeof body.text === 'string' ? body.text.trim().slice(0, 500) : '';

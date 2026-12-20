@@ -64,7 +64,8 @@ test('push: fetches the notice with the session and only this meet\'s device tok
   assert.equal(fetched.length, 1);
   assert.equal(fetched[0].url, '/api/v1/meets/meet-0001/notices/' + NOTICE);
   assert.equal(fetched[0].url, A.noticeRequest(MEET, NOTICE, DEVICE).url, 'the same URL as core/assigned.js builds');
-  assert.equal(fetched[0].init.credentials, 'same-origin');
+  // assert.equal(fetched[0].init.credentials, 'same-origin'); // CHANGED: with the meet's device token, no cookie
+  assert.equal(fetched[0].init.credentials, 'omit');
   assert.equal(fetched[0].init.headers['x-tabula-device'], DEVICE, 'only the token of this meet');
   assert.deepEqual(bodies(shown), [{ title: 'Placeholder title', body: 'Placeholder notice.', tag: 'meet-meet-0001' }]);
 });

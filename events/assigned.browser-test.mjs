@@ -546,3 +546,17 @@ test('two accounts, one panel: the second account never sees the first account\'
   assert.notEqual(await roomOf(page, idA), null, 'A\'s room stays on the device, for A');
   assert.deepEqual(errors, []);
 });
+
+// Why: when the organiser changed a round, opening it again from My rounds must take the new panel version.
+test('opening a round again takes the panel version the list shows now', async (t) => {
+  const { page, errors } = await fixture(t);
+  const id = await openRanked(page);
+  assert.equal((await roomOf(page, id)).assigned.panelVersion, 1);
+  const next = { ...ROUNDS, rounds: ROUNDS.rounds.map((r) => (r.panel_id === 'panel-0001' ? { ...r, panel_version: 2 } : r)) };
+  await page.route(/\/my-rounds$/, (route) => route.fulfill({ json: next }));
+  await page.goto(ORIGIN + '/#/meet'); await ready(page);
+  await page.locator('[data-asg-open="panel-0001"]').click();
+  await page.waitForFunction(() => /^#\/round\//.test(location.hash));
+  assert.equal((await roomOf(page, id)).assigned.panelVersion, 2);
+  assert.deepEqual(errors, []);
+});
