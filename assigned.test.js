@@ -114,3 +114,9 @@ test('page code: round files refuse an assigned round, backups filter it, a drop
   assert.match(read('js/assigned.js'), /dropped: \(\) => asgSweep\(\),/);
   assert.match(read('js/assigned.js'), /\nasgSweep\(\); \/\/ with the switch on or off/);
 });
+
+// Why: push must be registered again on every sign-in and sign-out. applyProfile is the one place that changes the
+// signed-in state, so the hook must be there.
+test('page code: the sign-in state change calls the push registration', () => {
+  assert.match(read('js/account.js'), /function applyProfile\(next\) \{[\s\S]*?acctProfile = next;\n.*\n {2}if \(typeof asgAccountChanged === 'function'\) asgAccountChanged\(next\);/);
+});

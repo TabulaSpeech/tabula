@@ -8,6 +8,11 @@
 //   GET  my-rounds                 -> { schema_version, statement: { version, text }, recording_allowed, meet_ends, rounds: [...] }
 //                                     or 403 { error: 'statement_required', statement } until the judge accepts
 //   POST accept    { version }     -> 2xx when the judge accepts the statement (once per meet and statement version)
+//   POST push      {}              -> 204 (sent again on every sign-in and sign-out, so the server can check the account)
+//   POST check-in  {}              -> 2xx when the judge checks in
+// Every call sends the signed-in session when there is one: the session cookie is same-site, so same-origin
+// credentials carry it. Some answers carry a text from the server (statement, refusals); the app shows that text and
+// writes none of it here.
 //   POST ballots   { client_ballot_id, rev, panel_id, panel_version, schema_version, payload } -> receipt
 // A judge with no account sends the device token in a header (never a cookie). The token and the link never go to a log.
 //
@@ -69,6 +74,8 @@ function jsonInit(method, body, deviceToken) {
 const base = (meetId) => API_BASE + encodeURIComponent(meetId) + '/';
 export const deviceRequest = (meetId, token) => ({ url: base(meetId) + 'device', init: jsonInit('POST', { link_token: token }) });
 export const roundsRequest = (meetId, deviceToken) => ({ url: base(meetId) + 'my-rounds', init: jsonInit('GET', null, deviceToken) });
+export const pushRequest = (meetId, deviceToken) => ({ url: base(meetId) + 'push', init: jsonInit('POST', {}, deviceToken) });
+export const checkInRequest = (meetId, deviceToken) => ({ url: base(meetId) + 'check-in', init: jsonInit('POST', {}, deviceToken) });
 export const acceptRequest = (meetId, version, deviceToken) => ({ url: base(meetId) + 'accept', init: jsonInit('POST', { version }, deviceToken) });
 export const ballotRequest = (item, deviceToken) => ({
   url: base(item.meetId) + 'ballots',
@@ -94,6 +101,27 @@ export function pointsRule(raw, fallback) {
 
 // The statement the judge accepts once per meet, as the server sent it: { version, text }, or null. The text is never in
 // this code; the app shows it as plain text and posts back the version.
+// A text the server sent with a refusal (body.text), shown as plain text, or '' when it sent none.
+export const serverText = (body) => (body && typeof body.text === 'string' && body.text.trim() && body.text.length <= 2000 ? body.text.trim() : '');
+
+// What the answer to POST device means: { token } | { text } (the server's own message for this device) | { invalid }.
+export function deviceOutcome(status, body) {
+  const token = deviceTokenFrom(status, body);
+  if (token) return { token };
+  const text = status >= 400 && status < 500 ? serverText(body) : '';
+  return text ? { text } : { invalid: true, offline: status === 0 };
+}
+
+// What the answer to POST accept means: 'ok' | 'changed' (409: load the new statement) | { text } (403 cannot_accept,
+// the server's text) | 'signin' | 'offline' | 'failed'.
+export function acceptOutcome(status, body) {
+  if (status >= 200 && status < 300) return 'ok';
+  if (status === 409) return 'changed';
+  if (status === 403 && body && body.error === 'cannot_accept' && serverText(body)) return { text: serverText(body) };
+  if (status === 401) return 'signin';
+  return status === 0 ? 'offline' : 'failed';
+}
+
 // A statement that is missing, blank or too long is refused, never cut: the judge accepts exactly what the server sent.
 export function statementFrom(raw) {
   const s = raw && typeof raw === 'object' ? raw : null;
@@ -111,7 +139,11 @@ export function roundsOutcome(status, body, { accepted = '', fallback } = {}) {
   if (status === 0) return { state: 'error', reason: 'offline' };
   if (status === 401 || status === 403) return { state: 'error', reason: 'signin' };
   if (status !== 200) return { state: 'error', reason: 'bad' };
-  if (!statement) return { state: 'error', reason: 'bad' }; // every answer carries the statement; without it, show no rounds
+  if (!statement) {
+    // A 200 with no statement and no rounds is the server's empty answer (nothing for this judge): show no rounds.
+    const empty = body && Array.isArray(body.rounds) && body.rounds.length === 0 && (body.schema_version === undefined || schemaOk(body.schema_version));
+    return empty ? { state: 'rounds', rounds: [], recordingAllowed: false, meetEnds: null } : { state: 'error', reason: 'bad' };
+  }
   if (statement.version !== accepted) return { state: 'accept', statement };
   const out = parseRounds(body, { fallback });
   if (!out.ok) return { state: 'error', reason: out.reason };
@@ -173,7 +205,7 @@ export function roundStatus(round, item, now) {
 // o: { store: { get(key, fallback), set(key, value) }, key, meetsKey, fetch, now(), deviceToken(meetId), online(), dropped(item) (optional),
 //      setTimer(fn, ms), clearTimer(id), random(), newId(), changed(), lock(fn) (optional: runs fn alone, returns its promise) }
 // An item: { id, meetId, panelId, panelVersion, schemaVersion, rev, payload, status, tries, nextAt, receipt, error }
-//   status: 'waiting' (to send) | 'sending' | 'sent' (a receipt for this rev) | 'moved' | 'final' | 'refused'
+//   status: 'waiting' (to send) | 'sending' | 'sent' (a receipt for this rev) | 'moved' | 'final' | 'unavailable' | 'refused'
 export const RETRY_MS = Object.freeze({ first: 2000, max: 5 * 60 * 1000 });
 export function retryDelay(tries, random = Math.random) {
   const d = Math.min(RETRY_MS.max, RETRY_MS.first * 2 ** Math.max(0, tries - 1));
@@ -239,7 +271,7 @@ export function createOutbox(o) {
   // A round that is locked, with its receipt in (or the server's 409 answer): its ballot goes. lockedPanels: the panel
   // ids of the meet's locked rounds. A ballot still waiting for a receipt stays, so it can still be sent.
   const prune = (meetId, lockedPanels) => drop((x) => !(x.meetId === meetId && lockedPanels.includes(x.panelId)
-    && ((x.status === 'sent' && x.receipt && x.receipt.rev === x.rev) || x.status === 'final' || x.status === 'moved')));
+    && ((x.status === 'sent' && x.receipt && x.receipt.rev === x.rev) || x.status === 'final' || x.status === 'moved' || x.status === 'unavailable')));
   // In any case every ballot of a meet goes 2 days after the meet (meetEnds: ms). Call with the meet's end when known.
   function setMeetEnd(meetId, meetEnds) {
     if (!Number.isFinite(meetEnds)) return;
@@ -276,6 +308,9 @@ export function createOutbox(o) {
       all[snap.id] = { ...cur, status: 'moved', error: 'not_your_panel' };
     } else if (status === 409 && body && body.error === 'ballot_final') {
       all[snap.id] = { ...cur, status: 'final', error: 'ballot_final' };
+    } else if (status === 403 && body && body.error === 'not_available') {
+      // The server will not take this ballot: stop retrying, keep the draft, show the server's text.
+      all[snap.id] = { ...cur, status: 'unavailable', error: 'not_available', errorText: serverText(body) };
     } else if (status === 0 || status === 408 || status === 429 || status >= 500) {
       const tries = cur.tries + 1;
       all[snap.id] = { ...cur, status: 'waiting', tries, nextAt: newer ? 0 : o.now() + retryDelay(tries, o.random) };
@@ -337,10 +372,11 @@ export function itemLine(item) {
   if (item.status === 'final') return TEXT.final;
   if (item.status === 'sending') return TEXT.sending;
   if (item.status === 'refused') return item.error === 'signin' ? TEXT.signin : TEXT.refused;
+  if (item.status === 'unavailable') return item.errorText || TEXT.refused;
   if (item.status === 'waiting') return TEXT.waiting;
   return '';
 }
 
 (globalThis.TabulaCore = globalThis.TabulaCore || {}).assigned = Object.freeze({ SCHEMA_VERSION, schemaOk, API_BASE, DEVICE_HEADER, meetIdOk, tokenOk, TEXT,
-  STATUS_LABEL, receiptText, linkFromHash, hashHasLink, deviceRequest, roundsRequest, acceptRequest, ballotRequest, deviceTokenFrom, pointsRule, statementFrom, roundsOutcome, parseRounds, KEEP_AFTER_MEET_MS,
+  STATUS_LABEL, receiptText, linkFromHash, hashHasLink, deviceRequest, roundsRequest, acceptRequest, pushRequest, checkInRequest, serverText, deviceOutcome, acceptOutcome, ballotRequest, deviceTokenFrom, pointsRule, statementFrom, roundsOutcome, parseRounds, KEEP_AFTER_MEET_MS,
   roundStatus, RETRY_MS, retryDelay, createOutbox, itemLine });

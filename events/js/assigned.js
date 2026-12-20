@@ -7,9 +7,9 @@
 // The builders at the top are pure (Node tests call them); createAssigned does the storage and the network.
 import { createRoom, roomEvent, present, DEFAULT_PROFILE } from './room.js';
 import { ballotComment } from './comments.js';
-import { ASSIGNED_DEVICE_KEY, ASSIGNED_OUTBOX_KEY, ASSIGNED_MEET_KEY, ASSIGNED_ACCEPTED_KEY, ASSIGNED_MEETS_KEY, ROOMS_KEY } from './store.js';
+import { ASSIGNED_DEVICE_KEY, ASSIGNED_OUTBOX_KEY, ASSIGNED_MEET_KEY, ASSIGNED_ACCEPTED_KEY, ASSIGNED_MEETS_KEY, ASSIGNED_PUSH_KEY, ROOMS_KEY } from './store.js';
 import { ranksProblems, noShows } from './ballot.js';
-import { createOutbox, roundsRequest, deviceRequest, acceptRequest, deviceTokenFrom, roundsOutcome, linkFromHash, hashHasLink, meetIdOk, tokenOk, itemLine, TEXT } from '../../core/assigned.js';
+import { createOutbox, roundsRequest, deviceRequest, acceptRequest, pushRequest, checkInRequest, deviceOutcome, acceptOutcome, serverText, roundsOutcome, linkFromHash, hashHasLink, meetIdOk, tokenOk, itemLine, TEXT } from '../../core/assigned.js';
 
 // The keys live in store.js: never in a backup file, and a restore keeps the device's own (settings.js).
 export const MEET_KEY = ASSIGNED_MEET_KEY; // { meetId }
@@ -73,6 +73,9 @@ export function submitLineHtml(item, esc) {
   return `<div class="review-submit-line asg-submit-line"><p role="status" data-asg-line>${esc(itemLine(item))}</p><button class="b primary" type="button" data-vact="asg-submit" data-key="asg-submit">${label}</button></div>`;
 }
 
+// A short hash of a text (FNV-1a), so the device keeps no account id.
+const hashOf = (text) => { let h = 0x811c9dc5; for (const c of String(text)) { h ^= c.codePointAt(0); h = Math.imul(h, 0x01000193) >>> 0; } return h.toString(16); };
+
 // ---------- local copies end ----------
 // The outbox as the sweep reads it: it never sends (no flush runs on it). The page part makes its own, which sends.
 const quietOutbox = (store, now) => createOutbox({ store, key: OUTBOX_KEY, meetsKey: ASSIGNED_MEETS_KEY, now, fetch: () => Promise.reject(new Error('quiet')),
@@ -127,15 +130,16 @@ export function createAssigned(env) {
   }
   // #/meet/<meet id>/link/<token>: exchanged once for a device token. app.js has already taken it out of the address.
   function exchange(link) {
-    exchanging = exchangeNow(link).finally(() => { exchanging = null; });
+    exchanging = exchangeNow(link).then((ok) => { if (ok) { store.del(ASSIGNED_PUSH_KEY); syncPush(); } return ok; }).finally(() => { exchanging = null; });
     return exchanging;
   }
   async function exchangeNow(link) {
     store.set(MEET_KEY, { meetId: link.meetId });
     const r = await getJson(deviceRequest(link.meetId, link.token));
-    const t = deviceTokenFrom(r.status, r.body);
+    const out = deviceOutcome(r.status, r.body);
+    const t = out.token || null;
     if (t) { store.set(DEVICE_KEY, { ...(store.get(DEVICE_KEY, null) || {}), [link.meetId]: t }); env.ui.toast('You are signed in to this meet on this device.', { key: 'assigned' }); }
-    else env.ui.toast(r.status === 0 ? 'Could not reach the server. Open the link again when you are online.' : 'This link does not work any more. Ask the organiser for a new link.', { kind: 'error', key: 'assigned' });
+    else env.ui.toast(out.text || (out.offline ? 'Could not reach the server. Open the link again when you are online.' : 'This link does not work any more. Ask the organiser for a new link.'), { kind: 'error', key: 'assigned' });
     return Boolean(t);
   }
   // The list waits for a link exchange that is still running, so it asks with the new device token.
@@ -164,10 +168,34 @@ export function createAssigned(env) {
     busy = true; message = ''; listeners.forEach((fn) => fn());
     const r = await getJson(acceptRequest(meetId, st.version, token(meetId)));
     busy = false;
-    if (r.status >= 200 && r.status < 300) { store.set(ACCEPTED_KEY, { ...(store.get(ACCEPTED_KEY, null) || {}), [meetId]: st.version }); statement = null; await load(); return; }
-    if (r.status === 409) { statement = null; await load(); return; } // the statement changed: load the new one
-    message = r.status === 0 ? 'Could not reach the server. Check your connection and try again.' : r.status === 401 ? TEXT.signin : TEXT.notAccepted;
+    const out = acceptOutcome(r.status, r.body);
+    if (out === 'ok') { store.set(ACCEPTED_KEY, { ...(store.get(ACCEPTED_KEY, null) || {}), [meetId]: st.version }); statement = null; await load(); return; }
+    if (out === 'changed') { statement = null; await load(); return; } // the statement changed: load the new one
+    message = out.text || (out === 'offline' ? 'Could not reach the server. Check your connection and try again.' : out === 'signin' ? TEXT.signin : TEXT.notAccepted);
     listeners.forEach((fn) => fn());
+  }
+  // Self check-in for the meet. A refusal shows the server's own text.
+  async function checkIn() {
+    const meetId = meet();
+    if (!meetId || busy) return;
+    busy = true; message = ''; listeners.forEach((fn) => fn());
+    const r = await getJson(checkInRequest(meetId, token(meetId)));
+    busy = false;
+    message = r.status >= 200 && r.status < 300 ? 'You are checked in.' : serverText(r.body) || (r.status === 0 ? 'Could not reach the server. Check your connection and try again.' : 'Could not check in. Try again.');
+    listeners.forEach((fn) => fn());
+  }
+  // Push is registered again, with the session, whenever the signed-in account changed since the last registration
+  // (a sign-in or a sign-out), for every meet this device knows. The account is kept only as a hash.
+  async function syncPush() {
+    const meets = [...new Set([meet(), ...Object.keys(store.get(DEVICE_KEY, null) || {})].filter(Boolean))];
+    if (!meets.length) return;
+    const me = await getJson({ url: '/api/v1/me', init: { credentials: 'same-origin', cache: 'no-store', headers: { accept: 'application/json' } } });
+    if (me.status === 0 || me.status >= 500) return; // unknown: try at the next start
+    const as = me.status === 200 && me.body && typeof me.body.id === 'string' ? 'in:' + hashOf(me.body.id) : 'out';
+    if ((store.get(ASSIGNED_PUSH_KEY, null) || {}).as === as) return;
+    let ok = true;
+    for (const meetId of meets) { const r = await getJson(pushRequest(meetId, token(meetId))); ok = ok && r.status >= 200 && r.status < 300; }
+    if (ok) store.set(ASSIGNED_PUSH_KEY, { as });
   }
   // The round's room on this device, or a new one. -> the room id, or null when this copy lacks the event.
   function open(panelId) {
@@ -191,8 +219,9 @@ export function createAssigned(env) {
   const itemOf = (room) => (room && room.assigned ? outbox.find(room.assigned.meetId, room.assigned.panelId) : null);
   window.addEventListener('online', () => outbox.online());
   outbox.flush();
+  syncPush();
   return Object.freeze({
-    meet, exchange, load, accept, open, submit, itemOf, outbox,
+    meet, exchange, load, accept, checkIn, syncPush, open, submit, itemOf, outbox,
     rounds: () => rounds, statement: () => statement, message: () => message, busy: () => busy,
     roomEvent: (room) => roomEvent(env.data.events, room),
     onChange: (fn) => { listeners.add(fn); return () => listeners.delete(fn); },

@@ -320,3 +320,43 @@ test('roundsOutcome: no statement, or one too long, is an error, never the round
   assert.deepEqual(A.roundsOutcome(200, { schema_version: A.SCHEMA_VERSION, rounds, statement: { version: 'test-1', text: 'x'.repeat(20001) } }), { state: 'error', reason: 'bad' });
   assert.deepEqual(A.statementFrom({ version: 'v'.repeat(200), text: 'Placeholder statement.' }), { version: 'v'.repeat(200), text: 'Placeholder statement.' });
 });
+
+// Why: on 403 not_available the server will not take the ballot. The app must stop retrying, keep the draft, and show
+// the server's own text (a neutral placeholder here), never a text of its own.
+test('outbox: 403 not_available stops retrying, keeps the ballot, and shows the server text', async () => {
+  const r = rig(() => ({ status: 403, body: { error: 'not_available', text: 'Placeholder unavailable text.' } }));
+  r.outbox.submit(MEET, ROUND, BALLOT); await settle();
+  const item = r.outbox.items()['cb-0001'];
+  assert.equal(item.status, 'unavailable');
+  assert.deepEqual(item.payload, BALLOT);
+  assert.equal(A.itemLine(item), 'Placeholder unavailable text.');
+  await r.tick(60 * 60 * 1000);
+  assert.equal(r.calls.length, 1);
+});
+
+// Why: the server may refuse a link for this device, or refuse an accept for this account, with a text of its own.
+// The app must show that text (placeholders here), and a 200 with no rounds and no statement must show no rounds.
+test('server texts: device message, cannot_accept, and an empty round list', () => {
+  assert.deepEqual(A.deviceOutcome(200, { device_token: 'b'.repeat(40) }), { token: 'b'.repeat(40) });
+  assert.deepEqual(A.deviceOutcome(403, { error: 'device_refused', text: 'Placeholder device message.' }), { text: 'Placeholder device message.' });
+  assert.deepEqual(A.deviceOutcome(404, { error: 'link_invalid' }), { invalid: true, offline: false });
+  assert.deepEqual(A.deviceOutcome(0, null), { invalid: true, offline: true });
+  assert.deepEqual(A.acceptOutcome(403, { error: 'cannot_accept', text: 'Placeholder refusal.' }), { text: 'Placeholder refusal.' });
+  assert.equal(A.acceptOutcome(204, null), 'ok');
+  assert.equal(A.acceptOutcome(409, {}), 'changed');
+  assert.equal(A.acceptOutcome(401, {}), 'signin');
+  assert.deepEqual(A.roundsOutcome(200, { schema_version: A.SCHEMA_VERSION, rounds: [] }), { state: 'rounds', rounds: [], recordingAllowed: false, meetEnds: null });
+  assert.equal(A.serverText({ text: 'x'.repeat(2001) }), '', 'a text too long is not shown');
+});
+
+// Why: the server checks the signed-in account on every call, so every meets request must carry the session (the
+// same-site cookie, through same-origin credentials), and push and check-in go to their own routes.
+test('requests: every meets call carries the session; push and check-in routes', () => {
+  const reqs = [A.deviceRequest('meet-0001', 'L'.repeat(32)), A.roundsRequest('meet-0001', 'tok'), A.acceptRequest('meet-0001', 'test-1', 'tok'),
+    A.ballotRequest({ meetId: 'meet-0001', id: 'cb-0001', rev: 1, panelId: 'p-0001', panelVersion: 1, schemaVersion: 2, payload: {} }, 'tok'),
+    A.pushRequest('meet-0001', 'tok'), A.checkInRequest('meet-0001', 'tok')];
+  for (const r of reqs) assert.equal(r.init.credentials, 'same-origin', r.url);
+  assert.deepEqual([reqs[4].url, reqs[4].init.method], ['/api/v1/meets/meet-0001/push', 'POST']);
+  assert.deepEqual([reqs[5].url, reqs[5].init.method], ['/api/v1/meets/meet-0001/check-in', 'POST']);
+  assert.equal(reqs[4].init.headers[A.DEVICE_HEADER], 'tok');
+});

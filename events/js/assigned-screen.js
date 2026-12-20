@@ -33,20 +33,21 @@ export function createAssignedScreen(env) {
     const rounds = part.rounds(), msg = part.message(), st = part.statement();
     // The statement comes from the server as plain text; it is shown as text, never as HTML.
     if (st) {
-      box.innerHTML = (msg ? `<p class="warn" role="alert">${esc(msg)}</p>` : '') + `<div class="asg-statement" data-asg-statement>${esc(st.text).replace(/\n/g, '<br>')}</div>`
+      box.innerHTML = (msg ? `<p class="warn" role="alert" data-asg-msg>${esc(msg)}</p>` : '') + `<div class="asg-statement" data-asg-statement>${esc(st.text).replace(/\n/g, '<br>')}</div>`
         + `<div class="row mt-3"><a class="b" href="#/">Not now</a><button class="b primary" type="button" data-asg-accept${part.busy() ? ' disabled' : ''}>Accept</button></div>`;
       return;
     }
     const list = rounds == null ? `<p class="muted" role="status">${part.busy() ? 'Loading your rounds…' : ''}</p>`
       : rounds.length ? `<ul class="asg-list">${rounds.map((r) => roundRowHtml(r, part.outbox.find(part.meet(), r.panelId), env.now(), Boolean(env.data.events.get(r.event.id)))).join('')}</ul>`
         : '<p class="muted">The organiser has not assigned you a round yet.</p>';
-    box.innerHTML = (msg ? `<p class="warn" role="alert">${esc(msg)}</p>` : '') + list;
+    box.innerHTML = (msg ? `<p class="warn" role="alert" data-asg-msg>${esc(msg)}</p>` : '') + list;
   }
   function onClick(ev) {
-    const b = ev.target.closest('[data-asg-open], [data-asg-reload], [data-asg-accept]');
+    const b = ev.target.closest('[data-asg-open], [data-asg-reload], [data-asg-accept], [data-asg-checkin]');
     if (!b) return;
     if (b.dataset.asgReload !== undefined) { part.load(); return; }
     if (b.dataset.asgAccept !== undefined) { part.accept(); return; }
+    if (b.dataset.asgCheckin !== undefined) { part.checkIn(); return; }
     const id = part.open(b.dataset.asgOpen);
     if (id) env.go('round', id);
   }
@@ -54,7 +55,7 @@ export function createAssignedScreen(env) {
     scope: 'meet',
     show() {
       env.el.innerHTML = `<div class="screen-head"><a class="b quiet back" href="#/">${icon('chevron-left')}My day</a><h1 id="screen-title" tabindex="-1">My rounds</h1></div>
-        <div id="asg-body"></div><div class="row mt-3"><button class="b" type="button" data-asg-reload>Check again</button></div>`;
+        <div id="asg-body"></div><div class="row mt-3"><button class="b" type="button" data-asg-checkin>Check in</button><button class="b" type="button" data-asg-reload>Check again</button></div>`;
       env.el.addEventListener('click', onClick);
       stop = part.onChange(draw);
       draw();

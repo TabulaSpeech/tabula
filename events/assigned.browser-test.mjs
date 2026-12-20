@@ -37,7 +37,9 @@ function builds() {
 }
 test.after(() => { if (temp) rmSync(temp, { recursive: true, force: true }); });
 
-async function fixture(t, { on = true, width = 1280 } = {}) {
+// over: { device, accept, checkin, ballots } answers that replace the default ones, each () => { status, body }.
+// me: the answer to GET /api/v1/me (signed out by default).
+async function fixture(t, { on = true, width = 1280, over = {}, me = () => ({ status: 401, body: {} }) } = {}) {
   builds();
   const out = on ? outOn : outOff;
   const browser = await chromium.launch();
@@ -50,8 +52,12 @@ async function fixture(t, { on = true, width = 1280 } = {}) {
   await context.route('**/*', async (route) => {
     const req = route.request(), url = new URL(req.url());
     if (url.origin !== ORIGIN) return route.fulfill({ contentType: 'text/html', body: '<h1>Elsewhere</h1>' });
+    if (url.pathname === '/api/v1/me') { const m = me(); return route.fulfill({ status: m.status, json: m.body }); }
     if (url.pathname.startsWith('/api/v1/meets/')) {
       calls.push({ method: req.method(), path: url.pathname, headers: req.headers(), body: req.postDataJSON?.() ?? null });
+      const name = url.pathname.split('/').pop().replace('-', '');
+      if (over[name]) { const o = over[name](); if (name === 'accept' && o.status < 300) accepted = true; return route.fulfill({ status: o.status, json: o.body }); }
+      if (url.pathname.endsWith('/push') || url.pathname.endsWith('/check-in')) return route.fulfill({ status: 204, body: '' });
       if (url.pathname.endsWith('/device')) return route.fulfill({ json: { device_token: DEVICE } });
       if (url.pathname.endsWith('/accept')) { accepted = calls.at(-1).body.version === STATEMENT.version; return route.fulfill({ status: accepted ? 200 : 409, json: {} }); }
       if (url.pathname.endsWith('/my-rounds')) return accepted ? route.fulfill({ json: ROUNDS }) : route.fulfill({ status: 403, json: { error: 'statement_required', statement: STATEMENT } });
@@ -99,10 +105,10 @@ for (const width of [390, 1280]) {
     await accept(page);
     await page.locator('.asg-row [data-asg-open]').first().waitFor();
     assert.equal(await page.evaluate(() => location.hash), '#/meet');
-    assert.deepEqual(calls.map((c) => c.method + ' ' + c.path), ['POST /api/v1/meets/meet-0001/device', 'GET /api/v1/meets/meet-0001/my-rounds',
+    assert.deepEqual(calls.filter((c) => !c.path.endsWith('/push')).map((c) => c.method + ' ' + c.path), ['POST /api/v1/meets/meet-0001/device', 'GET /api/v1/meets/meet-0001/my-rounds',
       'POST /api/v1/meets/meet-0001/accept', 'GET /api/v1/meets/meet-0001/my-rounds']);
-    assert.deepEqual(calls[2].body, { version: 'test-1' });
-    assert.equal(calls[1].headers['x-tabula-device'], DEVICE);
+    assert.deepEqual(calls.find((c) => c.path.endsWith('/accept')).body, { version: 'test-1' });
+    assert.equal(calls.find((c) => c.path.endsWith('/my-rounds')).headers['x-tabula-device'], DEVICE);
     assert.deepEqual(await page.locator('[data-asg-status]').evaluateAll((els) => els.map((e) => e.textContent.trim())), ['Now', 'Upcoming']);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no sideways scroll');
     for (const b of await page.locator('[data-asg-open]').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().toJSON()))) {
@@ -155,5 +161,69 @@ test('switch on: open a round in speaking order, submit offline, then it sends o
   await page.goto(ORIGIN + '/#/history');
   await page.locator('#screen-title').waitFor();
   assert.equal(await page.locator('#screen').getByText('Humorous Interpretation').count() + await page.locator('#screen').getByText('A12').count(), 0);
+  assert.deepEqual(errors, []);
+});
+
+// Why: the server may refuse with a text of its own (for this device, this account, this ballot or this check-in). The
+// app must show exactly that text (neutral placeholders here) and stop retrying a ballot the server will not take.
+test('server texts: device message, cannot_accept, check-in refusal and not_available are shown as sent', async (t) => {
+  const device = await fixture(t, { over: { device: () => ({ status: 403, body: { error: 'device_refused', text: 'Placeholder device message.' } }) } });
+  await device.page.goto(ORIGIN + '/' + LINK);
+  await device.page.getByText('Placeholder device message.').first().waitFor();
+  const refuse = await fixture(t, { over: { accept: () => ({ status: 403, body: { error: 'cannot_accept', text: 'Placeholder refusal.' } }) } });
+  await refuse.page.goto(ORIGIN + '/' + LINK);
+  await ready(refuse.page);
+  await refuse.page.locator('[data-asg-statement]').waitFor();
+  await refuse.page.locator('[data-asg-accept]').click();
+  await refuse.page.locator('[data-asg-msg]', { hasText: 'Placeholder refusal.' }).waitFor();
+  const { page, calls, errors } = await fixture(t, { over: { checkin: () => ({ status: 403, body: { error: 'not_available', text: 'Placeholder unavailable text.' } }),
+    ballots: () => ({ status: 403, body: { error: 'not_available', text: 'Placeholder ballot text.' } }) } });
+  await page.goto(ORIGIN + '/' + LINK);
+  await ready(page);
+  await accept(page);
+  await page.locator('[data-asg-checkin]').click();
+  await page.locator('[data-asg-msg]', { hasText: 'Placeholder unavailable text.' }).waitFor();
+  await page.locator('[data-asg-open="panel-0001"]').click();
+  await page.waitForFunction(() => /^#\/round\//.test(location.hash));
+  const id = await page.evaluate(() => location.hash.split('/')[2]);
+  await page.evaluate((rid) => {
+    const rooms = JSON.parse(localStorage.getItem('tabulaEvents.rooms.v1'));
+    const r = rooms.find((x) => x.id === rid);
+    r.entries.forEach((e, i) => { e.rank = String(i + 1); e.status = 'done'; e.notes = 'Fictional comment ' + (i + 1) + '.'; });
+    r.state = 'review';
+    localStorage.setItem('tabulaEvents.rooms.v1', JSON.stringify(rooms));
+  }, id);
+  await page.goto(ORIGIN + '/#/round/' + id + '/review');
+  await page.reload();
+  await ready(page);
+  await page.locator('[data-vact="asg-submit"]').click();
+  await page.locator('[data-asg-line]', { hasText: 'Placeholder ballot text.' }).waitFor();
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await page.waitForTimeout(300);
+  assert.equal(calls.filter((c) => c.path.endsWith('/ballots')).length, 1, 'no retry after not_available');
+  assert.deepEqual(errors, []);
+});
+
+// Why: the server checks the signed-in account with each push registration, so the app must register push again, with
+// the session, when the account changed (a sign-in or a sign-out), and not again while nothing changed.
+test('push: registered again when the signed-in account changes, once per change', async (t) => {
+  let signedIn = false;
+  const { page, calls, errors } = await fixture(t, { me: () => (signedIn ? { status: 200, body: { id: 'acct-0001' } } : { status: 401, body: {} }) });
+  await page.goto(ORIGIN + '/' + LINK);
+  await ready(page);
+  await accept(page);
+  const pushes = () => calls.filter((c) => c.path.endsWith('/push'));
+  await page.waitForFunction(() => true);
+  assert.equal(pushes().length, 1, 'the new meet registers push once');
+  assert.equal(pushes()[0].headers['x-tabula-device'], DEVICE);
+  await page.reload(); await ready(page); await page.waitForTimeout(300);
+  assert.equal(pushes().length, 1, 'no change, no call');
+  signedIn = true;
+  await page.reload(); await ready(page); await page.waitForTimeout(300);
+  assert.equal(pushes().length, 2, 'sign-in registers again');
+  signedIn = false;
+  await page.reload(); await ready(page); await page.waitForTimeout(300);
+  assert.equal(pushes().length, 3, 'sign-out registers again');
+  assert.equal(await page.evaluate(() => localStorage.getItem('tabulaEvents.assignedPushAs.v1')), JSON.stringify({ as: 'out' }));
   assert.deepEqual(errors, []);
 });

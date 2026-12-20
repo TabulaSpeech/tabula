@@ -24,7 +24,8 @@ export const ASSIGNED_OUTBOX_KEY = PREFIX + 'assignedOutbox.v1';
 export const ASSIGNED_MEET_KEY = PREFIX + 'assignedMeet.v1';
 export const ASSIGNED_ACCEPTED_KEY = PREFIX + 'assignedAccepted.v1'; // { [meetId]: the statement version accepted here }
 export const ASSIGNED_MEETS_KEY = PREFIX + 'assignedMeets.v1'; // core/assigned.js: each meet's end and the rounds already gone
-export const DEVICE_ONLY_KEYS = Object.freeze([ASSIGNED_DEVICE_KEY, ASSIGNED_OUTBOX_KEY, ASSIGNED_MEET_KEY, ASSIGNED_ACCEPTED_KEY, ASSIGNED_MEETS_KEY]);
+export const ASSIGNED_PUSH_KEY = PREFIX + 'assignedPushAs.v1'; // { as }: the signed-in state push was last registered with (a hash)
+export const DEVICE_ONLY_KEYS = Object.freeze([ASSIGNED_DEVICE_KEY, ASSIGNED_OUTBOX_KEY, ASSIGNED_MEET_KEY, ASSIGNED_ACCEPTED_KEY, ASSIGNED_MEETS_KEY, ASSIGNED_PUSH_KEY]);
 // The keys that hold a judge's work. The first good save of one of them is the moment to ask the browser to keep the
 // data: by then there is something worth keeping, and the page has finished loading.
 const WORK_KEYS = Object.freeze([ROOMS_KEY, CARDS_KEY, PREFIX + 'congress.v1']);

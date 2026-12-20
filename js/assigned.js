@@ -20,6 +20,7 @@ const ASG_OUTBOX = 'tabula.assignedOutbox.v1'; // core/assigned.js createOutbox
 const ASG_DEVICE = 'tabula.assignedDevice.v1'; // { [meetId]: device token } of a judge with no account
 const ASG_ACCEPTED = 'tabula.assignedAccepted.v1'; // { [meetId]: the statement version this judge accepted }
 const ASG_MEETS = 'tabula.assignedMeets.v1'; // core/assigned.js: each meet's end and the rounds already gone
+const ASG_PUSH_AS = 'tabula.assignedPushAs.v1'; // { as }: the signed-in state push was last registered with
 const ASG_STAYS = 'An assigned round stays on this device. It is not saved to a file.';
 const ASG_CODES = 'Use entry codes, not names.'; // the fixed reminder above the RFD and the comments
 let asgRounds = null; // the parsed list, or null before the first answer
@@ -92,9 +93,10 @@ async function asgTakeLink() {
   const req = ASG.deviceRequest(link.meetId, link.token);
   let status = 0, body = null;
   try { const res = await fetch(req.url, { ...req.init, signal: AbortSignal.timeout(15000) }); status = res.status; body = await res.json().catch(() => null); } catch { status = 0; }
-  const token = ASG.deviceTokenFrom(status, body);
-  if (token) { store.set(ASG_DEVICE, { ...(store.get(ASG_DEVICE, null) || {}), [link.meetId]: token }); toast('You are signed in to this meet on this device.'); }
-  else toast(status === 0 ? 'Could not reach the server. Open the link again when you are online.' : 'This link does not work any more. Ask the organiser for a new link.', { kind: 'error', key: 'assigned' });
+  const out = ASG.deviceOutcome(status, body);
+  const token = out.token || null;
+  if (token) { store.set(ASG_DEVICE, { ...(store.get(ASG_DEVICE, null) || {}), [link.meetId]: token }); store.del(ASG_PUSH_AS); asgAccountChanged(acctProfile); toast('You are signed in to this meet on this device.'); }
+  else toast(out.text || (out.offline ? 'Could not reach the server. Open the link again when you are online.' : 'This link does not work any more. Ask the organiser for a new link.'), { kind: 'error', key: 'assigned' });
   renderAssigned();
   if (token) openAssignedSheet();
 }
@@ -126,12 +128,42 @@ async function asgAccept() {
   if (!meetId || !st || asgBusy) return;
   asgBusy = true; asgMsg = ''; drawAssignedSheet();
   const req = ASG.acceptRequest(meetId, st.version, asgToken(meetId));
-  let status = 0;
-  try { status = (await fetch(req.url, { ...req.init, signal: AbortSignal.timeout(15000) })).status; } catch { status = 0; }
+  let status = 0, body = null;
+  try { const res = await fetch(req.url, { ...req.init, signal: AbortSignal.timeout(15000) }); status = res.status; body = await res.json().catch(() => null); } catch { status = 0; }
   asgBusy = false;
-  if (status >= 200 && status < 300) { store.set(ASG_ACCEPTED, { ...(store.get(ASG_ACCEPTED, null) || {}), [meetId]: st.version }); asgStatement = null; asgLoad(); }
-  else if (status === 409) { asgStatement = null; asgLoad(); } // the statement changed: load the new one
-  else { asgMsg = status === 0 ? 'Could not reach the server. Check your connection and try again.' : status === 401 ? ASG.TEXT.signin : ASG.TEXT.notAccepted; drawAssignedSheet(); }
+  const out = ASG.acceptOutcome(status, body);
+  if (out === 'ok') { store.set(ASG_ACCEPTED, { ...(store.get(ASG_ACCEPTED, null) || {}), [meetId]: st.version }); asgStatement = null; asgLoad(); }
+  else if (out === 'changed') { asgStatement = null; asgLoad(); } // the statement changed: load the new one
+  else { asgMsg = out.text || (out === 'offline' ? 'Could not reach the server. Check your connection and try again.' : out === 'signin' ? ASG.TEXT.signin : ASG.TEXT.notAccepted); drawAssignedSheet(); }
+}
+
+// Self check-in for the meet. A refusal shows the server's own text.
+async function asgCheckIn() {
+  const meetId = asgMeet();
+  if (!meetId || asgBusy) return;
+  asgBusy = true; asgMsg = ''; drawAssignedSheet();
+  const req = ASG.checkInRequest(meetId, asgToken(meetId));
+  let status = 0, body = null;
+  try { const res = await fetch(req.url, { ...req.init, signal: AbortSignal.timeout(15000) }); status = res.status; body = await res.json().catch(() => null); } catch { status = 0; }
+  asgBusy = false;
+  asgMsg = status >= 200 && status < 300 ? 'You are checked in.' : ASG.serverText(body) || (status === 0 ? 'Could not reach the server. Check your connection and try again.' : 'Could not check in. Try again.');
+  drawAssignedSheet();
+}
+
+// Push is registered again, with the session, on every sign-in and sign-out (js/account.js applyProfile calls this),
+// for every meet this device knows. The signed-in state is kept only as a hash, to see that it changed.
+async function asgAccountChanged(profile) {
+  if (!asgOn) return;
+  const as = profile ? 'in:' + L.hashText(JSON.stringify(profile)) : 'out';
+  if ((store.get(ASG_PUSH_AS, null) || {}).as === as) return;
+  const meets = [...new Set([asgMeet(), ...Object.keys(store.get(ASG_DEVICE, null) || {})].filter(Boolean))];
+  if (!meets.length) return;
+  let ok = true;
+  for (const meetId of meets) {
+    const req = ASG.pushRequest(meetId, asgToken(meetId));
+    try { const res = await fetch(req.url, { ...req.init, signal: AbortSignal.timeout(15000) }); ok = ok && res.status >= 200 && res.status < 300; } catch { ok = false; }
+  }
+  if (ok) store.set(ASG_PUSH_AS, { as }); // a failed call tries again at the next start
 }
 
 function asgRowHtml(r, now) {
@@ -152,13 +184,13 @@ function asgRowHtml(r, now) {
 
 function asgSheetHtml() {
   const head = '<h2 id="asg-title">My rounds</h2><button class="iconbtn ask-x" type="button" data-asg="close" aria-label="Close">×</button>';
-  const msg = asgMsg ? `<p class="warn" role="alert">${escapeHtml(asgMsg)}</p>` : '';
+  const msg = asgMsg ? `<p class="warn" role="alert" data-asg-msg>${escapeHtml(asgMsg)}</p>` : '';
   // The statement comes from the server as plain text; it is shown as text, never as HTML.
   if (asgStatement) return head + msg + `<div class="asg-statement" data-asg-statement>${escapeHtml(asgStatement.text).replace(/\n/g, '<br>')}</div>`
     + `<div class="ask-btns"><button class="b" type="button" data-asg="close">Not now</button><button class="b primary" type="button" data-asg="accept"${asgBusy ? ' disabled' : ''}>Accept</button></div>`;
   const list = asgRounds == null ? `<p class="muted" role="status">${asgBusy ? 'Loading your rounds…' : ''}</p>`
     : asgRounds.length ? `<ul class="asg-list">${asgRounds.map((r) => asgRowHtml(r, Date.now())).join('')}</ul>` : '<p class="muted">The organiser has not assigned you a round yet.</p>';
-  return head + msg + list + `<div class="ask-btns"><button class="b" type="button" data-asg="reload"${asgBusy ? ' disabled' : ''}>Check again</button><button class="b" type="button" data-asg="close">Close</button></div>`;
+  return head + msg + list + `<div class="ask-btns"><button class="b" type="button" data-asg="checkin"${asgBusy ? ' disabled' : ''}>Check in</button><button class="b" type="button" data-asg="reload"${asgBusy ? ' disabled' : ''}>Check again</button><button class="b" type="button" data-asg="close">Close</button></div>`;
 }
 function drawAssignedSheet() { const card = document.getElementById('asg-card'); if (card) card.innerHTML = asgSheetHtml(); }
 
@@ -261,6 +293,7 @@ if (asgOn) {
     if (open) asgOpenRound(open.dataset.asgOpen);
     else if (act && act.dataset.asg === 'reload') asgLoad();
     else if (act && act.dataset.asg === 'accept') asgAccept();
+    else if (act && act.dataset.asg === 'checkin') asgCheckIn();
     else if (act && act.dataset.asg === 'close' && asgDlg) asgDlg.close();
   });
   window.addEventListener('online', () => asgOutbox.online());
