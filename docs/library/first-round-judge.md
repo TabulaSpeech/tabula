@@ -1,7 +1,7 @@
 ---
 title: "Judging Your First Debate Round: A Parent Guide"
 slug: first-round-judge
-description: "New to judging policy, Lincoln-Douglas or Public Forum debate? What to bring, what to do before, during and after the round, how to fill out the ballot, and how to stay fair and calm."
+description: "New to judging policy, Lincoln-Douglas or Public Forum debate? What to bring, what to do in the round, how to fill out the ballot, and how to stay fair."
 section: Start here
 level: beginner
 reading_time: 10
