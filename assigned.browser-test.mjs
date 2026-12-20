@@ -786,3 +786,36 @@ test('a link judge who signs in keeps their own round', async (t) => {
   assert.equal(await page.evaluate(() => R.assigned.owner), 'device:meet-0001');
   assert.deepEqual(errors, []);
 });
+
+// Why: a link for a meet the account reached first must move only that meet's kept and open rounds of that account
+// to the device; a backup made before this file finished loading must still leave the open assigned round out; and a
+// ballot the server answered for good cannot be sent again.
+test('reown for one meet; a backup before the page part is ready; a final ballot\'s button is off', async (t) => {
+  const { page, errors } = await open(t);
+  await page.goto(server.url + '?flags=assignedRounds:on');
+  await page.waitForFunction(() => typeof R !== 'undefined' && asgReady);
+  const out = await page.evaluate(() => {
+    const a = (meetId, p, owner) => ({ meetId, panelId: p, panelVersion: 1, schemaVersion: 2, rules: { points: { min: 25, max: 30, step: 0.5 } }, recordingAllowed: false, owner });
+    const d = {};
+    for (const x of [a('meet-0001', 'panel-0002', 'in:a1:x'), a('meet-0002', 'panel-0003', 'in:a1:x'), a('meet-0001', 'panel-0004', 'in:a1:y')]) d[asgDraftKey(x)] = { ...R, id: 'k-' + x.panelId, assigned: x };
+    store.set(ASG_DRAFTS, d);
+    R.assigned = a('meet-0001', 'panel-0001', 'in:a1:x'); save();
+    const n = asgReown('in:a1:x', 'device:meet-0001', 'meet-0001');
+    const owners = Object.values(store.get(ASG_DRAFTS, {})).map((r) => r.assigned.panelId + '=' + r.assigned.owner).sort();
+    asgReady = false;
+    const parts = asgBackupParts({ [STORE]: JSON.stringify(R), 'policyJudge.settings.v1': '{}' }, [{ id: 'd1', roundId: R.id }, { id: 'd3', roundId: 'own-round' }]);
+    asgReady = true;
+    return { n, owners, open: R.assigned.owner, keys: Object.keys(parts.storage), docs: parts.docs.map((x) => x.id) };
+  });
+  assert.equal(out.n, 2, 'one kept round and the open round');
+  assert.deepEqual(out.owners, ['panel-0002=device:meet-0001', 'panel-0003=in:a1:x', 'panel-0004=in:a1:y']);
+  assert.equal(out.open, 'device:meet-0001');
+  assert.deepEqual([out.keys, out.docs], [['policyJudge.settings.v1'], ['d3']], 'no assigned round in the backup');
+  await page.evaluate(() => {
+    const x = asgOutbox.items(); const id = 'cb-final';
+    x[id] = { id, meetId: R.assigned.meetId, panelId: R.assigned.panelId, owner: asgClient.ownerFor(R.assigned.meetId), status: 'final', error: 'ballot_exists', rev: 1, payload: {}, receipt: null };
+    store.set(ASG_KEYS.outbox, x); renderAssigned();
+  });
+  assert.equal(await page.locator('#asg-submit').isDisabled(), true);
+  assert.deepEqual(errors, []);
+});

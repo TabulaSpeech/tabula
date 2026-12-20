@@ -109,10 +109,14 @@ test('page code: with the switch off, js/assigned.js sends nothing and adds no l
   // assert.match(client, /if \(!env\.on\) return store\.get\(K\.push, null\) == null \? Promise\.resolve\(false\) : writeWorkerState\(\{\}, env\.workerScope\);/, 'with the switch off: no record, or an emptied one'); // CHANGED: the emptied record is also pending, so the worker fetches nothing
   // assert.match(client, /if \(!env\.on\) return store\.get\(K\.push, null\) == null \? Promise\.resolve\(false\) : clearWorker\(env\.workerScope\);/, 'with the switch off: no record, or an emptied one'); // CHANGED: and push is turned off here (offPush)
   assert.match(client, /if \(!env\.on\) return store\.get\(K\.push, null\) == null \? Promise\.resolve\(false\) : offPush\(\);/, 'with the switch off: no record, or an emptied one');
-  assert.match(client, /async function offPush\(\) \{\n {4}await clearWorker\(env\.workerScope\);/);
+  // assert.match(client, /async function offPush\(\) \{\n {4}await clearWorker\(env\.workerScope\);/); // CHANGED: one shared routine (turnOffPush), also for Speech Events
+  assert.match(client, /const offPush = \(\) => turnOffPush\(env\.workerScope, w\.navigator\);/);
+  assert.match(client, /export async function turnOffPush\(scope, nav = globalThis\.navigator\) \{\n {2}await clearWorker\(scope\);/);
   // assert.equal((js.match(/asgOutbox\.flush\(/g) || []).length, 1, 'the only flush is inside the switch'); // CHANGED: the flush is the client's
   assert.equal((js.match(/\.flush\(/g) || []).length, 0, 'the page itself never flushes');
-  assert.equal((client.match(/outbox\.flush\(/g) || []).length, 1, 'the only flush is behind env.on');
+  // assert.equal((client.match(/outbox\.flush\(/g) || []).length, 1, 'the only flush is behind env.on'); // CHANGED: a second flush after a live check, also behind env.on
+  assert.equal((client.match(/outbox\.flush\(/g) || []).length, 2, 'two flushes, each behind env.on');
+  assert.equal((client.match(/if \(env\.on[^\n]*\) outbox\.flush\(\);/g) || []).length, 2, 'each one is behind env.on');
   assert.match(js, /history\.replaceState\(null, '', location\.pathname \+ location\.search \+ \(asgOn && link \? ASG\.meetHash\(link\.meetId\) : ''\)\);\n {2}if \(!asgOn \|\| !link\) return;/);
   assert.match(js, /function renderAssigned\(\) \{\n(?: {2}.*\n){6} {2}if \(!asgOn\) return;/);
   assert.doesNotMatch(js, /console\./, 'nothing here writes to the console, so a token never reaches a log');

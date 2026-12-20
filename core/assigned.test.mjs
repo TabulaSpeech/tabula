@@ -333,7 +333,10 @@ test('server texts: device message, cannot_accept, and an empty round list', () 
   assert.equal(A.acceptOutcome(204, null), 'ok');
   assert.equal(A.acceptOutcome(409, {}), 'changed');
   assert.equal(A.acceptOutcome(401, {}), 'signin');
-  assert.deepEqual(A.roundsOutcome(200, { schema_version: A.SCHEMA_VERSION, rounds: [] }), { state: 'rounds', rounds: [], recordingAllowed: false, meetEnds: null });
+  // assert.deepEqual(A.roundsOutcome(200, { schema_version: A.SCHEMA_VERSION, rounds: [] }), { state: 'rounds', rounds: [], recordingAllowed: false, meetEnds: null }); // CHANGED: an empty list keeps the meet's kinds and end
+  assert.deepEqual(A.roundsOutcome(200, { schema_version: A.SCHEMA_VERSION, rounds: [] }), { state: 'rounds', rounds: [], kinds: null, recordingAllowed: false, meetEnds: null });
+  assert.deepEqual(A.roundsOutcome(200, { schema_version: A.SCHEMA_VERSION, rounds: [], kinds: ['speech'], meet_ends: 5000 }), { state: 'rounds', rounds: [], kinds: ['speech'], recordingAllowed: false, meetEnds: 5000 }, 'an empty list still says the kinds and the end');
+  assert.deepEqual([A.deviceOutcome(503, null).offline, A.deviceOutcome(429, null).offline, A.deviceOutcome(404, null).offline], [true, true, false], 'a server error is not "this link does not work"');
   assert.equal(A.serverText({ text: 'x'.repeat(2001) }), '', 'a text too long is not shown');
 });
 
@@ -356,7 +359,9 @@ test('outcomes: device message and check-in text only for their own answers', ()
   assert.deepEqual(A.deviceOutcome(404, { text: 'Placeholder device message.' }), { invalid: true, offline: false, renewable: false });
   assert.deepEqual(A.deviceOutcome(403, { error: 'link_invalid', text: 'Placeholder device message.' }), { invalid: true, offline: false, renewable: true });
   assert.deepEqual(A.deviceOutcome(403, { error: 'device_gated', text: 'Placeholder device message.' }), { text: 'Placeholder device message.' });
-  assert.deepEqual(A.checkInOutcome(403, { error: 'not_available', text: 'Placeholder unavailable text.' }), { text: 'Placeholder unavailable text.' });
+  // assert.deepEqual(A.checkInOutcome(403, { error: 'not_available', text: 'Placeholder unavailable text.' }), { text: 'Placeholder unavailable text.' }); // CHANGED: a gated answer, as for accept
+  assert.deepEqual(A.checkInOutcome(403, { error: 'not_available', text: 'Placeholder unavailable text.' }), { gated: true, text: 'Placeholder unavailable text.' });
+  assert.deepEqual(A.checkInOutcome(403, { error: 'not_available' }), { gated: true, text: '' }, 'gated also with no text');
   assert.equal(A.checkInOutcome(500, { text: 'Placeholder server text.' }), 'failed');
   assert.equal(A.checkInOutcome(204, null), 'ok');
   assert.equal(A.checkInOutcome(401, {}), 'signin');
@@ -856,7 +861,9 @@ test('outbox: with no meet end, a ballot goes 30 days after the last list, and t
   now += A.NO_END_KEEP_MS - 1; assert.equal(o.expire(), 0);
   now += 1; assert.equal(o.expire(), 1);
   assert.deepEqual(o.meetsOver(), [MEET]);
-  now += A.NO_END_KEEP_MS; o.expire();
+  // now += A.NO_END_KEEP_MS; o.expire(); // CHANGED: the record prune is its own step, after the app's keys forgot the meet
+  now += A.NO_END_KEEP_MS; o.expire(); assert.equal(MEET in store.get('k.meets', {}), true, 'expire alone keeps the record');
+  assert.equal(o.pruneMeets(), 1);
   assert.equal(MEET in store.get('k.meets', {}), false, 'the record goes 30 days later');
 });
 
@@ -868,4 +875,12 @@ test('roundsOutcome: own rounds unreadable while another kind is readable is a s
     { schema_version: 2, panel_id: 'panel-0002', panel_version: 1, event: { id: 'x' }, rules: {}, state: 'open', kind: 'speech' }] };
   assert.deepEqual(A.roundsOutcome(200, body, { accepted: 'v', kind: 'debate' }), { state: 'error', reason: 'schema' });
   assert.equal(A.roundsOutcome(200, body, { accepted: 'v', kind: 'speech' }).rounds.length, 1);
+});
+
+// Why: a meet record made only by its kinds must still expire: it starts its keep time when it is first written.
+test('outbox: a meet record from setMeetMine has a keep time', () => {
+  const store = { m: new Map(), get(k, d) { return this.m.has(k) ? JSON.parse(this.m.get(k)) : d; }, set(k, v) { this.m.set(k, JSON.stringify(v)); return true; } };
+  const o = A.createOutbox({ store, key: 'k', meetsKey: 'k.meets', fetch: async () => ({ status: 200 }), now: () => 7000, deviceToken: () => '', online: () => false, setTimer: () => 0, clearTimer: () => {}, newId: () => 'x' });
+  o.setMeetMine(MEET, true);
+  assert.equal(store.get('k.meets', {})[MEET].seen, 7000);
 });

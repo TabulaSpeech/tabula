@@ -60,19 +60,23 @@ const asgClient = ASG_CLIENT.createAssignedClient({
   resumed: () => asgSweep(),
   toast: (text, o) => toast(text, { ...o, key: 'assigned' }),
   linked: () => { asgClearMeetHash(); renderAssigned(); }, // the link page is done
-  // The same account's first account_mark: its kept rounds (and the open one) are still its own.
-  reown: (from, to) => {
-    const drafts = store.get(ASG_DRAFTS, null) || {};
-    let n = 0;
-    for (const [key, round] of Object.entries(drafts)) {
-      if (!round || !round.assigned || round.assigned.owner !== from) continue;
-      const next = { ...round, assigned: { ...round.assigned, owner: to } };
-      delete drafts[key]; drafts[asgDraftKey(next.assigned)] = next; n++;
-    }
-    if (n) store.set(ASG_DRAFTS, drafts);
-    if (R.assigned && R.assigned.owner === from) { R.assigned = { ...R.assigned, owner: to }; save(); }
-  },
+  reown: (from, to, meetId) => asgReown(from, to, meetId),
 });
+// Kept rounds (and the open one) owned by from are owned by to now: the same account's first account_mark (every
+// meet), or a link for a meet the account reached first (meetId: that meet only). -> how many moved.
+function asgReown(from, to, meetId) {
+  const drafts = store.get(ASG_DRAFTS, null) || {};
+  const ofIt = (a) => Boolean(a && a.owner === from && (meetId === undefined || a.meetId === meetId));
+  let n = 0;
+  for (const [key, round] of Object.entries(drafts)) {
+    if (!round || !ofIt(round.assigned)) continue;
+    const next = { ...round, assigned: { ...round.assigned, owner: to } };
+    delete drafts[key]; drafts[asgDraftKey(next.assigned)] = next; n++;
+  }
+  if (n) store.set(ASG_DRAFTS, drafts);
+  if (ofIt(R.assigned)) { R.assigned = { ...R.assigned, owner: to }; save(); n++; }
+  return n;
+}
 asgClient.onChange(() => { renderAssigned(); if (asgDlg) drawAssignedSheet(); });
 // The names the other parts and the tests use.
 const asgHide = asgClient.hide;
@@ -117,7 +121,13 @@ function asgSweep() {
 // A backup holds no assigned round: the open round's key is left out when it is assigned, and so are the docs of the
 // open assigned round and of every kept one. js/decide.js downloadBackup calls this. -> { storage, docs }
 function asgBackupParts(storage, docs) {
-  if (!asgReady) return { storage, docs };
+  if (!asgReady) {
+    // This file did not finish loading: still no assigned round in the backup (the open one; kept ones are tabula.*).
+    const out = { ...storage };
+    let id = null;
+    try { const r = JSON.parse(out[STORE] || 'null'); if (r && r.assigned) { delete out[STORE]; id = r.id; } } catch {}
+    return { storage: out, docs: id ? (docs || []).filter((d) => d.roundId !== id) : docs };
+  }
   const out = { ...storage };
   const ids = new Set(Object.values(store.get(ASG_DRAFTS, null) || {}).map((r) => r && r.id).filter(Boolean));
   try { const r = JSON.parse(out[STORE] || 'null'); if (r && r.assigned) { delete out[STORE]; ids.add(r.id); } } catch {}
@@ -343,6 +353,7 @@ function renderAssigned() {
   const item = asgClient.itemOf(R.assigned.meetId, R.assigned.panelId);
   line.textContent = ASG.itemLine(item);
   btn.textContent = item && item.receipt ? 'Send the fix' : 'Submit to organiser';
+  btn.disabled = Boolean(item && (item.status === 'final' || item.status === 'moved')); // the server's last word: nothing more goes
 }
 
 asgReady = true; // every const above is set: the hooks may run now

@@ -10,8 +10,8 @@ import { createRoom, roomEvent, present, DEFAULT_PROFILE } from './room.js';
 import { ballotComment } from './comments.js';
 import { ASSIGNED_DEVICE_KEY, ASSIGNED_OUTBOX_KEY, ASSIGNED_MEET_KEY, ASSIGNED_ACCEPTED_KEY, ASSIGNED_MEETS_KEY, ASSIGNED_PUSH_KEY, ASSIGNED_HIDDEN_KEY, ASSIGNED_SESSION_KEY, ASSIGNED_LISTED_KEY, ROOMS_KEY } from './store.js';
 import { ranksProblems, noShows } from './ballot.js';
-import { createOutbox, linkFromHash, hashHasLink, itemLine, createHideState, meetHash, clearWorker } from '../../core/assigned.js';
-import { createAssignedClient, dropEndedMeets } from '../../core/assigned-client.js';
+import { createOutbox, linkFromHash, hashHasLink, itemLine, createHideState, meetHash } from '../../core/assigned.js';
+import { createAssignedClient, dropEndedMeets, turnOffPush } from '../../core/assigned-client.js';
 
 // The keys live in store.js: never in a backup file, and a restore keeps the device's own (settings.js).
 // The service-worker scope of this app (the same as offline.js registers): the key of the worker's record.
@@ -78,7 +78,8 @@ export function assignedPayload(room) {
 // The Review screen's finish line for an assigned round (HTML). line: itemLine of its ballot on the device.
 export function submitLineHtml(item, esc) {
   const label = item && item.receipt ? 'Send the fix' : 'Submit to organiser';
-  return `<div class="review-submit-line asg-submit-line"><p role="status" data-asg-line>${esc(itemLine(item))}</p><button class="b primary" type="button" data-vact="asg-submit" data-key="asg-submit">${label}</button></div>`;
+  const done = Boolean(item && (item.status === 'final' || item.status === 'moved')); // the server's last word: nothing more goes
+  return `<div class="review-submit-line asg-submit-line"><p role="status" data-asg-line>${esc(itemLine(item))}</p><button class="b primary" type="button" data-vact="asg-submit" data-key="asg-submit"${done ? ' disabled' : ''}>${label}</button></div>`;
 }
 
 
@@ -108,11 +109,12 @@ export function sweepAssigned(store, now, outbox = quietOutbox(store, now)) {
   return list.length - keep.length;
 }
 
-// With the switch off: if a page with the switch on ever registered push here, the worker's record is emptied, so no
-// device token stays in it. A device that never used the feature gets no record.
-export function clearAssignedWorker(store) {
+// With the switch off: if a page with the switch on ever registered push here, push is turned off (core: turnOffPush):
+// the worker's record holds no device token, and the subscription ends. A device that never used the feature gets no
+// record. The same as Debate's client does with the switch off.
+export function clearAssignedWorker(store, nav = globalThis.navigator) {
   if (store.get(ASSIGNED_PUSH_KEY, null) == null) return Promise.resolve(false);
-  return clearWorker(WORKER_SCOPE); // no token, and pending: the worker fetches nothing
+  return turnOffPush(WORKER_SCOPE, nav);
 }
 
 // Clear this device (settings-screen.js): before, how many ballots for the organiser have not been sent (the judge is
@@ -122,14 +124,7 @@ export function unsentBallots(store) {
   return Object.values(store.get(ASSIGNED_OUTBOX_KEY, null) || {}).filter((x) => x && ['waiting', 'sending', 'held'].includes(x.status)).length;
 }
 export async function clearAssignedDevice(hadPush, nav = globalThis.navigator) {
-  if (!hadPush) return false;
-  await clearWorker(WORKER_SCOPE);
-  try {
-    const reg = nav && nav.serviceWorker ? await nav.serviceWorker.getRegistration() : null;
-    const sub = reg && reg.pushManager ? await reg.pushManager.getSubscription() : null;
-    if (sub) await sub.unsubscribe();
-  } catch {}
-  return true;
+  return hadPush ? turnOffPush(WORKER_SCOPE, nav) : false;
 }
 
 // Hidden rounds (core/assigned.js createHideState): app.js leaves them out of env.rooms(), with the switch on or off,
@@ -155,13 +150,7 @@ export function createAssigned(env) {
     dropped: () => { if (sweepAssigned(store, env.now, client.outbox)) env.refresh(); client.worker(); }, // its room goes; the worker's record follows
     resumed: () => (env.leaveHidden ? env.leaveHidden() : env.refresh()),
     toast: (text, o) => env.ui.toast(text, { ...o, key: 'assigned' }),
-    // The same account's first account_mark: its rooms are still its own.
-    reown: (from, to) => {
-      const list = store.get(ROOMS_KEY, []) || [];
-      let n = 0;
-      const next = list.map((r) => (r && r.assigned && r.assigned.owner === from ? (n++, { ...r, assigned: { ...r.assigned, owner: to } }) : r));
-      if (n) { store.set(ROOMS_KEY, next); env.refresh(); }
-    },
+    reown: (from, to, meetId) => { if (reownRooms(store, from, to, meetId)) env.refresh(); },
     live: () => (env.live ? env.live() : true), // false once this page lost the writer
   });
   // The round's room on this device, or a new one. -> the room id, or null when this copy lacks the event, or the round
@@ -179,20 +168,31 @@ export function createAssigned(env) {
     env.saveRoom(room);
     return room.id;
   }
-  function submit(room) {
+  function submitRoom(room) {
     const out = assignedPayload(room);
     if (out.err) { env.ui.toast(out.err, { kind: 'error', key: 'assigned' }); return false; }
     const a = room.assigned;
-    if (!client.visible(a.meetId, a.panelId, a.owner)) return false; // hidden, or another account's
+    if (!client.visible(a.meetId, a.panelId, a.owner)) { env.ui.toast('This round is not open on this device now. Open it again from My rounds.', { kind: 'error', key: 'assigned' }); return false; } // hidden, or another account's
     client.submit(a.meetId, { panelId: a.panelId, panelVersion: a.panelVersion, schemaVersion: a.schemaVersion, kind: a.kind }, out.payload);
     return true;
   }
-  const itemOf = (room) => (room && room.assigned ? client.itemOf(room.assigned.meetId, room.assigned.panelId) : null);
+  // Room-based names, so the client's own submit(meetId, round, payload) and itemOf(meetId, panelId) stay as they are.
+  const itemOfRoom = (room) => (room && room.assigned ? client.itemOf(room.assigned.meetId, room.assigned.panelId) : null);
   client.start();
   return Object.freeze({
-    ...client, open, submit, itemOf, checkSession: client.liveCheck,
+    ...client, open, submitRoom, itemOfRoom, checkSession: client.liveCheck,
     roomEvent: (room) => roomEvent(env.data.events, room),
   });
+}
+
+// Rooms owned by from are owned by to now: the same account's first account_mark (every meet), or a link for a meet
+// the account reached first (meetId: that meet only). -> how many moved.
+export function reownRooms(store, from, to, meetId) {
+  const list = store.get(ROOMS_KEY, []) || [];
+  let n = 0;
+  const next = list.map((r) => (r && r.assigned && r.assigned.owner === from && (meetId === undefined || r.assigned.meetId === meetId) ? (n++, { ...r, assigned: { ...r.assigned, owner: to } }) : r));
+  if (n) store.set(ROOMS_KEY, next);
+  return n;
 }
 
 // The one-time link in the address: taken out at once (with the switch on or off), so the token never stays on screen

@@ -338,7 +338,7 @@ export function createReviewScreen(env) {
   // The finish line's state: read only (findCard never writes a card).
   const submitNow = (r) => (env.day ? submitState(r, findCard(env, r) || cancelledCard(env, r), env.now()) : 'hidden');
   // An assigned round (events/js/assigned.js) has its own finish line: Submit to organiser, then the receipt.
-  const submitLine = (r) => (r.assigned && env.assigned ? assignedLineHtml(env.assigned.itemOf(r), esc) : submitLineHtml(submitNow(r)));
+  const submitLine = (r) => (r.assigned && env.assigned ? assignedLineHtml(env.assigned.itemOfRoom(r), esc) : submitLineHtml(submitNow(r)));
   let stopAssigned = null;
   // Mark submitted: the card is made on the tap for a round made today (roundCard). The redraw is guarded: an Undo
   // after the judge left this room saves the card back and draws nothing. Focus: the "Marked submitted." line, and
@@ -416,7 +416,7 @@ export function createReviewScreen(env) {
     }
     if (act === 'print') return print();
     if (act === 'submit') return submit();
-    if (act === 'asg-submit' && env.assigned) { const r = room(); if (r && r.assigned) env.assigned.submit(r); draw('asg-submit'); }
+    if (act === 'asg-submit' && env.assigned) { const r = room(); if (r && r.assigned) env.assigned.submitRoom(r); draw('asg-submit'); }
   }
 
   // Editing a comment or the reason (in the sheet): saved on every keystroke; a changed text must be copied again

@@ -23,7 +23,8 @@
 //   resumed() (optional): the page came back from the back-forward cache
 //   toast(text, { kind }): a short message
 //   linked(meetId) (optional): a link exchange gave this device a token for the meet
-//   reown(from, to) (optional): the same account's mark moved (its first account_mark): its kept copies are re-owned
+//   reown(from, to, meetId) (optional): kept copies owned by from are owned by to now: the same account's first
+//     account_mark (meetId undefined: every meet), or a link for a meet the account reached first (meetId: that meet);
 //   live() (optional): false once the page may no longer write (it then sends nothing)
 //   now(), win (optional: window-like { location, history, navigator, Notification, fetch, addEventListener,
 //       document, crypto, setTimeout, clearTimeout, AbortSignal }; the real window by default)
@@ -51,8 +52,27 @@ export function dropEndedMeets(store, keys, outbox) {
     // Its hide record goes too (nothing of the meet is kept), so the record does not grow for ever.
     const h = store.get(keys.hidden, null);
     if (h && typeof h === 'object' && meetId in h) { delete h[meetId]; store.set(keys.hidden, h); }
+    // Its push registration mark and its place in the account's meet list go too.
+    const p = keys.push ? store.get(keys.push, null) : null;
+    if (p && p.registered && meetId in p.registered) { delete p.registered[meetId]; store.set(keys.push, p); }
+    const l = keys.listed ? store.get(keys.listed, null) : null;
+    if (Array.isArray(l) && l.includes(meetId)) store.set(keys.listed, l.filter((x) => x !== meetId));
   }
+  outbox.pruneMeets(); // only now: the meet record is what told the keys above that the meet is over
   return tokensGone;
+}
+
+// Push off on this device: the worker's record holds no device token and is pending, and the push subscription ends
+// here (no request to the server), so no notice comes. Used with the switch off where push was used, and by Clear
+// this device. The same in both apps. -> true.
+export async function turnOffPush(scope, nav = globalThis.navigator) {
+  await clearWorker(scope);
+  try {
+    const reg = nav && nav.serviceWorker ? await nav.serviceWorker.getRegistration() : null;
+    const sub = reg && reg.pushManager ? await reg.pushManager.getSubscription() : null;
+    if (sub) await sub.unsubscribe();
+  } catch {}
+  return true;
 }
 
 // iPhone or iPad Safari outside the home-screen app: push needs the home-screen app there, so the link page offers to
@@ -101,6 +121,7 @@ export function createAssignedClient(env) {
   let rounds = null, roundsMeet = null, statement = null, message = '', note = '', busy = false; // roundsMeet: whose list
   let link = null, linkMsg = ''; // the link page: the token lives only in link, in memory
   let pushToken = null, canPush = false, sessionOk = false, checkedAt = 0, gen = 0; // checkedAt: the last live "in" answer
+  let liveMark = null; // the stored mark as this page's last live check left it (a new one: waiting ballots may go)
 
   // ---------- hide and show ----------
   // A session change hides every meet's cached content; a gated answer for one meet hides that meet's. Shown meet
@@ -126,7 +147,12 @@ export function createAssignedClient(env) {
     gated: (meetId) => hideMeets([meetId]), // 403 not_available for a ballot is a gated answer for its meet
     lock: lock('outbox'), active: live,
     // Only this account's ballots and those of a device token go now; another account's wait until it signs in again.
-    canSend: (x) => !x.owner || x.owner.startsWith('device:') || x.owner === owner(),
+    // An account's ballot goes only after a live check (refresh, just before) said signed in: the cookie may be another
+    // account's while the stored mark is still the old one (a sign-in on another page of the site); the check moves
+    // the mark first. With no answer (offline, a server error) it waits.
+    canSend: (x) => !x.owner || x.owner.startsWith('device:') || (sessionOk && x.owner === owner()),
+    refresh: (due) => (due.some((x) => x.owner && !x.owner.startsWith('device:')) ? liveCheck() : null),
+    mark: () => lastMark(),
   });
   // What the service worker reads before it shows a push. With the switch off the record (if push was ever used
   // here) holds nothing, so no old device token stays in it; a device that never used the feature gets no record.
@@ -136,11 +162,7 @@ export function createAssignedClient(env) {
   }
   // With the switch off where push was used: the record holds no token and is pending, and the subscription is ended
   // here (no request to the server), so no notice comes for a feature that is off.
-  async function offPush() {
-    await clearWorker(env.workerScope);
-    try { const reg = await swReg(); const sub = reg && reg.pushManager ? await reg.pushManager.getSubscription() : null; if (sub) await sub.unsubscribe(); } catch {}
-    return true;
-  }
+  const offPush = () => turnOffPush(env.workerScope, w.navigator);
   // Push registration: intents in a durable queue, sent with the refreshed session, the push token and each meet's own
   // device token as they are at send time.
   const pushQ = createPushQueue({
@@ -193,12 +215,15 @@ export function createAssignedClient(env) {
     checking = (async () => {
       let out;
       try { out = await read(net); } catch { out = { state: 'unknown' }; }
-      if (out.state === 'unknown') { sessionOk = false; worker(); return; } // offline: the last known state stays
+      if (out.state === 'unknown') { sessionOk = false; liveMark = null; worker(); return; } // offline: the last known state stays
       sessionOk = out.state === 'in';
       checkedAt = sessionOk ? env.now() : 0;
       const profile = out.state === 'in' ? out.profile : null;
       if (changedFrom(profile) && env.applyProfile) env.applyProfile(profile);
       else sessionSeen(profile);
+      const was = liveMark;
+      liveMark = lastMark() || null;
+      if (env.on && sessionOk && was !== liveMark) outbox.flush(); // this account's waiting ballots may go now
     })().finally(() => { checking = null; });
     return checking;
   }
@@ -218,7 +243,7 @@ export function createAssignedClient(env) {
     if (!ids) return null;
     // The kinds each meet holds: push is registered for a meet of this app's kind, even before any round (unknown: too).
     const kindsOf = meetKindsFrom(r.status, r.body) || {};
-    for (const m of Object.keys(kindsOf)) if (kindsOf[m]) outbox.setMeetMine(m, kindsOf[m].includes(env.kind));
+    for (const m of Object.keys(kindsOf)) { if (kindsOf[m]) outbox.setMeetMine(m, kindsOf[m].includes(env.kind)); outbox.setMeetSeen(m); } // seen: still listed
     if (K.listed && sessionOk) store.set(K.listed, ids); // the account's meets (a tapped notice can open one)
     pushMeets(pushQ.unregistered(ids));
     // Hidden as gated: a meet left out whose token was sent; when signed in, also a held meet with no token here.
@@ -237,7 +262,7 @@ export function createAssignedClient(env) {
     const asked = permission() === 'default' ? w.Notification.requestPermission() : null;
     const t = await subscribePush({ reg: await swReg(), fetch: net, permission, ask: asked ? () => asked : null });
     if (t) {
-      pushToken = t; pushQ.checkToken(mineOnly(allMeets()));
+      pushToken = t; pushQ.checkToken(mineOnly(allMeets()), { signedIn: signedIn() });
       if (sessionOk) pushQ.changedSession(mineOnly(allMeets())); else pushMeets(allMeets());
       note = 'Alerts are on for this device.'; message = '';
     } else message = permission() === 'denied' ? 'Alerts are blocked for this site in the browser settings.' : 'Could not turn on alerts. Try again later.';
@@ -256,7 +281,12 @@ export function createAssignedClient(env) {
     busy = false;
     if (!out) { tell(); return; }
     if (out.token) {
+      const from = token(l.meetId) ? null : owner(); // the meet was the account's until now
       store.set(K.device, { ...devices(), [l.meetId]: out.token });
+      outbox.setMeetSeen(l.meetId); // the 30-day keep starts now, also when no list ever loads
+      // The meet is the device's now: what the account made for it (a draft, a ballot) moves with it, so the judge
+      // keeps it and a fix goes with the same ballot id.
+      if (from) { outbox.reown(from, 'device:' + l.meetId, l.meetId); if (env.reown) env.reown(from, 'device:' + l.meetId, l.meetId); }
       store.set(K.meet, { meetId: l.meetId });
       link = null;
       worker();
@@ -349,9 +379,9 @@ export function createAssignedClient(env) {
     const r = await getJson(checkInRequest(meetId, token(meetId)));
     busy = false;
     const out = checkInOutcome(r.status, r.body);
-    if (out && out.text) hideMeets([meetId]);
+    if (out && out.gated) hideMeets([meetId]); // a gated answer for this meet
     note = out === 'ok' ? 'You are checked in.' : '';
-    message = out === 'ok' ? '' : out.text || (out === 'offline' ? 'Could not reach the server. Check your connection and try again.' : out === 'signin' ? TEXT.signin : 'Could not check in. Try again.');
+    message = out === 'ok' ? '' : out.text || (out.gated ? TEXT.refused : out === 'offline' ? 'Could not reach the server. Check your connection and try again.' : out === 'signin' ? TEXT.signin : 'Could not check in. Try again.');
     tell();
   }
   // A round of the list the server returned, when it is not hidden since (another page may have hidden it). -> it or null.
@@ -379,8 +409,8 @@ export function createAssignedClient(env) {
     canPush = Boolean(reg && reg.pushManager);
     // The device's subscription, or a new one when the person already allowed alerts. The app never asks by itself.
     pushToken = await subscribePush({ reg, fetch: net, permission, ask: null });
-    pushQ.checkToken(mineOnly(allMeets()));
-    pushMeets(allMeets());
+    pushQ.checkToken(mineOnly(allMeets()), { signedIn: signedIn() });
+    pushMeets(pushQ.unregistered(allMeets())); // a meet already registered with this session and push token is not sent again
     await liveCheck();
     if (allMeets().length) await meetsCall(); // a meet the device holds that GET /meets leaves out is gated: hidden
   }
@@ -431,4 +461,4 @@ export function createAssignedClient(env) {
   });
 }
 
-(globalThis.TabulaCore = globalThis.TabulaCore || {})['assigned-client'] = Object.freeze({ createAssignedClient, readProfile, fallbackMark, dropEndedMeets, homeScreenNeeded });
+(globalThis.TabulaCore = globalThis.TabulaCore || {})['assigned-client'] = Object.freeze({ createAssignedClient, readProfile, fallbackMark, dropEndedMeets, turnOffPush, homeScreenNeeded });

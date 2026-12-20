@@ -241,3 +241,53 @@ test('roomHidden: device rooms stay after a session change; other accounts and h
   assert.equal(roomHidden(hide('meet-0001'), of('device:meet-0001'), 'out'), true, 'a hidden meet');
   assert.equal(roomHidden(hide(null), { id: 'r1' }, 'out'), false, 'a practice room');
 });
+
+// Why: a link for a meet the account reached first must move only that meet's rooms of that account to the device;
+// other meets and other accounts keep their owner.
+test('reownRooms: one meet of one owner moves; nothing else', async () => {
+  const { reownRooms } = await import('./js/assigned.js');
+  const m = new Map();
+  const store = { get: (k, d) => (m.has(k) ? JSON.parse(m.get(k)) : d), set: (k, v) => { m.set(k, JSON.stringify(v)); return true; } };
+  const r = (id, meetId, owner) => ({ id, assigned: { meetId, panelId: 'panel-0001', owner } });
+  store.set(ROOMS_KEY, [r('a', 'meet-0001', 'in:a1:x'), r('b', 'meet-0002', 'in:a1:x'), r('c', 'meet-0001', 'in:a1:y'), { id: 'p' }]);
+  assert.equal(reownRooms(store, 'in:a1:x', 'device:meet-0001', 'meet-0001'), 1);
+  assert.deepEqual(store.get(ROOMS_KEY, []).map((x) => x.assigned && x.assigned.owner), ['device:meet-0001', 'in:a1:x', 'in:a1:y', undefined]);
+  assert.equal(reownRooms(store, 'in:a1:x', 'in:a1:z'), 1, 'no meet: every meet of that owner');
+});
+
+// Why: with the switch off where push was used, Speech Events must end the push subscription too (as Debate does),
+// or the worker keeps showing notices for a feature that is off.
+test('switch off: clearAssignedWorker ends the push subscription where push was used', async () => {
+  const { clearAssignedWorker } = await import('./js/assigned.js');
+  const { ASSIGNED_PUSH_KEY } = await import('./js/store.js');
+  let ended = 0;
+  const nav = { serviceWorker: { getRegistration: async () => ({ pushManager: { getSubscription: async () => ({ unsubscribe: async () => { ended++; return true; } }) } }) } };
+  const m = new Map();
+  const store = { get: (k, d) => (m.has(k) ? m.get(k) : d) };
+  assert.equal(await clearAssignedWorker(store, nav), false, 'never used here: nothing');
+  assert.equal(ended, 0);
+  m.set(ASSIGNED_PUSH_KEY, { queue: [] });
+  const had = globalThis.indexedDB; globalThis.indexedDB = undefined; // no record store in node: the record part is a no-op
+  try { await clearAssignedWorker(store, nav); } finally { globalThis.indexedDB = had; }
+  assert.equal(ended, 1);
+});
+
+// Why: the My rounds status of a round must come from this owner's ballot, not from another account's on the device;
+// and a ballot the server answered for good cannot be sent again from the Review screen.
+test('My rounds status uses the owner; a final ballot\'s button is off', async () => {
+  assert.match(read('js/assigned-screen.js'), /roundRowHtml\(r, part\.itemOf\(part\.meet\(\), r\.panelId\)/);
+  assert.doesNotMatch(read('js/assigned-screen.js'), /outbox\.find\(/);
+  assert.match(submitLineHtml({ status: 'final', error: 'ballot_exists', receipt: null }, escapeHtml), /data-key="asg-submit" disabled>/);
+  assert.doesNotMatch(submitLineHtml({ status: 'waiting', receipt: null }, escapeHtml), /disabled/);
+});
+
+// Why: Clear this device must end the push subscription where push was used, so no notice of a meet shows again.
+test('Clear this device: push used here is turned off', async () => {
+  const { clearAssignedDevice } = await import('./js/assigned.js');
+  let ended = 0;
+  const nav = { serviceWorker: { getRegistration: async () => ({ pushManager: { getSubscription: async () => ({ unsubscribe: async () => { ended++; return true; } }) } }) } };
+  assert.equal(await clearAssignedDevice(false, nav), false);
+  const had = globalThis.indexedDB; globalThis.indexedDB = undefined;
+  try { assert.equal(await clearAssignedDevice(true, nav), true); } finally { globalThis.indexedDB = had; }
+  assert.equal(ended, 1);
+});
