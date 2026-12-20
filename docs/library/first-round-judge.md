@@ -1,23 +1,33 @@
 ---
-title: "Judging Your First Policy Debate Round: A Parent Guide"
+title: "Judging Your First Debate Round: A Parent Guide"
 slug: first-round-judge
-description: "New to judging policy debate? What to bring, what to do before, during and after the round, how to fill out the ballot, and how to stay fair and calm."
+description: "New to judging policy, Lincoln-Douglas or Public Forum debate? What to bring, what to do before, during and after the round, how to fill out the ballot, and how to stay fair and calm."
 section: Start here
 level: beginner
-reading_time: 8
+reading_time: 10
 related: [debate-101, how-to-flow, ballot-and-rfd, speaker-points, judge-paradigms, round-conduct]
-updated: 2026-11-20
+updated: 2026-12-20
 ---
 
 # Judging your first round
 
 > **Plain version.** You do not need debate experience to judge a fair round.
 >
-> - **Your job:** Listen, take notes, and decide which team made the better case, based only on what they said. Do not add your own opinions about the topic.
+> - **Your job:** Listen, take notes, and decide which side made the better case, based only on what they said. Do not add your own opinions about the topic.
 > - **Students will help:** Students are trained to explain things to judges like you.
 > - **You are needed:** Many tournaments rely on parent and community judges, and those judges are welcome and needed.
 
-## The round in one minute
+## Which format are you judging?
+
+Your ballot or judge assignment names the event. The basics are the same in every format: be fair, take notes (the **flow**), decide only from what the debaters said, and write a short reason for your decision. What changes is who speaks, in what order, and for how long.
+
+**Policy.** Two teams of two. The aff defends a plan, a change the government should make, and the neg argues against it. Most details and examples on this page are from policy, such as the plan, the counterplan, the 2NR and the 2AR.
+
+**Lincoln-Douglas (LD).** One debater per side, aff and neg. Each debater usually names a **value** (a goal, such as justice) and a **criterion** (a way to measure that goal). Decide which side's value and criterion should win, then which debater better meets the winning one. The speeches are: affirmative constructive (AC) 6 minutes, cross-examination 3 (the neg asks), negative constructive (NC) 7, cross-examination 3 (the aff asks), first affirmative rebuttal (1AR) 4, negative rebuttal (NR) 6, and second affirmative rebuttal (2AR) 3. Each debater gets 4 minutes of prep time.
+
+**Public Forum (PF).** Two debaters per team, called **Pro** and **Con**. A coin flip picks the sides and which team speaks first. In **crossfire**, debaters from both teams question each other. The speeches are: constructive 4 minutes each, crossfire 3 (first speakers), rebuttal 4 each, crossfire 3 (second speakers), summary 3 each, grand crossfire 3 (all four debaters), and final focus 2 each. Each team gets 3 minutes of prep time. Crossfire is not flowed: an answer from crossfire counts only if a later speech uses it. The final focus may not make new arguments. The PF ballot gives the win and speaker points, with no speaker ranks.
+
+## The policy round in one minute
 
 - **Two teams of two debate.** The **aff** (affirmative) argues for a plan, a change the government should make. The **neg** (negative) argues against it.
 - **They take turns giving speeches.** Each team also asks the other team questions.
@@ -30,24 +40,24 @@ For the full order of speeches, see [Debate 101](debate-101.md).
 
 - **Paper and two pens** in different colors, or a laptop. (Tabula is free and keeps your notes on your own computer.)
 - **A watch or phone timer.** Debaters usually time themselves, but you should time too.
-- **Water and a snack.** Rounds take about 90 minutes.
+- **Water and a snack.** A policy round takes about 90 minutes.
 - **Your judge code or login**, if the tournament uses an online ballot.
 
 ## Before the round
 
-1. **Check in** at the judge table, or online. You will get your room and the two teams.
+1. **Check in** at the judge table, or online. You will get your room and the debaters you will judge.
 2. **Get to the room on time.** The round cannot start without you.
 3. **Keep the door open,** or follow the tournament's rules about adults and students in rooms.
 4. **Tell the debaters you are new**, if you like. Something like: "This is my first round. Please speak clearly, and explain your arguments." That is a normal request. Good debaters will adjust.
 5. **Ask about the speech documents.** Many teams share their evidence by email or a shared folder. You can ask to be included. It helps you follow along. You do not have to read every word.
-6. **Ask who is keeping time**, and how much **prep time** (planning time between speeches) each team gets.
+6. **Ask who is keeping time**, and how much **prep time** (planning time between speeches) each side gets.
 
 If something goes wrong at any time, such as rude or unsafe behavior, a team that will not stop, or evidence that seems made up, report it to the tournament staff. You do not have to handle it alone. See [Round conduct, safety and evidence ethics](round-conduct.md).
 
 ## During the round
 
 - **Take notes on each speech.** Use one column per speech. Write a few words per argument. Even rough notes help a lot. See [How to flow](how-to-flow.md).
-- **Listen for what each team says is most important.** The 2NR and 2AR should tell you.
+- **Listen for what each side says is most important.** The last speeches should tell you (in policy, the 2NR and 2AR).
 - **Stay neutral in your face.** Try not to nod or frown at arguments.
 - **Do not argue with the debaters.** You can ask them to slow down or speak up. Say "clear" if a speaker is too fast to understand.
 - **Do not decide early.** Rounds often change in the last speeches.
@@ -57,17 +67,17 @@ If something goes wrong at any time, such as rude or unsafe behavior, a team tha
 Take a few minutes alone. Then ask yourself:
 
 1. What was the main fight in the last two speeches?
-2. Which team explained its side of that fight better, with reasons?
-3. Did either team ignore an important argument from the other side?
-4. Which team told you how to compare the arguments? Did that make sense?
+2. Which side explained its part of that fight better, with reasons?
+3. Did either side ignore an important argument from the other side?
+4. Which side told you how to compare the arguments? Did that make sense?
 
-Vote for the team that won the most important issue. If it is close, trust your notes over your feelings.
+Vote for the side that won the most important issue. If it is close, trust your notes over your feelings.
 
-**What not to vote on:** your own view of the policy, which school the team is from, how the team is dressed, or which team you liked more as people.
+**What not to vote on:** your own view of the topic, which school the debaters are from, how they are dressed, or which side you liked more as people.
 
-### An example
+### An example (policy)
 
-Here is a tiny piece of a judge's notes at decision time. On paper, each speech gets its own column; here they are stacked to fit a phone. "$" means money, and "->" means "leads to".
+Here is a tiny piece of a policy judge's notes at decision time. On paper, each speech gets its own column; here they are stacked to fit a phone. "$" means money, and "->" means "leads to".
 
 ```
 2NR (neg): plan costs $
@@ -84,11 +94,11 @@ Judge: main fight = cost.
 
 The ballot has three parts. See [The ballot and the RFD](ballot-and-rfd.md) for more.
 
-1. **The decision:** circle or click the winning team, aff or neg.
+1. **The decision:** circle or click the winning side: aff or neg (in PF, Pro or Con).
 2. **Speaker points:** a score for each debater, often on a scale near 25 to 30. A solid, clear speech is about a 28, and most debaters land between 27 and 29. Save very low points for rude or unsafe behavior. See [Speaker points](speaker-points.md).
 3. **The RFD** (reason for decision): two to five sentences on why you voted as you did. Name the issue and the reason.
 
-**If you were confused,** say so kindly in your RFD, and decide from what you did understand. For example: "I did not understand how the counterplan (the neg's other idea) was different from the plan. The aff explained the plan's benefits more clearly, so I voted aff." That is useful feedback. It teaches the debaters to explain better.
+**If you were confused,** say so kindly in your RFD, and decide from what you did understand. For example, in a policy round: "I did not understand how the counterplan (the neg's other idea) was different from the plan. The aff explained the plan's benefits more clearly, so I voted aff." That is useful feedback. It teaches the debaters to explain better.
 
 **Be kind in feedback.** Comment on arguments and speaking, never on a student's looks, voice or identity.
 
@@ -104,7 +114,7 @@ Some tournaments ask you to tell the debaters your decision out loud. Others do 
 
 ## Related pages
 
-- [Debate 101](debate-101.md): what happens in a round, start to end.
+- [Debate 101](debate-101.md): what happens in a policy round, start to end.
 - [How to flow](how-to-flow.md): simple note-taking for judges.
 - [The ballot and the RFD](ballot-and-rfd.md): write a clear, fair decision.
 - [Speaker points](speaker-points.md): what each score means.
