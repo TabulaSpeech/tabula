@@ -308,7 +308,9 @@ test('page code: the docs of a hidden round that could not be kept stay out of b
   // assert.match(js, /if \(hidden && !kept\) \{ const lost = store\.get\(ASG_LOST, null\); store\.set\(ASG_LOST,/); // CHANGED: the note keeps the meet, and a failed note deletes the docs at once
   assert.match(js, /if \(hidden && !kept\) \{ const lost = store\.get\(ASG_LOST, null\); noted = store\.set\(ASG_LOST, \[\.\.\.\(Array\.isArray\(lost\) \? lost : \[\]\), \{ id: oldId, meetId: oldMeet \}\]\) !== false; \}/);
   assert.match(js, /\(hidden && noted \? Promise\.resolve\(\) : docStore\.clearRound\(oldId\)\)/, 'a note that cannot be written: the docs go at once');
-  assert.match(js, /const ended = lostNow\.filter\(\(x\) => x && over\.has\(x\.meetId\)\);\n {4}for \(const x of ended\) docStore\.clearRound\(x\.id\);/, 'the docs and the note go with the meet');
+  // assert.match(js, /const ended = lostNow\.filter\(\(x\) => x && over\.has\(x\.meetId\)\);\n {4}for \(const x of ended\) docStore\.clearRound\(x\.id\);/, 'the docs and the note go with the meet'); // CHANGED: the note goes only once its docs' delete resolved
+  assert.match(js, /ended\.map\(\(x\) => docStore\.clearRound\(x\.id\)\.then\(\(\) => x\.id, \(\) => null\)\)/, 'the docs go with the meet');
+  assert.match(js, /store\.set\(ASG_LOST, cur\.filter\(\(x\) => !\(x && done\.has\(x\.id\)\)\)\)/, 'a note goes only after its docs did');
   // assert.match(js, /const lost = store\.get\(ASG_LOST, null\);\n {2}if \(Array\.isArray\(lost\)\) lost\.forEach\(\(id\) => ids\.add\(id\)\);/); // CHANGED: entries are { id, meetId }
   assert.match(js, /const lost = store\.get\(ASG_LOST, null\);\n {2}if \(Array\.isArray\(lost\)\) lost\.forEach\(\(x\) => \{ if \(x && x\.id\) ids\.add\(x\.id\); \}\);/);
   assert.match(js, /localStorage\.getItem\('tabula\.assignedLost\.v1'\)/);

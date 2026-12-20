@@ -1971,3 +1971,95 @@ each('Turn on alerts clears the adopted mark; an adopted token the device lost g
   await two.client.load(); await settle(); await settle(); await settle();
   assert.equal(two.w.calls.filter((c) => c.path === '/api/v1/meets/' + MEET + '/push').length, n, 'no registration with a token the device no longer has');
 });
+
+// A fake IndexedDB that keeps the last worker record written (for the tests below).
+function recordIdb() {
+  const seen = { last: null };
+  seen.idb = { open: () => { const r = {}; setTimeout(() => { r.result = { close() {}, transaction: () => { const tx = { objectStore: () => ({ put: (v) => { seen.last = v; setTimeout(() => tx.oncomplete && tx.oncomplete()); } }) }; return tx; } }; if (r.onsuccess) r.onsuccess(); }); return r; } };
+  return seen;
+}
+
+// Why: one session check with no answer (offline, a server error) says nothing about whose cookie is here, so the worker record keeps the last answered check, and the notices of the last 12 hours still show.
+each('no answer to a check keeps the worker record of the last answered check', async (kind) => {
+  const { client, state } = rig(kind);
+  const rec = recordIdb(); const had = globalThis.indexedDB; globalThis.indexedDB = rec.idb;
+  try {
+    as(state, client, P('A')); await client.liveCheck(); await new Promise((r) => setTimeout(r, 5));
+    assert.equal(rec.last.sessionOk, true);
+    const at = rec.last.checkedAt;
+    state.profile = { state: 'unknown' }; state.now += 6000;
+    await client.liveCheck(); await new Promise((r) => setTimeout(r, 5));
+    assert.deepEqual([rec.last.sessionOk, rec.last.checkedAt], [true, at], 'no answer: the last answer stays');
+    assert.equal(client.sessionOk(), false, 'but no account ballot goes on it');
+    state.profile = { state: 'out' }; state.now += 6000;
+    await client.liveCheck(); await new Promise((r) => setTimeout(r, 5));
+    assert.deepEqual([rec.last.sessionOk, rec.last.checkedAt], [false, 0], 'an "out" answer clears it');
+  } finally { globalThis.indexedDB = had; }
+});
+
+// Why: Clear this device while a subscribe is still out must not leave a subscription or a push token behind.
+each('a reset during a subscribe leaves no push token and ends the new subscription', async (kind) => {
+  const { client, store, w } = rig(kind);
+  w.sub = null; w.Notification.permission = 'granted';
+  let release, ended = 0;
+  w.reg.pushManager.subscribe = () => new Promise((r) => { release = () => { w.sub = { endpoint: 'https://push.example/late', keys: { p256dh: 'p', auth: 'a' }, unsubscribe: async () => { ended++; w.sub = null; return true; } }; r(w.sub); }; });
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET }); client.outbox.setMeetMine(MEET, true);
+  const starting = client.start(); await settle(); await settle();
+  client.reset(); // Clear this device
+  release(); await starting; await settle(); await settle();
+  assert.equal(ended, 1, 'the subscription made meanwhile is ended');
+  assert.equal(w.calls.filter((c) => c.path.endsWith('/push')).length, 0, 'no registration with it');
+});
+
+// Why: an adopted subscription made with an old server key, which cannot be replaced now, must not stay in use (nothing could reach it); Turn on alerts shows again.
+each('an adopted old-key subscription that cannot be replaced is dropped', async (kind) => {
+  const { client, store, state, w } = rig(kind);
+  w.Notification.permission = 'granted';
+  w.sub = { endpoint: 'https://push.example/oldkey', keys: { p256dh: 'p', auth: 'a' }, options: { applicationServerKey: new Uint8Array([9, 9, 9]).buffer }, unsubscribe: async () => false };
+  w.reg.pushManager.subscribe = async () => { throw new Error('refused'); };
+  await client.start(); await settle();
+  as(state, client, P('A')); await settle(); await settle(); await settle(); // adopted for the meet-free call
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET }); client.outbox.setMeetMine(MEET, true);
+  store.set(KEYS.accepted, { [MEET]: STATEMENT.version }); state.accepted = true;
+  await client.load(); await settle(); await settle(); await settle();
+  assert.equal(w.calls.some((c) => c.path === '/api/v1/meets/' + MEET + '/push'), false, 'no registration with the old-key endpoint');
+  w.Notification.permission = 'default';
+  assert.equal(client.alertsOffer(), true, 'Turn on alerts shows again');
+});
+
+// Why: per-meet calls queued by any path must wait while the push token is only adopted (not key-checked), so no meet is bound to an endpoint the server may not reach.
+each('per-meet calls from any path wait while the token is only adopted', async (kind) => {
+  const { client, state, w } = rig(kind);
+  await client.start(); await settle();
+  as(state, client, P('A')); await settle(); await settle(); await settle(); // adopted for the meet-free call
+  client.pushQ.meets([MEET]); await settle(); await settle(); // another path queues a per-meet call
+  assert.equal(w.calls.some((c) => c.path === '/api/v1/meets/' + MEET + '/push'), false);
+});
+
+// Why: a new mark seen with no check (another page, the app's own profile) must clear the worker record's session, or the worker could fetch on the old account's check.
+each('a new mark clears the worker record\'s session', async (kind) => {
+  const { client, state } = rig(kind);
+  const rec = recordIdb(); const had = globalThis.indexedDB; globalThis.indexedDB = rec.idb;
+  try {
+    as(state, client, P('A')); await client.liveCheck(); await new Promise((r) => setTimeout(r, 5));
+    assert.equal(rec.last.sessionOk, true);
+    state.profile = { state: 'unknown' }; // the checks that follow get no answer: only the new mark speaks
+    client.sessionSeen(P('B')); await new Promise((r) => setTimeout(r, 5));
+    assert.deepEqual([rec.last.sessionOk, rec.last.checkedAt], [false, 0]);
+  } finally { globalThis.indexedDB = had; }
+});
+
+// Why: Clear this device while Turn on alerts waits on the browser must not leave the new subscription, a token or registrations.
+each('a reset during Turn on alerts keeps nothing', async (kind) => {
+  const { client, store, w } = rig(kind);
+  w.sub = null;
+  await client.start(); await settle();
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET }); client.outbox.setMeetMine(MEET, true);
+  let grant, ended = 0;
+  w.Notification.requestPermission = () => new Promise((r) => { grant = () => { w.Notification.permission = 'granted'; r('granted'); }; });
+  w.reg.pushManager.subscribe = async () => { w.sub = { endpoint: 'https://push.example/late', keys: { p256dh: 'p', auth: 'a' }, unsubscribe: async () => { ended++; w.sub = null; return true; } }; return w.sub; };
+  const going = client.turnOnAlerts(); await settle();
+  client.reset(); grant(); await going; await settle(); await settle();
+  assert.deepEqual([ended, w.calls.filter((c) => c.path.endsWith('/push')).length], [1, 0]);
+  assert.notEqual(client.note(), A.TEXT.alertsOn);
+});

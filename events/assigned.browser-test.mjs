@@ -358,10 +358,9 @@ test('session change: a link room stays, push again with the meet-free call firs
   assert.deepEqual(errors, []);
 });
 
-// Why: the worker fetches a notice only when the page saw a live session.
-// Offline, the last known state stays signed in, but there is no live session, so the worker shows only the neutral
-// line.
-test('worker record: offline keeps signedIn from the last state and sets no live session', async (t) => {
+// Why: the worker fetches a notice only on a live session the page saw; a check with no answer says nothing new, so the record keeps the last answered one (12 hours at most).
+// CHANGED: the name said "offline ... sets no live session"; owner decision: no answer keeps the last answered check.
+test('worker record: offline keeps signedIn and the last answered live session', async (t) => {
   let answer = { status: 200, body: { displayName: 'Fictional Judge', account_mark: 'acct-mark-Fictional-Judge', programs: [] } };
   const { page, errors } = await fixture(t, { profile: () => answer });
   const record = () => page.evaluate(() => new Promise((resolve) => {
@@ -377,7 +376,8 @@ test('worker record: offline keeps signedIn from the last state and sets no live
   answer = { status: 503, body: {} };
   await page.evaluate(() => window.dispatchEvent(new Event('online'))); // the push queue checks the session: no answer
   await page.waitForTimeout(400);
-  assert.deepEqual([(await record()).signedIn, (await record()).sessionOk], [true, false]);
+  // assert.deepEqual([(await record()).signedIn, (await record()).sessionOk], [true, false]); // CHANGED: no answer keeps the last answered check
+  assert.deepEqual([(await record()).signedIn, (await record()).sessionOk], [true, true]);
   assert.deepEqual(errors, []);
 });
 

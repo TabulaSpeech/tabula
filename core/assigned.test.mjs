@@ -1116,3 +1116,28 @@ test('outbox: the count never starts below a stored refusal of the meet', async 
   const again = A.createOutbox({ store: { get: (k, d) => (r.saved.has(k) ? JSON.parse(r.saved.get(k)) : d), set: (k, v) => { r.saved.set(k, JSON.stringify(v)); return true; } }, key: 'k.outbox', meetsKey: 'k.meets', fetch: async () => ({ status: 200, json: async () => ({}) }), now: () => 1, deviceToken: () => '', online: () => false, random: () => 0.5, setTimer: () => 0, clearTimer: () => {}, newId: () => 'x' });
   assert.equal(again.nextSeq(MEET), refusedSeq + 1);
 });
+
+// Why: the retire item must keep the old push token until the server took it; only 404 or 410 (the endpoint is gone) end it, any other 4xx backs off and tries again.
+test('push queue: a retire item stays on a 4xx other than 404 or 410', async () => {
+  for (const [status, stays] of [[400, true], [403, true], [404, false], [410, false]]) {
+    const { q, env, store } = pushRig(() => status);
+    env.push = 'P2';
+    q.checkToken([], { signedIn: false }); // the token changed: retire the old one
+    store.m['k.push'] = JSON.stringify({ queue: [{ id: 1, kind: 'retire', token: 'https://push.example/P1' }], last: 'https://push.example/P1', registered: {}, n: 1 });
+    await q.flush(); await settle();
+    assert.equal(q.state().queue.some((x) => x.kind === 'retire'), stays, status + (stays ? ': kept' : ': dropped'));
+  }
+});
+
+// Why: while a push token is not yet key-checked, per-meet calls wait; the meet-free and retire calls still go.
+test('push queue: holdMeets keeps per-meet calls waiting, not the meet-free call', async () => {
+  let hold = true;
+  const store = { m: {}, get(k, d) { return k in this.m ? JSON.parse(this.m[k]) : d; }, set(k, v) { this.m[k] = JSON.stringify(v); } };
+  const calls = [];
+  const q = A.createPushQueue({ store, key: 'k.push', refresh: async () => {}, pushToken: () => sub('P1'), deviceToken: () => 'D1'.padEnd(20, 'x'), sessionMark: () => 'out',
+    setTimer: () => 0, clearTimer: () => {}, holdMeets: () => hold, fetch: async (url) => { calls.push(url); return { status: 204 }; } });
+  q.changedSession(['meet-0001']); await settle(); await settle();
+  assert.deepEqual(calls, ['/api/v1/meets/push']);
+  hold = false; await q.flush(); await settle();
+  assert.deepEqual(calls, ['/api/v1/meets/push', '/api/v1/meets/meet-0001/push']);
+});

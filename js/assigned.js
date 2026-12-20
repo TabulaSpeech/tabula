@@ -113,8 +113,12 @@ function asgSweep() {
   if (Array.isArray(lostNow) && lostNow.length) {
     const over = new Set(asgOutbox.meetsOver());
     const ended = lostNow.filter((x) => x && over.has(x.meetId));
-    for (const x of ended) docStore.clearRound(x.id);
-    if (ended.length) store.set(ASG_LOST, lostNow.filter((x) => !ended.includes(x)));
+    // Each note goes only once its docs are gone (a failed delete keeps the note, so they stay out of backups).
+    if (ended.length) Promise.all(ended.map((x) => docStore.clearRound(x.id).then(() => x.id, () => null))).then((ids) => {
+      const done = new Set(ids.filter(Boolean));
+      const cur = store.get(ASG_LOST, null);
+      if (done.size && Array.isArray(cur)) store.set(ASG_LOST, cur.filter((x) => !(x && done.has(x.id))));
+    });
   }
   // The open round's state is read before the ended meets' keys and records go (core: dropEndedMeets prunes the meet
   // record last, and with it what says the round is gone; the device token, which decides the owner, goes too).

@@ -231,6 +231,16 @@ export async function subscribePush(o) {
     return pushTokenFrom(await pm.subscribe({ userVisibleOnly: true, applicationServerKey: key }));
   } catch { return null; }
 }
+// True when the subscription was made with the server's push key now, false when with another one, null when the key
+// cannot be read (offline): then the subscription is kept.
+export async function subscriptionKeyOk(sub, fetchFn) {
+  try {
+    const req = pushKeyRequest();
+    const res = await fetchFn(req.url, req.init);
+    const key = pushKeyFrom(res.status, await res.json().catch(() => null));
+    return key ? sameKey(sub, key) : null;
+  } catch { return null; }
+}
 // The signed-in state as a short mark: a hash of the server's account_mark (stable, opaque); with no valid mark, an
 // unknown session (MARK_UNKNOWN); 'out' when signed out. The device keeps only the hash.
 export const accountMarkOk = (v) => typeof v === 'string' && /^[A-Za-z0-9_-]{16,128}$/.test(v);
@@ -768,15 +778,17 @@ export function createOutbox(o) {
 }
 
 // ---------- push registration queue ----------
-// Every registration is an intent in a durable queue, sent in order and retried until the server answers 2xx (a final 4xx drops it), also
-// after the page was closed. The queue holds no credentials: at send time the client refreshes its session
+// Every registration is an intent in a durable queue, sent in order and retried until the server answers 2xx (a final 4xx
+// drops it; the retire item is dropped only on 404 or 410, the endpoint gone), also after the page was closed. The queue holds no credentials: at send time the client refreshes its session
 // (o.refresh()), and attaches the current push token and, for a per-meet call only, that meet's current device token.
 // Items: { kind: 'free' } (the meet-free call, on every sign-in and sign-out, before any per-meet call),
 // { kind: 'meet', meetId }, and { kind: 'retire', token } (the old push token's endpoint after a change; the only item that
 // stores a value; it stays first and no newer call replaces it). A newer meet-free call replaces every older item
 // except the retire item. o: { store, key, fetch, refresh(), pushToken(), deviceToken(meetId), sessionMark(),
 // changed(pending) (optional), lock(fn) (optional, one page at a time), active() (optional, false on a stale page),
-// setTimer, clearTimer, now }
+// canSend(item) (optional: a per-meet call may still go at send time), tokenDead(meetId) (optional: 401 device_invalid),
+// holdMeets() (optional: true while per-meet calls must wait, e.g. a push token not yet key-checked), setTimer,
+// clearTimer }
 export function createPushQueue(o) {
   const st = () => { const v = o.store.get(o.key, null); return v && typeof v === 'object' && Array.isArray(v.queue) ? v : { queue: [], last: '', registered: {}, n: 0 }; };
   const put = (v) => { o.store.set(o.key, v); if (o.changed) o.changed(v.queue.length > 0); };
@@ -822,6 +834,10 @@ export function createPushQueue(o) {
   // Any 4xx answer but 408 and 429 is final: the item goes, so it does not stop the items after it. 401 too: a call with
   // no usable session never works later, and a session change queues every call again.
   const final = (s) => s >= 400 && s < 500 && s !== 408 && s !== 429;
+  // The retire item keeps the old token until the server took it: only 404 or 410 (that endpoint is gone) end it.
+  const finalFor = (e, s) => (e.kind === 'retire' ? s === 404 || s === 410 : final(s));
+  // A per-meet call at the head waits while o.holdMeets() (the meet-free and retire calls still go).
+  const held = () => Boolean(o.holdMeets && o.holdMeets() && (st().queue[0] || {}).kind === 'meet');
   const ready = () => Boolean(o.pushToken()) || (st().queue[0] || {}).kind === 'retire';
   async function flush() {
     if (busy) { again = true; return; }
@@ -839,7 +855,7 @@ export function createPushQueue(o) {
     do {
       again = false;
       if (o.refresh) await o.refresh();
-      while (st().queue.length && ready() && (!o.active || o.active())) { // a page that went stale stops here
+      while (st().queue.length && ready() && !held() && (!o.active || o.active())) { // a page that went stale stops here
         const e = st().queue[0];
         // o.canSend(item) (optional): a per-meet call is checked again at send time (the meet may have lost its owner
         // since it was queued); one that may not go is dropped.
@@ -850,7 +866,7 @@ export function createPushQueue(o) {
         if (e.kind === 'meet' && r.status === 401 && r.error === 'device_invalid' && o.tokenDead) o.tokenDead(e.meetId);
         inflight = 0;
         const ok = r.status >= 200 && r.status < 300;
-        if (!ok && !final(r.status)) { tries++; break; }
+        if (!ok && !finalFor(e, r.status)) { tries++; break; }
         tries = 0;
         const v = st();
         v.queue = v.queue.filter((x) => x.id !== e.id);
@@ -884,10 +900,11 @@ export function createHideState(o) {
 }
 
 // ---------- what the service worker reads, and shown notifications ----------
-// The page writes one record for its worker (IndexedDB 'tabula-assigned', store 'kv', key workerKey(scope)): {
-// pending (a push registration waits for its answer), signedIn (the last known state), sessionOk (this page saw a
-// live session), devices ({ meetId: device token }) }. scope: the path of the app's service-worker scope, so the two
-// apps on one origin never read each other's record. The worker reads it before it fetches a notice (sw.js and
+// The page writes one record for its worker (IndexedDB 'tabula-assigned', store 'kv', key workerKey(scope)): { v: 1,
+// pending (a push registration waits for its answer), signedIn (the last known state), sessionOk (the last answered
+// check saw a live session), checkedAt (when, ms; the worker counts it for 12 hours), devices ({ meetId: device
+// token }) }. scope: the path of the app's service-worker scope, so two apps on one origin never read each other's
+// record. The worker reads it before it fetches a notice (sw.js and
 // events/sw.js build the same key from self.registration.scope). -> a promise.
 export const workerKey = (scope) => 'worker:' + scope;
 export function writeWorkerState(state, scope, idb = globalThis.indexedDB) {
@@ -951,4 +968,4 @@ export function itemLine(item, listSeq) {
 
 (globalThis.TabulaCore = globalThis.TabulaCore || {}).assigned = Object.freeze({ SCHEMA_VERSION, schemaOk, KINDS, kindsFrom, meetKindsFrom, MARK_ACCOUNT, MARK_UNKNOWN, NO_END_KEEP_MS, API_BASE, DEVICE_HEADER, meetIdOk, tokenOk, TEXT,
   STATUS_LABEL, receiptText, linkFromHash, hashHasLink, deviceRequest, roundsRequest, acceptRequest, pushRequest, checkInRequest, serverText, deviceOutcome, acceptOutcome, checkInOutcome, freePushRequest, shortHash, sessionChanged, cacheableProfile, MEETS_TOKENS_MAX, MEETS_HEADER_MAX, pushTokenFrom, pushEndpoint, pushKeyRequest, pushKeyFrom, subscribePush, accountMarkOk, sessionMarkOf, retireRequest, meetsRequest, meetIdsFrom, renewRequest, noticeRequest, meetHash, linkUrl, pastedLink, TRY_AGAIN, createLinkPage, createPushQueue, createHideState, writeWorkerState, clearWorker, workerKey, closeMeetNotifications, ballotRequest, deviceTokenFrom, pointsRule, statementFrom, roundsOutcome, parseRounds, KEEP_AFTER_MEET_MS,
-  roundStatus, RETRY_MS, retryDelay, createOutbox, itemLine, sentForGood, queued, changedLineShows });
+  roundStatus, RETRY_MS, retryDelay, createOutbox, itemLine, sentForGood, queued, changedLineShows, subscriptionKeyOk });
