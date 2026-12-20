@@ -330,7 +330,10 @@ test('roundsOutcome: no statement, or one too long, is an error, never the round
 // Why: the server may refuse a link for this device, or refuse an accept for this account, with a text of its own.
 // The app must show that text (placeholders here), and a 200 with no rounds and no statement must show no rounds.
 test('server texts: device message, cannot_accept, and an empty round list', () => {
-  assert.deepEqual(A.deviceOutcome(200, { device_token: 'b'.repeat(40) }), { token: 'b'.repeat(40) });
+  // assert.deepEqual(A.deviceOutcome(200, { device_token: 'b'.repeat(40) }), { token: 'b'.repeat(40) }); // CHANGED: it also says whether the link is the account's own
+  assert.deepEqual(A.deviceOutcome(200, { device_token: 'b'.repeat(40) }), { token: 'b'.repeat(40), sameAccount: false });
+  assert.deepEqual(A.deviceOutcome(200, { device_token: 'b'.repeat(40), same_account: true }), { token: 'b'.repeat(40), sameAccount: true });
+  assert.equal(A.deviceOutcome(200, { device_token: 'b'.repeat(40), same_account: 'yes' }).sameAccount, false, 'only true counts');
   assert.deepEqual(A.deviceOutcome(403, { error: 'device_refused', text: 'Placeholder device message.' }), { text: 'Placeholder device message.' });
   assert.deepEqual(A.deviceOutcome(404, { error: 'link_invalid' }), { invalid: true, offline: false, renewable: true });
   assert.deepEqual(A.deviceOutcome(0, null), { invalid: true, offline: true, renewable: false });
@@ -417,7 +420,8 @@ test('createLinkPage: nothing sent before Continue; token dropped on any answer;
   const ok = A.createLinkPage({ meetId: MEET, token, fetch: fetcher([{ status: 200, body: { device_token: 'D'.repeat(40) } }]) });
   assert.equal(sent.length, 0, 'opening the page sends nothing');
   assert.equal(ok.copyText('https://app.example/x?y=1#old'), 'https://app.example/x?y=1#/meet/meet-0001/link/' + token);
-  assert.deepEqual(await ok.exchange(), { token: 'D'.repeat(40) });
+  // assert.deepEqual(await ok.exchange(), { token: 'D'.repeat(40) }); // CHANGED: with sameAccount
+  assert.deepEqual(await ok.exchange(), { token: 'D'.repeat(40), sameAccount: false });
   assert.equal(ok.has(), false);
   const gated = A.createLinkPage({ meetId: MEET, token, fetch: fetcher([{ status: 403, body: { error: 'device_gated', text: 'Placeholder device message.' } }]) });
   assert.deepEqual(await gated.exchange(), { text: 'Placeholder device message.' });

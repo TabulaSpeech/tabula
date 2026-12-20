@@ -273,18 +273,21 @@ test('not_available, scope device: a new link exchange sends the held ballot aga
 
 // Why: a rounds answer to a call sent before a session change must not bring the hidden rounds back under the new session (on a shared phone, the next person would see them).
 test('session change while My rounds loads: the late answer does not show the hidden rounds again', async (t) => {
-  let signedIn = false;
-  const { page, errors } = await fixture(t, { profile: () => (signedIn ? { status: 200, body: { displayName: 'Fictional Judge', account_mark: 'acct-mark-Fictional-Judge', programs: [] } } : { status: 401, body: {} }) });
-  await page.goto(ORIGIN + '/' + LINK);
-  await ready(page);
-  await accept(page);
+  // CHANGED: an account-only meet (a link meet does not hide on a session change now); the session changes from
+  // account A to account B. The old setup:
+  //   let signedIn = false; (profile: 401 until signedIn) ... page.goto(ORIGIN + '/' + LINK); await ready(page); await accept(page);
+  //   ... signedIn = true;
+  let who = 'Account A';
+  const { page, context, errors } = await fixture(t, { profile: () => ({ status: 200, body: { displayName: who, account_mark: ('acct-mark-' + who).replace(/[^A-Za-z0-9]/g, '-').padEnd(24, 'x'), programs: [] } }), over: { myrounds: () => ({ status: 200, body: ROUNDS }) } });
+  await context.addInitScript(() => { if (!localStorage.getItem('tabulaEvents.assignedMeet.v1')) { localStorage.setItem('tabulaEvents.assignedMeet.v1', JSON.stringify({ meetId: 'meet-0001' })); localStorage.setItem('tabulaEvents.assignedAccepted.v1', JSON.stringify({ 'meet-0001': 'test-1' })); } });
+  await page.goto(ORIGIN + '/#/meet'); await ready(page);
   await page.locator('.asg-row [data-asg-open]').first().waitFor();
   let release;
   const gate = new Promise((r) => { release = r; });
   await page.route(/\/my-rounds$/, async (route) => { await gate; await route.fulfill({ json: ROUNDS }); });
   await page.locator('[data-asg-reload]').click();
-  signedIn = true;
-  await page.evaluate(() => window.dispatchEvent(new Event('online'))); // the push queue checks the session: it changed
+  who = 'Account B';
+  await page.evaluate(() => window.dispatchEvent(new Event('online'))); // back online: the session check sees B
   await page.waitForFunction(() => 'meet-0001' in JSON.parse(localStorage.getItem('tabulaEvents.assignedHidden.v1') || '{}'));
   release();
   await page.waitForTimeout(400);
@@ -322,9 +325,10 @@ test('link page: no request on open, never stored, dropped on leaving; Ask for a
   assert.deepEqual(errors, []);
 });
 
-// Why: on a shared phone a session change must hide every assigned room (it cannot be opened), and push must be registered again.
+// Why: on a session change push must be registered again (the meet-free call first), and a link room, the device's, stays.
 // The meet-free call first (with no device token), then each meet.
-test('session change: rooms hidden, push again with the meet-free call first', async (t) => {
+// CHANGED: the name said 'rooms hidden'; a link room now stays (only an account's room hides).
+test('session change: a link room stays, push again with the meet-free call first', async (t) => {
   let signedIn = false;
   const { page, calls, errors } = await fixture(t, { profile: () => (signedIn ? { status: 200, body: { displayName: 'Fictional Judge', account_mark: 'acct-mark-Fictional-Judge', programs: [] } } : { status: 401, body: {} }) });
   const id = await openRanked(page);
@@ -341,9 +345,14 @@ test('session change: rooms hidden, push again with the meet-free call first', a
   assert.equal(after[0], '/api/v1/meets/push', 'the meet-free call goes first');
   assert.ok(after.includes('/api/v1/meets/meet-0001/push'));
   assert.equal(calls.filter((c) => c.path === '/api/v1/meets/push').at(-1).headers['x-tabula-device'], undefined);
+  // await page.evaluate((rid) => { location.hash = '#/round/' + rid + '/review'; }, id);
+  // await page.waitForFunction(() => location.hash === '#/', null, { timeout: 5000 }); // hidden: it cannot be opened
+  // assert.notEqual(await roomOf(page, id), null, 'kept on the device, hidden');
+  // CHANGED: a link room is the device's: it is not hidden by a session change, and opens as before.
   await page.evaluate((rid) => { location.hash = '#/round/' + rid + '/review'; }, id);
-  await page.waitForFunction(() => location.hash === '#/', null, { timeout: 5000 }); // hidden: it cannot be opened
-  assert.notEqual(await roomOf(page, id), null, 'kept on the device, hidden');
+  await page.waitForTimeout(400);
+  assert.equal(await page.evaluate(() => location.hash.startsWith('#/round/')), true, 'the link room still opens');
+  assert.notEqual(await roomOf(page, id), null, 'kept on the device');
   assert.deepEqual(errors, []);
 });
 

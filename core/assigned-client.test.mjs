@@ -158,8 +158,10 @@ each('gated answers hide the meet and show the server text', async (kind) => {
 // A rounds answer to a call sent before the change is not shown.
 each('a session change hides every meet; a late rounds answer is not shown', async (kind) => {
   let release;
-  const { client, store, w } = rig(kind, { server: { '/my-rounds': () => new Promise((r) => { release = () => r({ status: 200, body: ROUNDS }); }) } });
-  store.set(KEYS.device, { [MEET]: DEVICE, [OTHER]: DEVICE }); store.set(KEYS.meet, { meetId: MEET }); store.set(KEYS.accepted, { [MEET]: 'test-1' });
+  // CHANGED: GET /meets lists both meets, so OTHER is not hidden as gated at the start (only the session change is tested).
+  const { client, store, w } = rig(kind, { server: { '/my-rounds': () => new Promise((r) => { release = () => r({ status: 200, body: ROUNDS }); }), '/api/v1/meets': () => ({ status: 200, body: { meets: [{ id: MEET }, { id: OTHER }] } }) } });
+  // store.set(KEYS.device, { [MEET]: DEVICE, [OTHER]: DEVICE }); store.set(KEYS.meet, { meetId: MEET }); store.set(KEYS.accepted, { [MEET]: 'test-1' }); // CHANGED: MEET is the account's (a link meet does not hide now)
+  store.set(KEYS.device, { [OTHER]: DEVICE }); store.set(KEYS.meet, { meetId: MEET }); store.set(KEYS.accepted, { [MEET]: 'test-1' });
   client.outbox.setMeetMine(MEET, true); // an earlier list showed this app's rounds there
   await client.start(); await settle();
   client.sessionSeen(P('A'));
@@ -167,7 +169,8 @@ each('a session change hides every meet; a late rounds answer is not shown', asy
   client.sessionSeen(P('B')); // the session changes while the call is out
   release(); await loading; await settle();
   assert.equal(client.isHidden(MEET, 'panel-0001'), true, 'the late answer showed nothing');
-  assert.equal(client.isHidden(OTHER, 'panel-0009'), true);
+  // assert.equal(client.isHidden(OTHER, 'panel-0009'), true); // CHANGED: a meet with a device token here stays as it is
+  assert.equal(client.isHidden(OTHER, 'panel-0009'), false, 'a link meet stays');
   const pushes = w.calls.filter((c) => c.path.endsWith('/push')).map((c) => c.path);
   assert.ok(pushes.includes('/api/v1/meets/push'), 'the meet-free call went');
   assert.ok(pushes.lastIndexOf('/api/v1/meets/push') < pushes.lastIndexOf('/api/v1/meets/meet-0001/push'), 'the meet-free call first');
@@ -190,12 +193,15 @@ each('a session change seen by another page stops a late answer here', async (ki
 each('switch off: a session change hides and sends nothing; no listener', async (kind) => {
   const { client, store, w } = rig(kind, { on: false });
   store.set(KEYS.device, { [MEET]: DEVICE });
+  store.set(KEYS.meet, { meetId: OTHER }); // an account's meet (no device token here)
   client.sessionSeen(P('A'));
   client.sessionSeen(P('B'));
   await client.start(); await client.load(); await client.meetsCall(); await settle();
   assert.deepEqual(w.calls, []);
   assert.equal(store.get(KEYS.push, null), null, 'nothing is queued either');
-  assert.equal(client.isHidden(MEET, 'panel-0001'), true);
+  // assert.equal(client.isHidden(MEET, 'panel-0001'), true); // CHANGED: only a meet with no device token hides
+  assert.equal(client.isHidden(OTHER, 'panel-0001'), true);
+  assert.equal(client.isHidden(MEET, 'panel-0001'), false, 'a link meet stays');
   // assert.deepEqual(Object.keys(w.listeners), ['pagehide'], 'only the pagehide that drops a link token'); // CHANGED: another page's hide and a back-forward restore are watched with the switch off too (they send nothing)
   assert.deepEqual(Object.keys(w.listeners).sort(), ['pagehide', 'pageshow', 'storage'], 'no online listener: nothing is sent');
   client.startLink({ meetId: MEET, token: TOKEN });
@@ -687,8 +693,9 @@ each('a session change while a ballot is out: a refusal keeps it waiting', async
 
 // Why: an account judge who later opens the organiser's link for the same meet must keep the draft and ballot made before.
 // A fix must go with the same ballot id (a new id answers 409 ballot_exists).
+// CHANGED: the server says the link is the account's own (same_account: true); only then does the work move.
 each('a link for a meet the account reached first: its ballot moves to the device', async (kind) => {
-  const { client, store, w, state } = rig(kind, { server: { '/api/v1/meets': () => ({ status: 500 }) } }); // no list: seen comes from the exchange
+  const { client, store, w, state } = rig(kind, { server: { '/api/v1/meets': () => ({ status: 500 }), '/device': () => ({ status: 200, body: { device_token: DEVICE, same_account: true } }) } }); // no list: seen comes from the exchange
   await client.start(); await settle();
   store.set(KEYS.meet, { meetId: MEET });
   as(state, client, P('A'));
@@ -1114,4 +1121,26 @@ each('a list with no kinds keeps the meet\'s kind as it was', async (kind) => {
   client.outbox.setMeetMine(MEET, true);
   await client.load();
   assert.equal(client.outbox.isMine(MEET), true);
+});
+
+// Why: another judge's link on a shared device must never take the signed-in account's work for the same meet.
+each('a link without same_account moves nothing: the account keeps its ballot', async (kind) => {
+  const { client, store, w, state } = rig(kind);
+  await client.start(); await settle();
+  store.set(KEYS.meet, { meetId: MEET });
+  as(state, client, P('A'));
+  const it = client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 1 }); await settle(); await settle();
+  client.startLink({ meetId: MEET, token: TOKEN }); await client.continueLink(); await settle();
+  assert.equal(client.outbox.items()[it.id].owner, A.sessionMarkOf(P('A')), 'still A\'s');
+  assert.equal(client.itemOf(MEET, 'panel-0001'), null, 'not shown to the device');
+  assert.equal(w.calls.filter((c) => c.path.endsWith('/ballots')).every((c) => !(A.DEVICE_HEADER in c.headers)), true);
+});
+
+// Why: a session change hides only meets with no device token here: a link meet is the device's, whoever signs in.
+each('a session change keeps a link meet as it is', (kind) => {
+  const { client, store } = rig(kind);
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: OTHER });
+  client.sessionSeen(P('A'));
+  client.sessionSeen(P('B'));
+  assert.deepEqual([client.isHidden(MEET, 'panel-0001'), client.isHidden(OTHER, 'panel-0001')], [false, true]);
 });

@@ -4,7 +4,8 @@
 // clock and timers, so Node tests can run every rule here with fakes.
 //
 // The server answers under /api/v1/meets/<meet id>/:
-//   POST device    { link_token }  -> { device_token }   (a judge with no account: a one-time link, exchanged once)
+//   POST device    { link_token }  -> { device_token, same_account }   (a one-time link, exchanged once; same_account: true
+//                                     when the link's judge row is the signed-in account's own)
 //   GET  my-rounds                 -> { schema_version, statement: { version, text }, recording_allowed, meet_ends, rounds: [...] }
 //                                     or 403 { error: 'statement_required', statement } until the judge accepts
 //   POST accept    { version }     -> 2xx when the judge accepts the statement (once per meet and statement version)
@@ -265,12 +266,13 @@ export function pointsRule(raw, fallback) {
 // A text the server sent with a refusal (body.text), shown as plain text, or '' when it sent none.
 export const serverText = (body) => (body && typeof body.text === 'string' && body.text.trim() && body.text.length <= 2000 ? body.text.trim() : '');
 
-// What the answer to POST device means: { token } | { text } (403 device_gated, or any 403 other than link_invalid,
-// with the server's own message for this device) | { invalid, renewable } (link_invalid: "Ask for a new link" may be
-// offered; any other answer or offline: not).
+// What the answer to POST device means: { token, sameAccount } | { text } (403 device_gated, or any 403 other than
+// link_invalid, with the server's own message for this device) | { invalid, renewable } (link_invalid: "Ask for a new
+// link" may be offered; any other answer or offline: not). sameAccount: the server said same_account: true (the link's
+// judge row is the signed-in account's own); only then does the account's work for the meet move to the device.
 export function deviceOutcome(status, body) {
   const token = deviceTokenFrom(status, body);
-  if (token) return { token };
+  if (token) return { token, sameAccount: body.same_account === true };
   const text = status === 403 && body && body.error !== 'link_invalid' ? serverText(body) : '';
   if (text) return { text };
   // No answer, a server error or too many calls: the link may still work, so the line says the server was not reached.

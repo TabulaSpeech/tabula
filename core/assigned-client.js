@@ -233,7 +233,8 @@ export function createAssignedClient(env) {
     // A list the page could not load yet (no owner before this answer) loads now.
     if (was === undefined && env.on && account()) { pushQ.changedSession(mineOnly(allMeets())); meetsCall({ hideMissing: false }); if (meet() && !rounds && !statement) load(); }
     if (!changed) return false;
-    const held = allMeets();
+    // Only meets with no device token here hide: a link meet is the device's, the same whoever signs in or out.
+    const held = allMeets().filter((m) => !token(m));
     if (K.listed) store.del(K.listed); // the old account's meets
     hideMeets(held);
     closeNotices(null);
@@ -341,7 +342,9 @@ export function createAssignedClient(env) {
     busy = false;
     if (!out) { tell(); return; }
     if (out.token) {
-      const from = token(l.meetId) ? null : account(); // the meet was the account's until now
+      // The account's work for the meet moves to the device only when the server says the link is that account's own
+      // (same_account). Else it stays the account's: another judge's link on a shared device never takes it.
+      const from = out.sameAccount && !token(l.meetId) ? account() : null;
       store.set(K.device, { ...devices(), [l.meetId]: out.token });
       outbox.setMeetSeen(l.meetId); // the 30-day keep starts now, also when no list ever loads
       // The meet is the device's now: what the account made for it (a draft, a ballot) moves with it, so the judge
