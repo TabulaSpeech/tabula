@@ -21,7 +21,7 @@ function rig(reply = () => ({ status: 200, body: { state: 'submitted', ballot_id
     if (r === 'offline') throw new TypeError('Failed to fetch');
     return { status: r.status, json: async () => r.body };
   };
-  const outbox = A.createOutbox({ store, key: 'k.outbox', fetch, now: () => t, deviceToken: () => 'tok', online: () => online, random: () => 0.5,
+  const outbox = A.createOutbox({ store, key: 'k.outbox', meetsKey: 'k.meets', fetch, now: () => t, deviceToken: () => 'tok', online: () => online, random: () => 0.5,
     setTimer: (fn, ms) => { timers.push({ fn, at: t + ms }); return timers.length; }, clearTimer: (id) => { if (timers[id - 1]) timers[id - 1].fn = null; },
     newId: () => 'cb-' + String(++idn).padStart(4, '0') });
   return {
@@ -1002,23 +1002,23 @@ test('queued: waiting, sending or held; not refused, final, moved or none', () =
   assert.equal(A.queued(null), false);
 });
 
-// Why: after 409 panel_changed, the refused version and codes must not go again, until the round is opened from a list loaded after the refusal (the organiser may have put the same codes back); other codes go at once.
-// CHANGED: a yes-or-no "reopened" mark became a refusal record (when, which version and codes) and the time of the list
-// the open used. Old assertion: after reopened(MEET, panel) the same ballot went as rev 2, with no list time.
-test('outbox: after panel_changed the refused codes go only after an open from a newer list; other codes go at once', async () => {
+// Why: after 409 panel_changed, the refused version and codes must not go again unless the round copy came from a list whose call went out after the refusal (the organiser may have put the same codes back); other codes go at once.
+// CHANGED: the release is the round copy's list number (listSeq, from the meet's count) against the refusal's number,
+// not a mark on the item made by a reopen call with a time. Old assertions: reopened(MEET, panel, undefined, time).
+test('outbox: after panel_changed the refused codes go only from a newer list; other codes go at once', async () => {
   let n = 0;
   const r = rig(() => (++n === 1 ? { status: 409, body: { error: 'panel_changed' } } : { status: 200, body: { state: 'submitted' } }));
-  const round = { ...ROUND, codes: ['A12'] };
+  const listed = r.outbox.nextSeq(MEET); // the list the round copy came from, before the refusal
+  const round = { ...ROUND, codes: ['A12'], listSeq: listed };
   r.outbox.submit(MEET, round, BALLOT); await settle(); await settle();
-  const refusedAt = Object.values(r.outbox.items())[0].refusedAt;
+  const refusedSeq = Object.values(r.outbox.items())[0].refusedSeq;
+  assert.ok(refusedSeq > listed);
   r.outbox.submit(MEET, round, { ...BALLOT, rfd: 'Edited.' }); await settle(); await settle();
-  r.outbox.reopened(MEET, ROUND.panelId, undefined, refusedAt - 1); // an open from a list older than the refusal
-  r.outbox.submit(MEET, round, BALLOT); await settle(); await settle();
-  assert.equal(r.calls.length, 1, 'nothing before an open from a newer list');
-  r.outbox.reopened(MEET, ROUND.panelId, undefined, refusedAt + 1);
-  r.outbox.submit(MEET, round, BALLOT); await settle(); await settle();
+  assert.equal(r.calls.length, 1, 'nothing from the older list');
+  const newer = r.outbox.nextSeq(MEET);
+  r.outbox.submit(MEET, { ...round, listSeq: newer }, BALLOT); await settle(); await settle();
   const it = Object.values(r.outbox.items())[0];
-  assert.deepEqual([r.calls.length, r.calls[1].body.rev, it.status, 'refusedAt' in it, 'reopenedAt' in it], [2, 2, 'sent', false, false]);
+  assert.deepEqual([r.calls.length, r.calls[1].body.rev, it.status, 'refusedSeq' in it], [2, 2, 'sent', false]);
 });
 
 // Why: a held ballot whose round the organiser changed must go with the new panel version after the release, not the old one (a wrongful 409).
@@ -1069,19 +1069,20 @@ test('changedLineShows: only with no ballot, one that goes or went, or a refusal
   const at = (o) => A.changedLineShows(o);
   assert.deepEqual([at(null), at({ status: 'waiting' }), at({ status: 'sending' }), at({ status: 'sent' })], [true, true, true, true]);
   assert.deepEqual([at({ status: 'held', error: 'not_available' }), at({ status: 'refused', error: 'signin' }), at({ status: 'refused', error: 'panel_changed' }), at({ status: 'final' }), at({ status: 'moved' })], [false, false, false, false, false]);
-  // assert.equal(at({ status: 'refused', error: 'panel_changed', reopened: true }), true); // CHANGED: opened from a list loaded after the refusal
-  assert.equal(at({ status: 'refused', error: 'panel_changed', refusedAt: 5, reopenedAt: 6 }), true);
-  assert.equal(at({ status: 'refused', error: 'panel_changed', refusedAt: 5, reopenedAt: 4 }), false, 'a list older than the refusal');
+  // assert.equal(at({ status: 'refused', error: 'panel_changed', reopened: true }), true); // CHANGED: a round copy from a list called after the refusal (listSeq)
+  assert.equal(A.changedLineShows({ status: 'refused', error: 'panel_changed', refusedSeq: 5 }, 6), true);
+  assert.equal(A.changedLineShows({ status: 'refused', error: 'panel_changed', refusedSeq: 5 }, 4), false, 'a list called before the refusal');
 });
 
-// Why: an open from an older list (another page) must not take back a release that an open from a newer list made; the line then tells the judge to check, not to open again.
-test('outbox: the list time of an open only moves forward; itemLine after a release', async () => {
+// Why: the meet's count orders list calls and refusals on the device with no clock (a clock set back cannot defeat it), and the line tells the judge to check, not to open again, only for a round copy from a newer list.
+// CHANGED: the count replaced the open time on the item. Old test: "the list time of an open only moves forward".
+test('outbox: the meet count only goes up and is shared; itemLine for a copy from a newer list', async () => {
   const r = rig(() => ({ status: 409, body: { error: 'panel_changed' } }));
-  r.outbox.submit(MEET, { ...ROUND, codes: ['A12'] }, BALLOT); await settle(); await settle();
-  const it0 = Object.values(r.outbox.items())[0];
-  assert.equal(A.itemLine(it0), A.TEXT.panelChanged);
-  r.outbox.reopened(MEET, ROUND.panelId, undefined, it0.refusedAt + 10);
-  r.outbox.reopened(MEET, ROUND.panelId, undefined, it0.refusedAt - 10);
+  const a = r.outbox.nextSeq(MEET), b = r.outbox.nextSeq(MEET);
+  assert.ok(b > a);
+  const again = A.createOutbox({ store: { get: (k, d) => (r.saved.has(k) ? JSON.parse(r.saved.get(k)) : d), set: (k, v) => r.saved.set(k, JSON.stringify(v)) }, key: 'k.outbox', meetsKey: 'k.meets', fetch: async () => ({ status: 204, json: async () => ({}) }), now: () => 1, deviceToken: () => '', online: () => false, random: () => 0.5, setTimer: () => 0, clearTimer: () => {}, newId: () => 'x' });
+  assert.equal(again.nextSeq(MEET), b + 1, 'another page of the device continues the same count');
+  r.outbox.submit(MEET, { ...ROUND, codes: ['A12'], listSeq: b }, BALLOT); await settle(); await settle();
   const it = Object.values(r.outbox.items())[0];
-  assert.deepEqual([it.reopenedAt, A.itemLine(it)], [it0.refusedAt + 10, A.TEXT.roundChanged]);
+  assert.deepEqual([A.itemLine(it, b), A.itemLine(it, it.refusedSeq + 1)], [A.TEXT.panelChanged, A.TEXT.roundChanged]);
 });

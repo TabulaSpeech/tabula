@@ -220,7 +220,8 @@ test('page code: an assigned round locks the team codes and the paste panel', ()
 test('page code: the check line and the first My rounds load', () => {
   const js = read('js/assigned.js');
   // assert.match(js, /line\.textContent = R\.assigned\.changed && !ASG\.sentForGood\(item\) \? ASG\.TEXT\.roundChanged : ASG\.itemLine\(item\);/); // CHANGED: the line never covers the server's own text (core changedLineShows)
-  assert.match(js, /line\.textContent = R\.assigned\.changed && ASG\.changedLineShows\(item\) \? ASG\.TEXT\.roundChanged : ASG\.itemLine\(item\);/);
+  // assert.match(js, /line\.textContent = R\.assigned\.changed && ASG\.changedLineShows\(item\) \? ASG\.TEXT\.roundChanged : ASG\.itemLine\(item\);/); // CHANGED: the line reads the round copy's list number
+  assert.match(js, /line\.textContent = R\.assigned\.changed && ASG\.changedLineShows\(item, R\.assigned\.listSeq\) \? ASG\.TEXT\.roundChanged : ASG\.itemLine\(item, R\.assigned\.listSeq\);/);
   assert.match(js, /if \(R\.assigned\.changed && ASG\.queued\(item\)\) \{/);
   assert.match(js, /if \(!asgClient\.link\(\)\) asgClient\.loadChecked\(\);/);
   assert.match(read('events/js/assigned-screen.js'), /if \(part\.meet\(\) && !part\.link\(\)\) part\.loadChecked\(\);/);
@@ -231,12 +232,16 @@ test('page code: both apps reopen a round on a new version or other codes', () =
   // assert.match(read('js/assigned.js'), /if \(R\.assigned && L\.assignedRoundChanged\(R, r\)\) R = L\.refreshAssignedRound\(R, r, asgMeet\(\)\);/); // CHANGED: a ballot refused as changed reopens in full too
   // assert.match(read('js/assigned.js'), /if \(R\.assigned && \(refused \|\| L\.assignedRoundChanged\(R, r\)\)\) R = L\.refreshAssignedRound\(R, r, asgMeet\(\)\);\n {2}if \(refused\) asgClient\.reopened\(asgMeet\(\), r\.panelId\);/); // CHANGED: every open that takes the server's fields marks the ballot opened again
   // assert.match(read('js/assigned.js'), /const took = !\(back && back\.assigned\) \|\| refused \|\| L\.assignedRoundChanged\(R, r\);\n {2}if \(back && back\.assigned && took\) R = L\.refreshAssignedRound\(R, r, asgMeet\(\)\);\n {2}if \(took\) asgClient\.reopened\(asgMeet\(\), r\.panelId\);/); // CHANGED: every open is told to the outbox (it counts only from a list newer than a refusal)
-  assert.match(read('js/assigned.js'), /if \(back && back\.assigned && \(refused \|\| L\.assignedRoundChanged\(R, r\)\)\) R = L\.refreshAssignedRound\(R, r, asgMeet\(\)\);\n {2}asgClient\.reopened\(asgMeet\(\), r\.panelId\);/);
+  // assert.match(read('js/assigned.js'), /if \(back && back\.assigned && \(refused \|\| L\.assignedRoundChanged\(R, r\)\)\) R = L\.refreshAssignedRound\(R, r, asgMeet\(\)\);\n {2}asgClient\.reopened\(asgMeet\(\), r\.panelId\);/); // CHANGED: the copy keeps its list number, and a copy from a newer list is never rewritten
+  assert.match(read('js/assigned.js'), /if \(back && back\.assigned && !newer && \(asgClient\.refusedChanged\(asgMeet\(\), r\.panelId\) \|\| L\.assignedRoundChanged\(R, r\)\)\) R = L\.refreshAssignedRound\(R, r, asgMeet\(\)\);\n {2}if \(R\.assigned && !newer\) R\.assigned = \{ \.\.\.R\.assigned, listSeq \};/);
   // assert.match(read('events/js/assigned.js'), /if \(assignedRoomChanged\(have, round\)\) env\.saveRoom\(refreshAssignedRoom\(have, round\)\);/); // CHANGED: a ballot refused as changed reopens in full too
   // assert.match(read('events/js/assigned.js'), /if \(refused \|\| assignedRoomChanged\(have, round\)\) env\.saveRoom\(refreshAssignedRoom\(have, round\)\);\n {6}if \(refused\) client\.reopened\(meetId, panelId\);/); // CHANGED: every open that takes the server's fields marks the ballot opened again
   // assert.match(read('events/js/assigned.js'), /if \(took\) \{ env\.saveRoom\(refreshAssignedRoom\(have, round\)\); client\.reopened\(meetId, panelId\); \}/); // CHANGED: every open is told to the outbox
-  assert.match(read('events/js/assigned.js'), /if \(refused \|\| assignedRoomChanged\(have, round\)\) env\.saveRoom\(refreshAssignedRoom\(have, round\)\);\n {6}client\.reopened\(meetId, panelId\);/);
-  assert.match(read('events/js/assigned.js'), /env\.saveRoom\(room\);\n {4}client\.reopened\(meetId, panelId\);/);
+  // assert.match(read('events/js/assigned.js'), /if \(refused \|\| assignedRoomChanged\(have, round\)\) env\.saveRoom\(refreshAssignedRoom\(have, round\)\);\n {6}client\.reopened\(meetId, panelId\);/); // CHANGED: the room keeps its list number, and a room from a newer list is never rewritten
+  assert.match(read('events/js/assigned.js'), /if \(Number\.isFinite\(have\.assigned\.listSeq\) && !\(listSeq >= have\.assigned\.listSeq\)\) return have\.id;/);
+  assert.match(read('events/js/assigned.js'), /if \(refused \|\| assignedRoomChanged\(have, round\)\) env\.saveRoom\(refreshAssignedRoom\(have, round, listSeq\)\);/);
+  // assert.match(read('events/js/assigned.js'), /env\.saveRoom\(room\);\n {4}client\.reopened\(meetId, panelId\);/); // CHANGED: a new room keeps its list number instead (no reopen call)
+  assert.match(read('events/js/assigned.js'), /assignedRoomOpts\(round, env\.data, meetId, env\.now\(\), by, listSeq\)/);
 });
 
 // Why: a side code that is blank or not text could never match the panel, so such a round must not open (the row says to ask the organiser).
@@ -251,12 +256,22 @@ test('assignedCodesOk: both sides need a text code', () => {
 
 // Why: the session or the list may change while "Open this round?" is up (another page), so the round must still be listed, with an owner, after the answer.
 test('page code: Open checks the round and its owner again after the question', () => {
-  assert.match(read('js/assigned.js'), /if \(!res \|\| !res\.value\) return;\n(?: {4}\/\/.*\n)* {4}r = asgClient\.listed\(panelId\);\n {4}if \(!r \|\| !asgClient\.ownerFor\(asgMeet\(\)\)\) return;/);
+  // assert.match(read('js/assigned.js'), /if \(!res \|\| !res\.value\) return;\n(?: {4}\/\/.*\n)* {4}r = asgClient\.listed\(panelId\);\n {4}if \(!r \|\| !asgClient\.ownerFor\(asgMeet\(\)\)\) return;/); // CHANGED: every check again (the format and the codes too)
+  assert.match(read('js/assigned.js'), /if \(!res \|\| !res\.value\) return;\n(?: {4}\/\/.*\n)* {4}r = asgClient\.listed\(panelId\);\n {4}fmt = r && L\.assignedFormat\(r\);\n {4}if \(!r \|\| !fmt \|\| !L\.assignedCodesOk\(r\) \|\| !asgClient\.ownerFor\(asgMeet\(\)\)\) return;/);
 });
 
 // Why: the outbox tells a refused version and codes from new ones only if each app passes the codes its ballot names.
 test('both apps pass the codes the ballot names to the outbox', () => {
   const f = L.assignedRoundFields(parsed(), 'meet-0001', 'x');
   assert.deepEqual(L.assignedOutboxRound(f.assigned).codes, ['AB12', 'CD34']);
-  assert.match(read('events/js/assigned.js'), /kind: a\.kind, codes: out\.payload\.codes \}, out\.payload\);/);
+  assert.equal(L.assignedOutboxRound({ ...f.assigned, listSeq: 7 }).listSeq, 7, 'and the list number of the round copy');
+  // assert.match(read('events/js/assigned.js'), /kind: a\.kind, codes: out\.payload\.codes \}, out\.payload\);/); // CHANGED: the room's list number goes with the codes
+  assert.match(read('events/js/assigned.js'), /kind: a\.kind, codes: out\.payload\.codes, listSeq: a\.listSeq \}, out\.payload\);/);
+});
+
+// Why: an Open tap while a load is out would open from the older list; both apps turn Open off until the newer list is in.
+test('page code: Open is off while a load is out', () => {
+  assert.match(read('js/assigned.js'), /\$\{open \|\| asgClient\.busy\(\) \? ' disabled' : ''\}/);
+  assert.match(read('events/js/assigned-screen.js'), /data-asg-open="\$\{esc\(r\.panelId\)\}"\$\{busy \? ' disabled' : ''\}/);
+  assert.match(read('events/js/assigned-screen.js'), /Boolean\(env\.data\.events\.get\(r\.event\.id\)\), part\.busy\(\)\)/);
 });

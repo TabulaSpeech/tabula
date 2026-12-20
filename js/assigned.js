@@ -225,7 +225,7 @@ function asgRowHtml(r, now) {
   const open = R.assigned && R.assigned.meetId === asgMeet() && R.assigned.panelId === r.panelId && R.assigned.owner === asgClient.ownerFor(asgMeet()) && !L.assignedRoundChanged(R, r) && !asgClient.refusedChanged(asgMeet(), r.panelId);
   const btn = !fmt ? '<span class="muted">This copy of Tabula does not have this format.</span>'
     : !L.assignedCodesOk(r) ? `<span class="muted">${escapeHtml(ASG.TEXT.codesUnusable)}</span>`
-    : `<button class="b${st === 'now' || st === 'due' ? ' primary' : ''}" type="button" data-asg-open="${escapeHtml(r.panelId)}"${open ? ' disabled' : ''}>${open ? ASG.TEXT.openNow : ASG.TEXT.open}</button>`;
+    : `<button class="b${st === 'now' || st === 'due' ? ' primary' : ''}" type="button" data-asg-open="${escapeHtml(r.panelId)}"${open || asgClient.busy() ? ' disabled' : ''}>${open ? ASG.TEXT.openNow : ASG.TEXT.open}</button>`;
   return `<li class="asg-row" data-asg-row="${escapeHtml(r.panelId)}"><div class="asg-main"><strong>${escapeHtml(r.label || ASG.TEXT.round)}</strong>
     <span class="asg-pill" data-asg-status="${st}">${ASG.STATUS_LABEL[st]}</span>
     <span class="muted asg-meta">${[time, src.room ? 'Room ' + escapeHtml(String(src.room)) : '', escapeHtml(r.event.name || '')].filter(Boolean).join(' · ')}</span>
@@ -303,16 +303,16 @@ function asgKeepRound() {
 // round of the list the server just returned, and not hidden since (another open page may have hidden it).
 async function asgOpenRound(panelId) {
   let r = asgClient.listed(panelId);
-  const fmt = r && L.assignedFormat(r);
+  let fmt = r && L.assignedFormat(r);
   if (!r || !fmt || !L.assignedCodesOk(r)) return; // a code the ballot could not name: the row says so
   if (!R.assigned && L.roundHasContent(R)) {
     const res = await ask({ title: 'Open this round?', body: 'This clears the round on screen. Saved ballots stay in History.',
       buttons: [{ label: 'Not now', value: false, kind: 'plain' }, { label: 'Open the round', value: true, kind: 'primary' }], cancelValue: false });
     if (!res || !res.value) return;
-    // The session or the list may have changed while the question was up (another page): the round must still be listed,
-    // with an owner now.
+    // The session or the list may have changed while the question was up (another page, or a load): every check again.
     r = asgClient.listed(panelId);
-    if (!r || !asgClient.ownerFor(asgMeet())) return;
+    fmt = r && L.assignedFormat(r);
+    if (!r || !fmt || !L.assignedCodesOk(r) || !asgClient.ownerFor(asgMeet())) return;
   }
   const kept = asgKeepRound();
   resetting = true; stopAll();
@@ -323,12 +323,14 @@ async function asgOpenRound(panelId) {
   const back = drafts[key];
   R = back && back.assigned ? Object.assign(freshRound(back, fmt), back, { programId: null, aiConsent: null, run: null, prepRun: null })
     : Object.assign(freshRound(R, fmt), L.assignedRoundFields(r, asgMeet(), asgClient.ownerFor(asgMeet())), { programId: null, aiConsent: null, started: true });
-  // The organiser changed the round since it was kept (a new panel version, or other codes): it takes the server's fields again.
-  // A ballot refused as changed is opened again in full (also at the same version), and its next submit goes as the next rev.
-  // The open is told to the outbox: a refusal as changed that came before this list's call no longer holds the ballot.
-  const refused = asgClient.refusedChanged(asgMeet(), r.panelId);
-  if (back && back.assigned && (refused || L.assignedRoundChanged(R, r))) R = L.refreshAssignedRound(R, r, asgMeet());
-  asgClient.reopened(asgMeet(), r.panelId);
+  // The round copy keeps the number of the list call it came from (listSeq): a refusal as changed before that call no
+  // longer holds its ballot. A kept copy from a newer list (another page) is never rewritten from this older one; else,
+  // when the organiser changed the round (a new version, or other codes) or its ballot was refused as changed, it takes
+  // the server's fields again.
+  const listSeq = asgClient.listSeq();
+  const newer = back && back.assigned && Number.isFinite(back.assigned.listSeq) && !(listSeq >= back.assigned.listSeq);
+  if (back && back.assigned && !newer && (asgClient.refusedChanged(asgMeet(), r.panelId) || L.assignedRoundChanged(R, r))) R = L.refreshAssignedRound(R, r, asgMeet());
+  if (R.assigned && !newer) R.assigned = { ...R.assigned, listSeq };
   delete drafts[key];
   store.set(ASG_DRAFTS, drafts);
   save();
@@ -379,7 +381,7 @@ function renderAssigned() {
     bar.before(btn); btn.after(line);
   }
   const item = asgClient.itemOf(R.assigned.meetId, R.assigned.panelId);
-  line.textContent = R.assigned.changed && ASG.changedLineShows(item) ? ASG.TEXT.roundChanged : ASG.itemLine(item); // never over the server's own text
+  line.textContent = R.assigned.changed && ASG.changedLineShows(item, R.assigned.listSeq) ? ASG.TEXT.roundChanged : ASG.itemLine(item, R.assigned.listSeq); // never over the server's own text
   btn.textContent = item && item.receipt ? ASG.TEXT.fix : ASG.TEXT.submit;
   btn.disabled = ASG.sentForGood(item); // the server's last word: nothing more goes
 }

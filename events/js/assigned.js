@@ -74,14 +74,14 @@ export function assignedRoomChanged(room, round) {
 // The room for an assigned round (createRoom options), or null when this copy lacks the event. data: the event data.
 // owner: the owner the room is made under (core/assigned-client.js ownerFor: the link's device owner for a meet reached
 // by a link, else the account's session mark): no other owner sees it.
-export function assignedRoomOpts(round, data, meetId, now, owner) {
+export function assignedRoomOpts(round, data, meetId, now, owner, listSeq = null) {
   const event = data.events.get(round.event.id);
   const profile = data.profiles.get(DEFAULT_PROFILE);
   if (!event || !profile) return null;
   const entries = speakingOrder(round);
   return { event, profile: holding(profile, entries.length), entries, round: str(round.label), now,
     assigned: { meetId, panelId: round.panelId, panelVersion: round.panelVersion, schemaVersion: round.schemaVersion, owner, kind: round.kind,
-      label: str(round.label), room: str(round.source && round.source.room, 40), rules: JSON.parse(JSON.stringify(round.rules)), recordingAllowed: round.recordingAllowed === true, codes: serverCodes(round) } };
+      label: str(round.label), room: str(round.source && round.source.room, 40), rules: JSON.parse(JSON.stringify(round.rules)), recordingAllowed: round.recordingAllowed === true, codes: serverCodes(round), listSeq } };
 }
 // A new room from those options: the normal room, marked assigned.
 export function assignedRoom(opts) {
@@ -94,7 +94,7 @@ export function assignedRoom(opts) {
 // (speaking order, room, rules, label). An entry whose code is still in the round keeps what the judge gave it (rank,
 // rating, comments, notes); an entry whose code left the round goes; a new code gets a new empty entry. changed: the
 // line "Check it before you send." shows until the next submit.
-export function refreshAssignedRoom(room, round) {
+export function refreshAssignedRoom(room, round, listSeq = null) {
   const a = room.assigned;
   const had = new Map(room.entries.map((e) => [e.code, e]));
   const seen = new Set();
@@ -108,7 +108,7 @@ export function refreshAssignedRoom(room, round) {
   const list = entries.map((e, i) => ({ ...e, order: i + 1 }));
   return { ...room, profile: holding(room.profile, list.length), round: str(round.label), entries: list, current: list.some((e) => e.id === room.current) ? room.current : (list[0] ? list[0].id : null),
     assigned: { ...a, panelVersion: round.panelVersion, schemaVersion: round.schemaVersion, kind: round.kind, label: str(round.label),
-      room: str(round.source && round.source.room, 40), rules: JSON.parse(JSON.stringify(round.rules)), recordingAllowed: round.recordingAllowed === true, codes: serverCodes(round), changed: true } };
+      room: str(round.source && round.source.room, 40), rules: JSON.parse(JSON.stringify(round.rules)), recordingAllowed: round.recordingAllowed === true, codes: serverCodes(round), listSeq, changed: true } };
 }
 
 // The ballot that leaves the device for an assigned round -> { payload } or { err }: each code with its rank (and
@@ -143,10 +143,10 @@ export function assignedPayload(room) {
 }
 
 // The Review screen's finish line for an assigned round (HTML). line: itemLine of its ballot on the device.
-export function submitLineHtml(item, esc, changed = false) {
+export function submitLineHtml(item, esc, changed = false, listSeq = null) {
   const label = item && item.receipt ? TEXT.fix : TEXT.submit;
   const done = sentForGood(item); // the server's last word: nothing more goes
-  return `<div class="review-submit-line asg-submit-line"><p role="status" data-asg-line>${esc(changed && changedLineShows(item) ? TEXT.roundChanged : itemLine(item))}</p><button class="b primary" type="button" data-vact="asg-submit" data-key="asg-submit"${done ? ' disabled' : ''}>${label}</button></div>`;
+  return `<div class="review-submit-line asg-submit-line"><p role="status" data-asg-line>${esc(changed && changedLineShows(item, listSeq) ? TEXT.roundChanged : itemLine(item, listSeq))}</p><button class="b primary" type="button" data-vact="asg-submit" data-key="asg-submit"${done ? ' disabled' : ''}>${label}</button></div>`;
 }
 
 
@@ -225,19 +225,21 @@ export function createAssigned(env) {
     const meetId = client.meet();
     const by = client.ownerFor(meetId); // the device's for a meet reached by a link, else this account's
     const have = (store.get(ROOMS_KEY, []) || []).find((x) => x && x.assigned && x.assigned.meetId === meetId && x.assigned.panelId === panelId && x.assigned.owner === by);
-    if (have) { // this account's own room only; with the panel version as the server lists it now
+    const listSeq = client.listSeq(); // the call this list came from
+    if (have) { // this owner's own room only
+      // A room made from a newer list (another page) is never rewritten from this older one.
+      if (Number.isFinite(have.assigned.listSeq) && !(listSeq >= have.assigned.listSeq)) return have.id;
       // The organiser changed the round since the room was made (a new version, or other codes), or its ballot was
-      // refused as changed: it takes the server's fields again.
+      // refused as changed: it takes the server's fields again, and now comes from this list (listSeq: a refusal before
+      // this list's call no longer holds its ballot).
       const refused = client.refusedChanged(meetId, panelId);
-      if (refused || assignedRoomChanged(have, round)) env.saveRoom(refreshAssignedRoom(have, round));
-      client.reopened(meetId, panelId); // a refusal as changed before this list's call no longer holds the ballot
+      if (refused || assignedRoomChanged(have, round)) env.saveRoom(refreshAssignedRoom(have, round, listSeq));
       return have.id;
     }
-    const opts = assignedRoomOpts(round, env.data, meetId, env.now(), by);
+    const opts = assignedRoomOpts(round, env.data, meetId, env.now(), by, listSeq);
     if (!opts) return null;
     const room = assignedRoom(opts);
     env.saveRoom(room);
-    client.reopened(meetId, panelId); // a ballot of this round already on the device (its room was deleted): as above
     return room.id;
   }
   function submitRoom(room) {
@@ -245,7 +247,7 @@ export function createAssigned(env) {
     if (out.err) { env.ui.toast(out.err, { kind: 'error', key: 'assigned' }); return false; }
     const a = room.assigned;
     if (!client.visible(a.meetId, a.panelId, a.owner)) { env.ui.toast(TEXT.notOpenHere, { kind: 'error', key: 'assigned' }); return false; } // hidden, or another account's
-    const item = client.submit(a.meetId, { panelId: a.panelId, panelVersion: a.panelVersion, schemaVersion: a.schemaVersion, kind: a.kind, codes: out.payload.codes }, out.payload);
+    const item = client.submit(a.meetId, { panelId: a.panelId, panelVersion: a.panelVersion, schemaVersion: a.schemaVersion, kind: a.kind, codes: out.payload.codes, listSeq: a.listSeq }, out.payload);
     // The judge checked it and it goes: the line "Check it before you send." ends (not when nothing was queued).
     if (a.changed && queued(item)) env.saveRoom({ ...room, assigned: { ...a, changed: false } });
     return true;

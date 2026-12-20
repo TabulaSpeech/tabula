@@ -683,3 +683,22 @@ test('refused as changed, room deleted, opened again: the new room sends as the 
   assert.deepEqual([sent.length, sent.at(-1).body.rev], [2, 2]);
   assert.deepEqual(errors, []);
 });
+
+// Why: a room made from a newer list (another page) must not be rewritten from an older list on this page, or the judge's work on it is lost.
+test('a room from a newer list is not rewritten by an open from an older list', async (t) => {
+  const { page, errors } = await fixture(t);
+  const id = await openRanked(page);
+  await page.evaluate((rid) => { // another page made this room from a newer list
+    const rooms = JSON.parse(localStorage.getItem('tabulaEvents.rooms.v1'));
+    rooms.find((x) => x.id === rid).assigned.listSeq = 1000;
+    localStorage.setItem('tabulaEvents.rooms.v1', JSON.stringify(rooms));
+  }, id);
+  const next = { ...ROUNDS, rounds: ROUNDS.rounds.map((r) => (r.panel_id === 'panel-0001' ? { ...r, panel_version: 2, speakers: [{ code: 'C40', order: 1 }] } : r)) };
+  await page.route(/\/my-rounds$/, (route) => route.fulfill({ json: next }));
+  await page.goto(ORIGIN + '/#/meet'); await ready(page);
+  await page.locator('[data-asg-open="panel-0001"]:not([disabled])').click();
+  await page.waitForFunction(() => /^#\/round\//.test(location.hash));
+  const r = await roomOf(page, id);
+  assert.deepEqual([r.assigned.panelVersion, r.entries.map((e) => e.code), r.assigned.listSeq], [1, ['A12', 'B07'], 1000]);
+  assert.deepEqual(errors, []);
+});

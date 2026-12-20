@@ -470,7 +470,10 @@ test('session change while My rounds loads: the late answer does not show the hi
   await page.locator('#asg-card .asg-row').first().waitFor();
   let release;
   const gate = new Promise((r) => { release = r; });
-  await page.route(/\/my-rounds$/, async (route) => { await gate; await route.fulfill({ json: ROUNDS }); });
+  // The late call is answered with the rounds; any later call (a load queued under the new session, B) gets an empty
+  // list, as the server gives an account with no rounds there, so only the late answer could show them.
+  let lists = 0;
+  await page.route(/\/my-rounds$/, async (route) => { if (++lists === 1) { await gate; await route.fulfill({ json: ROUNDS }); } else await route.fulfill({ json: { ...ROUNDS, rounds: [] } }); });
   await page.evaluate(() => { asgAccountChanged({ displayName: 'Account A', account_mark: 'acct-mark-Account-Axxxxx', programs: [] }); asgLoad(); });
   await page.evaluate(() => asgAccountChanged({ displayName: 'Account B', account_mark: 'acct-mark-Account-Bxxxxx', programs: [] })); // the session changes while the call is out
   release();
@@ -963,5 +966,21 @@ test('panel_changed at the same version: Open again is on, and the next submit g
   await page.locator('#asg-line', { hasText: /^Received at \d\d:\d\d\.$/ }).waitFor();
   const sent = calls.filter((c) => c.path.endsWith('/ballots'));
   assert.deepEqual([sent.length, sent.at(-1).body.rev, sent.at(-1).body.panel_version], [2, 2, 1]);
+  assert.deepEqual(errors, []);
+});
+
+// Why: a kept round from a newer list (another page) must not be rewritten from an older list on this page, or the judge's work on it is lost.
+test('a kept round from a newer list is not rewritten by an open from an older list', async (t) => {
+  const { page, errors } = await open(t);
+  await openAndFill(page, 'Kept words.');
+  await page.evaluate(() => { R.assigned = { ...R.assigned, listSeq: 1000 }; save(); }); // another page took it from a newer list
+  const next = { ...ROUNDS, rounds: ROUNDS.rounds.map((r) => (r.panel_id === 'panel-0001' ? { ...r, panel_version: 2, sides: { aff: { code: 'AB12' }, neg: { code: 'XY99' } } } : r)) };
+  await page.route(/\/my-rounds$/, (route) => route.fulfill({ json: next }));
+  await page.locator('#asg-pill').click();
+  const btn = page.locator('#asg-card [data-asg-open="panel-0001"]:not([disabled])');
+  await btn.waitFor();
+  await Promise.all([page.waitForEvent('load'), btn.click()]);
+  await page.waitForFunction(() => typeof R !== 'undefined' && R.assigned && document.getElementById('asg-submit'));
+  assert.deepEqual(await page.evaluate(() => [R.assigned.panelVersion, R.neg.team, R.ballot.winner, R.assigned.listSeq]), [1, 'CD34', 'aff', 1000]);
   assert.deepEqual(errors, []);
 });

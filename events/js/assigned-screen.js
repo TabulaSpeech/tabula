@@ -9,14 +9,15 @@ import { homeScreenNeeded } from '../../core/assigned-client.js';
 
 const TONE = Object.freeze({ upcoming: 'outline', now: 'live', due: 'caution', submitted: 'ok', confirmed: 'ok' });
 
-// One round as a list row (HTML). item: its ballot on the device, or null. known: this copy has the event.
-export function roundRowHtml(r, item, now, known) {
+// One round as a list row (HTML). item: its ballot on the device, or null. known: this copy has the event. busy: a
+// load is out (Open waits for the newer list).
+export function roundRowHtml(r, item, now, known, busy = false) {
   const st = roundStatus(r, item, now);
   const src = r.source || {};
   const time = r.start == null ? '' : new Date(r.start).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   const codes = (Array.isArray(src.speakers) ? src.speakers : []).map((s) => s && s.code).filter((c) => typeof c === 'string');
   const meta = [time, src.room ? 'Room ' + String(src.room) : '', r.event.name].filter(Boolean).map(esc).join(' · ');
-  const btn = known ? `<button class="b${st === 'now' || st === 'due' ? ' primary' : ''}" type="button" data-asg-open="${esc(r.panelId)}">${TEXT.open}</button>`
+  const btn = known ? `<button class="b${st === 'now' || st === 'due' ? ' primary' : ''}" type="button" data-asg-open="${esc(r.panelId)}"${busy ? ' disabled' : ''}>${TEXT.open}</button>`
     : '<span class="muted">This copy of Tabula does not have this event.</span>';
   return `<li class="asg-row" data-asg-row="${esc(r.panelId)}"><div class="asg-main"><strong>${esc(r.label || TEXT.round)}</strong>
     ${statusPillHtml(TONE[st], STATUS_LABEL[st], '', { attrs: `data-asg-status="${st}"` })}
@@ -57,7 +58,7 @@ export function createAssignedScreen(env) {
       return;
     }
     const list = rounds == null ? `<p class="muted" role="status">${part.busy() ? TEXT.loading : ''}</p>`
-      : rounds.length ? `<ul class="asg-list">${rounds.map((r) => roundRowHtml(r, part.itemOf(part.meet(), r.panelId), env.now(), Boolean(env.data.events.get(r.event.id)))).join('')}</ul>`
+      : rounds.length ? `<ul class="asg-list">${rounds.map((r) => roundRowHtml(r, part.itemOf(part.meet(), r.panelId), env.now(), Boolean(env.data.events.get(r.event.id)), part.busy())).join('')}</ul>`
         : `<p class="muted">${TEXT.none}</p>`;
     const note = part.note();
     box.innerHTML = (msg ? `<p class="warn" role="alert" data-asg-msg>${esc(msg)}</p>` : '') + (note ? `<p class="muted" role="status" data-asg-note>${esc(note)}</p>` : '') + list

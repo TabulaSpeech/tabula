@@ -1697,28 +1697,44 @@ each('a page that goes stale during Turn on alerts queues nothing', async (kind)
   assert.notEqual(client.note(), A.TEXT.alertsOn, 'no "alerts on" from a stale page');
 });
 
-// Why: a ballot refused as changed at the same panel version must go again once the round was opened from a list loaded after the refusal, else it is stuck for good; an edit alone, or an open from an older list, must not resend the refused codes.
-// CHANGED: an open counts only from a list whose call went out after the refusal. Old assertions: client.reopened()
-// alone released the ballot, with no newer list.
-each('panel_changed at the same version: the ballot goes after an open from a newer list; not after an edit or an older list', async (kind) => {
+// Why: a ballot refused as changed at the same panel version must go again from a round copy whose list call went out after the refusal, else it is stuck for good; an edit alone, a copy from an older list, or a list called before the refusal and answered after it must not resend the refused codes.
+// CHANGED: the round copy passes the number of its list call (client.listSeq()) on submit; there is no reopen call and
+// no clock. Old assertions: client.reopened() after a newer client.load() released the ballot.
+each('panel_changed at the same version: the ballot goes from a copy of a newer list; not after an edit or an older list', async (kind) => {
   let changed = true;
-  const { client, store, w, state } = rig(kind, { server: { '/ballots': () => (changed ? { status: 409, body: { error: 'panel_changed' } } : { status: 200, body: { state: 'submitted' } }) } });
+  const { client, store, w, state } = rig(kind, { server: {
+    '/ballots': () => (changed ? { status: 409, body: { error: 'panel_changed' } } : { status: 200, body: { state: 'submitted' } }) } });
   store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET }); store.set(KEYS.accepted, { [MEET]: STATEMENT.version }); state.accepted = true;
   await client.load(); // the list on screen, from before the refusal
-  assert.ok(client.rounds(), 'the list is on screen');
-  state.now += 1000;
-  const round = { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2, codes: ['A12'] };
-  client.submit(MEET, round, { codes: ['A12'] }); await settle(); await settle();
-  client.submit(MEET, round, { codes: ['A12'], rfd: 'An edit of the rest alone.' }); await settle(); await settle();
-  client.reopened(MEET, 'panel-0001'); // opened from the older list
-  client.submit(MEET, round, { codes: ['A12'] }); await settle(); await settle();
-  assert.equal(w.calls.filter((c) => c.path.endsWith('/ballots')).length, 1, 'nothing goes again before an open from a newer list');
+  const older = client.listSeq();
+  assert.ok(Number.isFinite(older));
+  const round = (listSeq) => ({ panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2, codes: ['A12'], listSeq });
+  client.submit(MEET, round(older), { codes: ['A12'] }); await settle(); await settle();
+  client.submit(MEET, round(older), { codes: ['A12'], rfd: 'An edit of the rest alone.' }); await settle(); await settle();
+  assert.equal(w.calls.filter((c) => c.path.endsWith('/ballots')).length, 1, 'nothing from a copy of the older list');
   assert.equal(client.refusedChanged(MEET, 'panel-0001'), true);
-  changed = false; state.now += 1000;
-  await client.load(); client.reopened(MEET, 'panel-0001'); // the organiser put the same codes back: a newer list
-  client.submit(MEET, round, { codes: ['A12'] }); await settle(); await settle();
+  changed = false;
+  await client.load(); // a list called after the refusal: the organiser put the same codes back
+  client.submit(MEET, round(client.listSeq()), { codes: ['A12'] }); await settle(); await settle();
   const sent = w.calls.filter((c) => c.path.endsWith('/ballots'));
   assert.deepEqual([sent.length, sent.at(-1).body.rev, client.itemOf(MEET, 'panel-0001').status], [2, 2, 'sent']);
+});
+
+// Why: a list whose call went out before a refusal shows the round as it was then, even when its answer comes after the refusal: a copy of it must not release the refused codes.
+each('a list called before the refusal and answered after it does not release the ballot', async (kind) => {
+  let answer = null;
+  const { client, store, w, state } = rig(kind, { server: {
+    '/ballots': () => ({ status: 409, body: { error: 'panel_changed' } }),
+    '/my-rounds': () => (answer ? new Promise((r) => { const prev = answer; answer = null; prev(r); }) : { status: 200, body: ROUNDS }) } });
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET }); store.set(KEYS.accepted, { [MEET]: STATEMENT.version }); state.accepted = true;
+  let respond;
+  answer = (r) => { respond = () => r({ status: 200, body: ROUNDS }); };
+  const loading = client.load(); await settle(); // the list call is out
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2, codes: ['A12'], listSeq: null }, { codes: ['A12'] }); await settle(); await settle();
+  assert.equal(client.refusedChanged(MEET, 'panel-0001'), true);
+  respond(); await loading; // its answer comes after the refusal
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2, codes: ['A12'], listSeq: client.listSeq() }, { codes: ['A12'] }); await settle(); await settle();
+  assert.equal(w.calls.filter((c) => c.path.endsWith('/ballots')).length, 1);
 });
 
 // Why: a late 409 panel_changed for an older rev must not refuse the fix the judge made after opening the round again.
@@ -1768,15 +1784,26 @@ each('Check again on a link meet: the list at once, the meets call after a sessi
   assert.ok(w.calls.slice(n).some((c) => c.path === '/api/v1/meets'));
 });
 
-// Why: an open counts only from the list of that meet: a list of another meet on screen must not release a refused ballot.
-each('an open counts only from the list of its own meet', async (kind) => {
-  const { client, store, state } = rig(kind, { server: { '/ballots': () => ({ status: 409, body: { error: 'panel_changed' } }) } });
+// Why: a list of another meet on screen must not count as this meet's list (its number is not this meet's).
+// CHANGED: listSeq() is null unless the list on screen is the current meet's (no reopen call any more).
+each('listSeq is only for the current meet\'s list', async (kind) => {
+  const { client, store, state } = rig(kind);
   store.set(KEYS.device, { [MEET]: DEVICE, [OTHER]: DEVICE }); store.set(KEYS.accepted, { [OTHER]: STATEMENT.version }); state.accepted = true;
-  store.set(KEYS.meet, { meetId: MEET });
-  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2, codes: ['A12'] }, { codes: ['A12'] }); await settle(); await settle();
-  state.now += 1000;
-  store.set(KEYS.meet, { meetId: OTHER }); await client.load(); // another meet's list, newer than the refusal
-  assert.ok(client.rounds());
-  client.reopened(MEET, 'panel-0001');
-  assert.equal(client.outbox.find(MEET, 'panel-0001').reopenedAt, undefined);
+  store.set(KEYS.meet, { meetId: OTHER }); await client.load();
+  assert.ok(Number.isFinite(client.listSeq()));
+  client.useMeet(MEET);
+  assert.equal(client.listSeq(), null);
+});
+
+// Why: a Check again while a load is out must get a list called after it (a refusal in between must be covered), not just the answer of the older call.
+each('a load asked for while one is out runs once more after it', async (kind) => {
+  let release;
+  const { client, store, w, state } = rig(kind, { server: { '/my-rounds': () => (release === undefined ? new Promise((r) => { release = () => r({ status: 200, body: ROUNDS }); }) : { status: 200, body: ROUNDS }) } });
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET }); store.set(KEYS.accepted, { [MEET]: STATEMENT.version }); state.accepted = true;
+  const first = client.load(); await settle();
+  const firstSeq = client.outbox.nextSeq(MEET) - 1; // the number the first call took
+  const second = client.load();
+  release(); await first; await second; await settle();
+  assert.equal(w.calls.filter((c) => c.path.endsWith('/my-rounds')).length, 2);
+  assert.ok(client.listSeq() > firstSeq, 'the list on screen comes from the later call');
 });
