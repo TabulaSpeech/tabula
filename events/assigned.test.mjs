@@ -27,7 +27,8 @@ test('switch: off by default; #/meet is My day while off and My rounds while on'
   assert.equal(SCREENS.includes('meet'), false);
   assert.deepEqual(parseRoute('#/meet'), { screen: 'rooms', id: null });
   assert.deepEqual(parseRoute('#/meet', { assignedOn: true }), { screen: 'meet', id: null });
-  assert.deepEqual(parseRoute('#/meet/meet-0001', { assignedOn: true }), { screen: 'rooms', id: null });
+  assert.deepEqual(parseRoute('#/meet/meet-0001', { assignedOn: true }), { screen: 'meet', id: 'meet-0001' }, 'the link page once the token left the address');
+  assert.deepEqual(parseRoute('#/meet/meet-0001'), { screen: 'rooms', id: null });
 });
 
 // Why: the one-time token must never stay in the address, with the switch on or off. With the switch off it is not
@@ -39,7 +40,7 @@ test('takeLink: the link leaves the address; it is returned only with the switch
     const out = takeLink(on, { hash: '#/meet/meet-0001/link/' + token, pathname: '/', search: '' }, { replaceState: (a, b, url) => { to = url; } });
     return { out, to };
   };
-  assert.deepEqual(run(true), { out: { meetId: 'meet-0001', token }, to: '/#/meet' });
+  assert.deepEqual(run(true), { out: { meetId: 'meet-0001', token }, to: '/#/meet/meet-0001' });
   assert.deepEqual(run(false), { out: null, to: '/#/' });
   assert.equal(takeLink(true, { hash: '#/history', pathname: '/', search: '' }, { replaceState: () => assert.fail('no change') }), null);
 });

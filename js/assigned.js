@@ -1,7 +1,8 @@
 // Assigned rounds: "My rounds" from the organiser of a meet, and "Submit to organiser" on the ballot. The shared rules
-// (the link, the round list, the status and the outbox) are core/assigned.js; the Debate fields are logic/assigned.js.
+// (the link page, the round list, the status, the outbox, push registration, hide and show) are core/assigned.js; the
+// Debate fields are logic/assigned.js.
 // The switch is the assignedRounds flag (logic/flags.js), off by default. While it is off, this file adds nothing to
-// the page and calls nothing; it only takes a one-time link out of the address, so the token never stays there.
+// the page and calls nothing; it only takes a one-time link out of the address, and deletes old local copies.
 // On an assigned round the page has no AI and no transcription (js/caps.js), no "Send to both sides" (js/judging.js)
 // and no coach feedback (js/practice-feedback.js). In Debate the record control is the Transcribe control, so it is
 // hidden on every assigned round, whether or not the round allows recording (R.assigned.recordingAllowed keeps the
@@ -20,35 +21,73 @@ const ASG_OUTBOX = 'tabula.assignedOutbox.v1'; // core/assigned.js createOutbox
 const ASG_DEVICE = 'tabula.assignedDevice.v1'; // { [meetId]: device token } of a judge with no account
 const ASG_ACCEPTED = 'tabula.assignedAccepted.v1'; // { [meetId]: the statement version this judge accepted }
 const ASG_MEETS = 'tabula.assignedMeets.v1'; // core/assigned.js: each meet's end and the rounds already gone
+const ASG_PUSH = 'tabula.assignedPush.v1'; // core/assigned.js createPushQueue: the registration queue (intents only)
+const ASG_HIDDEN = 'tabula.assignedHidden.v1'; // core/assigned.js createHideState
+const ASG_SESSION = 'tabula.assignedSession.v1'; // { mark }: the signed-in state this device last saw (a hash)
 const ASG_STAYS = 'An assigned round stays on this device. It is not saved to a file.';
 const ASG_CODES = 'Use entry codes, not names.'; // the fixed reminder above the RFD and the comments
 let asgRounds = null; // the parsed list, or null before the first answer
 let asgStatement = null; // the statement the server sent to accept first ({ version, text }), or null
+let asgLink = null; // the link page (core/assigned.js createLinkPage): the token lives only in there, in memory
+let asgLinkMsg = ''; // the link page's answer line
 let asgMsg = ''; // a problem, shown as a warning
 let asgNote = ''; // a plain note ("You are checked in.")
 let asgBusy = false;
 let asgDlg = null;
+let asgPushToken = ''; // the platform push token (the push subscription), when the device has one
+let asgSessionOk = false; // the page saw a live session since it started
 
+const asgFetch = (url, init) => fetch(url, { ...init, signal: AbortSignal.timeout(15000) });
 const asgMeet = () => { const m = store.get(ASG_MEET, null); return m && ASG.meetIdOk(m.meetId) ? m.meetId : null; };
-const asgToken = (meetId) => { const all = store.get(ASG_DEVICE, null) || {}; return ASG.tokenOk(all[meetId]) ? all[meetId] : ''; };
+const asgDevices = () => store.get(ASG_DEVICE, null) || {};
+const asgToken = (meetId) => { const all = asgDevices(); return ASG.tokenOk(all[meetId]) ? all[meetId] : ''; };
+// Every meet this device holds something for: the current one, those with a device token, and those of kept rounds.
+const asgAllMeets = () => [...new Set([asgMeet(), ...Object.keys(asgDevices()),
+  ...Object.values(store.get(ASG_DRAFTS, null) || {}).map((r) => r && r.assigned && r.assigned.meetId), R.assigned && R.assigned.meetId].filter(ASG.meetIdOk))];
+// The signed-in state, as a hash of the account's name and teams (the profile has no account id). '' when signed out.
+const asgSessionMark = (profile) => (profile ? 'in:' + L.hashText(JSON.stringify([profile.displayName, (profile.programs || []).map((p) => p.id)])) : 'out');
+const asgHide = ASG.createHideState({ store, key: ASG_HIDDEN });
+
 // The outbox is made with the switch on or off: with it off it never sends (no flush, no listener), and only the
 // sweep below deletes copies the device must no longer keep.
 const asgOutbox = ASG.createOutbox({
-  store, key: ASG_OUTBOX, meetsKey: ASG_MEETS, fetch: (url, init) => fetch(url, { ...init, signal: AbortSignal.timeout(15000) }), now: () => Date.now(),
+  store, key: ASG_OUTBOX, meetsKey: ASG_MEETS, fetch: asgFetch, now: () => Date.now(),
   deviceToken: asgToken, online: () => navigator.onLine !== false, random: Math.random,
   setTimer: (fn, ms) => setTimeout(fn, ms), clearTimer: (id) => clearTimeout(id),
   newId: () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2)),
   changed: () => { renderAssigned(); if (asgDlg) drawAssignedSheet(); },
-  // A ballot the device no longer keeps (lock + receipt, or 2 days after the meet): every copy of its round goes too.
+  // A ballot the device no longer keeps (lock + receipt, 2 days after the meet, or stopped for good): every copy of its
+  // round goes too.
   dropped: () => asgSweep(),
+  // 403 not_available for the row: the ballot is gone; the judge reads the server's text and uses paper.
+  stopped: (item) => toast(item.errorText || ASG.TEXT.refused, { kind: 'error', key: 'assigned' }),
+  // 403 not_available for a ballot is a gated answer for its meet: that meet's cached content is hidden.
+  gated: (meetId) => asgHideMeets([meetId]),
   // One page sends at a time (two open pages share the outbox). A browser with no Web Locks sends from each page alone.
   lock: (fn) => (navigator.locks ? navigator.locks.request('tabula-assigned-outbox', fn) : fn()),
 });
 
+// Push registration (core/assigned.js createPushQueue): a durable queue of intents. It sends with the push token, the
+// refreshed session and the device token of each meet as they are at send time.
+const asgPushQ = ASG.createPushQueue({
+  store, key: ASG_PUSH, fetch: asgFetch, pushToken: () => asgPushToken, deviceToken: asgToken,
+  refresh: () => (typeof refreshProfile === 'function' ? refreshProfile().catch(() => {}) : Promise.resolve()),
+  sessionMark: () => asgSessionMark(acctProfile), changed: () => asgWorker(),
+  setTimer: (fn, ms) => setTimeout(fn, ms), clearTimer: (id) => clearTimeout(id),
+});
+// What the service worker reads before it shows a push (sw.js): a waiting registration, the session, the device tokens.
+function asgWorker() {
+  if (!asgOn) return Promise.resolve(false);
+  return ASG.writeWorkerState({ pending: asgPushQ.pending(), signedIn: Boolean(acctProfile), sessionOk: asgSessionOk, devices: asgDevices() });
+}
+const asgSwReg = () => (navigator.serviceWorker ? navigator.serviceWorker.getRegistration().catch(() => null) : Promise.resolve(null));
+const asgCloseNotices = (meetIds) => asgSwReg().then((reg) => ASG.closeMeetNotifications(reg, meetIds)).catch(() => 0);
+
 // ---------- local copies end ----------
-// Deletes every copy of an assigned round the device must no longer keep (core/assigned.js isGone: lock + receipt, or 2
-// days after the meet): kept rounds and their docs, and the open round (then the page reloads into a new round). For
-// a meet that ended 2 days ago, its token, its statement answer and the meet itself go too.
+// Deletes every copy of an assigned round the device must no longer keep (core/assigned.js isGone: lock + receipt, 2
+// days after the meet, or stopped for good): kept rounds and their docs, and the open round (then the page reloads into
+// a new round). For a meet that ended 2 days ago, its token, its statement answer and the meet itself go too.
+// It also puts away the open round when it is hidden (a session change or a gated answer): it stays kept, unreadable.
 function asgSweep() {
   asgOutbox.expire();
   const gone = (a) => Boolean(a && a.meetId && asgOutbox.isGone(a.meetId, a.panelId));
@@ -64,13 +103,15 @@ function asgSweep() {
     for (const key of [ASG_DEVICE, ASG_ACCEPTED]) { const all = store.get(key, null) || {}; if (meetId in all) { delete all[meetId]; store.set(key, all); } }
     if (asgMeet() === meetId) store.del(ASG_MEET);
   }
-  if (gone(R.assigned) && !resetting) {
-    resetting = true; stopAll();
-    const oldId = R.id;
-    R = freshRound(R);
-    save();
-    docStore.clearRound(oldId).finally(() => location.reload());
-  }
+  if (resetting || !R.assigned) return;
+  const hidden = asgHide.isHidden(R.assigned.meetId, R.assigned.panelId);
+  if (!gone(R.assigned) && !hidden) return;
+  const kept = hidden && !gone(R.assigned) ? asgKeepRound() : false; // hidden: kept for later, never shown now
+  resetting = true; stopAll();
+  const oldId = R.id;
+  R = freshRound(R);
+  save();
+  (kept ? Promise.resolve() : docStore.clearRound(oldId)).finally(() => location.reload());
 }
 
 // A backup holds no assigned round: the open round's key is left out when it is assigned, and so are the docs of the
@@ -82,23 +123,85 @@ function asgBackupParts(storage, docs) {
   return { storage: out, docs: (docs || []).filter((d) => !ids.has(d.roundId)) };
 }
 
-// ---------- the one-time link ----------
-// #/meet/<meet id>/link/<token>: out of the address first, then exchanged once for a device token.
-async function asgTakeLink() {
-  if (!ASG.hashHasLink(location.hash)) return;
+// ---------- hide and show ----------
+// On a session change, every meet's cached rounds, drafts and names are hidden; on a gated answer for one meet, that
+// meet's. Shown meet notifications close too. Only a later call that returns content shows it again (asgLoad).
+function asgHideMeets(meetIds) {
+  if (!meetIds.length) return;
+  asgHide.hideMeets(meetIds);
+  if (asgMeet() && meetIds.includes(asgMeet())) asgRounds = null;
+  asgCloseNotices(meetIds);
+  asgSweep();
+}
+
+// ---------- the link page ----------
+// #/meet/<meet id>/link/<token>: the token leaves the address at once (to #/meet/<meet id>), before anything draws or
+// calls out, and lives only in memory. Nothing is sent until the judge taps Continue. With the switch off the link
+// is only dropped.
+function asgTakeLink() {
+  if (!ASG.hashHasLink(location.hash)) { if (asgLink && location.hash !== ASG.meetHash(asgLink.meetId)) asgDropLink(); return; }
   const link = ASG.linkFromHash(location.hash);
-  history.replaceState(null, '', location.pathname + location.search);
+  history.replaceState(null, '', location.pathname + location.search + (asgOn && link ? ASG.meetHash(link.meetId) : ''));
   if (!asgOn || !link) return;
-  store.set(ASG_MEET, { meetId: link.meetId });
-  const req = ASG.deviceRequest(link.meetId, link.token);
-  let status = 0, body = null;
-  try { const res = await fetch(req.url, { ...req.init, signal: AbortSignal.timeout(15000) }); status = res.status; body = await res.json().catch(() => null); } catch { status = 0; }
-  const out = ASG.deviceOutcome(status, body);
-  const token = out.token || null;
-  if (token) { store.set(ASG_DEVICE, { ...(store.get(ASG_DEVICE, null) || {}), [link.meetId]: token }); asgPush.run(); toast('You are signed in to this meet on this device.'); }
-  else toast(out.text || (out.offline ? 'Could not reach the server. Open the link again when you are online.' : 'This link does not work any more. Ask the organiser for a new link.'), { kind: 'error', key: 'assigned' });
-  renderAssigned();
-  if (token) openAssignedSheet();
+  asgStartLink(link);
+}
+function asgStartLink(link) {
+  if (asgLink) asgLink.drop();
+  asgLink = ASG.createLinkPage({ meetId: link.meetId, token: link.token, fetch: asgFetch });
+  asgLinkMsg = '';
+  openAssignedSheet();
+}
+function asgDropLink() { if (asgLink) asgLink.drop(); asgLink = null; asgLinkMsg = ''; if (asgDlg) drawAssignedSheet(); }
+// iPhone Safari outside the home-screen app: push needs the home-screen app, so the page offers both ways.
+const asgIphoneBrowser = () => /iPhone|iPad|iPod/.test(navigator.userAgent) && !navigator.standalone && !(window.matchMedia && matchMedia('(display-mode: standalone)').matches);
+
+async function asgContinue() {
+  if (!asgLink || asgBusy) return;
+  asgBusy = true; asgLinkMsg = ''; drawAssignedSheet();
+  const link = asgLink;
+  const out = await link.exchange();
+  asgBusy = false;
+  if (!out) { drawAssignedSheet(); return; }
+  if (out.token) {
+    store.set(ASG_DEVICE, { ...asgDevices(), [link.meetId]: out.token });
+    store.set(ASG_MEET, { meetId: link.meetId });
+    asgLink = null;
+    asgWorker();
+    asgPushQ.meets([link.meetId]);
+    renderAssigned();
+    toast('You are signed in to this meet on this device.');
+    asgRounds = null; drawAssignedSheet(); asgLoad();
+    return;
+  }
+  if (out.text) { asgLinkMsg = out.text + ' ' + ASG.TRY_AGAIN; asgLink = null; }
+  else if (out.renewable) asgLinkMsg = 'This link does not work any more.';
+  else { asgLinkMsg = (out.offline ? 'Could not reach the server.' : 'This link does not work any more.') + ' ' + ASG.TRY_AGAIN; asgLink = null; }
+  drawAssignedSheet();
+}
+async function asgRenew() {
+  if (!asgLink || !asgLink.canRenew() || asgBusy) return;
+  asgBusy = true; drawAssignedSheet();
+  const out = await asgLink.renew();
+  asgBusy = false; asgLink = null;
+  asgLinkMsg = out === 'offline' ? 'Could not reach the server. ' + ASG.TRY_AGAIN : 'Thank you. If a new link can be sent, it will come by email.';
+  drawAssignedSheet();
+}
+async function asgCopyLink() {
+  const text = asgLink && asgLink.copyText(location.href);
+  if (!text) return;
+  try { await navigator.clipboard.writeText(text); asgLinkMsg = 'Copied. Open the home-screen app and paste the link there.'; }
+  catch { asgLinkMsg = 'This browser blocked copying. Open the link again in the home-screen app.'; }
+  drawAssignedSheet();
+}
+// The paste-link field: it never submits by itself; the judge taps Use this link. It is cleared as soon as it is read.
+function asgUsePasted() {
+  const field = document.getElementById('asg-paste');
+  if (!field) return;
+  const link = ASG.pastedLink(field.value);
+  field.value = '';
+  if (!link) { asgLinkMsg = 'That is not a link to a meet. Paste the whole link.'; drawAssignedSheet(); return; }
+  history.replaceState(null, '', location.pathname + location.search + ASG.meetHash(link.meetId));
+  asgStartLink(link);
 }
 
 // ---------- My rounds ----------
@@ -108,18 +211,33 @@ async function asgLoad() {
   asgBusy = true; asgMsg = ''; asgNote = ''; if (asgDlg) drawAssignedSheet();
   const req = ASG.roundsRequest(meetId, asgToken(meetId));
   let status = 0, body = null;
-  try { const res = await fetch(req.url, { ...req.init, signal: AbortSignal.timeout(15000) }); status = res.status; body = await res.json().catch(() => null); } catch { status = 0; }
+  try { const res = await asgFetch(req.url, req.init); status = res.status; body = await res.json().catch(() => null); } catch { status = 0; }
   asgBusy = false;
   const accepted = (store.get(ASG_ACCEPTED, null) || {})[meetId] || '';
   const out = ASG.roundsOutcome(status, body, { accepted, fallback: { ...L.DEFAULT_PTS_RANGE, step: 0.1 } });
   asgStatement = out.state === 'accept' ? out.statement : null;
   if (out.state === 'rounds') {
+    if (!out.rounds.length) asgHideMeets([meetId]); // an empty list is a gated answer (or nothing yet): keep the cache hidden
+    else asgHide.show(meetId, out.rounds.map((r) => r.panelId)); // only what this call returned comes back
     asgRounds = out.rounds;
     asgOutbox.setMeetEnd(meetId, out.meetEnds);
     asgOutbox.prune(meetId, out.rounds.filter((r) => r.state === 'locked').map((r) => r.panelId));
     asgOutbox.expire();
   } else if (out.state === 'error') asgMsg = out.reason === 'schema' ? ASG.TEXT.schema : out.reason === 'signin' ? ASG.TEXT.signin : 'Could not load your rounds. Check your connection and try again.';
   if (asgDlg) drawAssignedSheet();
+}
+
+// GET /api/v1/meets with every device token: registers any meet not yet registered with this session and push token,
+// and hides a meet that the device holds but the answer leaves out (a gated answer).
+async function asgMeets({ hideMissing = true } = {}) {
+  const req = ASG.meetsRequest(Object.values(asgDevices()));
+  let status = 0, body = null;
+  try { const res = await asgFetch(req.url, req.init); status = res.status; body = await res.json().catch(() => null); } catch { status = 0; }
+  const ids = ASG.meetIdsFrom(status, body);
+  if (!ids) return null;
+  asgPushQ.meets(asgPushQ.unregistered(ids));
+  if (hideMissing) asgHideMeets(asgAllMeets().filter((m) => !ids.includes(m)));
+  return ids;
 }
 
 // The judge accepts the server's statement for this meet: the app posts back its version, then loads the rounds.
@@ -129,10 +247,10 @@ async function asgAccept() {
   asgBusy = true; asgMsg = ''; drawAssignedSheet();
   const req = ASG.acceptRequest(meetId, st.version, asgToken(meetId));
   let status = 0, body = null;
-  try { const res = await fetch(req.url, { ...req.init, signal: AbortSignal.timeout(15000) }); status = res.status; body = await res.json().catch(() => null); } catch { status = 0; }
+  try { const res = await asgFetch(req.url, req.init); status = res.status; body = await res.json().catch(() => null); } catch { status = 0; }
   asgBusy = false;
   const out = ASG.acceptOutcome(status, body);
-  if (out === 'ok') { store.set(ASG_ACCEPTED, { ...(store.get(ASG_ACCEPTED, null) || {}), [meetId]: st.version }); asgStatement = null; asgLoad(); }
+  if (out === 'ok') { store.set(ASG_ACCEPTED, { ...(store.get(ASG_ACCEPTED, null) || {}), [meetId]: st.version }); asgStatement = null; asgPushQ.meets([meetId]); asgLoad(); }
   else if (out === 'changed') { asgStatement = null; asgLoad(); } // the statement changed: load the new one
   else { asgMsg = out.text || (out === 'offline' ? 'Could not reach the server. Check your connection and try again.' : out === 'signin' ? ASG.TEXT.signin : ASG.TEXT.notAccepted); drawAssignedSheet(); }
 }
@@ -144,27 +262,36 @@ async function asgCheckIn() {
   asgBusy = true; asgMsg = ''; drawAssignedSheet();
   const req = ASG.checkInRequest(meetId, asgToken(meetId));
   let status = 0, body = null;
-  try { const res = await fetch(req.url, { ...req.init, signal: AbortSignal.timeout(15000) }); status = res.status; body = await res.json().catch(() => null); } catch { status = 0; }
+  try { const res = await asgFetch(req.url, req.init); status = res.status; body = await res.json().catch(() => null); } catch { status = 0; }
   asgBusy = false;
   const out = ASG.checkInOutcome(status, body);
+  if (out && out.text) asgHideMeets([meetId]); // 403 not_available is a gated answer for this meet
   asgNote = out === 'ok' ? 'You are checked in.' : '';
   asgMsg = out === 'ok' ? '' : out.text || (out === 'offline' ? 'Could not reach the server. Check your connection and try again.' : out === 'signin' ? ASG.TEXT.signin : 'Could not check in. Try again.');
   drawAssignedSheet();
 }
 
-// Push is registered again, with the session, for every meet this device knows (core/assigned.js createPushSync): at
-// each page start, after a link exchange, and when the signed-in state changes (js/account.js applyProfile calls
-// asgAccountChanged on every sign-in and sign-out). The server reads the session on each call; the app keeps none.
-const asgPush = ASG.createPushSync({ meets: () => [asgMeet(), ...Object.keys(store.get(ASG_DEVICE, null) || {})].filter(Boolean), token: asgToken,
-  fetch: (url, init) => fetch(url, { ...init, signal: AbortSignal.timeout(15000) }) });
-let asgSignedIn = Boolean(acctProfile); // as the page started (the cached profile)
+// ---------- the session ----------
+// js/account.js applyProfile calls this whenever it has a fresh answer about the signed-in account. A change of the
+// signed-in state (sign-in, sign-out, another account) hides every meet's cached content, closes shown meet
+// notifications, frees held ballots, and re-registers push: the meet-free call first, then each meet (after a sign-in,
+// also every meet GET /meets lists with the new session). A paradigm save is not a session change.
 function asgAccountChanged(profile) {
-  const now = Boolean(profile);
-  if (now === asgSignedIn) return; // a profile refresh or a paradigm save is not a sign-in change
-  asgSignedIn = now;
-  if (asgOn) asgPush.run();
+  asgSessionOk = Boolean(profile);
+  const mark = asgSessionMark(profile);
+  const was = (store.get(ASG_SESSION, null) || {}).mark;
+  store.set(ASG_SESSION, { mark });
+  asgWorker();
+  if (was === undefined || was === mark) return; // first sight on this device, or no change
+  asgHideMeets(asgAllMeets());
+  asgCloseNotices(null);
+  if (!asgOn) return;
+  asgOutbox.release(); // held ballots go again with the new session
+  asgPushQ.changedSession(Object.keys(asgDevices()));
+  if (profile) asgMeets({ hideMissing: false });
 }
 
+// ---------- the sheet ----------
 function asgRowHtml(r, now) {
   const item = asgOutbox.find(asgMeet(), r.panelId);
   const st = ASG.roundStatus(r, item, now);
@@ -181,20 +308,46 @@ function asgRowHtml(r, now) {
     <span class="asg-codes">${code('aff')} vs ${code('neg')}</span></div>${btn}</li>`;
 }
 
+// The paste-link field (autocomplete off; it never reads the clipboard; it submits only on the button).
+const asgPasteHtml = () => `<div class="asg-paste mt-3"><label for="asg-paste">Paste a link to a meet</label><div class="row">
+  <input id="asg-paste" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="url">
+  <button class="b" type="button" data-asg="paste">Use this link</button></div></div>`;
+
+function asgLinkHtml(head) {
+  const msg = asgLinkMsg ? `<p class="warn" role="alert" data-asg-link-msg>${escapeHtml(asgLinkMsg)}</p>` : '';
+  if (!asgLink) return head + msg + `<div class="ask-btns"><button class="b" type="button" data-asg="close">Close</button></div>`;
+  if (asgLink.canRenew()) return head + msg + `<div class="ask-btns"><button class="b" type="button" data-asg="close">Close</button><button class="b primary" type="button" data-asg="renew"${asgBusy ? ' disabled' : ''}>Ask for a new link</button></div>`;
+  const choose = asgIphoneBrowser()
+    ? `<button class="b" type="button" data-asg="continue"${asgBusy ? ' disabled' : ''}>Use here (no alerts)</button><button class="b primary" type="button" data-asg="copy">Copy the link, then paste it in the home-screen app</button>`
+    : `<button class="b" type="button" data-asg="close">Not now</button><button class="b primary" type="button" data-asg="continue"${asgBusy ? ' disabled' : ''}>Continue</button>`;
+  return head + msg + '<p>This link opens your assigned rounds for this meet on this device.</p>' + `<div class="ask-btns">${choose}</div>`;
+}
+
 function asgSheetHtml() {
   const head = '<h2 id="asg-title">My rounds</h2><button class="iconbtn ask-x" type="button" data-asg="close" aria-label="Close">×</button>';
+  if (asgLink || asgLinkMsg) return asgLinkHtml(head);
+  if (!asgMeet()) return head + '<p class="muted">Open the link the organiser sent you, or paste it here.</p>' + asgPasteHtml()
+    + '<div class="ask-btns"><button class="b" type="button" data-asg="close">Close</button></div>';
   const msg = (asgMsg ? `<p class="warn" role="alert" data-asg-msg>${escapeHtml(asgMsg)}</p>` : '') + (asgNote ? `<p class="muted" role="status" data-asg-note>${escapeHtml(asgNote)}</p>` : '');
   // The statement comes from the server as plain text; it is shown as text, never as HTML.
   if (asgStatement) return head + msg + `<div class="asg-statement" data-asg-statement>${escapeHtml(asgStatement.text).replace(/\n/g, '<br>')}</div>`
     + `<div class="ask-btns"><button class="b" type="button" data-asg="close">Not now</button><button class="b primary" type="button" data-asg="accept"${asgBusy ? ' disabled' : ''}>Accept</button></div>`;
   const list = asgRounds == null ? `<p class="muted" role="status">${asgBusy ? 'Loading your rounds…' : ''}</p>`
     : asgRounds.length ? `<ul class="asg-list">${asgRounds.map((r) => asgRowHtml(r, Date.now())).join('')}</ul>` : '<p class="muted">The organiser has not assigned you a round yet.</p>';
-  return head + msg + list + `<div class="ask-btns"><button class="b" type="button" data-asg="checkin"${asgBusy ? ' disabled' : ''}>Check in</button><button class="b" type="button" data-asg="reload"${asgBusy ? ' disabled' : ''}>Check again</button><button class="b" type="button" data-asg="close">Close</button></div>`;
+  return head + msg + list + asgPasteHtml() + `<div class="ask-btns"><button class="b" type="button" data-asg="checkin"${asgBusy ? ' disabled' : ''}>Check in</button><button class="b" type="button" data-asg="reload"${asgBusy ? ' disabled' : ''}>Check again</button><button class="b" type="button" data-asg="close">Close</button></div>`;
 }
-function drawAssignedSheet() { const card = document.getElementById('asg-card'); if (card) card.innerHTML = asgSheetHtml(); }
+function drawAssignedSheet() {
+  const card = document.getElementById('asg-card');
+  if (!card) return;
+  const keep = document.getElementById('asg-paste');
+  const typed = keep ? keep.value : '';
+  card.innerHTML = asgSheetHtml();
+  const field = document.getElementById('asg-paste');
+  if (field && typed) field.value = typed; // a redraw keeps what the judge pasted until they use it
+}
 
 function openAssignedSheet() {
-  if (!asgOn || !asgMeet()) return;
+  if (!asgOn) return;
   let wrap = document.getElementById('asg-sheet');
   if (!wrap) {
     wrap = document.createElement('div');
@@ -204,8 +357,9 @@ function openAssignedSheet() {
     asgDlg = modalDialog(wrap, document.getElementById('asg-card'), { name: 'assigned', rank: 85 });
   }
   drawAssignedSheet();
+  if (!wrap.hidden) return;
   asgDlg.open(document.querySelector('#asg-card [data-asg="close"]'));
-  asgLoad();
+  if (!asgLink) asgLoad();
 }
 
 // Keeps the open assigned round on the device (all of it: flow, ballot, notes; its docs stay too), so opening another
@@ -217,7 +371,8 @@ function asgKeepRound() {
   return store.set(ASG_DRAFTS, drafts) !== false;
 }
 
-// Opens an assigned round into the normal judging screen: the kept round when there is one, else a new one.
+// Opens an assigned round into the normal judging screen: the kept round when there is one, else a new one. The round
+// is in the list the server just returned, so it is not hidden.
 async function asgOpenRound(panelId) {
   const r = (asgRounds || []).find((x) => x.panelId === panelId);
   const fmt = r && L.assignedFormat(r);
@@ -251,8 +406,8 @@ function asgSubmit() {
   renderAssigned();
 }
 
-// The header pill (with a meet) and, on an assigned round, the Submit button and its status line. The rules of an
-// assigned round (the codes reminder, no Save to History) hold even if the switch is turned off later.
+// The header pill and, on an assigned round, the Submit button and its status line. The rules of an assigned round
+// (the codes reminder, no Save to History) hold even if the switch is turned off later.
 function renderAssigned() {
   const rfd = document.getElementById('b-rfd'), field = rfd && rfd.closest('.b-field');
   let note = document.getElementById('asg-codes-note');
@@ -262,7 +417,7 @@ function renderAssigned() {
   if (save) save.hidden = Boolean(R.assigned); // an assigned round never goes into the local History
   if (!asgOn) return;
   const pill = document.getElementById('asg-pill');
-  if (asgMeet() && !pill) {
+  if (!pill) {
     const b = document.createElement('button');
     b.className = 'clock-chip asg-pill-btn'; b.id = 'asg-pill'; b.type = 'button'; b.textContent = 'My rounds';
     const at = document.getElementById('signin-link');
@@ -281,6 +436,18 @@ function renderAssigned() {
   btn.textContent = item && item.receipt ? 'Send the fix' : 'Submit to organiser';
 }
 
+// Each page start: the push token as the device has it now (a change retires the old one first), then every meet.
+async function asgPushStart() {
+  try {
+    const reg = await asgSwReg();
+    const sub = reg && reg.pushManager ? await reg.pushManager.getSubscription() : null;
+    asgPushToken = sub ? JSON.stringify(sub.toJSON ? sub.toJSON() : sub) : '';
+  } catch { asgPushToken = ''; }
+  asgPushQ.checkToken(asgAllMeets());
+  asgPushQ.meets(asgAllMeets());
+  asgWorker();
+}
+
 if (asgOn) {
   document.addEventListener('click', (e) => {
     const t = e.target && e.target.closest ? e.target : null;
@@ -289,17 +456,23 @@ if (asgOn) {
     if (t.closest('#asg-submit')) return asgSubmit();
     if (!t.closest('#asg-card')) return;
     const open = t.closest('[data-asg-open]'), act = t.closest('[data-asg]');
+    const a = act && act.dataset.asg;
     if (open) asgOpenRound(open.dataset.asgOpen);
-    else if (act && act.dataset.asg === 'reload') asgLoad();
-    else if (act && act.dataset.asg === 'accept') asgAccept();
-    else if (act && act.dataset.asg === 'checkin') asgCheckIn();
-    else if (act && act.dataset.asg === 'close' && asgDlg) asgDlg.close();
+    else if (a === 'reload') { asgLoad(); asgMeets(); }
+    else if (a === 'accept') asgAccept();
+    else if (a === 'checkin') asgCheckIn();
+    else if (a === 'continue') asgContinue();
+    else if (a === 'renew') asgRenew();
+    else if (a === 'copy') asgCopyLink();
+    else if (a === 'paste') asgUsePasted();
+    else if (a === 'close' && asgDlg) { asgDlg.close(); asgDropLink(); asgLinkMsg = ''; }
   });
-  window.addEventListener('online', () => asgOutbox.online());
+  window.addEventListener('online', () => { asgOutbox.online(); asgPushQ.flush(); });
   asgOutbox.flush();
-  asgPush.run(); // each page start: a sign-in or sign-out comes back to the page as a new start
+  asgPushStart(); // each page start: every meet is registered again, after any push token change
 }
+window.addEventListener('pagehide', () => { if (asgLink) asgLink.drop(); }); // the token never outlives the page
 asgSweep(); // with the switch on or off: copies the device must no longer keep go at every page start
 asgTakeLink();
-window.addEventListener('hashchange', asgTakeLink); // a link opened while the page is open leaves the address too
+window.addEventListener('hashchange', asgTakeLink); // a link opened while the page is open leaves the address too; leaving the link page drops the token
 renderAssigned();

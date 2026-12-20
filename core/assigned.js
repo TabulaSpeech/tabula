@@ -63,6 +63,53 @@ export function linkFromHash(hash) {
 }
 // True when the address holds a link, good or bad, so the app can take it out of the address at once.
 export const hashHasLink = (hash) => /^#\/meet\/[^/]*\/link\//.test(String(hash || ''));
+// The address the link page shows once the token is out of it.
+export const meetHash = (meetId) => '#/meet/' + meetId;
+// The full link, built from the token in memory (for "Copy the link" on iPhone). pageUrl: the page address with no hash.
+export const linkUrl = (pageUrl, meetId, token) => String(pageUrl).split('#')[0] + '#/meet/' + meetId + '/link/' + token;
+// A link the judge pasted: only its fragment is read. -> { meetId, token } or null.
+export function pastedLink(text) {
+  const s = String(text || '').trim();
+  const i = s.indexOf('#');
+  return i < 0 ? null : linkFromHash(s.slice(i));
+}
+// The link page's own words for a refused or used link.
+export const TRY_AGAIN = 'To try again, open the link again (in your email, or the one you were given).';
+
+// The link page (both apps draw it): holds the token in memory only, never in storage. Nothing is sent until the judge
+// taps Continue. The token is dropped on any answer, except link_invalid, when it is kept only for one "Ask for a new
+// link" call, then dropped. drop() is for pagehide and a hash-route change. o: { meetId, token, fetch }.
+// -> { meetId, has(), copyText(pageUrl), exchange() -> outcome, renew() -> 'sent' | 'offline' | null, drop() }
+export function createLinkPage(o) {
+  let token = tokenOk(o.token) ? o.token : null;
+  let renewable = false;
+  const send = async (req) => {
+    try { const res = await o.fetch(req.url, req.init); return { status: res.status, body: await res.json().catch(() => null) }; }
+    catch { return { status: 0, body: null }; }
+  };
+  return Object.freeze({
+    meetId: o.meetId,
+    has: () => Boolean(token),
+    canRenew: () => Boolean(token) && renewable,
+    copyText: (pageUrl) => (token ? linkUrl(pageUrl, o.meetId, token) : ''),
+    async exchange() {
+      if (!token || renewable) return null;
+      const t = token;
+      const r = await send(deviceRequest(o.meetId, t));
+      const out = deviceOutcome(r.status, r.body);
+      if (out.renewable) renewable = true; else token = null; // any other answer: the token goes
+      return out;
+    },
+    async renew() {
+      if (!token || !renewable) return null;
+      const t = token;
+      token = null; renewable = false; // dropped when the call answers, whatever the answer
+      const r = await send(renewRequest(o.meetId, t));
+      return r.status === 0 ? 'offline' : 'sent';
+    },
+    drop() { token = null; renewable = false; },
+  });
+}
 
 // ---------- requests: { url, init } ----------
 function jsonInit(method, body, deviceToken) {
@@ -74,7 +121,20 @@ function jsonInit(method, body, deviceToken) {
 const base = (meetId) => API_BASE + encodeURIComponent(meetId) + '/';
 export const deviceRequest = (meetId, token) => ({ url: base(meetId) + 'device', init: jsonInit('POST', { link_token: token }) });
 export const roundsRequest = (meetId, deviceToken) => ({ url: base(meetId) + 'my-rounds', init: jsonInit('GET', null, deviceToken) });
-export const pushRequest = (meetId, deviceToken) => ({ url: base(meetId) + 'push', init: jsonInit('POST', {}, deviceToken) });
+// Push registration carries the platform push token. A per-meet call sends only that meet's device token; the meet-free
+// call sends none. The retire call (the old push token after a change) sends no session either: credentials 'omit'.
+export const pushRequest = (meetId, deviceToken, pushToken) => ({ url: base(meetId) + 'push', init: jsonInit('POST', { push_token: pushToken }, deviceToken) });
+export const freePushRequest = (pushToken) => ({ url: API_BASE + 'push', init: jsonInit('POST', { push_token: pushToken }) });
+export const retireRequest = (oldPushToken) => ({ url: API_BASE + 'push', init: { ...jsonInit('POST', { push_token: oldPushToken, retire: true }), credentials: 'omit' } });
+// GET /api/v1/meets: the client sends every device token it holds (one header, comma-separated); every other call for
+// one meet carries only that meet's token.
+export const meetsRequest = (deviceTokens) => ({ url: '/api/v1/meets', init: jsonInit('GET', null, (deviceTokens || []).filter(tokenOk).join(', ')) });
+// The answer to GET /api/v1/meets: the meet ids it lists (a meet left out is gated or unknown).
+export const meetIdsFrom = (status, body) => (status === 200 && body && Array.isArray(body.meets) ? body.meets.map((m) => m && (m.id || m.meet_id)).filter(meetIdOk) : null);
+// "Ask for a new link": only the token, in the body.
+export const renewRequest = (meetId, token) => ({ url: base(meetId) + 'links/renew', init: jsonInit('POST', { token }) });
+// The notice a push points to: the worker fetches it with the session and only that meet's device token.
+export const noticeRequest = (meetId, noticeId, deviceToken) => ({ url: base(meetId) + 'notices/' + encodeURIComponent(noticeId), init: jsonInit('GET', null, deviceToken) });
 export const checkInRequest = (meetId, deviceToken) => ({ url: base(meetId) + 'check-in', init: jsonInit('POST', {}, deviceToken) });
 export const acceptRequest = (meetId, version, deviceToken) => ({ url: base(meetId) + 'accept', init: jsonInit('POST', { version }, deviceToken) });
 export const ballotRequest = (item, deviceToken) => ({
@@ -104,13 +164,15 @@ export function pointsRule(raw, fallback) {
 // A text the server sent with a refusal (body.text), shown as plain text, or '' when it sent none.
 export const serverText = (body) => (body && typeof body.text === 'string' && body.text.trim() && body.text.length <= 2000 ? body.text.trim() : '');
 
-// What the answer to POST device means: { token } | { text } (403 with the server's own message for this device) |
-// { invalid } (link_invalid, any other answer, or offline).
+// What the answer to POST device means: { token } | { text } (403 device_gated, or any 403 other than link_invalid,
+// with the server's own message for this device) | { invalid, renewable } (link_invalid: "Ask for a new link" may be
+// offered; any other answer or offline: not).
 export function deviceOutcome(status, body) {
   const token = deviceTokenFrom(status, body);
   if (token) return { token };
   const text = status === 403 && body && body.error !== 'link_invalid' ? serverText(body) : '';
-  return text ? { text } : { invalid: true, offline: status === 0 };
+  if (text) return { text };
+  return { invalid: true, offline: status === 0, renewable: Boolean(body && body.error === 'link_invalid') };
 }
 
 // What the answer to POST check-in means: 'ok' | { text } (403 not_available, the server's text) | 'signin' |
@@ -232,10 +294,11 @@ export function roundStatus(round, item, now) {
 // navigator.locks lock): only one page sends at a time, and an older rev never goes out after a newer one. The server
 // also keeps the newest rev of a client_ballot_id and answers an older one with the stored receipt.
 //
-// o: { store: { get(key, fallback), set(key, value) }, key, meetsKey, fetch, now(), deviceToken(meetId), online(), dropped(item) (optional),
+// o: { store: { get(key, fallback), set(key, value) }, key, meetsKey, fetch, now(), deviceToken(meetId), online(), dropped(item),
+//      stopped(item), gated(meetId) (the three optional),
 //      setTimer(fn, ms), clearTimer(id), random(), newId(), changed(), lock(fn) (optional: runs fn alone, returns its promise) }
 // An item: { id, meetId, panelId, panelVersion, schemaVersion, rev, payload, status, tries, nextAt, receipt, error }
-//   status: 'waiting' (to send) | 'sending' | 'sent' (a receipt for this rev) | 'moved' | 'final' | 'unavailable' | 'refused'
+//   status: 'waiting' (to send) | 'sending' | 'sent' (a receipt for this rev) | 'moved' | 'final' | 'held' | 'refused'
 export const RETRY_MS = Object.freeze({ first: 2000, max: 5 * 60 * 1000 });
 export function retryDelay(tries, random = Math.random) {
   const d = Math.min(RETRY_MS.max, RETRY_MS.first * 2 ** Math.max(0, tries - 1));
@@ -262,8 +325,8 @@ export function createOutbox(o) {
     } else if (!same(item.payload, payload)) {
       // A fix: the next rev. Also while an earlier rev is still waiting, because the server may have it already.
       item = { ...item, rev: item.rev + 1, payload, panelVersion: round.panelVersion, schemaVersion: SCHEMA_VERSION, status: 'waiting', tries: 0, nextAt: 0, error: '' };
-    } else if (item.status === 'unavailable') {
-      return item; // the server will not take this ballot: the same ballot again is not sent (a changed one is)
+    } else if (item.status === 'held') {
+      return item; // held until a session change (release); the same ballot again is not sent before that
     } else {
       item = { ...item, status: 'waiting', tries: 0, nextAt: 0, error: '' }; // the same ballot again: same id, same rev
     }
@@ -303,7 +366,7 @@ export function createOutbox(o) {
   // A round that is locked, with its receipt in (or the server's 409 answer): its ballot goes. lockedPanels: the panel
   // ids of the meet's locked rounds. A ballot still waiting for a receipt stays, so it can still be sent.
   const prune = (meetId, lockedPanels) => drop((x) => !(x.meetId === meetId && lockedPanels.includes(x.panelId)
-    && ((x.status === 'sent' && x.receipt && x.receipt.rev === x.rev) || x.status === 'final' || x.status === 'moved' || x.status === 'unavailable')));
+    && ((x.status === 'sent' && x.receipt && x.receipt.rev === x.rev) || x.status === 'final' || x.status === 'moved')));
   // In any case every ballot of a meet goes 2 days after the meet (meetEnds: ms). Call with the meet's end when known.
   function setMeetEnd(meetId, meetEnds) {
     if (!Number.isFinite(meetEnds)) return;
@@ -340,9 +403,22 @@ export function createOutbox(o) {
       all[snap.id] = { ...cur, status: 'moved', error: 'not_your_panel' };
     } else if (status === 409 && body && body.error === 'ballot_final') {
       all[snap.id] = { ...cur, status: 'final', error: 'ballot_final' };
+    } else if (status === 403 && body && body.error === 'not_available' && body.scope === 'device') {
+      // The device's session is refused: the ballot stays queued and hidden, and goes again after a session change
+      // (release()). The judge sees the server's text.
+      all[snap.id] = { ...cur, status: 'held', error: 'not_available', errorText: serverText(body) };
+      put(all);
+      if (o.gated) o.gated(cur.meetId); // a gated answer for this meet: the app hides its cached content
+      return;
     } else if (status === 403 && body && body.error === 'not_available') {
-      // The server will not take this ballot: stop retrying, keep the draft, show the server's text.
-      all[snap.id] = { ...cur, status: 'unavailable', error: 'not_available', errorText: serverText(body) };
+      // The row is refused (scope "row", or no scope): the outbox stops for good and the draft is never readable
+      // again. The ballot is deleted at once; o.dropped(item) deletes the app's copies; o.stopped(item) shows the text.
+      put(all);
+      const text = serverText(body);
+      drop((x) => x.id !== snap.id);
+      if (o.stopped) o.stopped({ ...cur, errorText: text });
+      if (o.gated) o.gated(cur.meetId);
+      return;
     } else if (status === 0 || status === 408 || status === 429 || status >= 500) {
       const tries = cur.tries + 1;
       all[snap.id] = { ...cur, status: 'waiting', tries, nextAt: newer ? 0 : o.now() + retryDelay(tries, o.random) };
@@ -393,7 +469,132 @@ export function createOutbox(o) {
   // Coming back online: send now, not at the next backoff time.
   const online = () => flush({ now: true });
 
-  return Object.freeze({ items, find, submit, prune, setMeetEnd, expire, isGone, meetsOver, flush, online, schedule });
+  // After a session change: every held ballot is waiting again, and goes with the new session.
+  function release() {
+    const all = items(); let n = 0;
+    for (const x of Object.values(all)) if (x.status === 'held') { all[x.id] = { ...x, status: 'waiting', tries: 0, nextAt: 0 }; n++; }
+    if (n) { put(all); changed(); flush(); }
+    return n;
+  }
+  return Object.freeze({ items, find, submit, prune, setMeetEnd, expire, isGone, meetsOver, release, flush, online, schedule });
+}
+
+// ---------- push registration queue ----------
+// Every registration is an intent in a durable queue, sent in order and retried until the server answers 2xx, also
+// after the page was closed. The queue holds no credentials: at send time the client refreshes its session
+// (o.refresh()), and attaches the current push token and, for a per-meet call only, that meet's current device token.
+// Items: { kind: 'free' } (the meet-free call, on every sign-in and sign-out, before any per-meet call),
+// { kind: 'meet', meetId }, and { kind: 'retire', token } (the old push token after a change; the only item that
+// stores a value; it stays first and no newer call replaces it). A newer meet-free call replaces every older item
+// except the retire item. o: { store, key, fetch, refresh(), pushToken(), deviceToken(meetId), sessionMark(),
+// changed(pending) (optional), setTimer, clearTimer, now }
+export function createPushQueue(o) {
+  const st = () => { const v = o.store.get(o.key, null); return v && typeof v === 'object' && Array.isArray(v.queue) ? v : { queue: [], last: '', registered: {} }; };
+  const put = (v) => { o.store.set(o.key, v); if (o.changed) o.changed(v.queue.length > 0); };
+  let busy = false, again = false, timer = null, tries = 0;
+  const has = (q, e) => q.some((x) => x.kind === e.kind && (e.kind !== 'meet' || x.meetId === e.meetId));
+  function add(e) {
+    const v = st();
+    if (e.kind === 'retire') {
+      if (!v.queue.some((x) => x.kind === 'retire')) v.queue.unshift({ kind: 'retire', token: e.token });
+    } else if (e.kind === 'free') {
+      v.queue = v.queue.filter((x) => x.kind === 'retire').concat([{ kind: 'free' }]);
+    } else if (!has(v.queue, e)) v.queue.push({ kind: 'meet', meetId: e.meetId });
+    put(v);
+  }
+  const mark = (meetId) => o.sessionMark() + '|' + (o.pushToken() || '');
+  // Queue the meet-free call (sign-in, sign-out) and then one call per meet.
+  function changedSession(meetIds) { add({ kind: 'free' }); (meetIds || []).forEach((m) => add({ kind: 'meet', meetId: m })); flush(); }
+  // Queue one call per meet (link exchange, accept, each start).
+  function meets(meetIds) { (meetIds || []).filter(meetIdOk).forEach((m) => add({ kind: 'meet', meetId: m })); flush(); }
+  // A meet a GET /meets answer listed that is not registered with this session and push token yet.
+  function unregistered(meetIds) { return (meetIds || []).filter((m) => st().registered[m] !== mark(m)); }
+  // At each start: if the push token changed, retire the old one first, then register every meet with the new one.
+  function checkToken(meetIds) {
+    const now = o.pushToken() || '', v = st();
+    if (v.last && now && v.last !== now) { add({ kind: 'retire', token: v.last }); meets(meetIds); }
+  }
+  async function send(e) {
+    const token = o.pushToken();
+    const req = e.kind === 'retire' ? retireRequest(e.token) : e.kind === 'free' ? freePushRequest(token) : pushRequest(e.meetId, o.deviceToken(e.meetId), token);
+    try { const res = await o.fetch(req.url, req.init); return res.status >= 200 && res.status < 300; } catch { return false; }
+  }
+  async function flush() {
+    if (busy) { again = true; return; }
+    if (!o.pushToken()) return; // no push token on this device: nothing to bind (the queue waits)
+    busy = true;
+    try {
+      do {
+        again = false;
+        if (o.refresh) await o.refresh();
+        while (st().queue.length) {
+          const e = st().queue[0];
+          if (!(await send(e))) { tries++; break; }
+          tries = 0;
+          const v = st();
+          const i = v.queue.findIndex((x) => x.kind === e.kind && x.meetId === e.meetId && x.token === e.token);
+          if (i >= 0) v.queue.splice(i, 1);
+          if (e.kind === 'meet') v.registered[e.meetId] = mark(e.meetId);
+          if (e.kind !== 'retire') v.last = o.pushToken() || v.last;
+          put(v);
+        }
+      } while (again);
+    } finally {
+      busy = false;
+      if (timer != null) { o.clearTimer(timer); timer = null; }
+      if (st().queue.length && tries) timer = o.setTimer(() => { timer = null; flush(); }, retryDelay(tries));
+    }
+  }
+  return Object.freeze({ state: st, add, changedSession, meets, unregistered, checkToken, flush, pending: () => st().queue.length > 0 });
+}
+
+// ---------- hide and show ----------
+// On a session change the app hides every cached round, draft and name of every meet; on a gated answer for one meet
+// (it is missing from GET /meets, my-rounds is empty, or 403 not_available), that meet's. Hidden content comes back
+// only when a later call for that meet returns it, and only what that call returned (its panel ids): any other
+// cached round of the meet stays hidden. A hidden draft cannot be opened. o: { store, key }
+export function createHideState(o) {
+  const st = () => { const v = o.store.get(o.key, null); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; };
+  return Object.freeze({
+    hideMeets(meetIds) { const v = st(); for (const m of meetIds || []) if (meetIdOk(m)) v[m] = { shown: [] }; o.store.set(o.key, v); },
+    show(meetId, panelIds) { const v = st(); if (!v[meetId]) return; v[meetId] = { shown: [...new Set([...(v[meetId].shown || []), ...(panelIds || [])])] }; o.store.set(o.key, v); },
+    isHidden(meetId, panelId) { const m = st()[meetId]; return Boolean(m && !(m.shown || []).includes(panelId)); },
+    hiddenMeets: () => Object.keys(st()),
+  });
+}
+
+// ---------- what the service worker reads, and shown notifications ----------
+// The page writes one record for the worker (IndexedDB 'tabula-assigned', store 'kv', key 'worker'): { pending (a
+// push registration waits for its answer), signedIn, sessionOk (the page saw a live session), devices ({ meetId:
+// device token }) }. The worker reads it before it fetches a notice (sw.js and events/sw.js). -> a promise.
+export function writeWorkerState(state, idb = globalThis.indexedDB) {
+  return new Promise((resolve) => {
+    if (!idb) { resolve(false); return; }
+    try {
+      const open = idb.open('tabula-assigned', 1);
+      open.onupgradeneeded = () => open.result.createObjectStore('kv');
+      open.onerror = () => resolve(false);
+      open.onsuccess = () => {
+        try {
+          const tx = open.result.transaction('kv', 'readwrite');
+          tx.objectStore('kv').put({ pending: Boolean(state.pending), signedIn: Boolean(state.signedIn), sessionOk: Boolean(state.sessionOk), devices: { ...(state.devices || {}) } }, 'worker');
+          tx.oncomplete = () => resolve(true); tx.onerror = () => resolve(false);
+        } catch { resolve(false); }
+      };
+    } catch { resolve(false); }
+  });
+}
+
+// Close shown meet notifications (one tag per meet: 'meet-<id>'): every one on a session change (meetIds null), or
+// one meet's on a gated answer. reg: the service worker registration. -> how many were closed.
+export async function closeMeetNotifications(reg, meetIds = null) {
+  if (!reg || typeof reg.getNotifications !== 'function') return 0;
+  let n = 0;
+  for (const x of await reg.getNotifications()) {
+    const tag = String(x.tag || '');
+    if (tag.startsWith('meet-') && (!meetIds || meetIds.includes(tag.slice(5)))) { x.close(); n++; }
+  }
+  return n;
 }
 
 // The line under the Submit button for one ballot on the device, or '' for none.
@@ -404,11 +605,11 @@ export function itemLine(item) {
   if (item.status === 'final') return TEXT.final;
   if (item.status === 'sending') return TEXT.sending;
   if (item.status === 'refused') return item.error === 'signin' ? TEXT.signin : TEXT.refused;
-  if (item.status === 'unavailable') return item.errorText || TEXT.refused;
+  if (item.status === 'held') return item.errorText || TEXT.refused;
   if (item.status === 'waiting') return TEXT.waiting;
   return '';
 }
 
 (globalThis.TabulaCore = globalThis.TabulaCore || {}).assigned = Object.freeze({ SCHEMA_VERSION, schemaOk, API_BASE, DEVICE_HEADER, meetIdOk, tokenOk, TEXT,
-  STATUS_LABEL, receiptText, linkFromHash, hashHasLink, deviceRequest, roundsRequest, acceptRequest, pushRequest, checkInRequest, serverText, deviceOutcome, acceptOutcome, checkInOutcome, createPushSync, ballotRequest, deviceTokenFrom, pointsRule, statementFrom, roundsOutcome, parseRounds, KEEP_AFTER_MEET_MS,
+  STATUS_LABEL, receiptText, linkFromHash, hashHasLink, deviceRequest, roundsRequest, acceptRequest, pushRequest, checkInRequest, serverText, deviceOutcome, acceptOutcome, checkInOutcome, createPushSync, freePushRequest, retireRequest, meetsRequest, meetIdsFrom, renewRequest, noticeRequest, meetHash, linkUrl, pastedLink, TRY_AGAIN, createLinkPage, createPushQueue, createHideState, writeWorkerState, closeMeetNotifications, ballotRequest, deviceTokenFrom, pointsRule, statementFrom, roundsOutcome, parseRounds, KEEP_AFTER_MEET_MS,
   roundStatus, RETRY_MS, retryDelay, createOutbox, itemLine });

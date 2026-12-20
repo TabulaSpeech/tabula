@@ -73,3 +73,52 @@ self.addEventListener('fetch', (event) => {
     .then((hit) => hit || fetch(event.request))
     .then((response) => event.request.mode === 'navigate' ? navigationResponse(response) : response));
 });
+
+// ---------- assigned rounds: a push is shown only after the notice is fetched ----------
+// The same block is in sw.js and events/sw.js (assigned-sw.test.mjs checks that they match). A push carries only a
+// meet id and an opaque notice id. The worker fetches that notice with the session (same-origin credentials) and only
+// that meet's device token, and shows only what the server returns. Otherwise it shows one fixed neutral line: when
+// the page has a registration waiting for its answer, when the page is signed in but saw no live session, or when the
+// fetch gives anything else. One notification tag per meet. The page writes what the worker needs (record 'worker' in
+// IndexedDB 'tabula-assigned': { pending, signedIn, sessionOk, devices }) and closes shown notifications itself.
+const ASSIGNED_NEUTRAL = 'Open the app for an update';
+function assignedWorkerState() {
+  return new Promise((resolve) => {
+    try {
+      const open = indexedDB.open('tabula-assigned', 1);
+      open.onupgradeneeded = () => open.result.createObjectStore('kv');
+      open.onerror = () => resolve(null);
+      open.onsuccess = () => {
+        try { const get = open.result.transaction('kv').objectStore('kv').get('worker'); get.onsuccess = () => resolve(get.result || null); get.onerror = () => resolve(null); }
+        catch (e) { resolve(null); }
+      };
+    } catch (e) { resolve(null); }
+  });
+}
+async function assignedNotice(data) {
+  const id = (v, re) => (typeof v === 'string' && re.test(v) ? v : null);
+  const meetId = id(data && data.meet_id, /^[A-Za-z0-9_-]{4,64}$/), noticeId = id(data && data.notice_id, /^[A-Za-z0-9_-]{16,128}$/);
+  if (!meetId || !noticeId) return null;
+  const neutral = { tag: 'meet-' + meetId, title: 'Tabula', body: ASSIGNED_NEUTRAL };
+  const st = await assignedWorkerState();
+  if (!st || st.pending || (st.signedIn && !st.sessionOk)) return neutral;
+  const headers = { accept: 'application/json', 'x-tabula': '1' };
+  const device = st.devices && st.devices[meetId];
+  if (typeof device === 'string' && device) headers['x-tabula-device'] = device;
+  try {
+    const res = await fetch('/api/v1/meets/' + meetId + '/notices/' + noticeId, { credentials: 'same-origin', cache: 'no-store', referrerPolicy: 'no-referrer', headers });
+    if (res.status !== 200) return neutral;
+    const body = await res.json();
+    const text = body && typeof body.text === 'string' ? body.text.trim().slice(0, 500) : '';
+    return text ? { tag: neutral.tag, title: body && typeof body.title === 'string' && body.title.trim() ? body.title.trim().slice(0, 100) : 'Tabula', body: text } : neutral;
+  } catch (e) { return neutral; }
+}
+self.addEventListener('push', (event) => {
+  let data = null;
+  try { data = event.data ? event.data.json() : null; } catch (e) { data = null; }
+  event.waitUntil(assignedNotice(data).then((n) => (n ? self.registration.showNotification(n.title, { body: n.body, tag: n.tag }) : undefined)));
+});
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  event.waitUntil(self.clients.openWindow(new URL('./', self.location).href));
+});

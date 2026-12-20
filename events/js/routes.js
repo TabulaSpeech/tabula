@@ -38,9 +38,10 @@ const ALIAS_STAGE = Object.freeze({ room: 'judge', rank: 'rank', review: 'review
 // (or a room screen with a bad id) is the Rooms list. accountOn is a test seam; the page always uses the switch.
 export function parseRoute(hash, { accountOn = SCHOOL_ACCOUNT_ON, assignedOn = ASSIGNED_ROUNDS_ON } = {}) {
   if (/^#\/practice-feedback(\?|$)/.test(String(hash || ''))) return { screen: accountOn ? 'practice-feedback' : 'rooms', id: null };
-  // #/meet: My rounds (events/js/assigned-screen.js), only while the switch is on. A link (#/meet/<id>/link/<token>)
-  // never reaches here: app.js takes it out of the address first.
-  if (String(hash || '') === '#/meet') return { screen: assignedOn ? 'meet' : 'rooms', id: null };
+  // #/meet and #/meet/<meet id> (the link page once the token left the address): My rounds
+  // (events/js/assigned-screen.js), only while the switch is on. A link (#/meet/<id>/link/<token>) never reaches here:
+  // app.js takes it out of the address first.
+  { const m = /^#\/meet(?:\/([A-Za-z0-9_-]{4,64}))?$/.exec(String(hash || '')); if (m) return { screen: assignedOn ? 'meet' : 'rooms', id: assignedOn && m[1] ? m[1] : null }; }
   { const practice = parsePracticeRoute(hash); if (practice) return practice; } // #/practice and its views (events/practice/)
   const parts = String(hash || '').replace(/^#\/?/, '').split('/').filter(Boolean);
   if (!parts.length) return { screen: 'rooms', id: null };

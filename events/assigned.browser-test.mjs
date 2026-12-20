@@ -38,7 +38,8 @@ function builds() {
 test.after(() => { if (temp) rmSync(temp, { recursive: true, force: true }); });
 
 // over: { device, accept, checkin, ballots } answers that replace the default ones, each () => { status, body }.
-async function fixture(t, { on = true, width = 1280, over = {} } = {}) {
+// profile(): the answer to GET /api/v1/me/profile (signed out by default).
+async function fixture(t, { on = true, width = 1280, over = {}, profile = () => ({ status: 401, body: {} }) } = {}) {
   builds();
   const out = on ? outOn : outOff;
   const browser = await chromium.launch();
@@ -48,14 +49,22 @@ async function fixture(t, { on = true, width = 1280, over = {} } = {}) {
   const calls = [], errors = [];
   let accepted = false; // the fake server asks for the statement until the judge accepts it
   context.on('page', (page) => page.on('pageerror', (e) => errors.push(e.message)));
+  // A fake push subscription and notification tray (the test context blocks real service workers).
+  await context.addInitScript(() => {
+    window.__tray = [];
+    const reg = { pushManager: { getSubscription: async () => ({ toJSON: () => ({ endpoint: 'https://push.example/sub-1' }) }) }, getNotifications: async () => window.__tray };
+    if (navigator.serviceWorker) navigator.serviceWorker.getRegistration = async () => reg;
+  });
   await context.route('**/*', async (route) => {
     const req = route.request(), url = new URL(req.url());
     if (url.origin !== ORIGIN) return route.fulfill({ contentType: 'text/html', body: '<h1>Elsewhere</h1>' });
-    if (url.pathname.startsWith('/api/v1/meets/')) {
+    if (url.pathname === '/api/v1/me/profile') { const p = profile(); return route.fulfill({ status: p.status, json: p.body }); }
+    if (url.pathname === '/api/v1/meets' || url.pathname.startsWith('/api/v1/meets/')) {
       calls.push({ method: req.method(), path: url.pathname, headers: req.headers(), body: req.postDataJSON?.() ?? null });
       const name = url.pathname.split('/').pop().replace('-', '');
       if (over[name]) { const o = over[name](); if (name === 'accept' && o.status < 300) accepted = true; return route.fulfill({ status: o.status, json: o.body }); }
-      if (url.pathname.endsWith('/push') || url.pathname.endsWith('/check-in')) return route.fulfill({ status: 204, body: '' });
+      if (url.pathname === '/api/v1/meets') return route.fulfill({ json: { meets: [{ id: 'meet-0001' }] } });
+      if (url.pathname.endsWith('/push') || url.pathname.endsWith('/check-in') || url.pathname.endsWith('/renew')) return route.fulfill({ status: 204, body: '' });
       if (url.pathname.endsWith('/device')) return route.fulfill({ json: { device_token: DEVICE } });
       if (url.pathname.endsWith('/accept')) { accepted = calls.at(-1).body.version === STATEMENT.version; return route.fulfill({ status: accepted ? 200 : 409, json: {} }); }
       if (url.pathname.endsWith('/my-rounds')) return accepted ? route.fulfill({ json: ROUNDS }) : route.fulfill({ status: 403, json: { error: 'statement_required', statement: STATEMENT } });
@@ -72,6 +81,7 @@ async function fixture(t, { on = true, width = 1280, over = {} } = {}) {
 const ready = (page) => page.locator('html[data-ready="true"]').waitFor();
 // The accept screen shows the server's statement as text; Accept posts its version, then My rounds loads.
 async function accept(page) {
+  await page.locator('[data-asg-continue]').click(); // the link page: nothing is sent before this tap
   await page.locator('[data-asg-statement]', { hasText: 'Placeholder statement.' }).waitFor();
   await page.locator('[data-asg-accept]').click();
 }
@@ -102,8 +112,8 @@ for (const width of [390, 1280]) {
     await ready(page);
     await accept(page);
     await page.locator('.asg-row [data-asg-open]').first().waitFor();
-    assert.equal(await page.evaluate(() => location.hash), '#/meet');
-    assert.deepEqual(calls.filter((c) => !c.path.endsWith('/push')).map((c) => c.method + ' ' + c.path), ['POST /api/v1/meets/meet-0001/device', 'GET /api/v1/meets/meet-0001/my-rounds',
+    assert.equal(await page.evaluate(() => location.hash), '#/meet/meet-0001');
+    assert.deepEqual(calls.filter((c) => !c.path.endsWith('/push') && c.path !== '/api/v1/meets').map((c) => c.method + ' ' + c.path), ['POST /api/v1/meets/meet-0001/device', 'GET /api/v1/meets/meet-0001/my-rounds',
       'POST /api/v1/meets/meet-0001/accept', 'GET /api/v1/meets/meet-0001/my-rounds']);
     assert.deepEqual(calls.find((c) => c.path.endsWith('/accept')).body, { version: 'test-1' });
     assert.equal(calls.find((c) => c.path.endsWith('/my-rounds')).headers['x-tabula-device'], DEVICE);
@@ -162,25 +172,36 @@ test('switch on: open a round in speaking order, submit offline, then it sends o
   assert.deepEqual(errors, []);
 });
 
-// Why: the server may refuse with a text of its own (for this device, this account, this ballot or this check-in). The
-// app must show exactly that text (neutral placeholders here) and stop retrying a ballot the server will not take.
-test('server texts: device message, cannot_accept, check-in refusal and not_available are shown as sent', async (t) => {
-  const device = await fixture(t, { over: { device: () => ({ status: 403, body: { error: 'device_refused', text: 'Placeholder device message.' } }) } });
+// Why: the server may refuse with a text of its own (for this device, this account or this check-in). The app must
+// show exactly that text (neutral placeholders here) and drop the link token on the device-only refusal.
+test('server texts: device message, cannot_accept and check-in refusal are shown as sent', async (t) => {
+  const device = await fixture(t, { over: { device: () => ({ status: 403, body: { error: 'device_gated', text: 'Placeholder device message.' } }) } });
   await device.page.goto(ORIGIN + '/' + LINK);
-  await device.page.getByText('Placeholder device message.').first().waitFor();
+  await ready(device.page);
+  await device.page.locator('[data-asg-continue]').click();
+  await device.page.locator('[data-asg-link-msg]', { hasText: 'Placeholder device message. To try again, open the link again (in your email, or the one you were given).' }).waitFor();
+  assert.equal(await device.page.locator('[data-asg-continue]').count(), 0, 'the token is gone: no Continue');
   const refuse = await fixture(t, { over: { accept: () => ({ status: 403, body: { error: 'cannot_accept', text: 'Placeholder refusal.' } }) } });
   await refuse.page.goto(ORIGIN + '/' + LINK);
   await ready(refuse.page);
+  await refuse.page.locator('[data-asg-continue]').click();
   await refuse.page.locator('[data-asg-statement]').waitFor();
   await refuse.page.locator('[data-asg-accept]').click();
   await refuse.page.locator('[data-asg-msg]', { hasText: 'Placeholder refusal.' }).waitFor();
-  const { page, calls, errors } = await fixture(t, { over: { checkin: () => ({ status: 403, body: { error: 'not_available', text: 'Placeholder unavailable text.' } }),
-    ballots: () => ({ status: 403, body: { error: 'not_available', text: 'Placeholder ballot text.' } }) } });
+  const { page, errors } = await fixture(t, { over: { checkin: () => ({ status: 403, body: { error: 'not_available', text: 'Placeholder unavailable text.' } }) } });
   await page.goto(ORIGIN + '/' + LINK);
   await ready(page);
   await accept(page);
   await page.locator('[data-asg-checkin]').click();
   await page.locator('[data-asg-msg]', { hasText: 'Placeholder unavailable text.' }).waitFor();
+  assert.deepEqual(errors, []);
+});
+
+// Opens round panel-0001 through the link, ranks it, and opens its Review screen. -> the room id.
+async function openRanked(page) {
+  await page.goto(ORIGIN + '/' + LINK);
+  await ready(page);
+  await accept(page);
   await page.locator('[data-asg-open="panel-0001"]').click();
   await page.waitForFunction(() => /^#\/round\//.test(location.hash));
   const id = await page.evaluate(() => location.hash.split('/')[2]);
@@ -194,31 +215,80 @@ test('server texts: device message, cannot_accept, check-in refusal and not_avai
   await page.goto(ORIGIN + '/#/round/' + id + '/review');
   await page.reload();
   await ready(page);
-  await page.locator('[data-vact="asg-submit"]').click();
-  await page.locator('[data-asg-line]', { hasText: 'Placeholder ballot text.' }).waitFor();
-  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  return id;
+}
+const outboxOf = (page) => page.evaluate(() => Object.values(JSON.parse(localStorage.getItem('tabulaEvents.assignedOutbox.v1') || '{}')));
+const roomOf = (page, id) => page.evaluate((rid) => (JSON.parse(localStorage.getItem('tabulaEvents.rooms.v1')) || []).find((r) => r.id === rid) || null, id);
+
+// Why: 403 not_available with scope "row" stops the outbox for good: the room and the ballot are deleted at once.
+// With scope "device" the ballot is held and the room hidden (it cannot be opened), and nothing is sent again.
+test('not_available: scope row deletes the room at once; scope device holds the ballot and hides the room', async (t) => {
+  const row = await fixture(t, { over: { ballots: () => ({ status: 403, body: { error: 'not_available', scope: 'row', text: 'Placeholder row text.' } }) } });
+  const rowId = await openRanked(row.page);
+  await row.page.locator('[data-vact="asg-submit"]').click();
+  await row.page.waitForFunction(() => Object.keys(JSON.parse(localStorage.getItem('tabulaEvents.assignedOutbox.v1') || '{}')).length === 0);
+  await row.page.getByText('Placeholder row text.').first().waitFor();
+  assert.equal(await roomOf(row.page, rowId), null, 'the draft is never readable again');
+  const dev = await fixture(t, { over: { ballots: () => ({ status: 403, body: { error: 'not_available', scope: 'device', text: 'Placeholder device text.' } }) } });
+  const devId = await openRanked(dev.page);
+  await dev.page.locator('[data-vact="asg-submit"]').click();
+  await dev.page.waitForFunction(() => Object.values(JSON.parse(localStorage.getItem('tabulaEvents.assignedOutbox.v1') || '{}')).some((x) => x.status === 'held'));
+  assert.notEqual(await roomOf(dev.page, devId), null, 'the room stays on the device');
+  await dev.page.goto(ORIGIN + '/#/');
+  await dev.page.reload(); await ready(dev.page);
+  await dev.page.evaluate((rid) => { location.hash = '#/round/' + rid + '/review'; }, devId);
+  await dev.page.waitForFunction(() => location.hash === '#/', null, { timeout: 5000 }); // hidden: it cannot be opened
+  await dev.page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await dev.page.waitForTimeout(300);
+  assert.equal(dev.calls.filter((c) => c.path.endsWith('/ballots')).length, 1, 'not sent again before a session change');
+  assert.deepEqual([row.errors, dev.errors], [[], []]);
+});
+
+// Why: the link token is a one-time secret: opening the link page alone sends nothing, the token leaves the address at
+// once, is never stored, and is dropped when the judge leaves; after link_invalid, "Ask for a new link" sends only it.
+test('link page: no request on open, never stored, dropped on leaving; Ask for a new link sends only the token', async (t) => {
+  const { page, calls, errors } = await fixture(t, { over: { device: () => ({ status: 403, body: { error: 'link_invalid' } }) } });
+  await page.goto(ORIGIN + '/' + LINK);
+  await ready(page);
+  await page.locator('[data-asg-continue]').waitFor();
   await page.waitForTimeout(300);
-  assert.equal(calls.filter((c) => c.path.endsWith('/ballots')).length, 1, 'no retry after not_available');
+  assert.equal(await page.evaluate(() => location.hash), '#/meet/meet-0001');
+  assert.equal(calls.filter((c) => !c.path.endsWith('/push') && c.path !== '/api/v1/meets').length, 0, 'nothing is sent before Continue');
+  assert.equal((await page.evaluate(() => JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage }))).includes(TOKEN), false);
+  await page.locator('[data-asg-continue]').click();
+  await page.locator('[data-asg-renew]').click();
+  await page.locator('[data-asg-link-msg]', { hasText: 'Thank you. If a new link can be sent, it will come by email.' }).waitFor();
+  const renew = calls.find((c) => c.path.endsWith('/links/renew'));
+  assert.deepEqual([renew.path, renew.body], ['/api/v1/meets/meet-0001/links/renew', { token: TOKEN }]);
+  // A second link page, left before Continue: the token is dropped.
+  await page.goto(ORIGIN + '/' + LINK);
+  await ready(page);
+  await page.locator('[data-asg-continue]').waitFor();
+  await page.evaluate(() => { location.hash = '#/history'; });
+  await page.evaluate(() => { location.hash = '#/meet/meet-0001'; });
+  await page.waitForTimeout(200);
+  assert.equal(await page.locator('[data-asg-continue]').count(), 0, 'leaving the page dropped the token');
   assert.deepEqual(errors, []);
 });
 
-// Why: the server checks the signed-in account with each push registration, so the app must register push again, with
-// the session, at each start (a sign-in or sign-out elsewhere comes back as a new start), after a link exchange, and
-// when the page shows again after a minute or more.
-test('push: after a link, at each start, and when the page shows again', async (t) => {
-  const { page, calls, errors } = await fixture(t);
-  await page.goto(ORIGIN + '/' + LINK);
+// Why: on a shared phone a session change must hide every assigned room (it cannot be opened), and push must be
+// registered again: the meet-free call first (with no device token), then each meet.
+test('session change: rooms hidden, push again with the meet-free call first', async (t) => {
+  let signedIn = false;
+  const { page, calls, errors } = await fixture(t, { profile: () => (signedIn ? { status: 200, body: { displayName: 'Fictional Judge', programs: [] } } : { status: 401, body: {} }) });
+  const id = await openRanked(page);
+  const before = calls.filter((c) => c.path.endsWith('/push')).length;
+  signedIn = true;
+  await page.goto(ORIGIN + '/#/');
+  await page.reload();
   await ready(page);
-  await accept(page);
-  const pushes = () => calls.filter((c) => c.path.endsWith('/push'));
-  await page.waitForTimeout(300);
-  const afterLink = pushes().length;
-  assert.ok(afterLink >= 1, 'the new meet registers push');
-  assert.equal(pushes().at(-1).headers['x-tabula-device'], DEVICE);
-  await page.reload(); await ready(page); await page.waitForTimeout(300);
-  assert.equal(pushes().length, afterLink + 1, 'each start registers again');
-  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-  await page.waitForTimeout(200);
-  assert.equal(pushes().length, afterLink + 1, 'not again within a minute');
+  await page.waitForTimeout(500);
+  const after = calls.filter((c) => c.path.endsWith('/push')).slice(before).map((c) => c.path);
+  assert.equal(after[0], '/api/v1/meets/push', 'the meet-free call goes first');
+  assert.ok(after.includes('/api/v1/meets/meet-0001/push'));
+  assert.equal(calls.filter((c) => c.path === '/api/v1/meets/push').at(-1).headers['x-tabula-device'], undefined);
+  await page.evaluate((rid) => { location.hash = '#/round/' + rid + '/review'; }, id);
+  await page.waitForFunction(() => location.hash === '#/', null, { timeout: 5000 }); // hidden: it cannot be opened
+  assert.notEqual(await roomOf(page, id), null, 'kept on the device, hidden');
   assert.deepEqual(errors, []);
 });

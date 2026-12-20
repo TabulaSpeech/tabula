@@ -27,10 +27,28 @@ export function createAssignedScreen(env) {
   const part = env.assigned;
   let stop = null;
   const $ = (s) => env.el.querySelector(s);
+  // iPhone Safari outside the home-screen app: push needs the home-screen app, so the link page offers both ways.
+  const iphoneBrowser = () => /iPhone|iPad|iPod/.test(navigator.userAgent) && !navigator.standalone && !(globalThis.matchMedia && matchMedia('(display-mode: standalone)').matches);
+  // The paste-link field (autocomplete off; it never reads the clipboard; it submits only on the button).
+  const pasteHtml = () => `<div class="asg-paste mt-3"><label for="asg-paste">Paste a link to a meet</label><div class="row">
+    <input id="asg-paste" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="url"><button class="b" type="button" data-asg-paste>Use this link</button></div></div>`;
+  function linkHtml() {
+    const link = part.link(), lm = part.linkMsg();
+    const msg = lm ? `<p class="warn" role="alert" data-asg-link-msg>${esc(lm)}</p>` : '';
+    if (!link) return msg + `<div class="row mt-3"><a class="b" href="#/meet" data-asg-done>Close</a></div>`;
+    if (link.canRenew()) return msg + `<div class="row mt-3"><a class="b" href="#/">Close</a><button class="b primary" type="button" data-asg-renew${part.busy() ? ' disabled' : ''}>Ask for a new link</button></div>`;
+    const choose = iphoneBrowser()
+      ? `<button class="b" type="button" data-asg-continue${part.busy() ? ' disabled' : ''}>Use here (no alerts)</button><button class="b primary" type="button" data-asg-copy>Copy the link, then paste it in the home-screen app</button>`
+      : `<a class="b" href="#/">Not now</a><button class="b primary" type="button" data-asg-continue${part.busy() ? ' disabled' : ''}>Continue</button>`;
+    return msg + '<p>This link opens your assigned rounds for this meet on this device.</p>' + `<div class="row mt-3">${choose}</div>`;
+  }
   function draw() {
     const box = $('#asg-body');
     if (!box) return;
+    const typed = $('#asg-paste') ? $('#asg-paste').value : '';
+    if (part.link() || part.linkMsg()) { box.innerHTML = linkHtml(); return; }
     const rounds = part.rounds(), msg = part.message(), st = part.statement();
+    if (!part.meet()) { box.innerHTML = '<p class="muted">Open the link the organiser sent you, or paste it here.</p>' + pasteHtml(); if (typed) $('#asg-paste').value = typed; return; }
     // The statement comes from the server as plain text; it is shown as text, never as HTML.
     if (st) {
       box.innerHTML = (msg ? `<p class="warn" role="alert" data-asg-msg>${esc(msg)}</p>` : '') + `<div class="asg-statement" data-asg-statement>${esc(st.text).replace(/\n/g, '<br>')}</div>`
@@ -42,15 +60,22 @@ export function createAssignedScreen(env) {
         : '<p class="muted">The organiser has not assigned you a round yet.</p>';
     const note = part.note();
     box.innerHTML = (msg ? `<p class="warn" role="alert" data-asg-msg>${esc(msg)}</p>` : '') + (note ? `<p class="muted" role="status" data-asg-note>${esc(note)}</p>` : '') + list
-      + `<div class="row mt-3"><button class="b" type="button" data-asg-checkin${part.busy() ? ' disabled' : ''}>Check in</button><button class="b" type="button" data-asg-reload>Check again</button></div>`;
+      + `<div class="row mt-3"><button class="b" type="button" data-asg-checkin${part.busy() ? ' disabled' : ''}>Check in</button><button class="b" type="button" data-asg-reload>Check again</button></div>` + pasteHtml();
+    if (typed) $('#asg-paste').value = typed; // a redraw keeps what the judge pasted until they use it
   }
   function onClick(ev) {
-    const b = ev.target.closest('[data-asg-open], [data-asg-reload], [data-asg-accept], [data-asg-checkin]');
+    const b = ev.target.closest('[data-asg-open], [data-asg-reload], [data-asg-accept], [data-asg-checkin], [data-asg-continue], [data-asg-renew], [data-asg-copy], [data-asg-paste], [data-asg-done]');
     if (!b) return;
-    if (b.dataset.asgReload !== undefined) { part.load(); return; }
-    if (b.dataset.asgAccept !== undefined) { part.accept(); return; }
-    if (b.dataset.asgCheckin !== undefined) { part.checkIn(); return; }
-    const id = part.open(b.dataset.asgOpen);
+    const d = b.dataset;
+    if (d.asgReload !== undefined) { part.load(); part.meetsCall(); return; }
+    if (d.asgAccept !== undefined) { part.accept(); return; }
+    if (d.asgCheckin !== undefined) { part.checkIn(); return; }
+    if (d.asgContinue !== undefined) { part.continueLink(); return; }
+    if (d.asgRenew !== undefined) { part.renewLink(); return; }
+    if (d.asgCopy !== undefined) { part.copyLink(); return; }
+    if (d.asgDone !== undefined) { part.clearLinkMsg(); return; }
+    if (d.asgPaste !== undefined) { const f = $('#asg-paste'); const text = f ? f.value : ''; if (f) f.value = ''; part.usePasted(text); return; }
+    const id = part.open(d.asgOpen);
     if (id) env.go('round', id);
   }
   return {
@@ -61,7 +86,7 @@ export function createAssignedScreen(env) {
       env.el.addEventListener('click', onClick);
       stop = part.onChange(draw);
       draw();
-      if (part.meet()) part.load();
+      if (part.meet() && !part.link()) part.load();
       $('#screen-title').focus();
     },
     hide() { env.el.removeEventListener('click', onClick); if (stop) stop(); stop = null; },

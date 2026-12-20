@@ -40,7 +40,7 @@ import { createReviewScreen } from './review-screen.js';
 import { createPracticeFeedbackScreen, createPracticeFeedbackLink, takePracticeLink } from './practice-feedback.js';
 import { SCHOOL_ACCOUNT_ON } from './account-flags.js';
 import { ASSIGNED_ROUNDS_ON } from './assigned-flags.js';
-import { createAssigned, takeLink, sweepAssigned, assignedGone } from './assigned.js';
+import { createAssigned, takeLink, sweepAssigned, assignedGone, hideState, roomHidden } from './assigned.js';
 import { createAssignedScreen } from './assigned-screen.js';
 import { createHistoryScreen } from './history-screen.js';
 import { createSettingsScreen } from './settings-screen.js';
@@ -210,7 +210,8 @@ function boot(data) {
     el: $('#screen'), ui, data, store,
     now: () => Date.now(),
     sampleDraft: isDemo ? savedDraft : null,
-    rooms: readRooms,
+    // A hidden assigned round (a session change or a gated answer; events/js/assigned.js) is left out: it cannot be opened.
+    rooms: () => { const hide = hideState(store); return readRooms().filter((r) => !roomHidden(hide, r)); },
     // An assigned round the device no longer keeps is never written back (events/js/assigned.js assignedGone).
     saveRoom: (room) => (assignedGone(store, env.now, room) ? false : store.set(ROOMS_KEY, upsertRoom(store.get(ROOMS_KEY, []), room))),
     go: (screen, id) => { location.hash = routeHash(screen, id); },
@@ -247,10 +248,11 @@ function boot(data) {
     env.assigned = createAssigned(env);
     screens.meet = createAssignedScreen(env);
     const nav = $('#nav-myday');
-    if (nav && !$('#nav-meet')) nav.insertAdjacentHTML('afterend', '<a class="b quiet" id="nav-meet" href="#/meet" hidden>My rounds</a>');
-    const showNav = () => { const a = $('#nav-meet'); if (a) a.hidden = !env.assigned.meet(); };
+    if (nav && !$('#nav-meet')) nav.insertAdjacentHTML('afterend', '<a class="b quiet" id="nav-meet" href="#/meet">My rounds</a>');
+    const showNav = () => {}; // the link shows with the switch on: My rounds also holds the paste-link field
     showNav();
-    if (pendingLink) { const link = pendingLink; pendingLink = null; env.assigned.exchange(link).then(showNav); } // My rounds waits for it (load)
+    if (pendingLink) { const link = pendingLink; pendingLink = null; env.assigned.startLink(link); } // the link page: nothing is sent before Continue
+    env.assigned.onChange(showNav);
   }
   screens.start = { scope: 'setup', show: (cardId) => screens.setup.show(null, { cardId }), run: (a) => screens.setup.run(a) }; // #/start/<cardId>: setup filled from the card
   // The room workspace's stages are the shipped screens, made once here (only app.js makes screens).
@@ -292,7 +294,9 @@ function boot(data) {
     // The same for an old link opened while the page is already open.
     if (SCHOOL_ACCOUNT_ON) takePracticeLink(); else dropOldPracticeLink();
     // And for a link to assigned rounds: out of the address, then exchanged once (switch on only).
-    { const link = takeLink(ASSIGNED_ROUNDS_ON); if (link && env.assigned) env.assigned.exchange(link).then(() => { const a = $('#nav-meet'); if (a) a.hidden = !env.assigned.meet(); }); }
+    { const link = takeLink(ASSIGNED_ROUNDS_ON); if (link && env.assigned) env.assigned.startLink(link); }
+    // Leaving the link page (any other address) drops the token.
+    if (env.assigned && env.assigned.link() && location.hash !== '#/meet/' + env.assigned.link().meetId) env.assigned.dropLink();
     const r = parseRoute(location.hash);
     if (current && current.hide) current.hide();
     current = null;
