@@ -21,11 +21,27 @@ updated: 2026-12-20
 
 Your ballot or judge assignment names the event. The basics are the same in every format: be fair, take notes (the **flow**), decide only from what the debaters said, and write a short reason for your decision. What changes is who speaks, in what order, and for how long.
 
-**Policy.** Two teams of two. The aff defends a plan, a change the government should make, and the neg argues against it. Most details and examples on this page are from policy, such as the plan, the counterplan, the 2NR and the 2AR.
+**Policy.** Two teams of two. The **aff** (affirmative) defends a plan, a change the government should make. The **neg** (negative) argues against it. Most examples on this page come from policy.
 
-**Lincoln-Douglas (LD).** One debater per side, aff and neg. Each debater usually names a **value** (a goal, such as justice) and a **criterion** (a way to measure that goal). Decide which side's value and criterion should win, then which debater better meets the winning one. The speeches are: affirmative constructive (AC) 6 minutes, cross-examination 3 (the neg asks), negative constructive (NC) 7, cross-examination 3 (the aff asks), first affirmative rebuttal (1AR) 4, negative rebuttal (NR) 6, and second affirmative rebuttal (2AR) 3. Each debater gets 4 minutes of prep time.
+**Lincoln-Douglas (LD).** One debater per side, aff and neg. Each debater usually names a **value** (a goal) and a **criterion** (a way to measure that goal). First decide which goal and way of measuring it made more sense. Then decide which debater did better by that measure. Each debater gets 4 minutes of prep time. The speeches, in order:
 
-**Public Forum (PF).** Two debaters per team, called **Pro** and **Con**. A coin flip picks the sides and which team speaks first. In **crossfire**, debaters from both teams question each other. The speeches are: constructive 4 minutes each, crossfire 3 (first speakers), rebuttal 4 each, crossfire 3 (second speakers), summary 3 each, grand crossfire 3 (all four debaters), and final focus 2 each. Each team gets 3 minutes of prep time. Crossfire is not flowed: an answer from crossfire counts only if a later speech uses it. The final focus may not make new arguments. The PF ballot gives the win and speaker points, with no speaker ranks.
+- Affirmative constructive (AC): 6 minutes
+- Cross-examination, the neg asks questions: 3 minutes
+- Negative constructive (NC): 7 minutes
+- Cross-examination, the aff asks questions: 3 minutes
+- First affirmative rebuttal (1AR): 4 minutes
+- Negative rebuttal (NR): 6 minutes
+- Second affirmative rebuttal (2AR): 3 minutes
+
+**Public Forum (PF).** Two debaters per team, called **Pro** and **Con**. A coin flip picks the sides and which team speaks first. In **crossfire**, debaters from both teams question each other. Judges do not take notes on crossfire: an answer given there counts only if a later speech repeats it. The final focus may not make new arguments. Each team gets 3 minutes of prep time. On a PF ballot you pick the winner and give speaker points (a score for each debater). You do not rank the debaters 1st to 4th. The speeches, in order:
+
+- Constructive: 4 minutes for each team
+- Crossfire, first speakers: 3 minutes
+- Rebuttal: 4 minutes for each team
+- Crossfire, second speakers: 3 minutes
+- Summary: 3 minutes for each team
+- Grand crossfire, all four debaters: 3 minutes
+- Final focus: 2 minutes for each team
 
 ## The policy round in one minute
 
@@ -57,7 +73,7 @@ If something goes wrong at any time, such as rude or unsafe behavior, a team tha
 ## During the round
 
 - **Take notes on each speech.** Use one column per speech. Write a few words per argument. Even rough notes help a lot. See [How to flow](how-to-flow.md).
-- **Listen for what each side says is most important.** The last speeches should tell you (in policy, the 2NR and 2AR).
+- **Listen for what each side says is most important.** The last speeches should tell you (in policy, the last negative and last affirmative speeches, called the 2NR and 2AR; in LD, the NR and 2AR; in PF, the summaries and final focuses).
 - **Stay neutral in your face.** Try not to nod or frown at arguments.
 - **Do not argue with the debaters.** You can ask them to slow down or speak up. Say "clear" if a speaker is too fast to understand.
 - **Do not decide early.** Rounds often change in the last speeches.
@@ -94,7 +110,7 @@ Judge: main fight = cost.
 
 The ballot has three parts. See [The ballot and the RFD](ballot-and-rfd.md) for more.
 
-1. **The decision:** circle or click the winning side: aff or neg (in PF, Pro or Con).
+1. **The decision:** circle or click the winner: aff or neg (Pro or Con in PF).
 2. **Speaker points:** a score for each debater, often on a scale near 25 to 30. A solid, clear speech is about a 28, and most debaters land between 27 and 29. Save very low points for rude or unsafe behavior. See [Speaker points](speaker-points.md).
 3. **The RFD** (reason for decision): two to five sentences on why you voted as you did. Name the issue and the reason.
 
