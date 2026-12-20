@@ -203,7 +203,7 @@ function slotSheetHtml() {
   const head = `<h2 id="slot-title">Send this ballot to the debaters</h2><button class="iconbtn ask-x" type="button" data-slot="no" aria-label="Close">×</button>
     <p class="muted">Judging for ${escapeHtml(team)}. Nothing is sent until you press Send.</p>`;
   if (slot.sent) return head + `<p role="status">Sent to ${slot.sent.n} of ${slot.sent.of} debaters.</p><div class="ask-btns"><button class="b primary" type="button" data-slot="no">Done</button></div>`;
-  const code = `<label for="slot-code">Round code</label><div class="row"><input id="slot-code" data-slot-code maxlength="8" autocomplete="off" spellcheck="false" value="${escapeHtml(slot.code)}"${slot.round ? ' readonly' : ''}>
+  const code = `<label for="slot-code">Round code</label><div class="row"><input id="slot-code" data-slot-code maxlength="200" autocomplete="off" spellcheck="false" value="${escapeHtml(slot.code)}"${slot.round ? ' readonly' : ''}>
     <button class="b" type="button" data-slot="open"${slot.busy || slot.round ? ' disabled' : ''}>Open</button></div>`;
   if (!slot.round) return head + code + msg + `<div class="ask-btns"><button class="b" type="button" data-slot="no">Not now</button></div>`;
   const student = (s) => `<div class="mt-2" data-slot-student="${escapeHtml(s.id)}"><strong>${escapeHtml(s.name)}</strong>
@@ -227,10 +227,24 @@ function slotPickTheme(userId, theme) {
 
 function drawSlotSheet() { const card = document.getElementById('slot-card'); if (card) card.innerHTML = slotSheetHtml(); }
 
+// The round code from what the judge typed or pasted (a line, a link): uppercased, the one run of 8 code characters
+// in it, or two runs of 4 split by a single hyphen or space ("KQXW-MRTZ"). '' when there is none or more than one.
+const SLOT_CODE_RUN = /^[ABCDEFGHJKMNPQRSTVWXYZ2-9]+$/;
+function slotCodeFrom(text) {
+  const parts = String(text || '').toUpperCase().split(/([^A-Z0-9]+)/); // word, separator, word, ...
+  const found = new Set();
+  for (let i = 0; i < parts.length; i += 2) {
+    const w = parts[i], sep = parts[i + 1], next = parts[i + 2];
+    if (w.length === 8 && SLOT_CODE_RUN.test(w)) found.add(w);
+    if (w.length === 4 && (sep === '-' || sep === ' ') && next && next.length === 4 && SLOT_CODE_RUN.test(w + next)) found.add(w + next);
+  }
+  return found.size === 1 ? [...found][0] : '';
+}
+
 async function slotOpenRound() {
   if (!slotShown()) return slotNotNow(); // the switch went off while the sheet was open: close, call nothing
-  const code = String(slot.code || '').trim();
-  if (!/^\S{8}$/.test(code)) { slot.msg = 'The round code has 8 characters.'; return drawSlotSheet(); }
+  const code = slotCodeFrom(slot.code);
+  if (!code) { slot.msg = 'The round code has 8 characters.'; return drawSlotSheet(); }
   slot.busy = true; slot.msg = ''; drawSlotSheet();
   const r = await slotCall('open', { code });
   slot.busy = false;
@@ -312,7 +326,7 @@ document.addEventListener('click', (e) => {
 document.addEventListener('input', (e) => {
   const t = e.target;
   if (!t || !t.closest || !t.closest('#slot-card')) return;
-  if (t.matches('[data-slot-code]')) { if (!slot.round) slot.code = t.value; }
+  if (t.matches('[data-slot-code]')) { if (!slot.round) { const c = slotCodeFrom(t.value); if (c && c !== t.value) t.value = c; slot.code = t.value; } }
   else if (t.matches('[data-slot-pts]')) { slot.pts[t.dataset.slotPts] = t.value; delete slot.from[t.dataset.slotPts]; }
 });
 document.addEventListener('change', (e) => {
