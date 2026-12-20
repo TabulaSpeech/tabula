@@ -21,6 +21,8 @@ const FETCHERS = {
   'events/js/app.js': 'readJson: reads only the files loadEventData asks for, which the build lists',
   'events/js/ai-key.js': 'the judge\'s own AI key: only the AI provider hosts (another host), never a file of this site',
   'events/js/page-ai.js': 'passes the browser fetch to ai-key.js: only the AI provider hosts (another host)',
+  'core/assigned.js': 'assigned rounds: only /api/v1/meets/ (the server API, never cached), through the fetch the app passes in',
+  'events/js/assigned.js': 'assigned rounds: only /api/v1/meets/ (the server API, never cached); made only while ASSIGNED_ROUNDS_ON is true',
   'events/js/settings-screen.js': 'reads version.json (the release id) past the cache; never cached on purpose, and offline it falls back to the worker cache name',
 };
 

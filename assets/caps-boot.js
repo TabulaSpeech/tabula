@@ -21,7 +21,8 @@
     programId: typeof round.programId === 'string' ? round.programId : null,
     now: Date.now(),
     // ?ai=off is the dev switch for the Flow-only look. ?caps=<fixture> hides all AI until the fixture loads.
-    off: q.get('ai') === 'off' || q.has('caps'),
+    // An assigned round (js/assigned.js) has no AI at all.
+    off: q.get('ai') === 'off' || q.has('caps') || Boolean(round.assigned),
   });
   root.document.documentElement.setAttribute('data-ai-off', C.offTokens(gate, Boolean(keys && Object.keys(keys).length)).join(' '));
 })(typeof window !== 'undefined' ? window : globalThis);

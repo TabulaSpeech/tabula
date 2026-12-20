@@ -378,6 +378,7 @@ for (const id of ['#pts-min', '#pts-max']) $(id).addEventListener('change', () =
 
 // ---------- round files (.tab) ----------
 async function saveRoundFile(strict) {
+  if (R.assigned) { toast(ASG_STAYS); return; } // an assigned round never leaves the device (js/assigned.js)
   save();
   let docs = [];
   try { docs = await docStore.list(R.id); }
@@ -417,7 +418,7 @@ $('#round-open').addEventListener('change', async (e) => {
   stopAll(); resetting = true;
   CQ.clear(); await clipStore.clear().catch(() => {}); // the old round's waiting audio is deleted now
   const oldId = R.id;
-  R = Object.assign(freshRound(), opened.round, { tab: 'flow', started: true, run: null, prepRun: null, programId: null, aiConsent: null }); // a saved file never brings a clock back, another judge's school, nor a yes to use a round
+  R = Object.assign(freshRound(), opened.round, { tab: 'flow', started: true, run: null, prepRun: null, programId: null, assigned: undefined, meet_id: undefined, panel_id: undefined, aiConsent: null }); // a saved file never brings a clock back, another judge's school or assigned round (js/assigned.js), nor a yes to use a round
   L.atomicFlow.migrate(R);
   fitPrepToFormat(); // the file's round keeps its own format (none = an old policy round; unknown ones were refused)
   save();
@@ -428,10 +429,11 @@ function startNewRound(fmt) {
   resetting = true; stopAll();
   CQ.clear(); clipStore.clear().catch(() => {}); // the old round's waiting audio is deleted now
   const oldId = R.id;
+  const kept = asgKeepRound(); // an assigned round stays on the device, with its docs (js/assigned.js)
   R = freshRound(R, fmt);
   applyLaunchJudging(R, acctProfile);
   save();
-  docStore.clearRound(oldId).finally(() => location.reload());
+  (kept ? Promise.resolve() : docStore.clearRound(oldId)).finally(() => location.reload());
 }
 const NEW_ROUND_BODY = 'This clears the flow, clocks, docs and any audio not yet transcribed. Saved ballots stay in History.';
 // "New round" is where a judge resets the format for a new tournament or event (docs/design/FORMAT-PICK.md §3): the

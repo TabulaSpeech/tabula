@@ -9,7 +9,7 @@
 import { buildBackup, parseBackup } from '../../core/store.js';
 import { editDefaults } from './edit-options.js';
 import { normalizePreferences, cleanPreferenceText as roomPriorities } from '../../core/ai-preferences.js';
-import { PREFIX, ROOMS_KEY, SETTINGS_KEY, DAYS_KEY, CARDS_KEY } from './store.js';
+import { PREFIX, ROOMS_KEY, SETTINGS_KEY, DAYS_KEY, CARDS_KEY, DEVICE_ONLY_KEYS } from './store.js';
 import { KEYS_KEY } from './ai-key.js';
 import { migrateRooms, migrateSettings, migrateDays, migrateCards, RANKS_DUE_DEFAULT } from './migrate.js';
 import { backupDue } from '../../core/keep-data.js';
@@ -98,8 +98,12 @@ export function withSetting(settings, key, value) {
 // includeKeys: a backup file is easy to share by mistake.
 // release: the release id of the page that made the file (releaseId below), so a problem with a backup can be traced
 // to the version that wrote it. It is left out when not known; readBackup never needs it (older files have none).
+// The assigned-round keys (store.js DEVICE_ONLY_KEYS) never go in a backup, even with includeKeys: they belong to this device.
+// Assigned rounds (rooms with assigned) never go in a backup either: they leave the device only to the organiser.
+const withoutAssigned = (raw) => { try { const v = JSON.parse(raw); return Array.isArray(v) ? JSON.stringify(v.filter((r) => !(r && r.assigned))) : raw; } catch { return raw; } };
+const onlyAssigned = (raw) => { try { const v = JSON.parse(raw); return Array.isArray(v) ? v.filter((r) => r && r.assigned) : []; } catch { return []; } };
 export const makeBackup = (saved, { includeKeys = false, now, release } = {}) =>
-  buildBackup(saved, { prefix: PREFIX, app: BACKUP_APP, secretKeys: [KEYS_KEY], includeSecrets: includeKeys, now,
+  buildBackup(Object.fromEntries(Object.entries(saved || {}).filter(([k]) => !DEVICE_ONLY_KEYS.includes(k)).map(([k, v]) => [k, k === ROOMS_KEY ? withoutAssigned(v) : v])), { prefix: PREFIX, app: BACKUP_APP, secretKeys: [KEYS_KEY], includeSecrets: includeKeys, now,
     extra: typeof release === 'string' && release ? { release } : {} });
 
 // The file name for a backup made at an ISO time.
@@ -158,6 +162,15 @@ export function restoreItems(current, backup) {
   // A file can say it includes keys and still hold none (the key lived only in this tab). Keep the device's key then too.
   const hasKey = backup.includesKeys && typeof items[KEYS_KEY] === 'string';
   if (!hasKey && current && typeof current[KEYS_KEY] === 'string') items[KEYS_KEY] = current[KEYS_KEY];
+  // The assigned-round keys are the device's own: a file never sets them, and the device keeps what it has.
+  for (const k of DEVICE_ONLY_KEYS) { delete items[k]; if (current && typeof current[k] === 'string') items[k] = current[k]; }
+  // Assigned rooms: none from the file; the device keeps its own.
+  if (typeof items[ROOMS_KEY] === 'string' || (current && typeof current[ROOMS_KEY] === 'string')) {
+    const mine = onlyAssigned(current && current[ROOMS_KEY]);
+    let fromFile = [];
+    try { const v = JSON.parse(items[ROOMS_KEY] || '[]'); fromFile = Array.isArray(v) ? v.filter((r) => !(r && r.assigned)) : []; } catch { fromFile = []; }
+    if (typeof items[ROOMS_KEY] === 'string' || mine.length) items[ROOMS_KEY] = JSON.stringify([...fromFile, ...mine]);
+  }
   return items;
 }
 

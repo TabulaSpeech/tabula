@@ -39,6 +39,9 @@ import { createCrossExView } from './cross-ex-view.js';
 import { createReviewScreen } from './review-screen.js';
 import { createPracticeFeedbackScreen, createPracticeFeedbackLink, takePracticeLink } from './practice-feedback.js';
 import { SCHOOL_ACCOUNT_ON } from './account-flags.js';
+import { ASSIGNED_ROUNDS_ON } from './assigned-flags.js';
+import { createAssigned, takeLink, sweepAssigned, assignedGone } from './assigned.js';
+import { createAssignedScreen } from './assigned-screen.js';
 import { createHistoryScreen } from './history-screen.js';
 import { createSettingsScreen } from './settings-screen.js';
 import { createSeasonScreen } from '../season/season-screen.js';
@@ -78,6 +81,9 @@ function dropOldPracticeLink() {
   if (OLD_PRACTICE_LINK.test(location.hash)) history.replaceState(null, '', location.pathname + location.search + '#/');
 }
 if (SCHOOL_ACCOUNT_ON) takePracticeLink(); else dropOldPracticeLink();
+// A one-time link for assigned rounds (#/meet/<id>/link/<token>) leaves the address before anything draws, with the
+// switch on or off. With it on, boot() exchanges it once (events/js/assigned.js).
+let pendingLink = takeLink(ASSIGNED_ROUNDS_ON);
 mountAccountNavigation({ el: $('#account-navigation') });
 mountSprite(document); // the Lucide sprite (icons.js): every icon on every screen points into it
 const store = isDemo ? createEventsStore(ui, undefined, { writer }) : createEventsStore(ui);
@@ -186,8 +192,16 @@ function renderHeader(screen) {
   for (const [id, name] of [['#nav-myday', 'rooms'], ['#nav-history', 'history'], ['#nav-settings', 'settings']]) {
     if (screen === name) $(id).setAttribute('aria-current', 'page'); else $(id).removeAttribute('aria-current');
   }
+  // My rounds (#/meet), only while assigned rounds are on (boot() adds the link).
+  const meetNav = $('#nav-meet');
+  if (meetNav) { if (screen === 'meet') meetNav.setAttribute('aria-current', 'page'); else meetNav.removeAttribute('aria-current'); }
 }
 const renderOffline = () => { $('#offline-chip').hidden = navigator.onLine !== false; };
+
+// The page's AI part. assignedOpen: the round on screen is an assigned round (events/js/assigned.js), which has no AI.
+function pageAI() {
+  return createPageAI(store, { assignedOpen: () => { const t = roundTarget(parseRoute(location.hash)); const r = t && findRoom(readRooms(), t.id); return Boolean(r && r.assigned); } });
+}
 
 // The screens share one box (#screen) and these helpers.
 function boot(data) {
@@ -197,9 +211,10 @@ function boot(data) {
     now: () => Date.now(),
     sampleDraft: isDemo ? savedDraft : null,
     rooms: readRooms,
-    saveRoom: (room) => store.set(ROOMS_KEY, upsertRoom(store.get(ROOMS_KEY, []), room)),
+    // An assigned round the device no longer keeps is never written back (events/js/assigned.js assignedGone).
+    saveRoom: (room) => (assignedGone(store, env.now, room) ? false : store.set(ROOMS_KEY, upsertRoom(store.get(ROOMS_KEY, []), room))),
     go: (screen, id) => { location.hash = routeHash(screen, id); },
-    ai: createPageAI(store), // step E13: the AI gate and the judge's own key (Review screen clean-up, Settings)
+    ai: pageAI(), // step E13: the AI gate and the judge's own key (Review screen clean-up, Settings)
     settings: readSettings,
     saveSettings: (s) => { const saved = store.set(SETTINGS_KEY, s); renderHeader(parseRoute(location.hash).screen); return saved; },
     // Delete a round, with Undo in the toast that puts it back in the same place (EXPERIENCE.md §7; events/js/delete-round.js).
@@ -216,6 +231,7 @@ function boot(data) {
     },
   };
   resumeCurrent = () => env.reload();
+  sweepAssigned(store, env.now); // with the switch on or off: assigned rooms the device must no longer keep go at every start
   env.day = createDayStore({ store, now: env.now });
   env.congressToday = (now) => congressToday(congressIO(store).read(), now); // My day lists today's Congress chambers (S6 keeps them apart)
   const screens = { rooms: createMydayScreen(env), setup: createSetupScreen(env), history: createHistoryScreen(env), settings: createSettingsScreen(env),
@@ -225,6 +241,17 @@ function boot(data) {
   if (SCHOOL_ACCOUNT_ON) screens['practice-feedback'] = createPracticeFeedbackScreen(env);
   screens.season = createSeasonScreen(env); // My season (#/season), reached from History
   screens.practice = createPracticeScreen(env); // Practice on your own (#/practice, events/practice/)
+  // Assigned rounds: My rounds (#/meet) and Submit to organiser on Review. Not made while the switch is off, so the page
+  // calls nothing and shows nothing new.
+  if (ASSIGNED_ROUNDS_ON) {
+    env.assigned = createAssigned(env);
+    screens.meet = createAssignedScreen(env);
+    const nav = $('#nav-myday');
+    if (nav && !$('#nav-meet')) nav.insertAdjacentHTML('afterend', '<a class="b quiet" id="nav-meet" href="#/meet" hidden>My rounds</a>');
+    const showNav = () => { const a = $('#nav-meet'); if (a) a.hidden = !env.assigned.meet(); };
+    showNav();
+    if (pendingLink) { const link = pendingLink; pendingLink = null; env.assigned.exchange(link).then(showNav); } // My rounds waits for it (load)
+  }
   screens.start = { scope: 'setup', show: (cardId) => screens.setup.show(null, { cardId }), run: (a) => screens.setup.run(a) }; // #/start/<cardId>: setup filled from the card
   // The room workspace's stages are the shipped screens, made once here (only app.js makes screens).
   // Step S4: the F2 cross-ex part under the timer, and the Rate screen for a profile with ranks off (room-workspace.js).
@@ -264,6 +291,8 @@ function boot(data) {
     const no = ++routeNo;
     // The same for an old link opened while the page is already open.
     if (SCHOOL_ACCOUNT_ON) takePracticeLink(); else dropOldPracticeLink();
+    // And for a link to assigned rounds: out of the address, then exchanged once (switch on only).
+    { const link = takeLink(ASSIGNED_ROUNDS_ON); if (link && env.assigned) env.assigned.exchange(link).then(() => { const a = $('#nav-meet'); if (a) a.hidden = !env.assigned.meet(); }); }
     const r = parseRoute(location.hash);
     if (current && current.hide) current.hide();
     current = null;

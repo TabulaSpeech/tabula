@@ -345,6 +345,16 @@
      feature that is off ('any' when none is on, 'setup' for the key settings, 'invite' for the Connect AI invites).
      A removed part leaves the layout and the accessibility tree; it is never greyed out. This uses CSS, not the
      hidden attribute, because many of these nodes already use hidden for their own open or closed state. */
+  /* Assigned rounds (js/assigned.js): the "My rounds" list fits a 390 px phone with no sideways scroll. */
+  .asg-card { max-width: 40rem; }
+  .asg-list { list-style: none; margin: 0; padding: 0; }
+  .asg-row { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); padding: var(--s2) 0; border-top: 1px solid var(--border); }
+  .asg-main { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s1) var(--s2); min-width: 0; }
+  .asg-meta, .asg-codes { overflow-wrap: anywhere; }
+  .asg-pill { font-size: var(--fs-1); padding: 0 var(--s2); border-radius: 999px; border: 1px solid var(--border); }
+  .asg-pill[data-asg-status="now"], .asg-pill[data-asg-status="due"] { font-weight: 600; }
+  .asg-row .b { flex: none; min-height: 44px; }
+  .asg-statement { max-height: 50vh; overflow-y: auto; overflow-wrap: anywhere; margin: var(--s3) 0; }
   html[data-ai-off~="transcription"] [data-ai="transcription"], html[data-ai-off~="aiFlow"] [data-ai="aiFlow"],
   html[data-ai-off~="liveEval"] [data-ai="liveEval"], html[data-ai-off~="analysis"] [data-ai="analysis"],
   html[data-ai-off~="ballotDraft"] [data-ai="ballotDraft"], html[data-ai-off~="any"] [data-ai="any"],
@@ -1719,6 +1729,7 @@
 <script type="module" src="core/season-file.js"></script>
 <script type="module" src="core/menu.js"></script>
 <script type="module" src="core/sheet.js"></script>
+<script type="module" src="core/assigned.js"></script>
 <script defer src="formats/policy-hs.v1.js"></script>
 <script defer src="formats/ld.v1.js"></script>
 <script defer src="formats/pf.v1.js"></script>
@@ -1745,6 +1756,7 @@
 <script defer src="logic/learning-routes.js"></script>
 <script defer src="logic/learning.js"></script>
 <script defer src="logic/practice-feedback.js"></script>
+<script defer src="logic/assigned.js"></script>
 <script defer src="logic.js"></script>
 <script defer src="providers.js"></script>
 <script defer src="tour.js"></script>
@@ -1780,6 +1792,7 @@
 <script defer src="js/judging.js"></script>
 <script defer src="js/account.js"></script>
 <script defer src="js/practice-feedback.js"></script>
+<script defer src="js/assigned.js"></script>
 <script type="module" src="app.js"></script>
 </body>
 </html>

@@ -18,6 +18,7 @@ let capsGate = capsGateNow();
 
 function capsGateNow() {
   if (capsFixtureName && !capsFixture) return { mode: 'none', features: {} };
+  if (R.assigned) return { mode: 'none', features: {} }; // an assigned round (js/assigned.js): no AI, no transcription
   const record = capsFixture || capsRecord;
   return L.gateFor({
     record, now: Date.now(), off: capsOff,

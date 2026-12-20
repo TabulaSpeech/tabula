@@ -1,0 +1,346 @@
+// Shared code for Tabula Debate and Tabula Speech Events: assigned rounds. The app lists the judge's assigned rounds
+// ("My rounds"), opens one into the normal judging screen, and submits the ballot to the organiser.
+// Generic words only (core-words.test.mjs). No DOM: each app draws its own screens and passes in fetch, storage, the
+// clock and timers, so Node tests can run every rule here with fakes.
+//
+// The server answers under /api/v1/meets/<meet id>/:
+//   POST device    { link_token }  -> { device_token }   (a judge with no account: a one-time link, exchanged once)
+//   GET  my-rounds                 -> { schema_version, statement: { version, text }, recording_allowed, meet_ends, rounds: [...] }
+//                                     or 403 { error: 'statement_required', statement } until the judge accepts
+//   POST accept    { version }     -> 2xx when the judge accepts the statement (once per meet and statement version)
+//   POST ballots   { client_ballot_id, rev, panel_id, panel_version, schema_version, payload } -> receipt
+// A judge with no account sends the device token in a header (never a cookie). The token and the link never go to a log.
+//
+// The switch for each app is off by default (Debate: logic/flags.js assignedRounds; Speech Events:
+// events/js/assigned-flags.js ASSIGNED_ROUNDS_ON). While it is off, nothing here runs.
+
+// The ballot schema this copy writes. It reads this version and the one before it (N and N-1), so a server that is one
+// release ahead or behind still works.
+export const SCHEMA_VERSION = 2;
+export const schemaOk = (v) => v === SCHEMA_VERSION || v === SCHEMA_VERSION - 1;
+
+export const API_BASE = '/api/v1/meets/';
+// The header that carries the device token of a judge with no account.
+export const DEVICE_HEADER = 'x-tabula-device';
+const ID_RE = /^[A-Za-z0-9_-]{4,64}$/;
+const TOKEN_RE = /^[A-Za-z0-9_-]{16,512}$/;
+export const meetIdOk = (v) => typeof v === 'string' && ID_RE.test(v);
+export const tokenOk = (v) => typeof v === 'string' && TOKEN_RE.test(v);
+
+// The words the judge reads.
+export const TEXT = Object.freeze({
+  moved: 'The organiser moved you. They have your ballot and will place it.',
+  final: 'The organiser has this ballot. Ask them to change it.',
+  waiting: 'Saved on this device. It sends when you are online.',
+  sending: 'Sending…',
+  refused: 'The organiser did not take this ballot. Check it and send again.',
+  signin: 'Your link has ended. Ask the organiser for a new link.',
+  schema: 'Update Tabula to see these rounds: reload the page.',
+  notAccepted: 'Your answer did not go through. Ask the organiser.',
+});
+// After the meet ends, the device keeps its copies of assigned-round ballots for 2 more days, then deletes them.
+export const KEEP_AFTER_MEET_MS = 2 * 24 * 60 * 60 * 1000;
+export const STATUS_LABEL = Object.freeze({ upcoming: 'Upcoming', now: 'Now', due: 'Ballot due', submitted: 'Submitted', confirmed: 'Confirmed' });
+
+// "Received at 10:42." from a time in ms (the device clock; 24-hour).
+export function receiptText(at) {
+  const d = new Date(at);
+  if (!Number.isFinite(d.getTime())) return '';
+  return 'Received at ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') + '.';
+}
+
+// ---------- the one-time link ----------
+// A link is the address of the app with #/meet/<meet id>/link/<token>. The fragment never goes to a server, and the
+// pages send Referrer-Policy: no-referrer, so the token is not in a log or a referrer. -> { meetId, token } or null.
+export function linkFromHash(hash) {
+  const m = /^#\/meet\/([^/]+)\/link\/([^/?#]+)$/.exec(String(hash || ''));
+  return m && meetIdOk(m[1]) && tokenOk(m[2]) ? { meetId: m[1], token: m[2] } : null;
+}
+// True when the address holds a link, good or bad, so the app can take it out of the address at once.
+export const hashHasLink = (hash) => /^#\/meet\/[^/]*\/link\//.test(String(hash || ''));
+
+// ---------- requests: { url, init } ----------
+function jsonInit(method, body, deviceToken) {
+  const headers = { accept: 'application/json', 'x-tabula': '1' };
+  if (body) headers['content-type'] = 'application/json';
+  if (deviceToken) headers[DEVICE_HEADER] = deviceToken;
+  return { method, headers, credentials: 'same-origin', cache: 'no-store', referrerPolicy: 'no-referrer', ...(body ? { body: JSON.stringify(body) } : {}) };
+}
+const base = (meetId) => API_BASE + encodeURIComponent(meetId) + '/';
+export const deviceRequest = (meetId, token) => ({ url: base(meetId) + 'device', init: jsonInit('POST', { link_token: token }) });
+export const roundsRequest = (meetId, deviceToken) => ({ url: base(meetId) + 'my-rounds', init: jsonInit('GET', null, deviceToken) });
+export const acceptRequest = (meetId, version, deviceToken) => ({ url: base(meetId) + 'accept', init: jsonInit('POST', { version }, deviceToken) });
+export const ballotRequest = (item, deviceToken) => ({
+  url: base(item.meetId) + 'ballots',
+  init: jsonInit('POST', { client_ballot_id: item.id, rev: item.rev, panel_id: item.panelId, panel_version: item.panelVersion, schema_version: item.schemaVersion, payload: item.payload }, deviceToken),
+});
+
+// The device token from the answer to the link exchange, or null.
+export const deviceTokenFrom = (status, body) => (status >= 200 && status < 300 && body && tokenOk(body.device_token) ? body.device_token : null);
+
+// ---------- the round list ----------
+const num = (v, d) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
+const str = (v, max = 200) => (typeof v === 'string' ? v.slice(0, max) : '');
+const timeOf = (v) => { const t = typeof v === 'number' ? v : Date.parse(v); return Number.isFinite(t) ? t : null; };
+
+// The points range of a round, made safe: { min, max, step }. A bad range falls back to the app's own (fallback). The
+// other ballot rules are each app's own: round.rules.source keeps them as the server sent them.
+export function pointsRule(raw, fallback) {
+  const p = raw && typeof raw === 'object' ? raw : {};
+  const min = num(p.min, NaN), max = num(p.max, NaN), step = num(p.step, NaN);
+  if (!(min >= 0 && max <= 100 && min < max)) return { ...(fallback || { min: 0, max: 100, step: 1 }) };
+  return { min, max, step: step > 0 && step <= max - min ? step : 1 };
+}
+
+// The statement the judge accepts once per meet, as the server sent it: { version, text }, or null. The text is never in
+// this code; the app shows it as plain text and posts back the version.
+// A statement that is missing, blank or too long is refused, never cut: the judge accepts exactly what the server sent.
+export function statementFrom(raw) {
+  const s = raw && typeof raw === 'object' ? raw : null;
+  const ok = s && typeof s.version === 'string' && s.version.trim() && s.version.length <= 200 && typeof s.text === 'string' && s.text.trim() && s.text.length <= 20000;
+  return ok ? { version: s.version, text: s.text } : null;
+}
+
+// What the answer to GET my-rounds means. accepted: the statement version this device accepted for the meet ('' for
+// none). -> { state: 'rounds', rounds, recordingAllowed, meetEnds } | { state: 'accept', statement }
+//    | { state: 'error', reason: 'schema' | 'bad' | 'signin' | 'offline' }.
+// A statement the device has not accepted shows the accept screen first, even with rounds in the answer.
+export function roundsOutcome(status, body, { accepted = '', fallback } = {}) {
+  const statement = statementFrom(body && body.statement);
+  if (status === 403 && body && body.error === 'statement_required') return statement ? { state: 'accept', statement } : { state: 'error', reason: 'bad' };
+  if (status === 0) return { state: 'error', reason: 'offline' };
+  if (status === 401 || status === 403) return { state: 'error', reason: 'signin' };
+  if (status !== 200) return { state: 'error', reason: 'bad' };
+  if (!statement) return { state: 'error', reason: 'bad' }; // every answer carries the statement; without it, show no rounds
+  if (statement.version !== accepted) return { state: 'accept', statement };
+  const out = parseRounds(body, { fallback });
+  if (!out.ok) return { state: 'error', reason: out.reason };
+  return { state: 'rounds', rounds: out.rounds, recordingAllowed: out.recordingAllowed, meetEnds: out.meetEnds };
+}
+
+// The answer to GET my-rounds -> { ok: true, rounds, recordingAllowed, meetEnds } or { ok: false, reason: 'schema' | 'bad' }.
+// Each round keeps the fields every app needs; the app reads its own fields (sides, speaking order, codes) from
+// round.source. Recording is one setting for the whole meet, off unless the server says true.
+export function parseRounds(body, { fallback } = {}) {
+  if (!body || typeof body !== 'object' || !Array.isArray(body.rounds)) return { ok: false, reason: 'bad' };
+  const top = body.schema_version;
+  if (top !== undefined && !schemaOk(top)) return { ok: false, reason: 'schema' };
+  const rounds = [];
+  const recordingAllowed = body.recording_allowed === true;
+  for (const raw of body.rounds) {
+    if (!raw || typeof raw !== 'object') continue;
+    const schemaVersion = raw.schema_version === undefined ? top : raw.schema_version;
+    if (!schemaOk(schemaVersion)) continue; // a round in a schema this copy cannot read is left out, never guessed
+    if (!meetIdOk(raw.panel_id) || !Number.isInteger(raw.panel_version)) continue;
+    rounds.push({
+      panelId: raw.panel_id, panelVersion: raw.panel_version, schemaVersion,
+      label: str(raw.round, 80), start: timeOf(raw.start), end: timeOf(raw.end),
+      event: { id: str(raw.event && raw.event.id, 40), name: str(raw.event && raw.event.name, 80) },
+      rules: { points: pointsRule(raw.rules && raw.rules.points, fallback), source: JSON.parse(JSON.stringify(raw.rules && typeof raw.rules === 'object' ? raw.rules : {})) },
+      recordingAllowed, // the meet's setting
+      state: ['open', 'confirmed', 'locked'].includes(raw.state) ? raw.state : 'open',
+      source: JSON.parse(JSON.stringify(raw)),
+    });
+  }
+  rounds.sort((a, b) => (a.start ?? Infinity) - (b.start ?? Infinity));
+  // meet_ends: ms, or an ISO 8601 time with its offset (a date with no time reads as midnight UTC).
+  return { ok: true, rounds, recordingAllowed, meetEnds: timeOf(body.meet_ends) };
+}
+
+// The status the judge sees for a round: 'confirmed' | 'submitted' | 'due' | 'now' | 'upcoming'.
+// item: this round's ballot on the device (the outbox), or null. A round with no end time is "Now" for two hours.
+export function roundStatus(round, item, now) {
+  if (round.state === 'confirmed' || round.state === 'locked') return 'confirmed';
+  if (item && item.receipt && item.receipt.rev === item.rev && item.status === 'sent') return 'submitted';
+  if (item && (item.status === 'waiting' || item.status === 'sending')) return 'due';
+  const start = round.start, end = round.end ?? (start == null ? null : start + 2 * 60 * 60 * 1000);
+  if (start != null && now < start) return 'upcoming';
+  if (end != null && now >= end) return 'due';
+  return 'now';
+}
+
+// ---------- the outbox ----------
+// Every ballot the judge submits goes into the outbox on the device first, then to the server. Each ballot keeps its
+// client_ballot_id for life, so a resend is the same ballot (the server answers with the same receipt). A change after a
+// submit sends the next rev. The outbox holds only the newest rev and payload, so an older rev can never be sent after
+// a newer one. A sent ballot stays on the device until its round is locked: Submit again with no change sends the same
+// ballot (same id, same rev), so the app can send it again after a restore. Ballots are always written in
+// SCHEMA_VERSION (N-1 is for reading the round list only).
+// Two pages of one app on the same device share the outbox, so every send runs inside o.lock (the app passes a
+// navigator.locks lock): only one page sends at a time, and an older rev never goes out after a newer one. The server
+// also keeps the newest rev of a client_ballot_id and answers an older one with the stored receipt.
+//
+// o: { store: { get(key, fallback), set(key, value) }, key, meetsKey, fetch, now(), deviceToken(meetId), online(), dropped(item) (optional),
+//      setTimer(fn, ms), clearTimer(id), random(), newId(), changed(), lock(fn) (optional: runs fn alone, returns its promise) }
+// An item: { id, meetId, panelId, panelVersion, schemaVersion, rev, payload, status, tries, nextAt, receipt, error }
+//   status: 'waiting' (to send) | 'sending' | 'sent' (a receipt for this rev) | 'moved' | 'final' | 'refused'
+export const RETRY_MS = Object.freeze({ first: 2000, max: 5 * 60 * 1000 });
+export function retryDelay(tries, random = Math.random) {
+  const d = Math.min(RETRY_MS.max, RETRY_MS.first * 2 ** Math.max(0, tries - 1));
+  return Math.round(d * (0.75 + random() * 0.5)); // spread, so many devices that come online together do not send at once
+}
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+export function createOutbox(o) {
+  const items = () => { const v = o.store.get(o.key, null); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; };
+  const put = (all) => o.store.set(o.key, all);
+  let busy = false, again = false, timer = null;
+  const changed = () => { if (o.changed) o.changed(); };
+
+  const find = (meetId, panelId) => Object.values(items()).find((x) => x.meetId === meetId && x.panelId === panelId) || null;
+
+  // Put a ballot in the outbox and try to send it. round: the parsed round. Returns the item.
+  function submit(meetId, round, payload) {
+    const all = items();
+    let item = find(meetId, round.panelId);
+    if (!item) {
+      const ends = (meets()[meetId] || {}).ends; // a ballot sent after the last list load still ends 2 days after the meet
+      item = { id: o.newId(), meetId, panelId: round.panelId, panelVersion: round.panelVersion, schemaVersion: SCHEMA_VERSION, rev: 1, payload, status: 'waiting', tries: 0, nextAt: 0, receipt: null, error: '',
+        ...(Number.isFinite(ends) ? { deleteAt: ends + KEEP_AFTER_MEET_MS } : {}) };
+    } else if (!same(item.payload, payload)) {
+      // A fix: the next rev. Also while an earlier rev is still waiting, because the server may have it already.
+      item = { ...item, rev: item.rev + 1, payload, panelVersion: round.panelVersion, schemaVersion: SCHEMA_VERSION, status: 'waiting', tries: 0, nextAt: 0, error: '' };
+    } else {
+      item = { ...item, status: 'waiting', tries: 0, nextAt: 0, error: '' }; // the same ballot again: same id, same rev
+    }
+    all[item.id] = item; put(all); changed();
+    flush();
+    return item;
+  }
+  // The meet record, on the device only (o.meetsKey): { [meetId]: { ends, gone: [panelId] } }. ends: when the meet ends
+  // (ms); gone: the rounds whose copies the device has deleted. It lets the app delete every copy of a round, also one
+  // with no ballot in the outbox (a round opened but never submitted), and refuse to save a deleted round again.
+  const meets = () => { const v = o.meetsKey ? o.store.get(o.meetsKey, null) : null; return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; };
+  const putMeets = (m) => { if (o.meetsKey) o.store.set(o.meetsKey, m); };
+  const meetOver = (m) => Number.isFinite(m && m.ends) && m.ends + KEEP_AFTER_MEET_MS <= o.now();
+  // True when every copy of this round must be gone: the device deleted its ballot, or the meet ended 2 days ago.
+  function isGone(meetId, panelId) {
+    const m = meets()[meetId];
+    return Boolean(m && (meetOver(m) || (Array.isArray(m.gone) && m.gone.includes(panelId))));
+  }
+  // The meets that ended more than 2 days ago: the app deletes everything it keeps for them (token, statement answer).
+  const meetsOver = () => Object.keys(meets()).filter((id) => meetOver(meets()[id]));
+
+  // Delete ballots the device no longer needs, and note each round as gone. o.dropped(item) lets the app delete its
+  // own copies of that round at once.
+  function drop(keep) {
+    const all = items(); const gone = [];
+    for (const id of Object.keys(all)) if (!keep(all[id])) { gone.push(all[id]); delete all[id]; }
+    if (gone.length) {
+      put(all);
+      const m = meets();
+      for (const x of gone) { const e = m[x.meetId] || {}; m[x.meetId] = { ...e, gone: [...new Set([...(e.gone || []), x.panelId])] }; }
+      putMeets(m);
+      if (o.dropped) gone.forEach((x) => o.dropped(x));
+      changed();
+    }
+    return gone.length;
+  }
+  // A round that is locked, with its receipt in (or the server's 409 answer): its ballot goes. lockedPanels: the panel
+  // ids of the meet's locked rounds. A ballot still waiting for a receipt stays, so it can still be sent.
+  const prune = (meetId, lockedPanels) => drop((x) => !(x.meetId === meetId && lockedPanels.includes(x.panelId)
+    && ((x.status === 'sent' && x.receipt && x.receipt.rev === x.rev) || x.status === 'final' || x.status === 'moved')));
+  // In any case every ballot of a meet goes 2 days after the meet (meetEnds: ms). Call with the meet's end when known.
+  function setMeetEnd(meetId, meetEnds) {
+    if (!Number.isFinite(meetEnds)) return;
+    const m = meets(); m[meetId] = { ...(m[meetId] || {}), ends: meetEnds }; putMeets(m);
+    const all = items(); let n = 0;
+    for (const x of Object.values(all)) if (x.meetId === meetId && x.deleteAt !== meetEnds + KEEP_AFTER_MEET_MS) { all[x.id] = { ...x, deleteAt: meetEnds + KEEP_AFTER_MEET_MS }; n++; }
+    if (n) put(all);
+  }
+  const expire = () => drop((x) => !((Number.isFinite(x.deleteAt) && x.deleteAt <= o.now()) || meetOver(meets()[x.meetId])));
+
+  function schedule() {
+    if (timer != null) { o.clearTimer(timer); timer = null; }
+    if (!o.online()) return; // offline: no timer; the app calls online() when the network is back
+    const next = Object.values(items()).filter((x) => x.status === 'waiting').map((x) => x.nextAt);
+    if (!next.length) return;
+    timer = o.setTimer(() => { timer = null; flush(); }, Math.max(0, Math.min(...next) - o.now()));
+  }
+
+  async function sendOne(snap) {
+    let status = 0, body = null;
+    try {
+      const req = ballotRequest(snap, o.deviceToken(snap.meetId));
+      const res = await o.fetch(req.url, req.init);
+      status = res.status;
+      body = await res.json().catch(() => null);
+    } catch { status = 0; }
+    const all = items(), cur = all[snap.id];
+    if (!cur) return;
+    const newer = cur.rev !== snap.rev; // the judge fixed the ballot while this send was out: keep it waiting
+    if (status >= 200 && status < 300) {
+      const receipt = { at: o.now(), rev: snap.rev, state: str(body && body.state, 20) || 'submitted', ballotId: str(body && body.ballot_id, 80) };
+      all[snap.id] = newer ? { ...cur, receipt, status: 'waiting', nextAt: 0 } : { ...cur, receipt, status: 'sent', tries: 0, error: '' };
+    } else if (status === 409 && body && body.error === 'not_your_panel') {
+      all[snap.id] = { ...cur, status: 'moved', error: 'not_your_panel' };
+    } else if (status === 409 && body && body.error === 'ballot_final') {
+      all[snap.id] = { ...cur, status: 'final', error: 'ballot_final' };
+    } else if (status === 0 || status === 408 || status === 429 || status >= 500) {
+      const tries = cur.tries + 1;
+      all[snap.id] = { ...cur, status: 'waiting', tries, nextAt: newer ? 0 : o.now() + retryDelay(tries, o.random) };
+    } else {
+      all[snap.id] = newer ? { ...cur, status: 'waiting', nextAt: 0 } : { ...cur, status: 'refused', error: status === 401 ? 'signin' : str(body && body.error, 60) || 'refused' };
+    }
+    put(all);
+  }
+
+  // A ballot left 'sending' by a page that closed mid-send is waiting again. Runs only inside the lock, where no other
+  // page is sending.
+  function recover() {
+    const all = items(); let n = 0;
+    for (const x of Object.values(all)) if (x.status === 'sending') { all[x.id] = { ...x, status: 'waiting', nextAt: 0 }; n++; }
+    if (n) put(all);
+  }
+  const lock = o.lock || ((fn) => fn());
+
+  // Send every waiting ballot that is due. One flush at a time; a call during a flush runs once more after it.
+  // force: send now, not at the backoff time (the first pass only).
+  async function flush({ now: force = false } = {}) {
+    if (busy) { again = true; return; }
+    busy = true;
+    try {
+      await lock(async () => {
+        recover();
+        let pass = 0;
+        do {
+          again = false;
+          if (!o.online()) break;
+          const all = items();
+          const due = Object.values(all).filter((x) => x.status === 'waiting' && ((force && pass === 0) || x.nextAt <= o.now()));
+          pass++;
+          for (const x of due) {
+            const fresh = items();
+            if (!fresh[x.id] || fresh[x.id].status !== 'waiting') continue;
+            fresh[x.id] = { ...fresh[x.id], status: 'sending' }; put(fresh); changed();
+            await sendOne(fresh[x.id]);
+            changed();
+          }
+        } while (again);
+      });
+    } finally {
+      busy = false;
+      schedule();
+    }
+  }
+  // Coming back online: send now, not at the next backoff time.
+  const online = () => flush({ now: true });
+
+  return Object.freeze({ items, find, submit, prune, setMeetEnd, expire, isGone, meetsOver, flush, online, schedule });
+}
+
+// The line under the Submit button for one ballot on the device, or '' for none.
+export function itemLine(item) {
+  if (!item) return '';
+  if (item.status === 'sent' && item.receipt) return receiptText(item.receipt.at);
+  if (item.status === 'moved') return TEXT.moved;
+  if (item.status === 'final') return TEXT.final;
+  if (item.status === 'sending') return TEXT.sending;
+  if (item.status === 'refused') return item.error === 'signin' ? TEXT.signin : TEXT.refused;
+  if (item.status === 'waiting') return TEXT.waiting;
+  return '';
+}
+
+(globalThis.TabulaCore = globalThis.TabulaCore || {}).assigned = Object.freeze({ SCHEMA_VERSION, schemaOk, API_BASE, DEVICE_HEADER, meetIdOk, tokenOk, TEXT,
+  STATUS_LABEL, receiptText, linkFromHash, hashHasLink, deviceRequest, roundsRequest, acceptRequest, ballotRequest, deviceTokenFrom, pointsRule, statementFrom, roundsOutcome, parseRounds, KEEP_AFTER_MEET_MS,
+  roundStatus, RETRY_MS, retryDelay, createOutbox, itemLine });

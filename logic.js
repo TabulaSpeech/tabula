@@ -51,6 +51,7 @@
   const { BUY_URL, accountUrl, plansUrl, signinUrl, accountLinks, HOSTED_TASKS, HOSTED_TEXT, hostedOn, useHosted, hostedAny, selfPays, selfPaidHosted, hasHostedPlan, hostedState, hostedRequest, readSse, sseStep, hostedError } = part('hosted');
   const { DEMO_CTA, demoSample, demoParamFor, demoCtaButtons, demoSeed, demoSteps, demoReply, transcriptChunks, demoTranscript } = part('demo');
   const { learningLink, learningCutover, learningSource } = part('learning');
+  const { assignedFormat, assignedRoundFields, assignedOutboxRound, assignedPayload } = part('assigned');
 
   const api = {
     learningLink, learningCutover, learningSource,
@@ -102,6 +103,8 @@
     parseRoundPaste, roundPasteChanges, swapSides,
     // Feature flags (logic/flags.js)
     FLAGS, FLAG_GROUP, flagOn,
+    // Assigned rounds (logic/assigned.js; the shared rules are core/assigned.js)
+    assignedFormat, assignedRoundFields, assignedOutboxRound, assignedPayload,
     // Hosted AI calls (the server API's app client contract) and their round limits (Terms §6.4)
     limitsRequest, parseRound, parseLimits, limitsLines, roundLine, roundBlocks, resumedRound, roundAfterRefusal,
     roundMode, consentStep, consentAsk, roundsLeftText, consentLine,

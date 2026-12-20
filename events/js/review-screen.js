@@ -22,6 +22,7 @@ import { OVER_GRACE_PILL } from './rank.js';
 import { mountReviewKit } from '../comment-kit/kit-view.js';
 import { findCard, cancelledCard, roundCard, markSubmitted } from './card-change.js';
 import { dayOf } from './rooms.js';
+import { submitLineHtml as assignedLineHtml, CODES_NOTE } from './assigned.js';
 
 // A met check is a check circle, an open one an empty circle (§5.3: icons, not the "✓" and "○" characters); the word
 // and the hidden "(not yet)" carry the meaning.
@@ -336,6 +337,9 @@ export function createReviewScreen(env) {
 
   // The finish line's state: read only (findCard never writes a card).
   const submitNow = (r) => (env.day ? submitState(r, findCard(env, r) || cancelledCard(env, r), env.now()) : 'hidden');
+  // An assigned round (events/js/assigned.js) has its own finish line: Submit to organiser, then the receipt.
+  const submitLine = (r) => (r.assigned && env.assigned ? assignedLineHtml(env.assigned.itemOf(r), esc) : submitLineHtml(submitNow(r)));
+  let stopAssigned = null;
   // Mark submitted: the card is made on the tap for a round made today (roundCard). The redraw is guarded: an Undo
   // after the judge left this room saves the card back and draws nothing. Focus: the "Marked submitted." line, and
   // after Undo the button again.
@@ -351,8 +355,8 @@ export function createReviewScreen(env) {
     if (!r) return;
     $('#review-top').innerHTML = summaryHtml(r);
     $('#review-ranks').innerHTML = ranksStageHtml(r);
-    $('#review-submit').innerHTML = submitLineHtml(submitNow(r));
-    $('#review-comments').innerHTML = commentsStageHtml(r, viewNow());
+    $('#review-submit').innerHTML = submitLine(r);
+    $('#review-comments').innerHTML = (r.assigned ? `<p class="warn" data-asg-codes>${esc(CODES_NOTE)}</p>` : '') + commentsStageHtml(r, viewNow());
     $('#review-save').innerHTML = saveStageHtml(r, nextCopy(r, cards(r, order(), event(r))));
     if (comparison) { comparison.invalidate(); drawComparison(); }
     // setItems keeps the same item when it is still listed, else moves to the same place in the new list.
@@ -412,6 +416,7 @@ export function createReviewScreen(env) {
     }
     if (act === 'print') return print();
     if (act === 'submit') return submit();
+    if (act === 'asg-submit' && env.assigned) { const r = room(); if (r && r.assigned) env.assigned.submit(r); draw('asg-submit'); }
   }
 
   // Editing a comment or the reason (in the sheet): saved on every keystroke; a changed text must be copied again
@@ -427,8 +432,8 @@ export function createReviewScreen(env) {
     const now = room();
     const list = cards(now, order(), event(now));
     $('#review-top').innerHTML = summaryHtml(now);
-    $('#review-submit').innerHTML = submitLineHtml(submitNow(now));
-    $('#review-comments').innerHTML = commentsStageHtml(now, viewNow());
+    $('#review-submit').innerHTML = submitLine(now);
+    $('#review-comments').innerHTML = (now.assigned ? `<p class="warn" data-asg-codes>${esc(CODES_NOTE)}</p>` : '') + commentsStageHtml(now, viewNow());
     $('#review-save').innerHTML = saveStageHtml(now, nextCopy(now, list));
     const id = f === 'reason' ? 'reason' : ev.target.dataset.id;
     const old = f === 'reason' ? ev.target.closest('.reason-card') : ev.target.closest('[data-card]');
@@ -470,10 +475,12 @@ export function createReviewScreen(env) {
       window.addEventListener('afterprint', afterPrint);
       const trigger = $('#review-more');
       if (trigger && typeof trigger.setAttribute === 'function') menu = createMenu(trigger, { items: () => menuItems(room(), view.order), onSelect: menuChose, escLayer: env.ui.escLayer, align: 'end', label: 'More review actions' });
+      if (env.assigned && r.assigned) stopAssigned = env.assigned.onChange(() => { const now = room(); const box = $('#review-submit'); if (now && box) box.innerHTML = submitLine(now); });
       draw();
       $('#screen-title').focus();
     },
     hide() {
+      if (stopAssigned) stopAssigned(); stopAssigned = null;
       if (sheetOpen()) sheet.close(false);
       sheet = null;
       if (menu) menu.destroy(); menu = null;
