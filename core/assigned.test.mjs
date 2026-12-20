@@ -1024,3 +1024,24 @@ test('outbox: a held ballot takes the new panel version on submit', async () => 
   const it = Object.values(r.outbox.items())[0];
   assert.deepEqual([it.status, it.panelVersion, it.rev], ['held', ROUND.panelVersion + 1, 2]);
 });
+
+// Why: a round opened again while its rev is still out (offline or retrying) must not be stuck by the 409 that comes after the open.
+test('outbox: opened again while a rev is out, a later 409 panel_changed does not hold the next submit', async () => {
+  let n = 0;
+  const r = rig(() => (++n === 1 ? 'offline' : n === 2 ? { status: 409, body: { error: 'panel_changed' } } : { status: 200, body: { state: 'submitted' } }));
+  r.outbox.submit(MEET, ROUND, BALLOT); await settle(); await settle();
+  assert.equal(Object.values(r.outbox.items())[0].status, 'waiting');
+  r.outbox.reopened(MEET, ROUND.panelId); // the judge opened the round again while it waited
+  await r.tick(60_000); await settle();
+  assert.deepEqual([Object.values(r.outbox.items())[0].status, r.calls.length], ['refused', 2]);
+  r.outbox.submit(MEET, ROUND, BALLOT); await settle(); await settle();
+  assert.deepEqual([r.calls.length, r.calls[2].body.rev, Object.values(r.outbox.items())[0].status], [3, 2, 'sent']);
+});
+
+// Why: "Check it before you send." must never cover the server's own text (a held ballot's gated text, a sign-in line, a refusal not yet opened again, a final answer).
+test('changedLineShows: only with no ballot, one that goes or went, or a refusal opened again', () => {
+  const at = (o) => A.changedLineShows(o);
+  assert.deepEqual([at(null), at({ status: 'waiting' }), at({ status: 'sending' }), at({ status: 'sent' })], [true, true, true, true]);
+  assert.deepEqual([at({ status: 'held', error: 'not_available' }), at({ status: 'refused', error: 'signin' }), at({ status: 'refused', error: 'panel_changed' }), at({ status: 'final' }), at({ status: 'moved' })], [false, false, false, false, false]);
+  assert.equal(at({ status: 'refused', error: 'panel_changed', reopened: true }), true);
+});

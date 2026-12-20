@@ -2,15 +2,16 @@
 // opening one makes a normal round from the round's codes and speaking order; on the Review screen, "Submit to
 // organiser" sends the ranks and comments. The shared rules (the link, the list, the status and the outbox) are in
 // core/assigned.js. The switch is ASSIGNED_ROUNDS_ON (assigned-flags.js), off by default: while it is off, app.js never
-// calls createAssigned and the page calls nothing; it only takes a one-time link out of the address. The client (the
+// calls createAssigned and the page calls no meet server; it only takes a one-time link out of the address, deletes old
+// local copies (sweepAssigned), and turns push off where it was used (clearAssignedWorker). The client (the
 // link page, the list, the session, push, hide and show) is core/assigned-client.js, the same in both apps.
 // On an assigned round the page has no AI (app.js gives the round a gate with nothing on) and no practice path.
 // The builders at the top are pure (Node tests call them); createAssigned does the storage and the network.
-import { createRoom, roomEvent, present, makeEntry, newId, normCode, DEFAULT_PROFILE } from './room.js';
+import { createRoom, roomEvent, present, makeEntry, newId, normCode, entryCap, MAX_ENTRIES_LIMIT, DEFAULT_PROFILE } from './room.js';
 import { ballotComment } from './comments.js';
 import { ASSIGNED_DEVICE_KEY, ASSIGNED_OUTBOX_KEY, ASSIGNED_MEET_KEY, ASSIGNED_ACCEPTED_KEY, ASSIGNED_MEETS_KEY, ASSIGNED_PUSH_KEY, ASSIGNED_HIDDEN_KEY, ASSIGNED_SESSION_KEY, ASSIGNED_LISTED_KEY, ROOMS_KEY } from './store.js';
 import { ranksProblems, noShows } from './ballot.js';
-import { createOutbox, linkFromHash, hashHasLink, itemLine, meetHash, sentForGood, queued, TEXT } from '../../core/assigned.js';
+import { createOutbox, linkFromHash, hashHasLink, itemLine, meetHash, sentForGood, queued, changedLineShows, TEXT } from '../../core/assigned.js';
 import { createAssignedClient, dropEndedMeets, turnOffPush, pushOffOnce } from '../../core/assigned-client.js';
 
 // The keys live in store.js: never in a backup file, and a restore keeps the device's own (settings.js).
@@ -35,6 +36,16 @@ export function codesCollide(round) {
   const raw = serverCodes(round);
   return new Set(raw.map((c) => normCode(str(c, CODE_MAX)))).size !== raw.length;
 }
+
+// Why a round cannot be opened on this device, as the line to show, or '' when it can: a code that is blank or not text
+// (the ballot could not name it), more entries than a room holds, or two codes one room would hold as one entry.
+export function roundProblem(round) {
+  const list = Array.isArray(round && round.source && round.source.speakers) ? round.source.speakers : [];
+  if (list.some((s) => !s || typeof s.code !== 'string' || !s.code.trim()) || list.length > MAX_ENTRIES_LIMIT) return TEXT.codesUnusable;
+  return codesCollide(round) ? TEXT.codesCollide : '';
+}
+// A room's rules profile with a cap that holds n entries (an assigned round may be larger than the profile's own cap).
+const holding = (profile, n) => (n > entryCap(profile) ? { ...profile, maxEntries: n } : profile);
 
 // The speaking order of an assigned round: its source holds speakers [{ code, order }]. -> [{ code }] in order.
 export function speakingOrder(round) {
@@ -61,12 +72,14 @@ export function assignedRoomChanged(room, round) {
 }
 
 // The room for an assigned round (createRoom options), or null when this copy lacks the event. data: the event data.
-// owner: the session mark the room is made under (core/assigned-client.js owner): another account never sees it.
+// owner: the owner the room is made under (core/assigned-client.js ownerFor: the link's device owner for a meet reached
+// by a link, else the account's session mark): no other owner sees it.
 export function assignedRoomOpts(round, data, meetId, now, owner) {
   const event = data.events.get(round.event.id);
   const profile = data.profiles.get(DEFAULT_PROFILE);
   if (!event || !profile) return null;
-  return { event, profile, entries: speakingOrder(round), round: str(round.label), now,
+  const entries = speakingOrder(round);
+  return { event, profile: holding(profile, entries.length), entries, round: str(round.label), now,
     assigned: { meetId, panelId: round.panelId, panelVersion: round.panelVersion, schemaVersion: round.schemaVersion, owner, kind: round.kind,
       label: str(round.label), room: str(round.source && round.source.room, 40), rules: JSON.parse(JSON.stringify(round.rules)), recordingAllowed: round.recordingAllowed === true, codes: serverCodes(round) } };
 }
@@ -93,7 +106,7 @@ export function refreshAssignedRoom(room, round) {
     entries.push(had.get(c) || makeEntry(c, '', newId('e')));
   }
   const list = entries.map((e, i) => ({ ...e, order: i + 1 }));
-  return { ...room, round: str(round.label), entries: list, current: list.some((e) => e.id === room.current) ? room.current : (list[0] ? list[0].id : null),
+  return { ...room, profile: holding(room.profile, list.length), round: str(round.label), entries: list, current: list.some((e) => e.id === room.current) ? room.current : (list[0] ? list[0].id : null),
     assigned: { ...a, panelVersion: round.panelVersion, schemaVersion: round.schemaVersion, kind: round.kind, label: str(round.label),
       room: str(round.source && round.source.room, 40), rules: JSON.parse(JSON.stringify(round.rules)), recordingAllowed: round.recordingAllowed === true, codes: serverCodes(round), changed: true } };
 }
@@ -133,7 +146,7 @@ export function assignedPayload(room) {
 export function submitLineHtml(item, esc, changed = false) {
   const label = item && item.receipt ? TEXT.fix : TEXT.submit;
   const done = sentForGood(item); // the server's last word: nothing more goes
-  return `<div class="review-submit-line asg-submit-line"><p role="status" data-asg-line>${esc(changed && !done ? TEXT.roundChanged : itemLine(item))}</p><button class="b primary" type="button" data-vact="asg-submit" data-key="asg-submit"${done ? ' disabled' : ''}>${label}</button></div>`;
+  return `<div class="review-submit-line asg-submit-line"><p role="status" data-asg-line>${esc(changed && changedLineShows(item) ? TEXT.roundChanged : itemLine(item))}</p><button class="b primary" type="button" data-vact="asg-submit" data-key="asg-submit"${done ? ' disabled' : ''}>${label}</button></div>`;
 }
 
 
@@ -207,22 +220,25 @@ export function createAssigned(env) {
   function open(panelId) {
     const round = client.listed(panelId);
     if (!round) return null;
-    if (codesCollide(round)) { env.ui.toast(TEXT.codesCollide, { kind: 'error', key: 'assigned' }); return null; }
+    const problem = roundProblem(round);
+    if (problem) { env.ui.toast(problem, { kind: 'error', key: 'assigned' }); return null; }
     const meetId = client.meet();
     const by = client.ownerFor(meetId); // the device's for a meet reached by a link, else this account's
     const have = (store.get(ROOMS_KEY, []) || []).find((x) => x && x.assigned && x.assigned.meetId === meetId && x.assigned.panelId === panelId && x.assigned.owner === by);
     if (have) { // this account's own room only; with the panel version as the server lists it now
       // The organiser changed the round since the room was made (a new version, or other codes), or its ballot was
-      // refused as changed: it takes the server's fields again, and the next submit goes as the next rev.
+      // refused as changed: it takes the server's fields again, and the next submit goes as the next rev (also after a
+      // 409 for a rev still out that comes later).
       const refused = client.refusedChanged(meetId, panelId);
-      if (refused || assignedRoomChanged(have, round)) env.saveRoom(refreshAssignedRoom(have, round));
-      if (refused) client.reopened(meetId, panelId);
+      const took = refused || assignedRoomChanged(have, round);
+      if (took) { env.saveRoom(refreshAssignedRoom(have, round)); client.reopened(meetId, panelId); }
       return have.id;
     }
     const opts = assignedRoomOpts(round, env.data, meetId, env.now(), by);
     if (!opts) return null;
     const room = assignedRoom(opts);
     env.saveRoom(room);
+    client.reopened(meetId, panelId); // a ballot of this round already on the device (its room was deleted) goes again
     return room.id;
   }
   function submitRoom(room) {

@@ -620,3 +620,35 @@ test('panel_changed at the same version: open again, the next submit goes; a mov
   assert.deepEqual([sent.length, sent.at(-1).body.rev, sent.at(-1).body.panel_version], [2, 2, 1]);
   assert.deepEqual(errors, []);
 });
+
+// Why: a ballot saved offline and refused as changed when the device is back online (same version, new codes) must go after Open again, with the new codes.
+test('saved offline, refused as changed when back online: after Open again the new codes go as the next rev', async (t) => {
+  let n = 0;
+  const { page, context, calls, errors } = await fixture(t, { over: { ballots: () => (++n === 1 ? { status: 409, body: { error: 'panel_changed' } } : { status: 200, body: { state: 'submitted', ballot_id: 'b-1' } }) } });
+  const id = await openRanked(page);
+  await page.evaluate((rid) => { location.hash = '#/round/' + rid + '/review'; }, id);
+  await page.locator('[data-vact="asg-submit"]').waitFor();
+  await context.setOffline(true);
+  await page.locator('[data-vact="asg-submit"]').click();
+  await page.locator('[data-asg-line]', { hasText: 'Saved on this device. It sends when you are online.' }).waitFor();
+  // The organiser changed the codes at the same version: the ballot goes when back online and is refused.
+  const next = { ...ROUNDS, rounds: ROUNDS.rounds.map((r) => (r.panel_id === 'panel-0001' ? { ...r, speakers: [{ code: 'A12', order: 1 }, { code: 'C40', order: 2 }] } : r)) };
+  await page.route(/\/my-rounds$/, (route) => route.fulfill({ json: next }));
+  await context.setOffline(false);
+  await page.locator('[data-asg-line]', { hasText: 'The organiser changed this round. Open it again from My rounds.' }).waitFor();
+  await page.goto(ORIGIN + '/#/meet'); await ready(page);
+  await page.locator('[data-asg-open="panel-0001"]').click();
+  await page.waitForFunction(() => /^#\/round\//.test(location.hash));
+  await page.evaluate((rid) => {
+    const rooms = JSON.parse(localStorage.getItem('tabulaEvents.rooms.v1'));
+    const r = rooms.find((x) => x.id === rid);
+    r.entries.forEach((e, i) => { e.rank = String(i + 1); e.status = 'done'; }); r.state = 'review';
+    localStorage.setItem('tabulaEvents.rooms.v1', JSON.stringify(rooms));
+  }, id);
+  await page.goto(ORIGIN + '/#/round/' + id + '/review'); await page.reload(); await ready(page);
+  await page.locator('[data-vact="asg-submit"]').click();
+  await page.locator('[data-asg-line]', { hasText: /^Received at \d\d:\d\d\.$/ }).waitFor();
+  const sent = calls.filter((c) => c.path.endsWith('/ballots'));
+  assert.deepEqual([sent.length, sent.at(-1).body.rev, sent.at(-1).body.payload.codes], [2, 2, ['A12', 'C40']]);
+  assert.deepEqual(errors, []);
+});

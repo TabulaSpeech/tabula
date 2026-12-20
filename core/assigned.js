@@ -80,6 +80,7 @@ export const TEXT = Object.freeze({
   panelChanged: 'The organiser changed this round. Open it again from My rounds.', // 409 panel_changed
   roundChanged: 'The organiser changed this round. Check it before you send.', // reopened after a change, until the next submit
   codesCollide: 'Two codes in this round look the same here. Ask the organiser.', // a round this device cannot open
+  codesUnusable: 'This round cannot be opened here. Ask the organiser.', // a code that is blank or not text, or too large a round
   linkEnded: 'Your link for this meet has ended. Ask the organiser for a new link.', // 401 device_invalid: the token is dropped
   open: 'Open', openNow: 'Open now', round: 'Round', // a list row (where the round is held stays in each app's own words)
   notOpenHere: 'This round is not open on this device now. Open it again from My rounds.',
@@ -476,12 +477,12 @@ export function createOutbox(o) {
   let busy = false, again = false, timer = null;
   const changed = () => { if (o.changed) o.changed(); };
 
-  // owner: the session mark the ballot was made under. Another account never finds it (it makes its own), so a ballot
-  // made on a shared device stays that account's. find with no owner finds any (the sweep and the prune).
+  // owner: the owner the ballot was made under (the client's ownerFor: a link's device owner, or the account's session
+  // mark). Another owner never finds it (it makes its own), so a ballot made on a shared device stays its owner's. find with no owner finds any (the sweep and the prune).
   const find = (meetId, panelId, owner) => Object.values(items()).find((x) => x.meetId === meetId && x.panelId === panelId && (owner === undefined || x.owner === owner)) || null;
 
   // Put a ballot in the outbox and try to send it. round: { panelId, panelVersion, schemaVersion, kind }; owner: the
-  // session mark now. Returns the item.
+  // owner now (as above). Returns the item.
   function submit(meetId, round, payload, owner) {
     const all = items();
     let item = find(meetId, round.panelId, owner);
@@ -515,11 +516,12 @@ export function createOutbox(o) {
     flush();
     return item;
   }
-  // The judge opened a round again from My rounds after 409 panel_changed, and the app took the organiser's fields again:
-  // the next submit goes as the next rev, also at the same version and with the same codes.
+  // The judge opened a round again from My rounds, and the app took the organiser's fields again: after 409
+  // panel_changed the next submit goes as the next rev, also at the same version and with the same codes. Also marked
+  // while a rev is still out (waiting, sending, held): a 409 for it that comes after this open keeps the mark.
   function reopened(meetId, panelId, owner) {
     const all = items(), item = find(meetId, panelId, owner);
-    if (!item || item.status !== 'refused' || item.error !== 'panel_changed' || item.reopened) return;
+    if (!item || item.reopened || !['waiting', 'sending', 'held', 'refused'].includes(item.status)) return;
     all[item.id] = { ...item, reopened: true }; put(all); changed();
   }
   // The meet record, on the device only (o.meetsKey): { [meetId]: { ends, gone: [panelId] } }. ends: when the meet ends
@@ -903,6 +905,10 @@ export async function closeMeetNotifications(reg, meetIds = null) {
 
 // True when a submit left a ballot that will go (now, or after a release): not refused, not the server's last word.
 export const queued = (item) => Boolean(item && (item.status === 'waiting' || item.status === 'sending' || item.status === 'held'));
+// True when "The organiser changed this round. Check it before you send." may show for this ballot: none yet, or one
+// that goes or went, or one refused as changed and opened again. Never over the server's own text (a held ballot's
+// gated text, a sign-in line, a refusal not opened again, or its last word).
+export const changedLineShows = (item) => !item || ['waiting', 'sending', 'sent'].includes(item.status) || (item.status === 'refused' && item.error === 'panel_changed' && Boolean(item.reopened));
 // True when the server answered this ballot for good: moved, final, or refused as the other app's kind (422
 // wrong_kind). Another tap sends nothing; the submit button is off.
 export const sentForGood = (item) => Boolean(item && (item.status === 'final' || item.status === 'moved' || (item.status === 'refused' && item.error === 'wrong_kind')));
@@ -921,4 +927,4 @@ export function itemLine(item) {
 
 (globalThis.TabulaCore = globalThis.TabulaCore || {}).assigned = Object.freeze({ SCHEMA_VERSION, schemaOk, KINDS, kindsFrom, meetKindsFrom, MARK_ACCOUNT, MARK_UNKNOWN, NO_END_KEEP_MS, API_BASE, DEVICE_HEADER, meetIdOk, tokenOk, TEXT,
   STATUS_LABEL, receiptText, linkFromHash, hashHasLink, deviceRequest, roundsRequest, acceptRequest, pushRequest, checkInRequest, serverText, deviceOutcome, acceptOutcome, checkInOutcome, freePushRequest, shortHash, sessionChanged, cacheableProfile, MEETS_TOKENS_MAX, MEETS_HEADER_MAX, pushTokenFrom, pushEndpoint, pushKeyRequest, pushKeyFrom, subscribePush, accountMarkOk, sessionMarkOf, retireRequest, meetsRequest, meetIdsFrom, renewRequest, noticeRequest, meetHash, linkUrl, pastedLink, TRY_AGAIN, createLinkPage, createPushQueue, createHideState, writeWorkerState, clearWorker, workerKey, closeMeetNotifications, ballotRequest, deviceTokenFrom, pointsRule, statementFrom, roundsOutcome, parseRounds, KEEP_AFTER_MEET_MS,
-  roundStatus, RETRY_MS, retryDelay, createOutbox, itemLine, sentForGood, queued });
+  roundStatus, RETRY_MS, retryDelay, createOutbox, itemLine, sentForGood, queued, changedLineShows });

@@ -1741,3 +1741,21 @@ each('a link meet lists with no session check; Check again taps while one runs j
   assert.equal(w.calls.filter((c) => c.path === '/api/v1/meets').length, m + 1, 'one meets call for two taps');
   assert.ok(w.calls.length > n);
 });
+
+// Why: Check again on a link meet still sends GET /meets with the session, so the session is checked before that call (another site page may have signed in); a tap for another meet does not join the old run.
+each('Check again on a link meet: the list at once, the meets call after a session check; another meet starts its own run', async (kind) => {
+  const { client, store, state, w } = rig(kind);
+  store.set(KEYS.device, { [MEET]: DEVICE, [OTHER]: DEVICE }); store.set(KEYS.meet, { meetId: MEET });
+  state.now += 6000;
+  const at = []; const prof = state.profile;
+  Object.defineProperty(state, 'profile', { get: () => { at.push(w.calls.map((c) => c.path)); return prof; }, set: () => {}, configurable: true });
+  const n = w.calls.length;
+  const one = client.checkAgain();
+  store.set(KEYS.meet, { meetId: OTHER });
+  const two = client.checkAgain();
+  assert.notEqual(one, two, 'another meet: its own run');
+  await Promise.all([one, two]);
+  assert.ok(at.length >= 1, 'a session check ran');
+  assert.equal(at[0].slice(n).includes('/api/v1/meets'), false, 'no meets call before the check');
+  assert.ok(w.calls.slice(n).some((c) => c.path === '/api/v1/meets'));
+});

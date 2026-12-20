@@ -515,12 +515,20 @@ export function createAssignedClient(env) {
     if (!token(meet())) await recentCheck();
     await load();
   }
-  // The judge's own Check again: the same, and the meets call. A tap while one runs joins it.
-  let again = null;
+  // The judge's own Check again: the same, and the meets call, which goes with the session (a check first, also for a
+  // link meet: another site page may have signed in). A tap while one runs for the same meet joins it.
+  let again = null, againMeet = null;
   function checkAgain() {
     if (!active()) return Promise.resolve();
-    if (!again) again = (async () => { if (!token(meet())) await recentCheck(); await Promise.all([load(), meetsCall()]); })().finally(() => { again = null; });
-    return again;
+    if (again && againMeet === meet()) return again;
+    againMeet = meet();
+    const run = (async () => {
+      const linked = Boolean(token(meet()));
+      if (!linked) await recentCheck();
+      await Promise.all([load(), (async () => { if (linked) await recentCheck(); await meetsCall(); })()]);
+    })().finally(() => { if (again === run) { again = null; againMeet = null; } });
+    again = run;
+    return run;
   }
   // The judge accepts the server's statement for this meet: the app posts back its version, then loads the rounds.
   async function accept() {
@@ -649,8 +657,8 @@ export function createAssignedClient(env) {
     // No owner (signed out or an unknown session, and no device token for the meet): nothing is made or found.
     submit: (meetId, round, payload) => { const by = ownerFor(meetId); return active() && by ? outbox.submit(meetId, round, payload, by) : null; },
     itemOf: (meetId, panelId) => { const by = ownerFor(meetId); return by ? outbox.find(meetId, panelId, by) : null; },
-    // The judge opened this round again from My rounds and the app took the organiser's fields again: after 409
-    // panel_changed the next submit goes as the next rev, also at the same version.
+    // The judge opened this round from My rounds and the app took the organiser's fields: after 409 panel_changed (also
+    // one that comes later, for a rev still out) the next submit goes as the next rev, also at the same version.
     reopened: (meetId, panelId) => { const by = ownerFor(meetId); if (active() && by) outbox.reopened(meetId, panelId, by); },
     // True when this round's ballot was refused as changed by the organiser (the app then reopens it in full).
     refusedChanged: (meetId, panelId) => { const by = ownerFor(meetId), it = by ? outbox.find(meetId, panelId, by) : null; return Boolean(it && it.status === 'refused' && it.error === 'panel_changed'); },

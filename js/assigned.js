@@ -222,6 +222,7 @@ function asgRowHtml(r, now) {
   // ballot was refused as changed: then Open takes the organiser's fields again.
   const open = R.assigned && R.assigned.meetId === asgMeet() && R.assigned.panelId === r.panelId && R.assigned.owner === asgClient.ownerFor(asgMeet()) && !L.assignedRoundChanged(R, r) && !asgClient.refusedChanged(asgMeet(), r.panelId);
   const btn = !fmt ? '<span class="muted">This copy of Tabula does not have this format.</span>'
+    : !L.assignedCodesOk(r) ? `<span class="muted">${escapeHtml(ASG.TEXT.codesUnusable)}</span>`
     : `<button class="b${st === 'now' || st === 'due' ? ' primary' : ''}" type="button" data-asg-open="${escapeHtml(r.panelId)}"${open ? ' disabled' : ''}>${open ? ASG.TEXT.openNow : ASG.TEXT.open}</button>`;
   return `<li class="asg-row" data-asg-row="${escapeHtml(r.panelId)}"><div class="asg-main"><strong>${escapeHtml(r.label || ASG.TEXT.round)}</strong>
     <span class="asg-pill" data-asg-status="${st}">${ASG.STATUS_LABEL[st]}</span>
@@ -301,7 +302,7 @@ function asgKeepRound() {
 async function asgOpenRound(panelId) {
   const r = asgClient.listed(panelId);
   const fmt = r && L.assignedFormat(r);
-  if (!r || !fmt) return;
+  if (!r || !fmt || !L.assignedCodesOk(r)) return; // a code the ballot could not name: the row says so
   if (!R.assigned && L.roundHasContent(R)) {
     const res = await ask({ title: 'Open this round?', body: 'This clears the round on screen. Saved ballots stay in History.',
       buttons: [{ label: 'Not now', value: false, kind: 'plain' }, { label: 'Open the round', value: true, kind: 'primary' }], cancelValue: false });
@@ -318,9 +319,12 @@ async function asgOpenRound(panelId) {
     : Object.assign(freshRound(R, fmt), L.assignedRoundFields(r, asgMeet(), asgClient.ownerFor(asgMeet())), { programId: null, aiConsent: null, started: true });
   // The organiser changed the round since it was kept (a new panel version, or other codes): it takes the server's fields again.
   // A ballot refused as changed is opened again in full (also at the same version), and its next submit goes as the next rev.
+  // Whenever the round took the server's fields (also a new one: its kept copy is gone), a ballot of it already on the
+  // device is marked opened again, so a 409 for a rev still out that comes later does not hold the next submit.
   const refused = asgClient.refusedChanged(asgMeet(), r.panelId);
-  if (R.assigned && (refused || L.assignedRoundChanged(R, r))) R = L.refreshAssignedRound(R, r, asgMeet());
-  if (refused) asgClient.reopened(asgMeet(), r.panelId);
+  const took = !(back && back.assigned) || refused || L.assignedRoundChanged(R, r);
+  if (back && back.assigned && took) R = L.refreshAssignedRound(R, r, asgMeet());
+  if (took) asgClient.reopened(asgMeet(), r.panelId);
   delete drafts[key];
   store.set(ASG_DRAFTS, drafts);
   save();
@@ -371,7 +375,7 @@ function renderAssigned() {
     bar.before(btn); btn.after(line);
   }
   const item = asgClient.itemOf(R.assigned.meetId, R.assigned.panelId);
-  line.textContent = R.assigned.changed && !ASG.sentForGood(item) ? ASG.TEXT.roundChanged : ASG.itemLine(item); // never over the server's last word
+  line.textContent = R.assigned.changed && ASG.changedLineShows(item) ? ASG.TEXT.roundChanged : ASG.itemLine(item); // never over the server's own text
   btn.textContent = item && item.receipt ? ASG.TEXT.fix : ASG.TEXT.submit;
   btn.disabled = ASG.sentForGood(item); // the server's last word: nothing more goes
 }

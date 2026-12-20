@@ -18,7 +18,8 @@
 
   // The fields of a new round (js/core.js freshRound) that come from the assigned round. round: a round from
   // core/assigned.js parseRounds; its source holds sides { aff: { code, speakers: [names] }, neg: {...} } and room.
-  // owner: the session mark the round is opened under (core/assigned-client.js owner): another account never sees it.
+  // owner: the owner the round is opened under (core/assigned-client.js ownerFor: the link's device owner for a meet
+  // reached by a link, else the account's session mark): no other owner sees it.
   function assignedRoundFields(round, meetId, owner) {
     const src = round.source || {};
     const sides = src.sides && typeof src.sides === 'object' ? src.sides : {};
@@ -62,6 +63,12 @@
       assigned: Object.assign({}, fresh.assigned, { changed: true }),
       ballot: codesChanged ? Object.assign({}, b, { winner: '', pts: {}, ranks: {} }, fb) : b,
     });
+  }
+
+  // True when both sides of the round have a code the ballot can name (text, not blank).
+  function assignedCodesOk(round) {
+    const sides = (round && round.source && round.source.sides) || {};
+    return ['aff', 'neg'].every((s) => sides[s] && typeof sides[s].code === 'string' && sides[s].code.trim() !== '');
   }
 
   // True when the kept round must take the server's fields again: a new panel version, or other codes at the same one
@@ -114,7 +121,7 @@
     return { payload: { aff_code: String(codes.aff || ''), neg_code: String(codes.neg || ''), winner: b.winner, low_point_win: lowPointWin, points, ranks: out, rfd, comments: { aff: String(b.affFb || ''), neg: String(b.negFb || '') } } };
   }
 
-  const api = { assignedFormat, assignedRoundFields, refreshAssignedRound, assignedRoundChanged, assignedOutboxRound, assignedPayload };
+  const api = { assignedFormat, assignedRoundFields, refreshAssignedRound, assignedRoundChanged, assignedCodesOk, assignedOutboxRound, assignedPayload };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else (root.PolicyLogicParts = root.PolicyLogicParts || {}).assigned = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { ASSIGNED_ROUNDS_ON } from './js/assigned-flags.js';
 import { parseRoute, SCREENS } from './js/routes.js';
-import { speakingOrder, assignedPayload, refreshAssignedRoom, assignedRoomChanged, serverCodes, codesCollide, takeLink, submitLineHtml, sweepAssigned, assignedGone, DEVICE_KEY, ACCEPTED_KEY, MEET_KEY, CODES_NOTE } from './js/assigned.js';
+import { speakingOrder, assignedPayload, refreshAssignedRoom, assignedRoomChanged, serverCodes, codesCollide, roundProblem, assignedRoomOpts, takeLink, submitLineHtml, sweepAssigned, assignedGone, DEVICE_KEY, ACCEPTED_KEY, MEET_KEY, CODES_NOTE } from './js/assigned.js';
 import { historyRows, exportTable } from './js/history.js';
 import { speechSeasonRounds } from './season/season.js';
 import { ROOMS_KEY, ASSIGNED_MEETS_KEY } from './js/store.js';
@@ -380,7 +380,8 @@ test('codesCollide: codes equal in capitals collide; long codes are kept whole',
   assert.equal(codesCollide(round(['a7', 'A7'])), true);
   assert.equal(codesCollide(round(['LINCOLN-HS-01', 'LINCOLN-HS-02'])), false);
   assert.deepEqual(speakingOrder(round(['LINCOLN-HS-01', 'LINCOLN-HS-02'])).map((e) => e.code), ['LINCOLN-HS-01', 'LINCOLN-HS-02']);
-  assert.match(read('js/assigned.js'), /if \(codesCollide\(round\)\) \{ env\.ui\.toast\(TEXT\.codesCollide, \{ kind: 'error', key: 'assigned' \}\); return null; \}/);
+  // assert.match(read('js/assigned.js'), /if \(codesCollide\(round\)\) \{ env\.ui\.toast\(TEXT\.codesCollide, \{ kind: 'error', key: 'assigned' \}\); return null; \}/); // CHANGED: open checks every round problem (roundProblem), the collision among them
+  assert.match(read('js/assigned.js'), /const problem = roundProblem\(round\);\n {4}if \(problem\) \{ env\.ui\.toast\(problem, \{ kind: 'error', key: 'assigned' \}\); return null; \}/);
 });
 
 // Why: the server compares codes exactly, so ratings and no-shows must also go under the server's raw codes.
@@ -391,4 +392,32 @@ test('assignedPayload: ratings and no-shows under the server\'s raw codes', () =
   const p = assignedPayload(r);
   assert.ok(p.payload, p.err);
   assert.deepEqual([p.payload.ratings, p.payload.no_show], [{ a12: 90 }, ['b07']]);
+});
+
+// Why: a round this device cannot judge right (a blank or non-text code, more entries than a room holds, two codes alike, also past 40 characters) must not open, with a line to ask the organiser.
+test('roundProblem: blank or non-text codes, too many entries, codes alike', async () => {
+  const { TEXT } = await import('../core/assigned.js');
+  const round = (codes) => ({ source: { speakers: codes.map((code, i) => ({ code, order: i + 1 })) } });
+  assert.equal(roundProblem(round(['A12', 'B07'])), '');
+  assert.equal(roundProblem(round(['A12', ' '])), TEXT.codesUnusable);
+  assert.equal(roundProblem(round(['A12', 7])), TEXT.codesUnusable);
+  assert.equal(roundProblem(round(Array.from({ length: 31 }, (_, i) => 'C' + i))), TEXT.codesUnusable);
+  assert.equal(roundProblem(round(['x'.repeat(40) + '1', 'x'.repeat(40) + '2'])), TEXT.codesCollide, 'alike in the first 40 characters');
+  assert.equal(roundProblem(round(Array.from({ length: 12 }, (_, i) => 'C' + i))), '');
+});
+
+// Why: an assigned round larger than the rules profile's cap (finals, group events) must still open, with a room that holds every entry, also after a refresh.
+test('assigned rooms hold every entry of a large round', () => {
+  const speakers = Array.from({ length: 12 }, (_, i) => ({ code: 'C' + i, order: i + 1 }));
+  const round = { event: { id: 'hi' }, label: 'Final', panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2, kind: 'speech', rules: rules(), source: { speakers } };
+  const data = { events: { get: () => ({ id: 'hi', version: 1 }) }, profiles: { get: () => ({ id: 'p' }) } };
+  const opts = assignedRoomOpts(round, data, 'meet-0001', 1, 'x');
+  assert.deepEqual([opts.entries.length, opts.profile.maxEntries], [12, 12]);
+  const small = room([entry('A12', '1')]); small.assigned.codes = ['A12'];
+  assert.equal(refreshAssignedRoom(small, { ...round, panelVersion: 2 }).profile.maxEntries, 12);
+});
+
+// Why: the check line must not cover a held ballot's gated text from the server.
+test('submit line: a held ballot keeps the server\'s text under a changed round', () => {
+  assert.match(submitLineHtml({ status: 'held', error: 'not_available', errorText: 'Fictional gated text.' }, escapeHtml, true), /Fictional gated text\./);
 });

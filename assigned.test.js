@@ -219,7 +219,8 @@ test('page code: an assigned round locks the team codes and the paste panel', ()
 // Why: "Check it before you send." must not cover the server's last word, and must end only when a ballot was queued; My rounds opens with a session check.
 test('page code: the check line and the first My rounds load', () => {
   const js = read('js/assigned.js');
-  assert.match(js, /line\.textContent = R\.assigned\.changed && !ASG\.sentForGood\(item\) \? ASG\.TEXT\.roundChanged : ASG\.itemLine\(item\);/);
+  // assert.match(js, /line\.textContent = R\.assigned\.changed && !ASG\.sentForGood\(item\) \? ASG\.TEXT\.roundChanged : ASG\.itemLine\(item\);/); // CHANGED: the line never covers the server's own text (core changedLineShows)
+  assert.match(js, /line\.textContent = R\.assigned\.changed && ASG\.changedLineShows\(item\) \? ASG\.TEXT\.roundChanged : ASG\.itemLine\(item\);/);
   assert.match(js, /if \(R\.assigned\.changed && ASG\.queued\(item\)\) \{/);
   assert.match(js, /if \(!asgClient\.link\(\)\) asgClient\.loadChecked\(\);/);
   assert.match(read('events/js/assigned-screen.js'), /if \(part\.meet\(\) && !part\.link\(\)\) part\.loadChecked\(\);/);
@@ -228,7 +229,20 @@ test('page code: the check line and the first My rounds load', () => {
 // Why: a ballot refused as changed at the same panel version is stuck unless reopening takes other codes too, so both apps reopen on the full change test.
 test('page code: both apps reopen a round on a new version or other codes', () => {
   // assert.match(read('js/assigned.js'), /if \(R\.assigned && L\.assignedRoundChanged\(R, r\)\) R = L\.refreshAssignedRound\(R, r, asgMeet\(\)\);/); // CHANGED: a ballot refused as changed reopens in full too
-  assert.match(read('js/assigned.js'), /if \(R\.assigned && \(refused \|\| L\.assignedRoundChanged\(R, r\)\)\) R = L\.refreshAssignedRound\(R, r, asgMeet\(\)\);\n {2}if \(refused\) asgClient\.reopened\(asgMeet\(\), r\.panelId\);/);
+  // assert.match(read('js/assigned.js'), /if \(R\.assigned && \(refused \|\| L\.assignedRoundChanged\(R, r\)\)\) R = L\.refreshAssignedRound\(R, r, asgMeet\(\)\);\n {2}if \(refused\) asgClient\.reopened\(asgMeet\(\), r\.panelId\);/); // CHANGED: every open that takes the server's fields marks the ballot opened again
+  assert.match(read('js/assigned.js'), /const took = !\(back && back\.assigned\) \|\| refused \|\| L\.assignedRoundChanged\(R, r\);\n {2}if \(back && back\.assigned && took\) R = L\.refreshAssignedRound\(R, r, asgMeet\(\)\);\n {2}if \(took\) asgClient\.reopened\(asgMeet\(\), r\.panelId\);/);
   // assert.match(read('events/js/assigned.js'), /if \(assignedRoomChanged\(have, round\)\) env\.saveRoom\(refreshAssignedRoom\(have, round\)\);/); // CHANGED: a ballot refused as changed reopens in full too
-  assert.match(read('events/js/assigned.js'), /if \(refused \|\| assignedRoomChanged\(have, round\)\) env\.saveRoom\(refreshAssignedRoom\(have, round\)\);\n {6}if \(refused\) client\.reopened\(meetId, panelId\);/);
+  // assert.match(read('events/js/assigned.js'), /if \(refused \|\| assignedRoomChanged\(have, round\)\) env\.saveRoom\(refreshAssignedRoom\(have, round\)\);\n {6}if \(refused\) client\.reopened\(meetId, panelId\);/); // CHANGED: every open that takes the server's fields marks the ballot opened again
+  assert.match(read('events/js/assigned.js'), /if \(took\) \{ env\.saveRoom\(refreshAssignedRoom\(have, round\)\); client\.reopened\(meetId, panelId\); \}/);
+  assert.match(read('events/js/assigned.js'), /env\.saveRoom\(room\);\n {4}client\.reopened\(meetId, panelId\);/);
+});
+
+// Why: a side code that is blank or not text could never match the panel, so such a round must not open (the row says to ask the organiser).
+test('assignedCodesOk: both sides need a text code', () => {
+  assert.equal(L.assignedCodesOk(parsed()), true);
+  assert.equal(L.assignedCodesOk(parsed({ source: { sides: { aff: { code: 'AB12' }, neg: { code: '  ' } } } })), false);
+  assert.equal(L.assignedCodesOk(parsed({ source: { sides: { aff: { code: 12 }, neg: { code: 'CD34' } } } })), false);
+  const js = read('js/assigned.js');
+  assert.match(js, /if \(!r \|\| !fmt \|\| !L\.assignedCodesOk\(r\)\) return;/);
+  assert.match(js, /: !L\.assignedCodesOk\(r\) \? `<span class="muted">\$\{escapeHtml\(ASG\.TEXT\.codesUnusable\)\}<\/span>`/);
 });

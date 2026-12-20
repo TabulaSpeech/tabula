@@ -750,7 +750,7 @@ test('the cached profile keeps only a hash of account_mark', async (t) => {
   const { page, errors } = await open(t);
   await page.goto(server.url + '?flags=assignedRounds:on');
   await page.waitForFunction(() => typeof R !== 'undefined');
-  await page.evaluate(() => applyProfile(L.parseProfile({ displayName: 'Fictional Judge', account_mark: 'acct-mark-Fictional-Judge', paradigm: '', programs: [], account_mark: 'q'.repeat(32) })));
+  await page.evaluate(() => applyProfile(L.parseProfile({ displayName: 'Fictional Judge', paradigm: '', programs: [], account_mark: 'q'.repeat(32) })));
   const cached = await page.evaluate(() => localStorage.getItem('tabula.profile.v1'));
   assert.equal(cached.includes('q'.repeat(32)), false);
   assert.match(cached, /"account_mark_hash":"[0-9a-f]{16}"/);
@@ -762,7 +762,7 @@ test('account_mark: a reload with the cached profile is not a session change', a
   const { page, errors } = await open(t);
   await page.goto(server.url + '?flags=assignedRounds:on');
   await page.waitForFunction(() => typeof R !== 'undefined');
-  await page.evaluate(() => { localStorage.setItem('tabula.assignedDevice.v1', JSON.stringify({ 'meet-0001': 'D'.repeat(40) })); applyProfile(L.parseProfile({ displayName: 'Fictional Judge', account_mark: 'acct-mark-Fictional-Judge', paradigm: '', programs: [], account_mark: 'r'.repeat(32) })); });
+  await page.evaluate(() => { localStorage.setItem('tabula.assignedDevice.v1', JSON.stringify({ 'meet-0001': 'D'.repeat(40) })); applyProfile(L.parseProfile({ displayName: 'Fictional Judge', paradigm: '', programs: [], account_mark: 'r'.repeat(32) })); });
   await page.reload();
   await page.waitForFunction(() => typeof R !== 'undefined' && asgReady);
   await page.waitForTimeout(300);
