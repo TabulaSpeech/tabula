@@ -23,7 +23,7 @@ Your ballot or judge assignment names the event. The basics are the same in ever
 
 **Policy.** Two teams of two. The **aff** (affirmative) defends a plan, a change the government should make. The **neg** (negative) argues against it. Most examples on this page come from policy.
 
-**Lincoln-Douglas (LD).** One debater per side, aff and neg. Each debater usually names a **value** (a goal) and a **criterion** (a way to measure that goal). First decide which goal and way of measuring it made more sense. Then decide which debater did better by that measure. Each debater gets 4 minutes of prep time. The speeches, in order:
+**Lincoln-Douglas (LD).** One debater per side, aff and neg. Each debater usually names a **value** (a goal) and a **criterion** (a way to measure that goal). First decide which goal and way of measuring it made more sense. Then decide which debater did better by that measure. Each debater gets 4 minutes of **prep time** (planning time between speeches). Each side first gives a **constructive** (its main case), then **rebuttals** (answers and summing up). The speeches, in order:
 
 - Affirmative constructive (AC): 6 minutes
 - Cross-examination, the neg asks questions: 3 minutes
@@ -33,7 +33,7 @@ Your ballot or judge assignment names the event. The basics are the same in ever
 - Negative rebuttal (NR): 6 minutes
 - Second affirmative rebuttal (2AR): 3 minutes
 
-**Public Forum (PF).** Two debaters per team, called **Pro** and **Con**. A coin flip picks the sides and which team speaks first. In **crossfire**, debaters from both teams question each other. Judges do not take notes on crossfire: an answer given there counts only if a later speech repeats it. The final focus may not make new arguments. Each team gets 3 minutes of prep time. On a PF ballot you pick the winner and give speaker points (a score for each debater). You do not rank the debaters 1st to 4th. The speeches, in order:
+**Public Forum (PF).** Two debaters per team, called **Pro** and **Con**. A coin flip picks the sides and which team speaks first. In **crossfire**, debaters from both teams question each other. Judges do not take notes on crossfire: an answer given there counts only if a debater brings it up again in a later speech. The **final focus** (each team's last speech) may not make new arguments. Each team gets 3 minutes of prep time. On a PF ballot you pick the winner and give speaker points (a score for each debater). You do not rank the debaters 1st to 4th. The speeches, in order:
 
 - Constructive: 4 minutes for each team
 - Crossfire, first speakers: 3 minutes
@@ -124,7 +124,7 @@ Some tournaments ask you to tell the debaters your decision out loud. Others do 
 
 - **Voting on your own opinion of the topic.** Decide only from what the debaters said.
 - **Not taking notes.** A few words per argument is enough.
-- **Deciding in the first speech.** Wait for the last two speeches. They often change things.
+- **Deciding in the first speech.** Wait for the last speeches. They often change things.
 - **An RFD that says only "good job."** Name the issue that decided the round, and why.
 - **Very low speaker points for small mistakes.** Keep low points for rude or unsafe behavior.
 
