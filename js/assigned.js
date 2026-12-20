@@ -28,9 +28,13 @@ const ASG_KEYS = Object.freeze({
   meets: 'tabula.assignedMeets.v1', // core/assigned.js: each meet's end and the rounds already gone
   push: 'tabula.assignedPush.v1', // core/assigned.js createPushQueue: the registration queue (intents only)
   hidden: 'tabula.assignedHidden.v1', // core/assigned.js createHideState
-  session: 'tabula.assignedSession.v1', // { mark }: the signed-in state this device last saw (a hash)
+  session: 'tabula.assignedSession.v1', // { mark, fb }: the signed-in state this device last saw (hashes)
+  listed: 'tabula.assignedListed.v1', // the meets GET /meets lists for the signed-in account
 });
-const ASG_DRAFTS = 'tabula.assignedDrafts.v1'; // { [panelId]: the whole round }: an assigned round while another is open
+const ASG_DRAFTS = 'tabula.assignedDrafts.v1'; // { [meet|panel|owner]: the whole round }: an assigned round while another is open
+// A kept round's key: its meet, its panel and its owner (the account it was opened under), so another account's copy of
+// the same panel is never the one that opens.
+const asgDraftKey = (a) => [a.meetId, a.panelId, a.owner || ''].join('|');
 const ASG_STAYS = 'An assigned round stays on this device. It is not saved to a file.'; // js/core.js saveRoundFile
 const ASG_CODES = 'Use entry codes, not names.'; // the fixed reminder above the RFD and the comments
 let asgDlg = null;
@@ -79,16 +83,16 @@ function asgSweep() {
   const gone = (a) => Boolean(a && a.meetId && asgOutbox.isGone(a.meetId, a.panelId));
   const drafts = store.get(ASG_DRAFTS, null) || {};
   let changed = false;
-  for (const [panelId, round] of Object.entries(drafts)) {
+  for (const [key, round] of Object.entries(drafts)) {
     if (!gone(round && round.assigned)) continue;
-    delete drafts[panelId]; changed = true;
+    delete drafts[key]; changed = true;
     if (round && round.id) docStore.clearRound(round.id);
   }
   if (changed) store.set(ASG_DRAFTS, drafts);
   const tokensGone = ASG_CLIENT.dropEndedMeets(store, ASG_KEYS, asgOutbox);
   if (tokensGone || !asgOn) asgClient.worker(); // the worker's record drops old device tokens too
   if (resetting || !R.assigned) return;
-  const hidden = asgHide.isHidden(R.assigned.meetId, R.assigned.panelId);
+  const hidden = !asgClient.visible(R.assigned.meetId, R.assigned.panelId, R.assigned.owner); // hidden, or another account's
   if (!gone(R.assigned) && !hidden) return;
   const kept = hidden && !gone(R.assigned) ? asgKeepRound() : false; // hidden: kept for later, never shown now
   resetting = true; stopAll();
@@ -135,7 +139,15 @@ function asgAccountChanged(profile) {
 // #/meet/<meet id>/link/<token>: the token leaves the address at once (to #/meet/<meet id>), before anything draws or
 // calls out, and lives only in memory. Nothing is sent until the judge taps Continue. With the switch off the link
 // is only dropped.
-function asgTakeLink() {
+// early: the link text assets/link-boot.js took out of the address in <head> (once, at page start).
+function asgTakeLink(early) {
+  if (typeof early === 'string' && ASG.hashHasLink(early)) {
+    const link = ASG.linkFromHash(early);
+    if (!asgOn || !link) { asgClearMeetHash(); return; }
+    asgClient.startLink(link);
+    openAssignedSheet();
+    return;
+  }
   if (!ASG.hashHasLink(location.hash)) {
     const link = asgClient.link();
     if (link && location.hash !== ASG.meetHash(link.meetId)) asgClient.dropLink();
@@ -154,12 +166,13 @@ const ASG_MEET_HASH = /^#\/meet\/([A-Za-z0-9_-]{4,64})$/;
 function asgClearMeetHash() { if (ASG_MEET_HASH.test(location.hash)) history.replaceState(null, '', location.pathname + location.search); }
 function asgOpenMeetHash() {
   const m = ASG_MEET_HASH.exec(location.hash);
-  if (!asgOn || !m || !asgClient.useMeet(m[1])) return;
-  asgClearMeetHash();
+  if (!asgOn || !m) return;
+  asgClearMeetHash(); // also for a meet this device does not hold: the address goes back to the page's own
+  if (!asgClient.useMeet(m[1])) return;
   openAssignedSheet();
 }
 // iPhone Safari outside the home-screen app: push needs the home-screen app, so the page offers both ways.
-const asgIphoneBrowser = () => /iPhone|iPad|iPod/.test(navigator.userAgent) && !navigator.standalone && !(window.matchMedia && matchMedia('(display-mode: standalone)').matches);
+const asgIphoneBrowser = () => ASG_CLIENT.homeScreenNeeded(window);
 // The paste-link field: it never submits by itself; the judge taps Use this link. It is cleared as soon as it is read.
 function asgUsePasted() {
   const field = document.getElementById('asg-paste');
@@ -177,7 +190,7 @@ function asgRowHtml(r, now) {
   const code = (s) => escapeHtml(String((sides[s] && sides[s].code) || '?'));
   const time = r.start == null ? '' : new Date(r.start).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   const fmt = L.assignedFormat(r);
-  const open = R.assigned && R.assigned.panelId === r.panelId;
+  const open = R.assigned && R.assigned.meetId === asgMeet() && R.assigned.panelId === r.panelId && R.assigned.owner === asgClient.owner();
   const btn = !fmt ? '<span class="muted">This copy of Tabula does not have this format.</span>'
     : `<button class="b${st === 'now' || st === 'due' ? ' primary' : ''}" type="button" data-asg-open="${escapeHtml(r.panelId)}"${open ? ' disabled' : ''}>${open ? 'Open now' : 'Open'}</button>`;
   return `<li class="asg-row" data-asg-row="${escapeHtml(r.panelId)}"><div class="asg-main"><strong>${escapeHtml(r.label || 'Round')}</strong>
@@ -249,7 +262,7 @@ function openAssignedSheet() {
 function asgKeepRound() {
   if (!asgReady || !R.assigned) return false;
   const drafts = store.get(ASG_DRAFTS, null) || {};
-  drafts[R.assigned.panelId] = { ...R, run: null, prepRun: null };
+  drafts[asgDraftKey(R.assigned)] = { ...R, run: null, prepRun: null };
   return store.set(ASG_DRAFTS, drafts) !== false;
 }
 
@@ -269,10 +282,11 @@ async function asgOpenRound(panelId) {
   CQ.clear(); clipStore.clear().catch(() => {});
   const oldId = R.id;
   const drafts = store.get(ASG_DRAFTS, null) || {};
-  const back = drafts[r.panelId];
+  const key = asgDraftKey({ meetId: asgMeet(), panelId: r.panelId, owner: asgClient.owner() }); // this account's own copy only
+  const back = drafts[key];
   R = back && back.assigned ? Object.assign(freshRound(back, fmt), back, { programId: null, aiConsent: null, run: null, prepRun: null })
-    : Object.assign(freshRound(R, fmt), L.assignedRoundFields(r, asgMeet()), { programId: null, aiConsent: null, started: true });
-  delete drafts[r.panelId];
+    : Object.assign(freshRound(R, fmt), L.assignedRoundFields(r, asgMeet(), asgClient.owner()), { programId: null, aiConsent: null, started: true });
+  delete drafts[key];
   store.set(ASG_DRAFTS, drafts);
   save();
   // A kept round keeps its docs (they come back with it); any other round's docs go, as for "New round".
@@ -282,6 +296,7 @@ async function asgOpenRound(panelId) {
 // ---------- Submit to organiser ----------
 function asgSubmit() {
   if (!asgOn || !R.assigned) return;
+  if (asgOutbox.isGone(R.assigned.meetId, R.assigned.panelId) || !asgClient.visible(R.assigned.meetId, R.assigned.panelId, R.assigned.owner)) { asgSweep(); return; } // deleted or hidden since
   const out = L.assignedPayload(R, FMT());
   if (out.err) { toast(out.err, { kind: 'error', key: 'assigned' }); return; }
   asgClient.submit(R.assigned.meetId, L.assignedOutboxRound(R.assigned), out.payload);
@@ -342,6 +357,6 @@ if (asgOn) {
   asgClient.start(); // each page start: every meet is registered again, after any push token change
 }
 asgSweep(); // with the switch on or off: copies the device must no longer keep go at every page start
-asgTakeLink();
-window.addEventListener('hashchange', asgTakeLink); // a link opened while the page is open leaves the address too; leaving the link page drops the token
+asgTakeLink(window.TabulaLinkBoot ? window.TabulaLinkBoot.take() : null);
+window.addEventListener('hashchange', () => asgTakeLink()); // a link opened while the page is open leaves the address too; leaving the link page drops the token
 renderAssigned();

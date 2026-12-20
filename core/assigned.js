@@ -8,7 +8,7 @@
 //   GET  my-rounds                 -> { schema_version, statement: { version, text }, recording_allowed, meet_ends, rounds: [...] }
 //                                     or 403 { error: 'statement_required', statement } until the judge accepts
 //   POST accept    { version }     -> 2xx when the judge accepts the statement (once per meet and statement version)
-//   POST push      {}              -> 204 (sent again on every sign-in and sign-out, so the server can check the account)
+//   POST push      { push_token }  -> 204 (sent again on every sign-in and sign-out, so the server can check the account)
 //   POST check-in  {}              -> 2xx when the judge checks in
 // Every call sends the signed-in session when there is one: the session cookie is same-site, so same-origin
 // credentials carry it. Some answers carry a text from the server (statement, refusals); the app shows that text and
@@ -152,6 +152,13 @@ export function pushKeyFrom(status, body) {
   const out = Uint8Array.from(bin, (c) => c.charCodeAt(0));
   return out.length === 65 && out[0] === 4 ? out : null; // an uncompressed P-256 point
 }
+// True when the subscription was made with this key (or the browser does not say: then it is kept).
+function sameKey(sub, key) {
+  const k = sub && sub.options && sub.options.applicationServerKey;
+  if (!k) return true;
+  const a = new Uint8Array(k);
+  return a.length === key.length && a.every((b, i) => b === key[i]);
+}
 // Gets this device's push subscription, or makes one. o: { reg (the service worker registration), fetch, permission()
 // ('granted' | 'denied' | 'default'), ask() (asks the person; only on their tap) or null (never ask) }.
 // -> the push token (pushTokenFrom), or null (no push here, no permission, or no key).
@@ -160,13 +167,18 @@ export async function subscribePush(o) {
   if (!pm) return null;
   try {
     const now = await pm.getSubscription();
-    if (now) return pushTokenFrom(now);
     let perm = o.permission();
-    if (perm === 'default' && o.ask) perm = await o.ask();
-    if (perm !== 'granted') return null;
+    if (!now && perm === 'default' && o.ask) perm = await o.ask();
+    if (!now && perm !== 'granted') return null;
     const req = pushKeyRequest();
-    const res = await o.fetch(req.url, req.init);
-    const key = pushKeyFrom(res.status, await res.json().catch(() => null));
+    let key = null;
+    try { const res = await o.fetch(req.url, req.init); key = pushKeyFrom(res.status, await res.json().catch(() => null)); } catch { key = null; }
+    if (now) {
+      // A subscription made with another server key can never be reached: a new one replaces it (the push queue
+      // retires the old token). With no key answer (offline), the one the device has stays.
+      if (!key || sameKey(now, key) || perm !== 'granted') return pushTokenFrom(now);
+      await now.unsubscribe().catch(() => false);
+    }
     if (!key) return null;
     return pushTokenFrom(await pm.subscribe({ userVisibleOnly: true, applicationServerKey: key }));
   } catch { return null; }
@@ -191,9 +203,12 @@ export function cacheableProfile(profile) {
 // True when the signed-in state changed from the stored mark (was) to this profile. The first account_mark for an
 // account whose name-and-teams mark is the stored one is the same session (the server began to send the mark), not a
 // change. was undefined (first sight on this device) is no change.
-export function sessionChanged(was, profile, fallback) {
+// wasFallback: the name-and-teams mark stored with an account_mark mark. A profile answer that carries no account_mark
+// but the same name and teams is the same session (an answer that left the mark out), not a change.
+export function sessionChanged(was, profile, fallback, wasFallback) {
   const mark = sessionMarkOf(profile, fallback);
   if (was === undefined || was === mark) return false;
+  if (profile && String(was).startsWith('in:a:') && !mark.startsWith('in:a:') && wasFallback && wasFallback === 'in:' + fallback(profile)) return false;
   return !(profile && mark.startsWith('in:a:') && !String(was).startsWith('in:a:') && was === 'in:' + fallback(profile));
 }
 // GET /api/v1/meets: the client sends every device token it holds (one header, comma-separated); every other call for
@@ -278,7 +293,10 @@ export function statementFrom(raw) {
 // none). -> { state: 'rounds', rounds, recordingAllowed, meetEnds } | { state: 'accept', statement }
 //    | { state: 'gated', text } (403 not_available: the app hides the meet) | { state: 'error', reason: 'schema' | 'bad' | 'signin' | 'offline' }.
 // A statement the device has not accepted shows the accept screen first, even with rounds in the answer.
-export function roundsOutcome(status, body, { accepted = '', fallback } = {}) {
+// kind: this app's kind. Rounds of the other kind are left out (the other app lists them), after the gated and schema
+// rules: a list that holds only the other app's rounds is neither gated nor an error ({ state: 'rounds', rounds: [],
+// others: n }). A round with no kind (an older server) is kept.
+export function roundsOutcome(status, body, { accepted = '', fallback, kind = null } = {}) {
   const statement = statementFrom(body && body.statement);
   if (status === 403 && body && body.error === 'statement_required') return statement ? { state: 'accept', statement } : { state: 'error', reason: 'bad' };
   if (status === 0) return { state: 'error', reason: 'offline' };
@@ -295,7 +313,8 @@ export function roundsOutcome(status, body, { accepted = '', fallback } = {}) {
   if (!out.ok) return { state: 'error', reason: out.reason };
   // Rounds came, but this copy could read none of them (a newer schema): not a gated answer, the app is too old.
   if (!out.rounds.length && body.rounds.length) return { state: 'error', reason: 'schema' };
-  return { state: 'rounds', rounds: out.rounds, recordingAllowed: out.recordingAllowed, meetEnds: out.meetEnds };
+  const mine = out.rounds.filter((r) => !kind || !r.kind || r.kind === kind);
+  return { state: 'rounds', rounds: mine, others: out.rounds.length - mine.length, recordingAllowed: out.recordingAllowed, meetEnds: out.meetEnds };
 }
 
 // The answer to GET my-rounds -> { ok: true, rounds, recordingAllowed, meetEnds } or { ok: false, reason: 'schema' | 'bad' }.
@@ -318,6 +337,7 @@ export function parseRounds(body, { fallback } = {}) {
       event: { id: str(raw.event && raw.event.id, 40), name: str(raw.event && raw.event.name, 80) },
       rules: { points: pointsRule(raw.rules && raw.rules.points, fallback), source: JSON.parse(JSON.stringify(raw.rules && typeof raw.rules === 'object' ? raw.rules : {})) },
       recordingAllowed, // the meet's setting
+      kind: KINDS.includes(raw.kind) ? raw.kind : null, // which app's round ("debate" | "speech"); null from an older server
       state: ['open', 'confirmed', 'locked'].includes(raw.state) ? raw.state : 'open',
       source: JSON.parse(JSON.stringify(raw)),
     });
@@ -369,15 +389,19 @@ export function createOutbox(o) {
   let busy = false, again = false, timer = null;
   const changed = () => { if (o.changed) o.changed(); };
 
-  const find = (meetId, panelId) => Object.values(items()).find((x) => x.meetId === meetId && x.panelId === panelId) || null;
+  // owner: the session mark the ballot was made under. Another account never finds it (it makes its own), so a ballot
+  // made on a shared device stays that account's. find with no owner finds any (the sweep and the prune).
+  const find = (meetId, panelId, owner) => Object.values(items()).find((x) => x.meetId === meetId && x.panelId === panelId && (owner === undefined || x.owner === owner)) || null;
 
-  // Put a ballot in the outbox and try to send it. round: the parsed round. Returns the item.
-  function submit(meetId, round, payload) {
+  // Put a ballot in the outbox and try to send it. round: { panelId, panelVersion, schemaVersion, kind }; owner: the
+  // session mark now. Returns the item.
+  function submit(meetId, round, payload, owner) {
     const all = items();
-    let item = find(meetId, round.panelId);
+    let item = find(meetId, round.panelId, owner);
     if (!item) {
       const ends = (meets()[meetId] || {}).ends; // a ballot sent after the last list load still ends 2 days after the meet
       item = { id: o.newId(), meetId, panelId: round.panelId, panelVersion: round.panelVersion, schemaVersion: SCHEMA_VERSION, rev: 1, payload, status: 'waiting', tries: 0, nextAt: 0, receipt: null, error: '',
+        owner, kind: KINDS.includes(round.kind) ? round.kind : undefined, // the ballot kind comes from the round
         ...(Number.isFinite(ends) ? { deleteAt: ends + KEEP_AFTER_MEET_MS } : {}) };
     } else if (item.status === 'held') {
       // Held until a session change (release): nothing is sent before that, also not a fixed ballot. A fix is kept as
@@ -448,7 +472,7 @@ export function createOutbox(o) {
   async function sendOne(snap) {
     let status = 0, body = null;
     try {
-      const req = ballotRequest(snap, o.deviceToken(snap.meetId), o.kind);
+      const req = ballotRequest(snap, o.deviceToken(snap.meetId), snap.kind || o.kind);
       const res = await o.fetch(req.url, req.init);
       status = res.status;
       body = await res.json().catch(() => null);
@@ -527,7 +551,8 @@ export function createOutbox(o) {
       });
     } finally {
       busy = false;
-      schedule();
+      // A submit that came after the last pass looked (while the lock was let go) goes now, not at the next timer.
+      if (again) { again = false; flush(); } else schedule();
     }
   }
   // Coming back online: send now, not at the next backoff time.
@@ -540,7 +565,10 @@ export function createOutbox(o) {
     if (n) { put(all); changed(); flush(); }
     return n;
   }
-  return Object.freeze({ items, find, submit, prune, setMeetEnd, expire, isGone, meetsOver, release, flush, online, schedule });
+  // Whether the meet holds a round of this app's kind (the last list said so): push is registered only for such a meet.
+  function setMeetMine(meetId, mine) { const m = meets(); m[meetId] = { ...(m[meetId] || {}), mine: Boolean(mine) }; putMeets(m); }
+  const isMine = (meetId) => Boolean((meets()[meetId] || {}).mine);
+  return Object.freeze({ items, find, submit, prune, setMeetEnd, setMeetMine, isMine, expire, isGone, meetsOver, release, flush, online, schedule });
 }
 
 // ---------- push registration queue ----------
@@ -660,15 +688,21 @@ export function writeWorkerState(state, scope, idb = globalThis.indexedDB) {
       open.onupgradeneeded = () => open.result.createObjectStore('kv');
       open.onerror = () => resolve(false);
       open.onsuccess = () => {
+        const db = open.result;
+        const done = (ok) => { try { db.close(); } catch {} resolve(ok); }; // never left open: a later version can upgrade
         try {
-          const tx = open.result.transaction('kv', 'readwrite');
+          const tx = db.transaction('kv', 'readwrite');
           tx.objectStore('kv').put({ v: 1, pending: Boolean(state.pending), signedIn: Boolean(state.signedIn), sessionOk: Boolean(state.sessionOk), devices: { ...(state.devices || {}) } }, workerKey(scope));
-          tx.oncomplete = () => resolve(true); tx.onerror = () => resolve(false);
-        } catch { resolve(false); }
+          tx.oncomplete = () => done(true); tx.onerror = () => done(false);
+        } catch { done(false); }
       };
     } catch { resolve(false); }
   });
 }
+
+// The record when the feature is off here, or the device was cleared: no device token, and "pending", so the worker
+// fetches nothing and shows only the neutral line.
+export const clearWorker = (scope, idb) => writeWorkerState({ pending: true }, scope, idb);
 
 // Close shown meet notifications (one tag per meet: 'meet-<id>'): every one on a session change (meetIds null), or
 // one meet's on a gated answer. reg: the service worker registration. -> how many were closed.
@@ -697,5 +731,5 @@ export function itemLine(item) {
 }
 
 (globalThis.TabulaCore = globalThis.TabulaCore || {}).assigned = Object.freeze({ SCHEMA_VERSION, schemaOk, KINDS, API_BASE, DEVICE_HEADER, meetIdOk, tokenOk, TEXT,
-  STATUS_LABEL, receiptText, linkFromHash, hashHasLink, deviceRequest, roundsRequest, acceptRequest, pushRequest, checkInRequest, serverText, deviceOutcome, acceptOutcome, checkInOutcome, freePushRequest, shortHash, sessionChanged, cacheableProfile, MEETS_TOKENS_MAX, pushTokenFrom, pushEndpoint, pushKeyRequest, pushKeyFrom, subscribePush, accountMarkOk, sessionMarkOf, retireRequest, meetsRequest, meetIdsFrom, renewRequest, noticeRequest, meetHash, linkUrl, pastedLink, TRY_AGAIN, createLinkPage, createPushQueue, createHideState, writeWorkerState, workerKey, closeMeetNotifications, ballotRequest, deviceTokenFrom, pointsRule, statementFrom, roundsOutcome, parseRounds, KEEP_AFTER_MEET_MS,
+  STATUS_LABEL, receiptText, linkFromHash, hashHasLink, deviceRequest, roundsRequest, acceptRequest, pushRequest, checkInRequest, serverText, deviceOutcome, acceptOutcome, checkInOutcome, freePushRequest, shortHash, sessionChanged, cacheableProfile, MEETS_TOKENS_MAX, pushTokenFrom, pushEndpoint, pushKeyRequest, pushKeyFrom, subscribePush, accountMarkOk, sessionMarkOf, retireRequest, meetsRequest, meetIdsFrom, renewRequest, noticeRequest, meetHash, linkUrl, pastedLink, TRY_AGAIN, createLinkPage, createPushQueue, createHideState, writeWorkerState, clearWorker, workerKey, closeMeetNotifications, ballotRequest, deviceTokenFrom, pointsRule, statementFrom, roundsOutcome, parseRounds, KEEP_AFTER_MEET_MS,
   roundStatus, RETRY_MS, retryDelay, createOutbox, itemLine });

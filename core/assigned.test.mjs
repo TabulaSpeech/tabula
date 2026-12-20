@@ -794,3 +794,41 @@ test('cacheableProfile: the mark becomes its hash, and the session mark stays th
   assert.deepEqual(A.cacheableProfile({ displayName: 'Y' }), { displayName: 'Y' });
   assert.equal(A.sessionMarkOf({ account_mark_hash: 'not a hash' }, fb), 'in:h');
 });
+
+// Why: a subscription made with an old server key can never be reached after the server changes its key; the device
+// must replace it, and keep the one it has when the key cannot be read.
+test('subscribePush: a subscription with another server key is replaced; offline it stays', async () => {
+  const key = new Uint8Array(65); key[0] = 4; key[1] = 9;
+  const old = new Uint8Array(65); old[0] = 4; old[1] = 1;
+  let unsubscribed = 0, made = 0;
+  const reg = (k) => ({ pushManager: { getSubscription: async () => ({ endpoint: 'https://push.example/old', keys: { p256dh: 'p', auth: 'a' }, options: { applicationServerKey: k.buffer }, unsubscribe: async () => { unsubscribed++; return true; } }),
+    subscribe: async () => { made++; return { endpoint: 'https://push.example/new', keys: { p256dh: 'p', auth: 'a' } }; } } });
+  const fetchKey = async () => ({ status: 200, json: async () => ({ key: Buffer.from(key).toString('base64url') }) });
+  assert.equal((await A.subscribePush({ reg: reg(old), fetch: fetchKey, permission: () => 'granted' })).endpoint, 'https://push.example/new');
+  assert.deepEqual([unsubscribed, made], [1, 1]);
+  assert.equal((await A.subscribePush({ reg: reg(key), fetch: fetchKey, permission: () => 'granted' })).endpoint, 'https://push.example/old', 'the same key: kept');
+  assert.equal((await A.subscribePush({ reg: reg(old), fetch: async () => { throw new Error('offline'); }, permission: () => 'granted' })).endpoint, 'https://push.example/old', 'no key: kept');
+  assert.deepEqual([unsubscribed, made], [1, 1]);
+});
+
+// Why: rounds carry their kind; each app keeps only its own, and a list of only the other app's rounds is not empty in
+// the gated sense.
+test('roundsOutcome: kind filter after the gated and schema rules', () => {
+  const r = (id, kind) => ({ schema_version: 2, panel_id: id, panel_version: 1, event: { id: 'x' }, rules: {}, state: 'open', ...(kind ? { kind } : {}) });
+  const body = (rounds) => ({ schema_version: 2, statement: { version: 'v', text: 't' }, rounds });
+  const out = A.roundsOutcome(200, body([r('panel-0001', 'speech'), r('panel-0002', 'debate'), r('panel-0003')]), { accepted: 'v', kind: 'debate' });
+  assert.deepEqual([out.rounds.map((x) => x.panelId), out.others], [['panel-0002', 'panel-0003'], 1]);
+  assert.equal(out.rounds[0].kind, 'debate');
+  const only = A.roundsOutcome(200, body([r('panel-0001', 'speech')]), { accepted: 'v', kind: 'debate' });
+  assert.deepEqual([only.state, only.rounds, only.others], ['rounds', [], 1]);
+  assert.equal(A.parseRounds(body([r('panel-0001', 'chess')])).rounds[0].kind, null, 'an unknown kind is no kind');
+});
+
+// Why: when the feature is off here or the device was cleared, the worker must not fetch at all: the record is pending
+// and holds no token.
+test('clearWorker: a pending record with no device token', async () => {
+  let put = null;
+  const idb = { open: () => { const req = {}; setTimeout(() => { req.result = { close() {}, createObjectStore() {}, transaction: () => { const tx = { objectStore: () => ({ put: (v, k) => { put = { k, v }; setTimeout(() => tx.oncomplete()); } }) }; return tx; } }; req.onsuccess(); }); return req; } };
+  assert.equal(await A.clearWorker('/', idb), true);
+  assert.deepEqual(put.v, { v: 1, pending: true, signedIn: false, sessionOk: false, devices: {} });
+});

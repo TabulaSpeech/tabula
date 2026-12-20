@@ -18,7 +18,8 @@
 
   // The fields of a new round (js/core.js freshRound) that come from the assigned round. round: a round from
   // core/assigned.js parseRounds; its source holds sides { aff: { code, speakers: [names] }, neg: {...} } and room.
-  function assignedRoundFields(round, meetId) {
+  // owner: the session mark the round is opened under (core/assigned-client.js owner): another account never sees it.
+  function assignedRoundFields(round, meetId, owner) {
     const src = round.source || {};
     const sides = src.sides && typeof src.sides === 'object' ? src.sides : {};
     const side = (s) => {
@@ -34,7 +35,7 @@
       aff: side('aff'), neg: side('neg'),
       ptsRange: { min: Math.floor(p.min), max: Math.ceil(p.max) },
       assigned: {
-        meetId, panelId: round.panelId, panelVersion: round.panelVersion, schemaVersion: round.schemaVersion,
+        meetId, panelId: round.panelId, panelVersion: round.panelVersion, schemaVersion: round.schemaVersion, owner, kind: round.kind || 'debate',
         label: str(round.label, 80), event: str(round.event && round.event.name, 80),
         rules: { points: { ...p }, lowPointWin: raw.low_point_win === true, ties: raw.ties === true }, recordingAllowed: round.recordingAllowed === true,
       },
@@ -42,7 +43,7 @@
   }
 
   // The round as core/assigned.js outbox wants it.
-  const assignedOutboxRound = (a) => ({ panelId: a.panelId, panelVersion: a.panelVersion, schemaVersion: a.schemaVersion });
+  const assignedOutboxRound = (a) => ({ panelId: a.panelId, panelVersion: a.panelVersion, schemaVersion: a.schemaVersion, kind: a.kind || 'debate' });
 
   // The ballot that leaves the device for an assigned round -> { payload } or { err }. Checks the round's own rules:
   // the points range and step, the low-point win (refused unless the round allows it), and ties in the ranks (refused

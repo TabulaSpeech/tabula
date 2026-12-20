@@ -40,7 +40,7 @@ import { createReviewScreen } from './review-screen.js';
 import { createPracticeFeedbackScreen, createPracticeFeedbackLink, takePracticeLink } from './practice-feedback.js';
 import { SCHOOL_ACCOUNT_ON } from './account-flags.js';
 import { ASSIGNED_ROUNDS_ON } from './assigned-flags.js';
-import { createAssigned, takeLink, sweepAssigned, assignedGone, hideState, roomHidden, clearAssignedWorker } from './assigned.js';
+import { createAssigned, takeLink, sweepAssigned, assignedGone, hideState, roomHidden, ownerNow, clearAssignedWorker } from './assigned.js';
 import { createAssignedScreen } from './assigned-screen.js';
 import { createHistoryScreen } from './history-screen.js';
 import { createSettingsScreen } from './settings-screen.js';
@@ -215,7 +215,7 @@ function boot(data) {
     sampleDraft: isDemo ? savedDraft : null,
     // A hidden assigned round (a session change or a gated answer; events/js/assigned.js) is left out: it cannot be opened.
     // With the switch off every assigned round is left out: nothing watches the session then, so none stays readable.
-    rooms: () => { const hide = hideState(store); return readRooms().filter((r) => !roomHidden(hide, r) && (ASSIGNED_ROUNDS_ON || !r.assigned)); },
+    rooms: () => { const hide = hideState(store), own = ownerNow(store); return readRooms().filter((r) => !roomHidden(hide, r, own) && (ASSIGNED_ROUNDS_ON || !r.assigned)); },
     // False once this page lost the writer (or was frozen): its outbox and push queue stop.
     live: () => !stalePage && writer.isHeld(),
     // An assigned round the device no longer keeps is never written back (events/js/assigned.js assignedGone).
@@ -228,12 +228,13 @@ function boot(data) {
     // after(): the asking screen redraws and moves focus. After an Undo, the screen that shows then redraws.
     deleteRound: createDeleteRound({ get: () => store.get(ROOMS_KEY, []), set: (list) => store.set(ROOMS_KEY, list), ui,
       refresh: () => { if (current && current.refresh) current.refresh(); focusIfLost(document, ['#screen-title', '#main']); } }),
-    // The screen that shows redraws (card-change.js Undo from another screen). A round on screen that is now hidden (an
-    // assigned round after a session change or a gated answer) leaves the screen at once: the route sends it home.
-    refresh: () => {
+    refresh: () => { if (current && current.refresh) current.refresh(); }, // the screen that shows redraws (card-change.js Undo from another screen)
+    // After assigned content was hidden (a session change or a gated answer; events/js/assigned.js): a round on screen
+    // that is now hidden leaves the screen at once (the route sends it home); else the screen redraws.
+    leaveHidden: () => {
       const t = roundTarget(parseRoute(location.hash));
       if (t && findRoom(readRooms(), t.id) && !findRoom(env.rooms(), t.id)) { route(); return; }
-      if (current && current.refresh) current.refresh();
+      env.refresh();
     },
     // After a restore: the theme, the header and the screen read the new data.
     reload() {

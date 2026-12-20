@@ -50,6 +50,7 @@ async function open(t, { viewport = { width: 1280, height: 800 }, ballot = () =>
     calls.push({ method: req.method(), path: url.pathname, headers: req.headers(), body: req.postDataJSON?.() ?? null });
     const name = url.pathname.split('/').pop().replace('-', '');
     if (over[name]) { const o = over[name](); if (name === 'accept' && o.status < 300) accepted = true; return route.fulfill({ status: o.status, json: o.body }); }
+    if (url.pathname.endsWith('/push/key')) return route.fulfill({ status: 404, json: {} }); // no server key unless a test gives one
     if (url.pathname === '/api/v1/meets') return route.fulfill({ json: { meets: [{ id: 'meet-0001' }] } });
     if (url.pathname.endsWith('/device')) return route.fulfill({ json: { device_token: DEVICE } });
     if (url.pathname.endsWith('/push') || url.pathname.endsWith('/check-in')) return route.fulfill({ status: 204, body: '' });
@@ -98,10 +99,14 @@ test('switch on: the link is exchanged once, the statement is accepted, then My 
   await page.locator('#asg-card .asg-row').first().waitFor();
   // assert.equal(await page.evaluate(() => location.hash), '#/meet/meet-0001'); // CHANGED: after the exchange the meet address goes too (a reload must not open the sheet again)
   assert.equal(await page.evaluate(() => location.hash), '');
-  assert.equal(calls.filter((c) => c.path === '/api/v1/meets/meet-0001/push').length, 2, 'push is registered at the link exchange and again at accept');
-  assert.deepEqual(calls.filter((c) => !c.path.endsWith('/push') && c.path !== '/api/v1/meets').map((c) => c.method + ' ' + c.path), ['POST /api/v1/meets/meet-0001/device', 'GET /api/v1/meets/meet-0001/my-rounds',
+  // assert.equal(calls.filter((c) => c.path === '/api/v1/meets/meet-0001/push').length, 2, 'push is registered at the link exchange and again at accept'); // CHANGED: push goes only to a meet whose list showed a round of this app's kind
+  assert.ok(calls.filter((c) => c.path === '/api/v1/meets/meet-0001/push').length >= 1, 'push is registered once the list shows a debate round');
+  assert.ok(calls.findIndex((c) => c.path === '/api/v1/meets/meet-0001/push') > calls.findIndex((c) => c.path.endsWith('/accept')), 'not before the list');
+  // assert.deepEqual(calls.filter((c) => !c.path.endsWith('/push') && c.path !== '/api/v1/meets').map((c) => c.method + ' ' + c.path), ['POST /api/v1/meets/meet-0001/device', 'GET /api/v1/meets/meet-0001/my-rounds', // CHANGED: the server's public push key (no session) may be read at start
+  assert.deepEqual(calls.filter((c) => !c.path.endsWith('/push') && !c.path.endsWith('/push/key') && c.path !== '/api/v1/meets').map((c) => c.method + ' ' + c.path), ['POST /api/v1/meets/meet-0001/device', 'GET /api/v1/meets/meet-0001/my-rounds',
     'POST /api/v1/meets/meet-0001/accept', 'GET /api/v1/meets/meet-0001/my-rounds']);
-  assert.deepEqual(calls[0].body, { link_token: TOKEN });
+  // assert.deepEqual(calls[0].body, { link_token: TOKEN }); // CHANGED: the push key may be read first
+  assert.deepEqual(calls.find((c) => c.path.endsWith('/device')).body, { link_token: TOKEN });
   assert.deepEqual(calls.find((c) => c.path.endsWith('/accept')).body, { version: 'test-1' });
   assert.equal(calls.find((c) => c.path.endsWith('/my-rounds')).headers['x-tabula-device'], DEVICE);
   assert.deepEqual(await page.locator('#asg-card [data-asg-status]').evaluateAll((els) => els.map((e) => e.textContent)), ['Now', 'Upcoming']);
@@ -297,7 +302,8 @@ test('link page: no request on open, token out of the address at once, never sto
   await page.locator('#asg-card [data-asg="continue"]').waitFor();
   await page.waitForTimeout(300);
   assert.equal(await page.evaluate(() => location.hash), '#/meet/meet-0001');
-  assert.equal(calls.filter((c) => !c.path.endsWith('/push')).length, 0, 'nothing is sent before Continue');
+  // assert.equal(calls.filter((c) => !c.path.endsWith('/push')).length, 0, 'nothing is sent before Continue'); // CHANGED: the server's public push key (no session) may be read at start
+  assert.equal(calls.filter((c) => !c.path.endsWith('/push') && !c.path.endsWith('/push/key')).length, 0, 'nothing is sent before Continue');
   const stored = await page.evaluate(() => JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage }));
   assert.equal(stored.includes('L'.repeat(40)), false, 'the token is never in storage');
   await page.evaluate(() => { location.hash = '#/somewhere-else'; });
@@ -371,6 +377,7 @@ test('push: meet-free call first on a session change, then each meet; GET /meets
   assert.ok(before >= 1, 'the link exchange registers its meet');
   // assert.deepEqual(pushes()[0].body, { push_token: JSON.stringify({ endpoint: 'https://push.example/sub-1' }) }); // CHANGED: the push token is the whole subscription object, not text
   assert.deepEqual(pushes()[0].body, { push_token: { endpoint: 'https://push.example/sub-1', keys: { p256dh: 'BKey1', auth: 'auth1' } } });
+  await page.evaluate(() => asgOutbox.setMeetMine('meet-0002', true)); // an earlier list showed debate rounds there
   await page.evaluate(() => asgAccountChanged(null)); // first sight: no change
   await page.evaluate(() => asgAccountChanged({ displayName: 'Fictional Judge', paradigm: '', programs: [] }));
   await page.waitForFunction((n) => true, before);
@@ -465,6 +472,7 @@ test('#/meet/<id> opens My rounds for a meet the device holds, then leaves the a
   await page.evaluate(() => { location.hash = '#/meet/meet-9999'; });
   await page.waitForTimeout(200);
   assert.equal(await page.evaluate(() => document.getElementById('asg-sheet').hidden), true, 'an unknown meet opens nothing');
+  assert.equal(await page.evaluate(() => location.hash), '', 'and the address goes back to the page\'s own');
   await page.evaluate(() => { location.hash = '#/meet/meet-0001'; });
   await page.waitForFunction(() => !document.getElementById('asg-sheet').hidden);
   assert.equal(await page.evaluate(() => location.hash), '');
@@ -718,5 +726,36 @@ test('account_mark: a reload with the cached profile is not a session change', a
   // The cached profile itself, as js/account.js reads it at start, gives the same mark (whatever the load order).
   await page.evaluate(() => asgAccountChanged(L.cachedProfile(JSON.parse(localStorage.getItem('tabula.profile.v1')))));
   assert.equal(await page.evaluate(() => asgHide.isHidden('meet-0001', 'panel-0001')), false, 'the cached profile is the same session');
+  assert.deepEqual(errors, []);
+});
+
+// Why: on a shared device two accounts may judge the same panel. After a session change, the second account's list
+// shows that panel again, but the first account's kept round must not open for it: the second gets a fresh round.
+test('two accounts, one panel: the second account never opens the first account\'s round', async (t) => {
+  const { page, errors } = await open(t);
+  await page.goto(server.url + '?flags=assignedRounds:on');
+  await page.waitForFunction(() => typeof R !== 'undefined' && asgReady);
+  await page.evaluate(() => asgAccountChanged({ displayName: 'Account A', programs: [] }));
+  await openAndFill(page, 'Account A private words.');
+  await Promise.all([page.waitForEvent('load'), page.evaluate(() => asgAccountChanged({ displayName: 'Account B', programs: [] }))]);
+  await page.waitForFunction(() => typeof R !== 'undefined' && asgReady && !R.assigned);
+  await page.locator('#asg-pill').click();
+  await page.locator('#asg-card [data-asg-open="panel-0001"]').waitFor();
+  await Promise.all([page.waitForEvent('load'), page.locator('#asg-card [data-asg-open="panel-0001"]').click()]);
+  await page.waitForFunction(() => typeof R !== 'undefined' && R.assigned);
+  assert.equal(await page.evaluate(() => JSON.stringify(R).includes('Account A private words.')), false, 'a fresh round for B');
+  assert.equal(await page.evaluate(() => JSON.stringify(JSON.parse(localStorage.getItem('tabula.assignedDrafts.v1'))).includes('Account A private words.')), true, 'A\'s round stays kept for A');
+  assert.deepEqual(errors, []);
+});
+
+// Why: the link token must leave the address in <head>, before anything draws or any request goes out; the head script
+// hands it over once and keeps nothing after.
+test('link page: the head script takes the link before anything else and hands it over once', async (t) => {
+  const { page, errors } = await open(t);
+  await page.addInitScript(() => { window.__hashAtFirstScript = null; document.addEventListener('readystatechange', () => { if (window.__hashAtFirstScript === null) window.__hashAtFirstScript = location.hash; }, { once: true }); });
+  await page.goto(server.url + '?flags=assignedRounds:on' + LINK);
+  await page.locator('#asg-card [data-asg="continue"]').waitFor();
+  assert.equal(await page.evaluate(() => window.__hashAtFirstScript), '#/meet/meet-0001', 'already out when the document became interactive');
+  assert.equal(await page.evaluate(() => window.TabulaLinkBoot.take()), null, 'nothing kept after the hand-over');
   assert.deepEqual(errors, []);
 });

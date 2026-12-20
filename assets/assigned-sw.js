@@ -8,6 +8,13 @@
 // worker needs (record 'worker:<scope path>' in IndexedDB 'tabula-assigned', one per app: { pending, signedIn,
 // sessionOk, devices }) and closes shown notifications itself. A tap opens the meet in an open window, or a new one.
 const ASSIGNED_NEUTRAL = 'Open the app for an update';
+// Every push shows a notification: the record read and the notice fetch each get at most this long, then the neutral
+// line shows (a push that shows nothing can cost the subscription on some browsers).
+const ASSIGNED_WAIT_MS = 8000;
+const assignedWithin = (p, fallback) => new Promise((resolve) => {
+  const t = setTimeout(() => resolve(fallback), ASSIGNED_WAIT_MS);
+  Promise.resolve(p).then((v) => { clearTimeout(t); resolve(v); }, () => { clearTimeout(t); resolve(fallback); });
+});
 function assignedWorkerState() {
   return new Promise((resolve) => {
     try {
@@ -15,27 +22,34 @@ function assignedWorkerState() {
       open.onupgradeneeded = () => open.result.createObjectStore('kv');
       open.onerror = () => resolve(null);
       open.onsuccess = () => {
-        try { const get = open.result.transaction('kv').objectStore('kv').get('worker:' + new URL(self.registration.scope).pathname); get.onsuccess = () => resolve(get.result || null); get.onerror = () => resolve(null); }
-        catch (e) { resolve(null); }
+        const db = open.result;
+        const done = (v) => { try { db.close(); } catch (e) {} resolve(v); }; // never left open: a later version can upgrade
+        try { const get = db.transaction('kv').objectStore('kv').get('worker:' + new URL(self.registration.scope).pathname); get.onsuccess = () => done(get.result || null); get.onerror = () => done(null); }
+        catch (e) { done(null); }
       };
     } catch (e) { resolve(null); }
   });
 }
-async function assignedNotice(data) {
+// The notification for a push: the neutral one, or the notice the server returns.
+function assignedIds(data) {
   const id = (v, re) => (typeof v === 'string' && re.test(v) ? v : null);
   // The server's push data: { m: meet id, n: notice id }.
-  const meetId = id(data && data.m, /^[A-Za-z0-9_-]{4,64}$/), noticeId = id(data && data.n, /^[A-Za-z0-9_-]{16,128}$/);
-  if (!meetId || !noticeId) return { tag: 'meet', title: 'Tabula', body: ASSIGNED_NEUTRAL, meetId: '' };
-  const neutral = { tag: 'meet-' + meetId, title: 'Tabula', body: ASSIGNED_NEUTRAL, meetId };
-  const st = await assignedWorkerState();
+  return { meetId: id(data && data.m, /^[A-Za-z0-9_-]{4,64}$/), noticeId: id(data && data.n, /^[A-Za-z0-9_-]{16,128}$/) };
+}
+const assignedNeutral = (meetId) => (meetId ? { tag: 'meet-' + meetId, title: 'Tabula', body: ASSIGNED_NEUTRAL, meetId } : { tag: 'meet', title: 'Tabula', body: ASSIGNED_NEUTRAL, meetId: '' });
+async function assignedNotice(data) {
+  const { meetId, noticeId } = assignedIds(data);
+  if (!meetId || !noticeId) return assignedNeutral('');
+  const neutral = assignedNeutral(meetId);
+  const st = await assignedWithin(assignedWorkerState(), null);
   if (!st || st.v !== 1 || st.pending || (st.signedIn && !st.sessionOk)) return neutral; // a record of another version: neutral
   const headers = { accept: 'application/json', 'x-tabula': '1' };
   const device = st.devices && st.devices[meetId];
   if (typeof device === 'string' && device) headers['x-tabula-device'] = device;
   try {
-    const res = await fetch('/api/v1/meets/' + meetId + '/notices/' + noticeId, { method: 'GET', headers, credentials: 'same-origin', cache: 'no-store', referrerPolicy: 'no-referrer' });
-    if (res.status !== 200) return neutral;
-    const body = await res.json();
+    const res = await assignedWithin(fetch('/api/v1/meets/' + meetId + '/notices/' + noticeId, { method: 'GET', headers, credentials: 'same-origin', cache: 'no-store', referrerPolicy: 'no-referrer' }), null);
+    if (!res || res.status !== 200) return neutral;
+    const body = await assignedWithin(res.json(), null);
     const text = body && typeof body.text === 'string' ? body.text.trim().slice(0, 500) : '';
     return text ? { tag: neutral.tag, title: body && typeof body.title === 'string' && body.title.trim() ? body.title.trim().slice(0, 100) : 'Tabula', body: text, meetId } : neutral;
   } catch (e) { return neutral; }
@@ -43,7 +57,9 @@ async function assignedNotice(data) {
 self.addEventListener('push', (event) => {
   let data = null;
   try { data = event.data ? event.data.json() : null; } catch (e) { data = null; }
-  event.waitUntil(assignedNotice(data).then((n) => self.registration.showNotification(n.title, { body: n.body, tag: n.tag, data: { meetId: n.meetId } })));
+  // The whole step is bounded too: whatever happens, one notification shows.
+  const shown = assignedWithin(assignedNotice(data), assignedNeutral(assignedIds(data).meetId));
+  event.waitUntil(shown.then((n) => self.registration.showNotification(n.title, { body: n.body, tag: n.tag, data: { meetId: n.meetId } })));
 });
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();

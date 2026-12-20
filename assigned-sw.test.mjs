@@ -34,7 +34,7 @@ async function push(state, data, answer = () => ({ status: 200, body: { title: '
   const idb = memIdb();
   if (state) assert.equal(await A.writeWorkerState(state, page, idb), true);
   const ctx = {
-    URL, indexedDB: idb,
+    URL, setTimeout, clearTimeout, indexedDB: idb,
     fetch: async (url, init) => { fetched.push({ url, init }); const a = answer(url); return { status: a.status, json: async () => a.body }; },
     self: { location: new URL('https://app.example' + scope + 'sw.js'), addEventListener: (t, f) => { listeners[t] = f; },
       registration: { scope: 'https://app.example' + scope, showNotification: async (title, o) => shown.push({ title, ...o }) }, clients: { openWindow: async () => {} } },
@@ -120,7 +120,7 @@ test('notificationclick: focuses an open window of the app and goes to the meet;
   for (const open of [true, false]) {
     const listeners = {}, opened = [], went = [];
     const win = { url: 'https://app.example/events/#/', focus: async () => win, navigate: async (u) => { went.push(u); return win; } };
-    const ctx = { URL, indexedDB: memIdb(), fetch: async () => ({ status: 500 }),
+    const ctx = { URL, setTimeout, clearTimeout, indexedDB: memIdb(), fetch: async () => ({ status: 500 }),
       self: { location: new URL('https://app.example/events/sw.js'), addEventListener: (t, f) => { listeners[t] = f; },
         registration: { scope: 'https://app.example/events/', showNotification: async () => {} },
         clients: { matchAll: async () => (open ? [win] : []), openWindow: async (u) => { opened.push(u); } } } };
@@ -140,7 +140,7 @@ test('notificationclick: at the root scope, a window of another page is never us
   const listeners = {}, opened = [], went = [];
   const other = { url: 'https://app.example/events/#/', focus: async () => other, navigate: async (u) => { went.push(u); return other; } };
   const help = { url: 'https://app.example/learn/', focus: async () => help, navigate: async (u) => { went.push(u); return help; } };
-  const ctx = { URL, indexedDB: memIdb(), fetch: async () => ({ status: 500 }),
+  const ctx = { URL, setTimeout, clearTimeout, indexedDB: memIdb(), fetch: async () => ({ status: 500 }),
     self: { location: new URL('https://app.example/sw.js'), addEventListener: (t, f) => { listeners[t] = f; },
       registration: { scope: 'https://app.example/', showNotification: async () => {} },
       clients: { matchAll: async () => [other, help], openWindow: async (u) => { opened.push(u); } } } };
@@ -162,7 +162,7 @@ test('the worker uses core\'s device header, and shows only the neutral line for
   const rec = idb.kv.get(A.workerKey('/'));
   rec.v = 2;
   const listeners = {}, shown = [], fetched = [];
-  const ctx = { URL, indexedDB: idb, fetch: async (u) => { fetched.push(u); return { status: 200, json: async () => ({ text: 'x' }) }; },
+  const ctx = { URL, setTimeout, clearTimeout, indexedDB: idb, fetch: async (u) => { fetched.push(u); return { status: 200, json: async () => ({ text: 'x' }) }; },
     self: { location: new URL('https://app.example/sw.js'), addEventListener: (t, f) => { listeners[t] = f; },
       registration: { scope: 'https://app.example/', showNotification: async (title, o) => shown.push(o.body) }, clients: {} } };
   vm.createContext(ctx);
@@ -183,4 +183,22 @@ test('the worker\'s notice request and tag are core\'s own', async () => {
   assert.deepEqual(JSON.parse(JSON.stringify(fetched[0].init)), JSON.parse(JSON.stringify(want.init)));
   const tray = shown.map((n) => ({ tag: n.tag, close() { this.closed = true; } }));
   assert.equal(await A.closeMeetNotifications({ getNotifications: async () => tray }, [MEET]), 1);
+});
+
+// Why: every push must show a notification even when the notice fetch hangs (a push that shows nothing can cost the
+// subscription); after the wait, the neutral line shows.
+test('push: a notice fetch that never answers still shows the neutral line', async () => {
+  const idb = memIdb();
+  await A.writeWorkerState(ok, '/', idb);
+  const listeners = {}, shown = [];
+  // The worker's wait runs fast here: its 8-second timer fires after 20 ms.
+  const ctx = { URL, setTimeout: (fn, ms) => setTimeout(fn, ms >= 8000 ? 20 : ms), clearTimeout, indexedDB: idb, fetch: () => new Promise(() => {}),
+    self: { location: new URL('https://app.example/sw.js'), addEventListener: (ty, f) => { listeners[ty] = f; },
+      registration: { scope: 'https://app.example/', showNotification: async (title, o) => shown.push(o.body) }, clients: {} } };
+  vm.createContext(ctx);
+  vm.runInContext(block('sw.js'), ctx);
+  let until = null;
+  listeners.push({ data: { json: () => ({ m: MEET, n: NOTICE }) }, waitUntil: (p) => { until = p; } });
+  await until;
+  assert.deepEqual(shown, ['Open the app for an update']);
 });

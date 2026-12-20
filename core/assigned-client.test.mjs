@@ -3,7 +3,7 @@
 // list). Each test runs once per adapter. Fake window, server and storage; fictional data only. Run with: node --test
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createAssignedClient } from './assigned-client.js';
+import { createAssignedClient, homeScreenNeeded } from './assigned-client.js';
 import * as A from './assigned.js';
 
 const MEET = 'meet-0001', OTHER = 'meet-0002', TOKEN = 'L'.repeat(40), DEVICE = 'D'.repeat(40);
@@ -43,7 +43,7 @@ function memStore() {
   const m = new Map();
   return { m, get: (k, d) => (m.has(k) ? JSON.parse(m.get(k)) : d), set: (k, v) => { m.set(k, JSON.stringify(v)); return true; }, del: (k) => { m.delete(k); } };
 }
-const KEYS = { meet: 'x.meet', device: 'x.device', accepted: 'x.accepted', outbox: 'x.outbox', meets: 'x.meets', push: 'x.push', hidden: 'x.hidden', session: 'x.session' };
+const KEYS = { meet: 'x.meet', device: 'x.device', accepted: 'x.accepted', outbox: 'x.outbox', meets: 'x.meets', push: 'x.push', hidden: 'x.hidden', session: 'x.session', listed: 'x.listed' };
 
 // The two adapters. The Debate-like one sends a new signed-in state through its own profile path (as js/account.js
 // applyProfile does); the Speech Events-like one lets the client handle it.
@@ -144,6 +144,7 @@ each('a session change hides every meet; a late rounds answer is not shown', asy
   let release;
   const { client, store, w } = rig(kind, { server: { '/my-rounds': () => new Promise((r) => { release = () => r({ status: 200, body: ROUNDS }); }) } });
   store.set(KEYS.device, { [MEET]: DEVICE, [OTHER]: DEVICE }); store.set(KEYS.meet, { meetId: MEET }); store.set(KEYS.accepted, { [MEET]: 'test-1' });
+  client.outbox.setMeetMine(MEET, true); // an earlier list showed this app's rounds there
   await client.start(); await settle();
   client.sessionSeen({ displayName: 'A' });
   const loading = client.load(); await settle();
@@ -207,6 +208,7 @@ each('alerts: no ask at start; one ask on the tap; every meet registers with the
   w.sub = null;
   await client.start(); await settle();
   store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET }); // held after the start: only the tap registers it
+  client.outbox.setMeetMine(MEET, true);
   assert.equal(w.asked || 0, 0);
   assert.equal(client.alertsOffer(), true);
   await client.turnOnAlerts(); await settle();
@@ -346,4 +348,135 @@ each('GET /meets sends the current meet\'s token first', async (kind) => {
   const sent = w.calls.find((c) => c.path === '/api/v1/meets').headers[A.DEVICE_HEADER].split(',');
   assert.equal(sent.length, 20);
   assert.equal(sent[0], devices['meet-0024']);
+});
+
+// Why: on iPhone and iPad Safari outside the home-screen app, push cannot work; the link page must offer the two ways.
+// iPadOS Safari reports a Mac with touch, so the platform check is needed too.
+test('homeScreenNeeded: iPhone and iPad Safari outside the home-screen app only', () => {
+  const w = (nav, standalone = false) => ({ navigator: nav, matchMedia: () => ({ matches: standalone }) });
+  assert.equal(homeScreenNeeded(w({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)' })), true);
+  assert.equal(homeScreenNeeded(w({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', platform: 'MacIntel', maxTouchPoints: 5 })), true, 'iPadOS');
+  assert.equal(homeScreenNeeded(w({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', platform: 'MacIntel', maxTouchPoints: 0 })), false, 'a Mac');
+  assert.equal(homeScreenNeeded(w({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)' }, true)), false, 'the home-screen app');
+  assert.equal(homeScreenNeeded(w({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)', standalone: true })), false);
+});
+
+// Why: each app lists and registers push only for its own kind of round; a list of only the other app's rounds is not
+// a gated answer (nothing hides) and the meet gets no push here (the other app registers it).
+each('kind: only this app\'s rounds list; a list of the other kind hides nothing and registers no push', async (kind) => {
+  const other = kind === 'debate' ? 'speech' : 'debate';
+  let body = { ...ROUNDS, rounds: [{ ...ROUND('panel-0001'), kind: other }] };
+  const { client, store, w } = rig(kind, { server: { '/my-rounds': () => ({ status: 200, body }) } });
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET }); store.set(KEYS.accepted, { [MEET]: 'test-1' });
+  await client.start(); await settle();
+  await client.load(); await settle();
+  assert.deepEqual(client.rounds(), []);
+  assert.equal(client.isHidden(MEET, 'panel-0001'), false, 'not gated');
+  assert.equal(client.outbox.isMine(MEET), false);
+  assert.equal(w.calls.filter((c) => c.path === '/api/v1/meets/meet-0001/push').length, 0, 'no push for the other app\'s meet');
+  body = { ...ROUNDS, rounds: [{ ...ROUND('panel-0001'), kind: other }, { ...ROUND('panel-0002'), kind }] };
+  await client.load(); await settle();
+  assert.deepEqual(client.rounds().map((r) => r.panelId), ['panel-0002']);
+  assert.equal(client.outbox.isMine(MEET), true);
+  assert.equal(w.calls.filter((c) => c.path === '/api/v1/meets/meet-0001/push').length, 1, 'registered once its list shows this app\'s round');
+  client.submit(MEET, { panelId: 'panel-0002', panelVersion: 1, schemaVersion: 2, kind }, { a: 1 }); await settle();
+  assert.equal(w.calls.find((c) => c.path.endsWith('/ballots')).body.kind, kind, 'the ballot kind comes from the round');
+});
+
+// Why: on a shared device, another account that judges the same panel must never see, open or reuse the first
+// account's ballot: it gets its own, with a new id.
+each('owner: another account never sees or reuses a ballot for the same panel', async (kind) => {
+  const { client, store, w } = rig(kind);
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET });
+  client.sessionSeen({ displayName: 'A' });
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { rfd: 'A private RFD' }); await settle();
+  assert.deepEqual(client.itemOf(MEET, 'panel-0001').payload, { rfd: 'A private RFD' });
+  client.sessionSeen({ displayName: 'B' });
+  assert.equal(client.itemOf(MEET, 'panel-0001'), null, 'B sees no ballot of A');
+  assert.equal(client.visible(MEET, 'panel-0001', 'in:' + A.shortHash(JSON.stringify(['A', []]))), false);
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { rfd: 'B own' }); await settle(); await settle();
+  const ids = w.calls.filter((c) => c.path.endsWith('/ballots')).map((c) => c.body.client_ballot_id);
+  assert.equal(new Set(ids).size, 2, 'B\'s ballot has its own id');
+  assert.deepEqual(client.itemOf(MEET, 'panel-0001').payload, { rfd: 'B own' });
+});
+
+// Why: a list loaded for one meet must never open a round under another meet (a tapped notice or another page can
+// change the current meet while the call is out).
+each('a list answer for another meet is dropped; listed() needs the current meet\'s list', async (kind) => {
+  let release;
+  const { client, store, w } = rig(kind, { server: { '/my-rounds': () => new Promise((r) => { release = () => r({ status: 200, body: ROUNDS }); }) } });
+  store.set(KEYS.device, { [MEET]: DEVICE, [OTHER]: DEVICE }); store.set(KEYS.meet, { meetId: MEET }); store.set(KEYS.accepted, { [MEET]: 'test-1', [OTHER]: 'test-1' });
+  const loading = client.load(); await settle();
+  client.useMeet(OTHER);
+  release(); await loading;
+  assert.equal(client.listed('panel-0001'), null);
+  assert.equal(client.rounds(), null);
+  store.set(KEYS.meet, { meetId: MEET }); w.fire('storage', { key: KEYS.meet });
+  assert.equal(client.listed('panel-0001'), null, 'another page changed the meet: the list is forgotten');
+});
+
+// Why: another open page that deletes a round for good (the meet record) or sends a ballot must reach this page too,
+// so it puts the deleted round away instead of saving it back.
+each('another page\'s meet record or outbox change reaches the app', (kind) => {
+  const { w, extra } = rig(kind);
+  const n = extra.hidden.length;
+  w.fire('storage', { key: KEYS.meets }); w.fire('storage', { key: KEYS.outbox }); w.fire('storage', { key: 'x.unrelated' });
+  assert.equal(extra.hidden.length, n + 2);
+});
+
+// Why: a signed-in judge with no link reaches a meet through the account; GET /meets keeps those meets, so a tapped
+// notice for one opens it; they go with the account on a session change.
+each('the account\'s meets from GET /meets are held; they go on a session change', async (kind) => {
+  const { client, store } = rig(kind, { profile: { state: 'in', profile: { displayName: 'A' } }, server: { '/api/v1/meets': () => ({ status: 200, body: { meets: [{ id: OTHER }] } }) } });
+  await client.liveCheck();
+  await client.meetsCall({ hideMissing: false });
+  assert.deepEqual(store.get(KEYS.listed, null), [OTHER]);
+  assert.equal(client.useMeet(OTHER), true);
+  client.sessionSeen({ displayName: 'B' });
+  assert.equal(store.get(KEYS.listed, null), null);
+});
+
+// Why: GET /meets carries at most 20 tokens; a held meet whose token was not sent is not "left out" by the answer and
+// must not be hidden as gated.
+each('a meet whose token was not sent is not hidden by GET /meets', async (kind) => {
+  const { client, store } = rig(kind, { server: { '/api/v1/meets': () => ({ status: 200, body: { meets: [] } }) } });
+  const devices = {};
+  for (let i = 0; i < 22; i++) devices['meet-' + String(i).padStart(4, '0')] = 'T' + String(i).padStart(2, '0') + 'x'.repeat(17);
+  store.set(KEYS.device, devices);
+  await client.meetsCall();
+  assert.equal(client.isHidden('meet-0000', 'p'), true, 'sent and left out: hidden');
+  assert.equal(client.isHidden('meet-0021', 'p'), false, 'not sent: not hidden');
+});
+
+// Why: a profile answer that leaves account_mark out (but has the same name and teams) is the same session; hiding every
+// meet for it would wipe the judge's screen for nothing.
+each('a profile answer without the mark but the same name and teams is not a session change', (kind) => {
+  const { client, store } = rig(kind);
+  store.set(KEYS.device, { [MEET]: DEVICE });
+  client.sessionSeen({ displayName: 'A', account_mark: 'm'.repeat(32) });
+  const mark = store.get(KEYS.session, null).mark;
+  assert.equal(client.sessionSeen({ displayName: 'A' }), false);
+  assert.equal(store.get(KEYS.session, null).mark, mark, 'the stored mark stays');
+  assert.equal(client.isHidden(MEET, 'p'), false);
+  assert.equal(client.sessionSeen({ displayName: 'C' }), true, 'another name is a change');
+});
+
+// Why: the ballot's kind is the round's own, not the app's: a round the server marks with a kind is sent with it.
+each('the ballot kind is the round\'s', async (kind) => {
+  const other = kind === 'debate' ? 'speech' : 'debate';
+  const { client, store, w } = rig(kind);
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET });
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2, kind: other }, { a: 1 }); await settle(); // right after the client starts its first send pass
+  assert.equal(w.calls.find((c) => c.path.endsWith('/ballots')).body.kind, other);
+});
+
+// Why: another page can change the current meet before its storage event arrives here; a list of the old meet must not
+// open a round under the new one meanwhile.
+each('listed() refuses a list of a meet that is no longer current', async (kind) => {
+  const { client, store } = rig(kind, { server: { '/my-rounds': () => ({ status: 200, body: ROUNDS }) } });
+  store.set(KEYS.device, { [MEET]: DEVICE, [OTHER]: DEVICE }); store.set(KEYS.meet, { meetId: MEET }); store.set(KEYS.accepted, { [MEET]: 'test-1' });
+  await client.load();
+  assert.ok(client.listed('panel-0001'));
+  store.set(KEYS.meet, { meetId: OTHER }); // written by another page; no event yet
+  assert.equal(client.listed('panel-0001'), null);
 });

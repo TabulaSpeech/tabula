@@ -5,6 +5,7 @@ import { escapeHtml as esc } from '../../core/sheets.js';
 import { icon } from './icons.js';
 import { statusPillHtml } from './status-pill.js';
 import { roundStatus, STATUS_LABEL } from '../../core/assigned.js';
+import { homeScreenNeeded } from '../../core/assigned-client.js';
 
 const TONE = Object.freeze({ upcoming: 'outline', now: 'live', due: 'caution', submitted: 'ok', confirmed: 'ok' });
 
@@ -28,7 +29,7 @@ export function createAssignedScreen(env) {
   let stop = null;
   const $ = (s) => env.el.querySelector(s);
   // iPhone Safari outside the home-screen app: push needs the home-screen app, so the link page offers both ways.
-  const iphoneBrowser = () => /iPhone|iPad|iPod/.test(navigator.userAgent) && !navigator.standalone && !(globalThis.matchMedia && matchMedia('(display-mode: standalone)').matches);
+  const iphoneBrowser = () => homeScreenNeeded(globalThis);
   // The paste-link field (autocomplete off; it never reads the clipboard; it submits only on the button).
   const pasteHtml = () => `<div class="asg-paste mt-3"><label for="asg-paste">Paste a link to a meet</label><div class="row">
     <input id="asg-paste" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="url"><button class="b" type="button" data-asg-paste>Use this link</button></div></div>`;

@@ -28,12 +28,15 @@ test('flags: assignedRounds is off by default and cannot be turned on from a lin
 // Why: opening a round must fill the judging screen with the round's codes, room and points range, and mark the
 // round, so the AI, practice and record rules apply to it.
 test('assignedRoundFields: codes, room and range from the round, and the round is marked assigned', () => {
-  const f = L.assignedRoundFields(parsed(), 'meet-0001');
+  // const f = L.assignedRoundFields(parsed(), 'meet-0001'); // CHANGED: the round is opened under an owner (the session mark)
+  const f = L.assignedRoundFields(parsed(), 'meet-0001', 'in:a:0123456789abcdef');
   assert.equal(f.aff.team, 'AB12'); assert.equal(f.neg.team, 'CD34');
   assert.equal(f.aff.d1, 'Avery Bell'); assert.equal(f.room, 'B-114'); assert.equal(f.roundName, 'Round 3');
   assert.deepEqual(f.ptsRange, { min: 25, max: 30 });
-  assert.deepEqual(f.assigned, { meetId: 'meet-0001', panelId: 'panel-0001', panelVersion: 2, schemaVersion: 2, label: 'Round 3', event: 'Lincoln-Douglas', rules: rules(), recordingAllowed: false },
+  // assert.deepEqual(f.assigned, { meetId: 'meet-0001', panelId: 'panel-0001', panelVersion: 2, schemaVersion: 2, label: 'Round 3', event: 'Lincoln-Douglas', rules: rules(), recordingAllowed: false }, // CHANGED: owner and kind
+  assert.deepEqual(f.assigned, { meetId: 'meet-0001', panelId: 'panel-0001', panelVersion: 2, schemaVersion: 2, owner: 'in:a:0123456789abcdef', kind: 'debate', label: 'Round 3', event: 'Lincoln-Douglas', rules: rules(), recordingAllowed: false },
     'low-point win and ties are off unless the server says true');
+  assert.equal(L.assignedOutboxRound(f.assigned).kind, 'debate', 'the ballot kind comes from the round');
   const on = L.assignedRoundFields(parsed({ rules: { points: { min: 25, max: 30, step: 0.5 }, source: { low_point_win: true, ties: true } } }), 'meet-0001');
   assert.deepEqual([on.assigned.rules.lowPointWin, on.assigned.rules.ties], [true, true]);
   assert.equal(L.assignedFormat(parsed()).id, 'ld');
@@ -103,7 +106,8 @@ test('page code: with the switch off, js/assigned.js sends nothing and adds no l
   assert.match(js, /createAssignedClient\(\{\n {2}store, keys: ASG_KEYS, on: asgOn,/);
   // assert.match(js, /function asgWorker\(\) \{\n {2}if \(!asgOn\) return Promise\.resolve\(false\);/, 'no worker record with the switch off'); // CHANGED: with the switch off an old record is emptied (only where push was used)
   // assert.match(js, /if \(!asgOn\) return store\.get\(ASG_PUSH, null\) == null \? Promise\.resolve\(false\) : ASG\.writeWorkerState\(\{\}, /, 'with the switch off: no record, or an emptied one'); // CHANGED: the worker record is the client's
-  assert.match(client, /if \(!env\.on\) return store\.get\(K\.push, null\) == null \? Promise\.resolve\(false\) : writeWorkerState\(\{\}, env\.workerScope\);/, 'with the switch off: no record, or an emptied one');
+  // assert.match(client, /if \(!env\.on\) return store\.get\(K\.push, null\) == null \? Promise\.resolve\(false\) : writeWorkerState\(\{\}, env\.workerScope\);/, 'with the switch off: no record, or an emptied one'); // CHANGED: the emptied record is also pending, so the worker fetches nothing
+  assert.match(client, /if \(!env\.on\) return store\.get\(K\.push, null\) == null \? Promise\.resolve\(false\) : clearWorker\(env\.workerScope\);/, 'with the switch off: no record, or an emptied one');
   // assert.equal((js.match(/asgOutbox\.flush\(/g) || []).length, 1, 'the only flush is inside the switch'); // CHANGED: the flush is the client's
   assert.equal((js.match(/\.flush\(/g) || []).length, 0, 'the page itself never flushes');
   assert.equal((client.match(/outbox\.flush\(/g) || []).length, 1, 'the only flush is behind env.on');
@@ -116,7 +120,9 @@ test('page code: with the switch off, js/assigned.js sends nothing and adds no l
 // ballot to the first judge's panel. Opening a file drops it, as it drops another judge's school.
 test('page code: opening a round file drops the assigned mark; a link opened on a running page leaves the address', () => {
   assert.match(read('js/core.js'), /programId: null, assigned: undefined, meet_id: undefined, panel_id: undefined, aiConsent: null \}\);/);
-  assert.match(read('js/assigned.js'), /window\.addEventListener\('hashchange', asgTakeLink\);/);
+  // assert.match(read('js/assigned.js'), /window\.addEventListener\('hashchange', asgTakeLink\);/); // CHANGED: the first link is taken in <head> (assets/link-boot.js)
+  assert.match(read('js/assigned.js'), /window\.addEventListener\('hashchange', \(\) => asgTakeLink\(\)\);/);
+  assert.match(read('index.html'), /<head>[\s\S]*<script src="assets\/link-boot\.js"><\/script>[\s\S]*<\/head>/);
 });
 
 // Why: an assigned round must never leave the device in a round file or a backup, and a dropped ballot must clear its

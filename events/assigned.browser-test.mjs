@@ -120,7 +120,8 @@ for (const width of [390, 1280]) {
     await accept(page);
     await page.locator('.asg-row [data-asg-open]').first().waitFor();
     assert.equal(await page.evaluate(() => location.hash), '#/meet/meet-0001');
-    assert.deepEqual(calls.filter((c) => !c.path.endsWith('/push') && c.path !== '/api/v1/meets').map((c) => c.method + ' ' + c.path), ['POST /api/v1/meets/meet-0001/device', 'GET /api/v1/meets/meet-0001/my-rounds',
+    // assert.deepEqual(calls.filter((c) => !c.path.endsWith('/push') && c.path !== '/api/v1/meets').map((c) => c.method + ' ' + c.path), ['POST /api/v1/meets/meet-0001/device', 'GET /api/v1/meets/meet-0001/my-rounds', // CHANGED: the server's public push key (no session) may be read at start
+    assert.deepEqual(calls.filter((c) => !c.path.endsWith('/push') && !c.path.endsWith('/push/key') && c.path !== '/api/v1/meets').map((c) => c.method + ' ' + c.path), ['POST /api/v1/meets/meet-0001/device', 'GET /api/v1/meets/meet-0001/my-rounds',
       'POST /api/v1/meets/meet-0001/accept', 'GET /api/v1/meets/meet-0001/my-rounds']);
     assert.deepEqual(calls.find((c) => c.path.endsWith('/accept')).body, { version: 'test-1' });
     assert.equal(calls.find((c) => c.path.endsWith('/my-rounds')).headers['x-tabula-device'], DEVICE);
@@ -299,7 +300,8 @@ test('link page: no request on open, never stored, dropped on leaving; Ask for a
   await page.locator('[data-asg-continue]').waitFor();
   await page.waitForTimeout(300);
   assert.equal(await page.evaluate(() => location.hash), '#/meet/meet-0001');
-  assert.equal(calls.filter((c) => !c.path.endsWith('/push') && c.path !== '/api/v1/meets').length, 0, 'nothing is sent before Continue');
+  // assert.equal(calls.filter((c) => !c.path.endsWith('/push') && c.path !== '/api/v1/meets').length, 0, 'nothing is sent before Continue'); // CHANGED: the server's public push key (no session) may be read at start
+  assert.equal(calls.filter((c) => !c.path.endsWith('/push') && !c.path.endsWith('/push/key') && c.path !== '/api/v1/meets').length, 0, 'nothing is sent before Continue');
   assert.equal((await page.evaluate(() => JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage }))).includes(TOKEN), false);
   await page.locator('[data-asg-continue]').click();
   await page.locator('[data-asg-renew]').click();
@@ -473,5 +475,46 @@ test('#/meet/<id> lists that meet when the device holds it', async (t) => {
   await page.reload(); await ready(page);
   await page.waitForTimeout(300);
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('tabulaEvents.assignedMeet.v1')).meetId), 'meet-0002', 'a meet the device does not hold changes nothing');
+  assert.deepEqual(errors, []);
+});
+
+// Why: Clear this device is for a shared computer. It must warn about ballots not yet sent to the organiser, and leave
+// nothing a later push could use: the worker's record holds no device token and push is turned off here.
+test('Clear this device: warns about unsent ballots; the worker record is emptied and push turned off', async (t) => {
+  const { page, context, errors } = await fixture(t, { over: { ballots: () => ({ status: 503, body: {} }) } });
+  await context.addInitScript(() => { window.__unsubscribed = 0; });
+  await openRanked(page);
+  await page.locator('[data-vact="asg-submit"]').click();
+  await page.waitForFunction(() => Object.values(JSON.parse(localStorage.getItem('tabulaEvents.assignedOutbox.v1') || '{}')).some((x) => x.status === 'waiting'));
+  await page.evaluate(() => { const reg = navigator.serviceWorker.getRegistration; navigator.serviceWorker.getRegistration = async () => { const r = await reg(); const sub = await r.pushManager.getSubscription(); r.pushManager.getSubscription = async () => ({ ...sub, unsubscribe: async () => { window.__unsubscribed++; return true; } }); return r; }; });
+  await page.evaluate(() => { location.hash = '#/settings/rounds'; });
+  await page.locator('#set-clear').click();
+  await page.getByText('1 ballot for the organiser has not been sent yet. It will be lost.').waitFor();
+  await page.getByRole('button', { name: 'Clear this device', exact: true }).last().click();
+  await page.waitForFunction(() => window.__unsubscribed === 1);
+  const rec = await page.evaluate(() => new Promise((resolve) => { const o = indexedDB.open('tabula-assigned', 1); o.onupgradeneeded = () => o.result.createObjectStore('kv'); o.onsuccess = () => { const g = o.result.transaction('kv').objectStore('kv').get('worker:/'); g.onsuccess = () => resolve(g.result || null); }; }));
+  assert.deepEqual([rec.pending, rec.devices], [true, {}]);
+  assert.deepEqual(errors, []);
+});
+
+// Why: on a shared device two accounts may judge the same panel; after a session change the second account's list shows
+// that panel again, but the first account's room must not open or show for it: the second gets its own room.
+test('two accounts, one panel: the second account never sees the first account\'s room', async (t) => {
+  let who = 'Account A';
+  const { page, errors } = await fixture(t, { profile: () => ({ status: 200, body: { displayName: who, programs: [] } }) });
+  const idA = await openRanked(page);
+  who = 'Account B';
+  await page.evaluate(() => window.dispatchEvent(new Event('online'))); // the session check sees B
+  await page.waitForFunction(() => !/^#\/round\//.test(location.hash), null, { timeout: 5000 });
+  await page.evaluate(() => { location.hash = '#/meet'; });
+  await page.locator('[data-asg-open="panel-0001"]').click();
+  await page.waitForFunction(() => /^#\/round\//.test(location.hash));
+  const idB = await page.evaluate(() => location.hash.split('/')[2]);
+  assert.notEqual(idB, idA, 'B gets its own room');
+  assert.equal(await page.getByText('Fictional comment 1.').count(), 0, 'A\'s comments are not on B\'s screen');
+  // A's room, though its panel is shown again for B, cannot be opened by B.
+  await page.evaluate((rid) => { location.hash = '#/round/' + rid + '/review'; }, idA);
+  await page.waitForFunction(() => location.hash === '#/', null, { timeout: 5000 });
+  assert.notEqual(await roomOf(page, idA), null, 'A\'s room stays on the device, for A');
   assert.deepEqual(errors, []);
 });

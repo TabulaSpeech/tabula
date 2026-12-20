@@ -8,9 +8,9 @@
 // The builders at the top are pure (Node tests call them); createAssigned does the storage and the network.
 import { createRoom, roomEvent, present, DEFAULT_PROFILE } from './room.js';
 import { ballotComment } from './comments.js';
-import { ASSIGNED_DEVICE_KEY, ASSIGNED_OUTBOX_KEY, ASSIGNED_MEET_KEY, ASSIGNED_ACCEPTED_KEY, ASSIGNED_MEETS_KEY, ASSIGNED_PUSH_KEY, ASSIGNED_HIDDEN_KEY, ASSIGNED_SESSION_KEY, ROOMS_KEY } from './store.js';
+import { ASSIGNED_DEVICE_KEY, ASSIGNED_OUTBOX_KEY, ASSIGNED_MEET_KEY, ASSIGNED_ACCEPTED_KEY, ASSIGNED_MEETS_KEY, ASSIGNED_PUSH_KEY, ASSIGNED_HIDDEN_KEY, ASSIGNED_SESSION_KEY, ASSIGNED_LISTED_KEY, ROOMS_KEY } from './store.js';
 import { ranksProblems, noShows } from './ballot.js';
-import { createOutbox, linkFromHash, hashHasLink, itemLine, createHideState, meetHash, writeWorkerState } from '../../core/assigned.js';
+import { createOutbox, linkFromHash, hashHasLink, itemLine, createHideState, meetHash, clearWorker } from '../../core/assigned.js';
 import { createAssignedClient, dropEndedMeets } from '../../core/assigned-client.js';
 
 // The keys live in store.js: never in a backup file, and a restore keeps the device's own (settings.js).
@@ -22,7 +22,7 @@ export const DEVICE_KEY = ASSIGNED_DEVICE_KEY; // { [meetId]: device token } of 
 export const ACCEPTED_KEY = ASSIGNED_ACCEPTED_KEY;
 // The client's storage keys (core/assigned-client.js).
 export const KEYS = Object.freeze({ meet: ASSIGNED_MEET_KEY, outbox: ASSIGNED_OUTBOX_KEY, device: ASSIGNED_DEVICE_KEY, accepted: ASSIGNED_ACCEPTED_KEY,
-  meets: ASSIGNED_MEETS_KEY, push: ASSIGNED_PUSH_KEY, hidden: ASSIGNED_HIDDEN_KEY, session: ASSIGNED_SESSION_KEY });
+  meets: ASSIGNED_MEETS_KEY, push: ASSIGNED_PUSH_KEY, hidden: ASSIGNED_HIDDEN_KEY, session: ASSIGNED_SESSION_KEY, listed: ASSIGNED_LISTED_KEY });
 // The fixed reminder above the comments on an assigned round.
 export const CODES_NOTE = 'Use entry codes, not names.';
 const str = (v, max = 80) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
@@ -36,12 +36,13 @@ export function speakingOrder(round) {
 }
 
 // The room for an assigned round (createRoom options), or null when this copy lacks the event. data: the event data.
-export function assignedRoomOpts(round, data, meetId, now) {
+// owner: the session mark the room is made under (core/assigned-client.js owner): another account never sees it.
+export function assignedRoomOpts(round, data, meetId, now, owner) {
   const event = data.events.get(round.event.id);
   const profile = data.profiles.get(DEFAULT_PROFILE);
   if (!event || !profile) return null;
   return { event, profile, entries: speakingOrder(round), round: str(round.label), now,
-    assigned: { meetId, panelId: round.panelId, panelVersion: round.panelVersion, schemaVersion: round.schemaVersion,
+    assigned: { meetId, panelId: round.panelId, panelVersion: round.panelVersion, schemaVersion: round.schemaVersion, owner, kind: round.kind || 'speech',
       label: str(round.label), room: str(round.source && round.source.room, 40), rules: JSON.parse(JSON.stringify(round.rules)), recordingAllowed: round.recordingAllowed === true } };
 }
 // A new room from those options: the normal room, marked assigned.
@@ -111,13 +112,32 @@ export function sweepAssigned(store, now, outbox = quietOutbox(store, now)) {
 // device token stays in it. A device that never used the feature gets no record.
 export function clearAssignedWorker(store) {
   if (store.get(ASSIGNED_PUSH_KEY, null) == null) return Promise.resolve(false);
-  return writeWorkerState({}, WORKER_SCOPE);
+  return clearWorker(WORKER_SCOPE); // no token, and pending: the worker fetches nothing
+}
+
+// Clear this device (settings-screen.js): before, how many ballots for the organiser have not been sent (the judge is
+// told they will be lost); after, the worker's record holds no device token and push is turned off here, so nothing
+// of a meet can show on this device again. hadPush: push was used here (the queue key was in the cleared data).
+export function unsentBallots(store) {
+  return Object.values(store.get(ASSIGNED_OUTBOX_KEY, null) || {}).filter((x) => x && ['waiting', 'sending', 'held'].includes(x.status)).length;
+}
+export async function clearAssignedDevice(hadPush, nav = globalThis.navigator) {
+  if (!hadPush) return false;
+  await clearWorker(WORKER_SCOPE);
+  try {
+    const reg = nav && nav.serviceWorker ? await nav.serviceWorker.getRegistration() : null;
+    const sub = reg && reg.pushManager ? await reg.pushManager.getSubscription() : null;
+    if (sub) await sub.unsubscribe();
+  } catch {}
+  return true;
 }
 
 // Hidden rounds (core/assigned.js createHideState): app.js leaves them out of env.rooms(), with the switch on or off,
 // so a hidden room cannot be opened or read until a later call shows it again.
 export const hideState = (store) => createHideState({ store, key: ASSIGNED_HIDDEN_KEY });
-export const roomHidden = (hide, room) => Boolean(room && room.assigned && hide.isHidden(room.assigned.meetId, room.assigned.panelId));
+// owner: the session mark now (ownerNow). A room is hidden when its meet is hidden, or it is another account's.
+export const ownerNow = (store) => (store.get(ASSIGNED_SESSION_KEY, null) || {}).mark || 'out';
+export const roomHidden = (hide, room, owner) => Boolean(room && room.assigned && (hide.isHidden(room.assigned.meetId, room.assigned.panelId) || room.assigned.owner !== owner));
 
 // The page part: the shared client (core/assigned-client.js, the same in both apps) with this app's adapter, and what
 // is this app's own: opening a round as a room, and submitting a room's ballot. env: the app env (store, now, ui, data,
@@ -129,9 +149,9 @@ export function createAssigned(env) {
     store, keys: KEYS, on: true, kind: 'speech', lockPrefix: 'tabula-events-assigned', now: env.now, workerScope: WORKER_SCOPE,
     pointsFallback: { min: 1, max: 100, step: 1 },
     keptMeets, // the profile read and the session mark are the client's own (core/assigned-client.js)
-    hidden: () => env.refresh(), // a hidden room on screen leaves it (app.js env.refresh)
+    hidden: () => (env.leaveHidden ? env.leaveHidden() : env.refresh()), // a hidden room on screen leaves it (app.js)
     dropped: () => { if (sweepAssigned(store, env.now, client.outbox)) env.refresh(); client.worker(); }, // its room goes; the worker's record follows
-    resumed: () => env.refresh(),
+    resumed: () => (env.leaveHidden ? env.leaveHidden() : env.refresh()),
     toast: (text, o) => env.ui.toast(text, { ...o, key: 'assigned' }),
     live: () => (env.live ? env.live() : true), // false once this page lost the writer
   });
@@ -141,9 +161,10 @@ export function createAssigned(env) {
     const round = client.listed(panelId);
     if (!round) return null;
     const meetId = client.meet();
-    const have = (store.get(ROOMS_KEY, []) || []).find((x) => x && x.assigned && x.assigned.meetId === meetId && x.assigned.panelId === panelId);
-    if (have) return have.id;
-    const opts = assignedRoomOpts(round, env.data, meetId, env.now());
+    const by = client.owner();
+    const have = (store.get(ROOMS_KEY, []) || []).find((x) => x && x.assigned && x.assigned.meetId === meetId && x.assigned.panelId === panelId && x.assigned.owner === by);
+    if (have) return have.id; // this account's own room only
+    const opts = assignedRoomOpts(round, env.data, meetId, env.now(), by);
     if (!opts) return null;
     const room = assignedRoom(opts);
     env.saveRoom(room);
@@ -153,7 +174,8 @@ export function createAssigned(env) {
     const out = assignedPayload(room);
     if (out.err) { env.ui.toast(out.err, { kind: 'error', key: 'assigned' }); return false; }
     const a = room.assigned;
-    client.submit(a.meetId, { panelId: a.panelId, panelVersion: a.panelVersion, schemaVersion: a.schemaVersion }, out.payload);
+    if (!client.visible(a.meetId, a.panelId, a.owner)) return false; // hidden, or another account's
+    client.submit(a.meetId, { panelId: a.panelId, panelVersion: a.panelVersion, schemaVersion: a.schemaVersion, kind: a.kind }, out.payload);
     return true;
   }
   const itemOf = (room) => (room && room.assigned ? client.itemOf(room.assigned.meetId, room.assigned.panelId) : null);
