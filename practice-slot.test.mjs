@@ -484,3 +484,45 @@ test('an 8-character entry with a non-code character is sent as typed and gets t
   assert.equal(calls.length, 1); assert.deepEqual(calls[0].body, { programId: 'prog_north', code: 'KQXW0RTZ' });
   assert.match(card(), /No round has that code/); assert.doesNotMatch(card(), /The round code has 8 characters/);
 });
+
+// Why: a student who left the team comes back with a null id; drawn as "null" with a points box, or sent in the ballot, it misleads the judge and the server.
+test('a student who left the team (id null) is one plain line, with no points or themes, and is never in the ballot or the prefill', async () => {
+  const ballot = { winner: 'aff', rfd: 'Aff won.', affFb: '', negFb: '', pts: { '1A': 27, '2A': 28.5, '1N': 28, '2N': 29 } };
+  const round = { ...ROUND, aff: [{ id: null, name: null, getsBallot: false }, ROUND.aff[0]] };
+  const { T, calls, card } = load({ on: true, ballot, names: { aff: { d2: 'Ana Aff' } },
+    replies: [{ status: 200, body: round }, { status: 200, body: { ok: true, sentCount: 3 } }] });
+  T.openSlotSheet(); T.slot.code = 'KQXWMRTZ'; await T.slotOpenRound();
+  const aff = card().split('<legend>Aff</legend>')[1].split('</fieldset>')[0];
+  assert.ok(aff.startsWith('<p class="mt-2">No longer on the team</p><div class="mt-2" data-slot-student="stu_ana">'), aff);
+  assert.doesNotMatch(card(), /null/, 'no "null" anywhere on the sheet');
+  assert.equal((card().match(/data-slot-pts=/g) || []).length, 3, 'a points box for each student still on the team only');
+  assert.equal((card().match(/data-slot-student=/g) || []).length, 3);
+  assert.match(card(), /<p data-slot-count>3 of 4 debaters get this ballot\.<\/p>/, 'the count line is unchanged');
+  assert.match(card(), /<p class="muted">Both sides see your reason for decision\.<\/p>/);
+  // The prefill skips the entry: the one unnamed aff speaker (1A) is not guessed onto it, and nothing is kept under it.
+  assert.deepEqual(plain(T.slot.pts), { stu_ana: '28.5', stu_cy: '28', stu_di: '29' });
+  assert.deepEqual(plain(T.slot.from), { stu_ana: '2A', stu_cy: '1N', stu_di: '2N' });
+  // Even with values kept under it, the ballot body leaves it out.
+  T.slot.pts[null] = '25'; T.slot.themes[null] = ['strong'];
+  T.slotToggleTheme('stu_ana', 'strong');
+  const body = T.slotBallot().body;
+  assert.deepEqual(plain(body.points), { stu_ana: 28.5, stu_cy: 28, stu_di: 29 });
+  assert.deepEqual(plain(body.themes), { stu_ana: ['strong'] });
+  await T.slotSend();
+  for (const key of ['points', 'themes']) assert.ok(!Object.keys(calls[1].body[key]).includes('null'), key + ' has no "null" key');
+  assert.doesNotMatch(JSON.stringify(calls[1].body), /null/, 'no null id in what is sent');
+  assert.match(card(), /Sent to 3 of 4 debaters\./);
+});
+
+// Why: a student who left the team still counts in the room size but never gets the ballot, with or without the server's counts.
+test('the count line keeps the room size and never counts a student who left the team as getting the ballot', async () => {
+  const left = { id: 'round_b', aff: [{ id: null, name: null, getsBallot: true }, { id: 'stu_ana', name: 'Ana Aff', getsBallot: true }], neg: [{ id: 'stu_cy', name: 'Cy Neg', getsBallot: true }] };
+  const withCounts = { ...left, debaterCount: 3, ballotCount: 2 };
+  assert.deepEqual(plain(load().T.slotBallotCount(withCounts)), { n: 2, of: 3 }, 'server counts');
+  assert.deepEqual(plain(load().T.slotBallotCount(left)), { n: 2, of: 3 }, 'fallback: room size counts every entry, the ballot count skips the null id');
+  for (const body of [withCounts, left]) {
+    const { T, card } = load({ on: true, replies: [{ status: 200, body }] });
+    T.openSlotSheet(); T.slot.code = 'KQXWMRTZ'; await T.slotOpenRound();
+    assert.match(card(), /<p data-slot-count>2 of 3 debaters get this ballot\.<\/p>/, 'debaterCount' in body ? 'with counts' : 'without counts');
+  }
+});
