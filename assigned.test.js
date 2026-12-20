@@ -227,6 +227,8 @@ test('page code: the check line and the first My rounds load', () => {
 
 // Why: a ballot refused as changed at the same panel version is stuck unless reopening takes other codes too, so both apps reopen on the full change test.
 test('page code: both apps reopen a round on a new version or other codes', () => {
-  assert.match(read('js/assigned.js'), /if \(R\.assigned && L\.assignedRoundChanged\(R, r\)\) R = L\.refreshAssignedRound\(R, r, asgMeet\(\)\);/);
-  assert.match(read('events/js/assigned.js'), /if \(assignedRoomChanged\(have, round\)\) env\.saveRoom\(refreshAssignedRoom\(have, round\)\);/);
+  // assert.match(read('js/assigned.js'), /if \(R\.assigned && L\.assignedRoundChanged\(R, r\)\) R = L\.refreshAssignedRound\(R, r, asgMeet\(\)\);/); // CHANGED: a ballot refused as changed reopens in full too
+  assert.match(read('js/assigned.js'), /if \(R\.assigned && \(refused \|\| L\.assignedRoundChanged\(R, r\)\)\) R = L\.refreshAssignedRound\(R, r, asgMeet\(\)\);\n {2}if \(refused\) asgClient\.reopened\(asgMeet\(\), r\.panelId\);/);
+  // assert.match(read('events/js/assigned.js'), /if \(assignedRoomChanged\(have, round\)\) env\.saveRoom\(refreshAssignedRoom\(have, round\)\);/); // CHANGED: a ballot refused as changed reopens in full too
+  assert.match(read('events/js/assigned.js'), /if \(refused \|\| assignedRoomChanged\(have, round\)\) env\.saveRoom\(refreshAssignedRoom\(have, round\)\);\n {6}if \(refused\) client\.reopened\(meetId, panelId\);/);
 });

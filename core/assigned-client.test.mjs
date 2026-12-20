@@ -1652,9 +1652,12 @@ each('a link ballot whose token is gone waits and is not sent', async (kind) => 
 // Why: opening My rounds, Check again, accept and check-in are the judge's own acts: each checks the session first, so another page's sign-out counts before the call.
 each('opening My rounds, Check again, accept and check-in check the session before their call', async (kind) => {
   // for (const tap of ['checkAgain', 'accept', 'checkIn']) { // CHANGED: opening My rounds (loadChecked) checks first too
+  // CHANGED: Check again and opening My rounds check only for a meet with no device token (their list goes with the
+  // token alone), so they run on an account meet here; accept and check-in keep the link meet.
   for (const tap of ['checkAgain', 'loadChecked', 'accept', 'checkIn']) {
     const { client, store, state, w } = rig(kind);
-    store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET });
+    if (tap === 'accept' || tap === 'checkIn') store.set(KEYS.device, { [MEET]: DEVICE });
+    store.set(KEYS.meet, { meetId: MEET });
     as(state, client, P('A')); await client.load(); // the statement comes
     state.now += 6000;
     const at = []; const prof = state.profile;
@@ -1694,16 +1697,18 @@ each('a page that goes stale during Turn on alerts queues nothing', async (kind)
   assert.notEqual(client.note(), A.TEXT.alertsOn, 'no "alerts on" from a stale page');
 });
 
-// Why: a ballot refused as changed at the same panel version must go again once the round took the organiser's new codes, else it is stuck for good.
-each('panel_changed at the same version: a ballot with new codes goes as the next rev; the same one does not', async (kind) => {
+// Why: a ballot refused as changed at the same panel version must go again once the round was opened again (the organiser's fields taken again), else it is stuck for good; an edit alone must not resend the old codes.
+each('panel_changed at the same version: after Open again the ballot goes as the next rev; an edit alone does not', async (kind) => {
   let changed = true;
   const { client, store, w } = rig(kind, { server: { '/ballots': () => (changed ? { status: 409, body: { error: 'panel_changed' } } : { status: 200, body: { state: 'submitted' } }) } });
   store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET });
   const round = { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 };
   client.submit(MEET, round, { codes: ['A12'] }); await settle(); await settle();
-  client.submit(MEET, round, { codes: ['A12'] }); await settle(); await settle();
-  assert.equal(w.calls.filter((c) => c.path.endsWith('/ballots')).length, 1, 'the same ballot does not go again');
+  client.submit(MEET, round, { codes: ['A12'], rfd: 'An edit of the rest alone.' }); await settle(); await settle();
+  assert.equal(w.calls.filter((c) => c.path.endsWith('/ballots')).length, 1, 'nothing goes again before Open again');
+  assert.equal(client.refusedChanged(MEET, 'panel-0001'), true);
   changed = false;
+  client.reopened(MEET, 'panel-0001');
   client.submit(MEET, round, { codes: ['B07'] }); await settle(); await settle();
   const sent = w.calls.filter((c) => c.path.endsWith('/ballots'));
   assert.deepEqual([sent.length, sent.at(-1).body.rev, sent.at(-1).body.payload.codes, client.itemOf(MEET, 'panel-0001').status], [2, 2, ['B07'], 'sent']);
@@ -1719,4 +1724,20 @@ each('a late panel_changed for an older rev keeps the newer fix waiting, and it 
   release(); await settle(); await settle(); await settle();
   const sent = w.calls.filter((c) => c.path.endsWith('/ballots'));
   assert.deepEqual([sent.at(-1).body.rev, sent.at(-1).body.panel_version, client.itemOf(MEET, 'panel-0001').status], [2, 2, 'sent']);
+});
+
+// Why: a meet reached by a link lists with its device token alone, so opening My rounds must not wait for a session check; two Check again taps make one round of calls.
+each('a link meet lists with no session check; Check again taps while one runs join it', async (kind) => {
+  const { client, store, state, w } = rig(kind);
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET });
+  let reads = 0; const prof = state.profile;
+  Object.defineProperty(state, 'profile', { get: () => { reads++; return prof; }, set: () => {}, configurable: true });
+  await client.loadChecked();
+  assert.deepEqual([reads, w.calls.filter((c) => c.path.endsWith('/my-rounds')).length], [0, 1]);
+  const n = w.calls.length;
+  const m = w.calls.filter((c) => c.path === '/api/v1/meets').length;
+  await Promise.all([client.checkAgain(), client.checkAgain()]);
+  assert.equal(w.calls.filter((c) => c.path.endsWith('/my-rounds')).length, 2, 'one list call for two taps');
+  assert.equal(w.calls.filter((c) => c.path === '/api/v1/meets').length, m + 1, 'one meets call for two taps');
+  assert.ok(w.calls.length > n);
 });

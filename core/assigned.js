@@ -24,8 +24,8 @@
 // the signed-in session when there is one (the session cookie is same-site, so same-origin credentials carry it). Some
 // answers carry a text from the server (statement, refusals); the app shows that text and writes none of it here.
 //   POST ballots   { client_ballot_id, rev, panel_id, panel_version, schema_version, kind, payload } -> receipt
-//                  (the payload names the codes the judge saw: 409 panel_changed when they or the version are not the
-//                  panel's now; 401 device_invalid: the device token is dead and leaves the device)
+//                  (the payload names the round's codes as the server sent them: 409 panel_changed when they or the
+//                  version are not the panel's now; 401 device_invalid: the device token is dead and leaves the device)
 // A judge with no account sends the device token in a header (never a cookie). The token and the link never go to a log.
 //
 // The switch for each app is off by default (Debate: logic/flags.js assignedRounds; Speech Events:
@@ -79,6 +79,7 @@ export const TEXT = Object.freeze({
   notLink: 'That is not a link to a meet. Paste the whole link.',
   panelChanged: 'The organiser changed this round. Open it again from My rounds.', // 409 panel_changed
   roundChanged: 'The organiser changed this round. Check it before you send.', // reopened after a change, until the next submit
+  codesCollide: 'Two codes in this round look the same here. Ask the organiser.', // a round this device cannot open
   linkEnded: 'Your link for this meet has ended. Ask the organiser for a new link.', // 401 device_invalid: the token is dropped
   open: 'Open', openNow: 'Open now', round: 'Round', // a list row (where the round is held stays in each app's own words)
   notOpenHere: 'This round is not open on this device now. Open it again from My rounds.',
@@ -486,9 +487,11 @@ export function createOutbox(o) {
     let item = find(meetId, round.panelId, owner);
     // The server's last word on this round (moved, or final): nothing more goes, so the line stays what it said.
     if (sentForGood(item)) return item;
-    // Refused as changed by the organiser: the same ballot does not go again. Opening the round again takes the
-    // organiser's fields (a new version, or new codes at the same version), and that changed ballot goes as the next rev.
-    if (item && item.status === 'refused' && item.error === 'panel_changed' && item.panelVersion === round.panelVersion && same(item.payload, payload)) return item;
+    // Refused as changed by the organiser: nothing goes until the round is opened again from My rounds (reopened(): the
+    // app took the organiser's fields again, also at the same version and with the same codes; a new version comes only
+    // that way too). An edit of the rest of the ballot alone does not send the old codes again.
+    const refusedChanged = Boolean(item && item.status === 'refused' && item.error === 'panel_changed');
+    if (refusedChanged && !item.reopened && item.panelVersion === round.panelVersion) return item;
     if (!item) {
       const ends = (meets()[meetId] || {}).ends; // a ballot sent after the last list load still ends 2 days after the meet
       item = { id: o.newId(), meetId, panelId: round.panelId, panelVersion: round.panelVersion, schemaVersion: SCHEMA_VERSION, rev: 1, payload, status: 'waiting', tries: 0, nextAt: 0, receipt: null, error: '',
@@ -497,18 +500,27 @@ export function createOutbox(o) {
     } else if (item.status === 'held') {
       // Held until a session change (release): nothing is sent before that, also not a fixed ballot. A fix is kept as
       // the next rev, and goes after the release.
-      if (!same(item.payload, payload)) { item = { ...item, rev: item.rev + 1, payload, panelVersion: round.panelVersion, schemaVersion: SCHEMA_VERSION }; all[item.id] = item; put(all); changed(); }
+      if (!same(item.payload, payload) || item.panelVersion !== round.panelVersion) { item = { ...item, rev: item.rev + 1, payload, panelVersion: round.panelVersion, schemaVersion: SCHEMA_VERSION }; all[item.id] = item; put(all); changed(); }
       return item;
-    } else if (!same(item.payload, payload) || item.panelVersion !== round.panelVersion) {
-      // (A new panel version is sent as the next rev too: the organiser changed the round.)
+    } else if (!same(item.payload, payload) || item.panelVersion !== round.panelVersion || refusedChanged) {
+      // (A new panel version is sent as the next rev too: the organiser changed the round. So is a ballot refused as
+      // changed and opened again, also when nothing in it differs.)
       // A fix: the next rev. Also while an earlier rev is still waiting, because the server may have it already.
-      item = { ...item, rev: item.rev + 1, payload, panelVersion: round.panelVersion, schemaVersion: SCHEMA_VERSION, status: 'waiting', tries: 0, nextAt: 0, error: '' };
+      const { reopened, ...rest } = item;
+      item = { ...rest, rev: item.rev + 1, payload, panelVersion: round.panelVersion, schemaVersion: SCHEMA_VERSION, status: 'waiting', tries: 0, nextAt: 0, error: '' };
     } else {
       item = { ...item, status: 'waiting', tries: 0, nextAt: 0, error: '' }; // the same ballot again: same id, same rev
     }
     all[item.id] = item; put(all); changed();
     flush();
     return item;
+  }
+  // The judge opened a round again from My rounds after 409 panel_changed, and the app took the organiser's fields again:
+  // the next submit goes as the next rev, also at the same version and with the same codes.
+  function reopened(meetId, panelId, owner) {
+    const all = items(), item = find(meetId, panelId, owner);
+    if (!item || item.status !== 'refused' || item.error !== 'panel_changed' || item.reopened) return;
+    all[item.id] = { ...item, reopened: true }; put(all); changed();
   }
   // The meet record, on the device only (o.meetsKey): { [meetId]: { ends, gone: [panelId] } }. ends: when the meet ends
   // (ms); gone: the rounds whose copies the device has deleted. It lets the app delete every copy of a round, also one
@@ -728,7 +740,7 @@ export function createOutbox(o) {
     if (n) { put(all); changed(); flush(); }
     return n;
   }
-  return Object.freeze({ items, find, submit, prune, setMeetEnd, setMeetMine, setMeetSeen, setMeetRow, meetRow, reown, isMine, expire, pruneMeets, isGone, meetsOver, release, flush, online, schedule });
+  return Object.freeze({ items, find, submit, reopened, prune, setMeetEnd, setMeetMine, setMeetSeen, setMeetRow, meetRow, reown, isMine, expire, pruneMeets, isGone, meetsOver, release, flush, online, schedule });
 }
 
 // ---------- push registration queue ----------
@@ -889,12 +901,12 @@ export async function closeMeetNotifications(reg, meetIds = null) {
   return n;
 }
 
-// The line under the Submit button for one ballot on the device, or '' for none.
-// True when the server answered this ballot for good: moved, final, or refused as the other app's kind (422
-// wrong_kind). Another tap sends nothing; the submit button is off.
 // True when a submit left a ballot that will go (now, or after a release): not refused, not the server's last word.
 export const queued = (item) => Boolean(item && (item.status === 'waiting' || item.status === 'sending' || item.status === 'held'));
+// True when the server answered this ballot for good: moved, final, or refused as the other app's kind (422
+// wrong_kind). Another tap sends nothing; the submit button is off.
 export const sentForGood = (item) => Boolean(item && (item.status === 'final' || item.status === 'moved' || (item.status === 'refused' && item.error === 'wrong_kind')));
+// The line under the Submit button for one ballot on the device, or '' for none.
 export function itemLine(item) {
   if (!item) return '';
   if (item.status === 'sent' && item.receipt) return receiptText(item.receipt.at);

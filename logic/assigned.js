@@ -109,7 +109,7 @@
     }
     const rfd = String(b.rfd || '').trim();
     if (!rfd) return { err: 'Write a reason for decision first.' };
-    // The codes the judge saw: the server refuses a ballot for other teams (409 panel_changed).
+    // The round's codes as the server sent them: the server refuses a ballot for other teams (409 panel_changed).
     const codes = a.codes || { aff: round.aff && round.aff.team, neg: round.neg && round.neg.team }; // the server's, as sent
     return { payload: { aff_code: String(codes.aff || ''), neg_code: String(codes.neg || ''), winner: b.winner, low_point_win: lowPointWin, points, ranks: out, rfd, comments: { aff: String(b.affFb || ''), neg: String(b.negFb || '') } } };
   }

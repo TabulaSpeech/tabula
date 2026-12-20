@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { ASSIGNED_ROUNDS_ON } from './js/assigned-flags.js';
 import { parseRoute, SCREENS } from './js/routes.js';
-import { speakingOrder, assignedPayload, refreshAssignedRoom, assignedRoomChanged, serverCodes, takeLink, submitLineHtml, sweepAssigned, assignedGone, DEVICE_KEY, ACCEPTED_KEY, MEET_KEY, CODES_NOTE } from './js/assigned.js';
+import { speakingOrder, assignedPayload, refreshAssignedRoom, assignedRoomChanged, serverCodes, codesCollide, takeLink, submitLineHtml, sweepAssigned, assignedGone, DEVICE_KEY, ACCEPTED_KEY, MEET_KEY, CODES_NOTE } from './js/assigned.js';
 import { historyRows, exportTable } from './js/history.js';
 import { speechSeasonRounds } from './season/season.js';
 import { ROOMS_KEY, ASSIGNED_MEETS_KEY } from './js/store.js';
@@ -365,10 +365,30 @@ test('roster menus: no Add or Remove on an assigned room', async () => {
   assert.equal(roomMenuItems({ assigned: true }).some((i) => i.id === 'add'), false);
   assert.ok(roomMenuItems({}).some((i) => i.id === 'add'));
   assert.match(read('js/room-screen.js'), /if \(r\.assigned && \(action === 'add' \|\| action === 'remove'\)\) return;/);
+  assert.match(read('js/room-screen.js'), /: r\.assigned \? '<p class="muted">This round has no entries\. Ask the organiser\.<\/p>'/, 'an empty assigned room has no Add button');
 });
 
 // Why: "Check it before you send." must not cover the server's last word, and ends only when a ballot was queued.
 test('submit line: the check line never covers a final answer; the room keeps it when nothing was queued', () => {
   assert.doesNotMatch(submitLineHtml({ status: 'final', error: 'ballot_final' }, escapeHtml, true), /Check it before you send/);
   assert.match(read('js/assigned.js'), /if \(a\.changed && queued\(item\)\) env\.saveRoom/);
+});
+
+// Why: two server codes that one room would hold as one entry (case, or the end spaces) cannot each be ranked, so such a round must not open; long codes must not be cut.
+test('codesCollide: codes equal in capitals collide; long codes are kept whole', () => {
+  const round = (codes) => ({ source: { speakers: codes.map((code, i) => ({ code, order: i + 1 })) } });
+  assert.equal(codesCollide(round(['a7', 'A7'])), true);
+  assert.equal(codesCollide(round(['LINCOLN-HS-01', 'LINCOLN-HS-02'])), false);
+  assert.deepEqual(speakingOrder(round(['LINCOLN-HS-01', 'LINCOLN-HS-02'])).map((e) => e.code), ['LINCOLN-HS-01', 'LINCOLN-HS-02']);
+  assert.match(read('js/assigned.js'), /if \(codesCollide\(round\)\) \{ env\.ui\.toast\(TEXT\.codesCollide, \{ kind: 'error', key: 'assigned' \}\); return null; \}/);
+});
+
+// Why: the server compares codes exactly, so ratings and no-shows must also go under the server's raw codes.
+test('assignedPayload: ratings and no-shows under the server\'s raw codes', () => {
+  const r = room([entry('A12', '1', { rating: 90 }), entry('B07', null, { status: 'noShow' })]);
+  r.profile = { id: 'rules-1', ranks: true, ratings: true };
+  r.assigned.codes = ['a12', 'b07'];
+  const p = assignedPayload(r);
+  assert.ok(p.payload, p.err);
+  assert.deepEqual([p.payload.ratings, p.payload.no_show], [{ a12: 90 }, ['b07']]);
 });

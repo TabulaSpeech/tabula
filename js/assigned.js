@@ -218,9 +218,9 @@ function asgRowHtml(r, now) {
   const code = (s) => escapeHtml(String((sides[s] && sides[s].code) || '?'));
   const time = r.start == null ? '' : new Date(r.start).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   const fmt = L.assignedFormat(r);
-  // The open round shows "Open now" (off), unless the organiser changed it since (a new version, or other codes): then
-  // Open takes the organiser's fields again.
-  const open = R.assigned && R.assigned.meetId === asgMeet() && R.assigned.panelId === r.panelId && R.assigned.owner === asgClient.ownerFor(asgMeet()) && !L.assignedRoundChanged(R, r);
+  // The open round shows "Open now" (off), unless the organiser changed it since (a new version, or other codes), or its
+  // ballot was refused as changed: then Open takes the organiser's fields again.
+  const open = R.assigned && R.assigned.meetId === asgMeet() && R.assigned.panelId === r.panelId && R.assigned.owner === asgClient.ownerFor(asgMeet()) && !L.assignedRoundChanged(R, r) && !asgClient.refusedChanged(asgMeet(), r.panelId);
   const btn = !fmt ? '<span class="muted">This copy of Tabula does not have this format.</span>'
     : `<button class="b${st === 'now' || st === 'due' ? ' primary' : ''}" type="button" data-asg-open="${escapeHtml(r.panelId)}"${open ? ' disabled' : ''}>${open ? ASG.TEXT.openNow : ASG.TEXT.open}</button>`;
   return `<li class="asg-row" data-asg-row="${escapeHtml(r.panelId)}"><div class="asg-main"><strong>${escapeHtml(r.label || ASG.TEXT.round)}</strong>
@@ -316,8 +316,11 @@ async function asgOpenRound(panelId) {
   const back = drafts[key];
   R = back && back.assigned ? Object.assign(freshRound(back, fmt), back, { programId: null, aiConsent: null, run: null, prepRun: null })
     : Object.assign(freshRound(R, fmt), L.assignedRoundFields(r, asgMeet(), asgClient.ownerFor(asgMeet())), { programId: null, aiConsent: null, started: true });
-  // The organiser changed the round since it was kept (a new panel version): it takes the server's fields again.
-  if (R.assigned && L.assignedRoundChanged(R, r)) R = L.refreshAssignedRound(R, r, asgMeet());
+  // The organiser changed the round since it was kept (a new panel version, or other codes): it takes the server's fields again.
+  // A ballot refused as changed is opened again in full (also at the same version), and its next submit goes as the next rev.
+  const refused = asgClient.refusedChanged(asgMeet(), r.panelId);
+  if (R.assigned && (refused || L.assignedRoundChanged(R, r))) R = L.refreshAssignedRound(R, r, asgMeet());
+  if (refused) asgClient.reopened(asgMeet(), r.panelId);
   delete drafts[key];
   store.set(ASG_DRAFTS, drafts);
   save();

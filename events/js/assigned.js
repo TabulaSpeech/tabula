@@ -27,16 +27,25 @@ export const KEYS = Object.freeze({ meet: ASSIGNED_MEET_KEY, outbox: ASSIGNED_OU
 export const CODES_NOTE = 'Use entry codes, not names.';
 const str = (v, max = 80) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 
+// The longest code an assigned room keeps (the room trims it and writes it in capitals; the ballot sends the server's own).
+const CODE_MAX = 40;
+// True when two of the round's codes would be one entry in a room (they differ only in case or spaces at the ends):
+// such a round cannot be judged on this device, and is not opened (the ballot could not name each code).
+export function codesCollide(round) {
+  const raw = serverCodes(round);
+  return new Set(raw.map((c) => normCode(str(c, CODE_MAX)))).size !== raw.length;
+}
+
 // The speaking order of an assigned round: its source holds speakers [{ code, order }]. -> [{ code }] in order.
 export function speakingOrder(round) {
   const list = Array.isArray(round && round.source && round.source.speakers) ? round.source.speakers : [];
   return list.filter((s) => s && typeof s.code === 'string' && s.code.trim())
-    .map((s, i) => ({ code: str(s.code, 12), at: Number.isFinite(s.order) ? s.order : i + 1 }))
+    .map((s, i) => ({ code: str(s.code, CODE_MAX), at: Number.isFinite(s.order) ? s.order : i + 1 }))
     .sort((a, b) => a.at - b.at).map(({ code }) => ({ code }));
 }
 
-// The codes of an assigned round as the server sent them, in speaking order: what the ballot names (the room's own
-// entries may be edited on the device).
+// The codes of an assigned round as the server sent them, in speaking order: what the ballot names (the room keeps
+// them trimmed and in capitals, and the judge may move entries; none is added or removed).
 export function serverCodes(round) {
   const list = Array.isArray(round && round.source && round.source.speakers) ? round.source.speakers : [];
   return list.filter((s) => s && typeof s.code === 'string' && s.code.trim())
@@ -109,10 +118,11 @@ export function assignedPayload(room) {
     }
   }
   for (const e of room.entries) comments[e.code] = ballotComment(e);
-  // Each code as the server sent it (the room keeps it trimmed, upper case, at most 12 characters): the server compares
-  // codes exactly. An older room has no stored codes: its own.
+  // Each code as the server sent it (the room keeps it trimmed and in capitals): the server compares codes exactly. A
+  // round whose codes would collide is never opened (codesCollide), so each room code has one server code. An older
+  // room has no stored codes: its own.
   const raw = Array.isArray(a.codes) ? a.codes : [];
-  const rawOf = (code) => raw.find((c) => normCode(str(c, 12)) === code) || code;
+  const rawOf = (code) => raw.find((c) => normCode(str(c, CODE_MAX)) === code) || code;
   const byRaw = (m) => Object.fromEntries(Object.entries(m).map(([k, v]) => [rawOf(k), v]));
   // codes: the round's codes as the server sent them, in speaking order (the server refuses a ballot for other entries:
   // 409 panel_changed). An older room has no stored codes: its entries.
@@ -197,13 +207,16 @@ export function createAssigned(env) {
   function open(panelId) {
     const round = client.listed(panelId);
     if (!round) return null;
+    if (codesCollide(round)) { env.ui.toast(TEXT.codesCollide, { kind: 'error', key: 'assigned' }); return null; }
     const meetId = client.meet();
     const by = client.ownerFor(meetId); // the device's for a meet reached by a link, else this account's
     const have = (store.get(ROOMS_KEY, []) || []).find((x) => x && x.assigned && x.assigned.meetId === meetId && x.assigned.panelId === panelId && x.assigned.owner === by);
     if (have) { // this account's own room only; with the panel version as the server lists it now
-      // The organiser changed the round since the room was made (a new version, or other codes): it takes the server's
-      // fields again.
-      if (assignedRoomChanged(have, round)) env.saveRoom(refreshAssignedRoom(have, round));
+      // The organiser changed the round since the room was made (a new version, or other codes), or its ballot was
+      // refused as changed: it takes the server's fields again, and the next submit goes as the next rev.
+      const refused = client.refusedChanged(meetId, panelId);
+      if (refused || assignedRoomChanged(have, round)) env.saveRoom(refreshAssignedRoom(have, round));
+      if (refused) client.reopened(meetId, panelId);
       return have.id;
     }
     const opts = assignedRoomOpts(round, env.data, meetId, env.now(), by);

@@ -1001,3 +1001,26 @@ test('queued: waiting, sending or held; not refused, final, moved or none', () =
   assert.deepEqual(['waiting', 'sending', 'held', 'refused', 'final', 'moved', 'sent'].map((status) => A.queued({ status })), [true, true, true, false, false, false, false]);
   assert.equal(A.queued(null), false);
 });
+
+// Why: after 409 panel_changed, opening the round again from My rounds must let the ballot go as the next rev, also at the same version with the same codes, else it is stuck.
+test('outbox: reopened after panel_changed: the same ballot goes as the next rev; before it, nothing goes', async () => {
+  let n = 0;
+  const r = rig(() => (++n === 1 ? { status: 409, body: { error: 'panel_changed' } } : { status: 200, body: { state: 'submitted' } }));
+  const round = { ...ROUND, codes: ['A12'] };
+  r.outbox.submit(MEET, round, BALLOT); await settle(); await settle();
+  r.outbox.submit(MEET, round, { ...BALLOT, rfd: 'Edited.' }); await settle(); await settle();
+  assert.equal(r.calls.length, 1, 'not before the round is opened again');
+  r.outbox.reopened(MEET, ROUND.panelId);
+  r.outbox.submit(MEET, round, BALLOT); await settle(); await settle();
+  assert.deepEqual([r.calls.length, r.calls[1].body.rev, Object.values(r.outbox.items())[0].status, 'reopened' in Object.values(r.outbox.items())[0]], [2, 2, 'sent', false]);
+});
+
+// Why: a held ballot whose round the organiser changed must go with the new panel version after the release, not the old one (a wrongful 409).
+test('outbox: a held ballot takes the new panel version on submit', async () => {
+  const r = rig(() => ({ status: 403, body: { error: 'not_available', scope: 'device' } }));
+  r.outbox.submit(MEET, ROUND, BALLOT); await settle(); await settle();
+  assert.equal(Object.values(r.outbox.items())[0].status, 'held');
+  r.outbox.submit(MEET, { ...ROUND, panelVersion: ROUND.panelVersion + 1 }, BALLOT);
+  const it = Object.values(r.outbox.items())[0];
+  assert.deepEqual([it.status, it.panelVersion, it.rev], ['held', ROUND.panelVersion + 1, 2]);
+});

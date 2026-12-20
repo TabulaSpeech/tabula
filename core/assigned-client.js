@@ -508,17 +508,19 @@ export function createAssignedClient(env) {
     tell();
   }
   // The list when the judge opens My rounds: a session check first (another site page may have changed the session;
-  // a check of the last 5 seconds is used again).
+  // a check of the last 5 seconds is used again). A meet reached by a link needs none: its list goes with the device
+  // token alone, and its owner is the device.
   async function loadChecked() {
     if (!active()) return;
-    await recentCheck();
+    if (!token(meet())) await recentCheck();
     await load();
   }
-  // The judge's own Check again: the same, and the meets call.
-  async function checkAgain() {
-    if (!active()) return;
-    await recentCheck();
-    await Promise.all([load(), meetsCall()]);
+  // The judge's own Check again: the same, and the meets call. A tap while one runs joins it.
+  let again = null;
+  function checkAgain() {
+    if (!active()) return Promise.resolve();
+    if (!again) again = (async () => { if (!token(meet())) await recentCheck(); await Promise.all([load(), meetsCall()]); })().finally(() => { again = null; });
+    return again;
   }
   // The judge accepts the server's statement for this meet: the app posts back its version, then loads the rounds.
   async function accept() {
@@ -647,6 +649,11 @@ export function createAssignedClient(env) {
     // No owner (signed out or an unknown session, and no device token for the meet): nothing is made or found.
     submit: (meetId, round, payload) => { const by = ownerFor(meetId); return active() && by ? outbox.submit(meetId, round, payload, by) : null; },
     itemOf: (meetId, panelId) => { const by = ownerFor(meetId); return by ? outbox.find(meetId, panelId, by) : null; },
+    // The judge opened this round again from My rounds and the app took the organiser's fields again: after 409
+    // panel_changed the next submit goes as the next rev, also at the same version.
+    reopened: (meetId, panelId) => { const by = ownerFor(meetId); if (active() && by) outbox.reopened(meetId, panelId, by); },
+    // True when this round's ballot was refused as changed by the organiser (the app then reopens it in full).
+    refusedChanged: (meetId, panelId) => { const by = ownerFor(meetId), it = by ? outbox.find(meetId, panelId, by) : null; return Boolean(it && it.status === 'refused' && it.error === 'panel_changed'); },
     ownerFor, visible,
     isHidden: (meetId, panelId) => hide.isHidden(meetId, panelId),
     link: () => link, linkMsg: () => linkMsg, rounds: () => rounds, statement: () => statement, message: () => message, note: () => note, busy: () => busy,

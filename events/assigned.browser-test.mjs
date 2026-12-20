@@ -593,3 +593,30 @@ test('a changed speaking order: kept codes keep their work, a gone code goes, th
   assert.equal((await roomOf(page, id)).assigned.changed, false);
   assert.deepEqual(errors, []);
 });
+
+// Why: after 409 panel_changed at the same version the judge must be able to open the round again and send it, and a moved entry must not change the order of the codes sent.
+test('panel_changed at the same version: open again, the next submit goes; a moved entry keeps the panel order', async (t) => {
+  let n = 0;
+  const { page, calls, errors } = await fixture(t, { over: { ballots: () => (++n === 1 ? { status: 409, body: { error: 'panel_changed' } } : { status: 200, body: { state: 'submitted', ballot_id: 'b-1' } }) } });
+  const id = await openRanked(page);
+  await page.evaluate((rid) => { // the judge moved B07 up (Move stays on an assigned room)
+    const rooms = JSON.parse(localStorage.getItem('tabulaEvents.rooms.v1'));
+    const r = rooms.find((x) => x.id === rid);
+    r.entries.reverse(); r.entries.forEach((e, i) => { e.order = i + 1; }); r.state = 'review';
+    localStorage.setItem('tabulaEvents.rooms.v1', JSON.stringify(rooms));
+  }, id);
+  await page.goto(ORIGIN + '/#/round/' + id + '/review'); await page.reload(); await ready(page);
+  await page.locator('[data-vact="asg-submit"]').click();
+  await page.locator('[data-asg-line]', { hasText: 'The organiser changed this round. Open it again from My rounds.' }).waitFor();
+  assert.deepEqual(calls.filter((c) => c.path.endsWith('/ballots')).at(-1).body.payload.codes, ['A12', 'B07'], 'the panel order, not the room order');
+  await page.goto(ORIGIN + '/#/meet'); await ready(page);
+  await page.locator('[data-asg-open="panel-0001"]').click();
+  await page.waitForFunction(() => /^#\/round\//.test(location.hash));
+  assert.equal((await roomOf(page, id)).assigned.changed, true, 'opened again in full: the check line shows');
+  await page.evaluate((rid) => { location.hash = '#/round/' + rid + '/review'; }, id);
+  await page.locator('[data-vact="asg-submit"]').click();
+  await page.locator('[data-asg-line]', { hasText: /^Received at \d\d:\d\d\.$/ }).waitFor();
+  const sent = calls.filter((c) => c.path.endsWith('/ballots'));
+  assert.deepEqual([sent.length, sent.at(-1).body.rev, sent.at(-1).body.panel_version], [2, 2, 1]);
+  assert.deepEqual(errors, []);
+});

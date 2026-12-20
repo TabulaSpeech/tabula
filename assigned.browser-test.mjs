@@ -942,3 +942,26 @@ test('a changed team: winner and points clear, the RFD stays, the check line sho
   assert.equal(await page.evaluate(() => R.assigned.changed), false);
   assert.deepEqual(errors, []);
 });
+
+// Why: after 409 panel_changed at the same version the judge must be able to open the round again (Open is on) and send it as the next rev; Swap does nothing on an assigned round.
+test('panel_changed at the same version: Open again is on, and the next submit goes as the next rev', async (t) => {
+  let n = 0;
+  const { page, calls, errors } = await open(t, { ballot: () => (++n === 1 ? { status: 409, body: { error: 'panel_changed' } } : { status: 200, body: { state: 'submitted', ballot_id: 'b-1' } }) });
+  await openAndFill(page, 'Kept words.');
+  await page.evaluate(() => document.getElementById('paste-round-swap').click());
+  assert.deepEqual(await page.evaluate(() => [R.aff.team, R.neg.team]), ['AB12', 'CD34'], 'Swap does nothing here');
+  await page.locator('#asg-submit').click();
+  await page.locator('#asg-line', { hasText: 'The organiser changed this round. Open it again from My rounds.' }).waitFor();
+  await page.locator('#asg-pill').click();
+  const btn = page.locator('#asg-card [data-asg-open="panel-0001"]');
+  await btn.waitFor();
+  assert.equal(await btn.isDisabled(), false, 'Open, not "Open now"');
+  await Promise.all([page.waitForEvent('load'), btn.click()]);
+  await page.waitForFunction(() => typeof R !== 'undefined' && R.assigned && document.getElementById('asg-submit'));
+  await page.evaluate(() => { R.ballot = { ...R.ballot, winner: 'aff', pts: { Aff: 28.5, Neg: 28 } }; save(); showTab('ballot'); });
+  await page.locator('#asg-submit').click();
+  await page.locator('#asg-line', { hasText: /^Received at \d\d:\d\d\.$/ }).waitFor();
+  const sent = calls.filter((c) => c.path.endsWith('/ballots'));
+  assert.deepEqual([sent.length, sent.at(-1).body.rev, sent.at(-1).body.panel_version], [2, 2, 1]);
+  assert.deepEqual(errors, []);
+});

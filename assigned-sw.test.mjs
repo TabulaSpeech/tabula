@@ -243,7 +243,7 @@ test('the head link script, core and the worker agree on every sample link and m
   }
 });
 
-// Why: the worker must not fetch with a session the page last saw live long ago (the contract: no fetch without a valid session).
+// Why: the worker must not fetch with a session the page last saw live long ago (the rule: no fetch without a valid session).
 // A record older than 12 hours gives only the neutral line.
 test('push: a live session older than 12 hours counts as none', async () => {
   // const stale = await push({ ...ok, checkedAt: Date.now() - 13 * 60 * 60 * 1000 }, { m: MEET, n: NOTICE }); // CHANGED: an account meet (no device token): only its fetch needs the session
