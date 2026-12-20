@@ -22,6 +22,7 @@ const FETCHERS = {
   'events/js/ai-key.js': 'the judge\'s own AI key: only the AI provider hosts (another host), never a file of this site',
   'events/js/page-ai.js': 'passes the browser fetch to ai-key.js: only the AI provider hosts (another host)',
   'core/assigned.js': 'assigned rounds: only /api/v1/meets/ (the server API, never cached), through the fetch the app passes in',
+  'core/assigned-client.js': 'assigned rounds: only /api/v1/meets/ and the profile (the server API, never cached), and only while ASSIGNED_ROUNDS_ON is true',
   'events/js/assigned.js': 'assigned rounds: only /api/v1/meets/ (the server API, never cached); made only while ASSIGNED_ROUNDS_ON is true',
   'events/js/settings-screen.js': 'reads version.json (the release id) past the cache; never cached on purpose, and offline it falls back to the worker cache name',
 };
@@ -104,7 +105,11 @@ function runWorker() {
     skipWaiting: async () => { skipped = true; },
   };
   const ctx = vm.createContext({ self, caches, Request, URL, Set, Promise, fetch: async (r) => { net.push(r); return 'network ' + r.url; } });
-  ctx.importScripts = (f) => { assert.equal(f, 'sw-files.js'); vm.runInContext(readFileSync(OUT, 'utf8'), ctx); };
+  // ctx.importScripts = (f) => { assert.equal(f, 'sw-files.js'); vm.runInContext(readFileSync(OUT, 'utf8'), ctx); }; // CHANGED: the worker also imports the shared assigned-rounds file
+  ctx.importScripts = (f) => {
+    assert.ok(['sw-files.js', '../assets/assigned-sw.js'].includes(f), f);
+    if (f === 'sw-files.js') vm.runInContext(readFileSync(OUT, 'utf8'), ctx);
+  };
   vm.runInContext(read('events/sw.js'), ctx);
   const fire = async (type, request) => {
     let until, answer;

@@ -177,7 +177,8 @@ test('page code: the sweep runs at start and on each dropped ballot; saveRoom re
   assert.match(app, /\n {2}sweepAssigned\(store, env\.now\); \/\/ with the switch on or off/);
   assert.doesNotMatch(app.slice(0, app.indexOf('sweepAssigned(store, env.now);')), /if \(ASSIGNED_ROUNDS_ON\) \{\n {4}env\.assigned/, 'the sweep is not inside the switch');
   assert.match(app, /saveRoom: \(room\) => \(assignedGone\(store, env\.now, room\) \? false : store\.set\(ROOMS_KEY/);
-  assert.match(read('js/assigned.js'), /dropped: \(\) => \{ if \(sweepAssigned\(store, env\.now, outbox\)\) env\.refresh\(\); \},/);
+  // assert.match(read('js/assigned.js'), /dropped: \(\) => \{ if \(sweepAssigned\(store, env\.now, outbox\)\) env\.refresh\(\); \},/); // CHANGED: the outbox is the shared client's
+  assert.match(read('js/assigned.js'), /dropped: \(\) => \{ if \(sweepAssigned\(store, env\.now, client\.outbox\)\) env\.refresh\(\); \},/);
 });
 
 // Why: before boot() takes the link (the page may wait for the writer lock or a recovery), leaving the page or the
@@ -192,5 +193,7 @@ test('page code: a link token waiting for boot is dropped on pagehide and on any
 // the shared rule (core/assigned.js sessionMarkOf), not only its own hash.
 test('page code: the session mark goes through sessionMarkOf', () => {
   const src = readFileSync(new URL('./js/assigned.js', import.meta.url), 'utf8');
-  assert.match(src, /const markOf = \(profile\) => sessionMarkOf\(profile, /);
+  // assert.match(src, /const markOf = \(profile\) => sessionMarkOf\(profile, /); // CHANGED: the shared client makes the mark
+  assert.match(src, /createAssignedClient\(\{[\s\S]*fallbackMark, keptMeets,/);
+  assert.match(readFileSync(new URL('../core/assigned-client.js', import.meta.url), 'utf8'), /const mark = sessionMarkOf\(profile, env\.fallbackMark\);/);
 });

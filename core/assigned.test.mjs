@@ -753,3 +753,21 @@ test('push queue: flush runs inside the lock, and not on a stale page', async ()
   q.changedSession([]); await settle(); await settle();
   assert.equal(calls.length, 1, 'a stale page sends nothing');
 });
+
+// Why: the two apps send two payload shapes under one schema version; each ballot must carry its kind, and a 422
+// wrong_kind answer must keep the draft, show its own line and not be retried.
+test('outbox: every ballot carries the kind; 422 wrong_kind keeps the draft and is not retried', async () => {
+  const store = { m: new Map(), get(k, d) { return this.m.has(k) ? JSON.parse(this.m.get(k)) : d; }, set(k, v) { this.m.set(k, JSON.stringify(v)); return true; } };
+  const calls = [];
+  const o = A.createOutbox({ store, key: 'k', kind: 'speech', fetch: async (u, i) => { calls.push(JSON.parse(i.body)); return { status: 422, json: async () => ({ error: 'wrong_kind' }) }; },
+    now: () => 1, deviceToken: () => '', online: () => true, random: () => 0.5, setTimer: () => 0, clearTimer: () => {}, newId: () => 'cb-1' });
+  o.submit(MEET, ROUND, BALLOT); await settle(); await settle();
+  assert.equal(calls[0].kind, 'speech');
+  const item = o.items()['cb-1'];
+  assert.deepEqual([item.status, item.error], ['refused', 'wrong_kind']);
+  assert.deepEqual(item.payload, BALLOT, 'the draft stays');
+  assert.equal(A.itemLine(item), A.TEXT.wrongKind);
+  await o.online(); await settle();
+  assert.equal(calls.length, 1, 'not retried');
+  assert.deepEqual(A.KINDS, ['debate', 'speech']);
+});

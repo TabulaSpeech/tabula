@@ -151,6 +151,9 @@ function worker(src, netFetch = null, origin = 'https://debate.example') {
       keys: async () => [...store.keys()], delete: async (k) => store.delete(k), has: async (k) => store.has(k),
     },
     fetch: netFetch || (async (req) => { net.push(req.url); return { ok: true, redirected: false, url: req.url, body: 'net:' + req.url }; }),
+    // The one file the worker imports (assigned rounds, assets/assigned-sw.js; assigned-sw.test.mjs runs it). It adds
+    // only push and notification listeners, so the cache tests here leave it out.
+    importScripts: (f) => { assert.equal(f, 'assets/assigned-sw.js'); },
   };
   ctx.self = { location: new URL(origin + '/sw.js'), addEventListener: (t, f) => { listeners[t] = f; }, skipWaiting: async () => { skipped = true; } };
   vm.createContext(ctx);

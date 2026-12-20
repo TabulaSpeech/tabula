@@ -92,11 +92,21 @@ test('page code: Save to History refuses an assigned round', () => {
 test('page code: with the switch off, js/assigned.js sends nothing and adds no listener', () => {
   const js = read('js/assigned.js');
   assert.match(js, /if \(asgOn\) \{\n {2}document\.addEventListener\('click'/);
-  assert.match(js, /if \(asgOn\) \{[\s\S]*window\.addEventListener\('online', \(\) => \{ asgOutbox\.online\(\); asgPushQ\.flush\(\); \}\);\n {2}asgOutbox\.flush\(\);\n {2}asgPushStart\(\);[^\n]*\n\}/);
-  assert.match(js, /asgCloseNotices\(null\);\n {2}if \(!asgOn\) return;\n {2}asgOutbox\.release\(\);/, 'a session change sends nothing with the switch off');
+  // assert.match(js, /if \(asgOn\) \{[\s\S]*window\.addEventListener\('online', \(\) => \{ asgOutbox\.online\(\); asgPushQ\.flush\(\); \}\);\n {2}asgOutbox\.flush\(\);\n {2}asgPushStart\(\);[^\n]*\n\}/); // CHANGED: the client (core/assigned-client.js) holds the listeners and the start, behind env.on
+  const client = read('core/assigned-client.js');
+  assert.match(js, /if \(asgOn\) \{[\s\S]*\n {2}asgClient\.start\(\);[^\n]*\n\}/);
+  assert.match(client, /if \(env\.on && w\.addEventListener\) \{[\s\S]*w\.addEventListener\('online', \(\) => \{ outbox\.online\(\); pushQ\.flush\(\); \}\);/);
+  assert.match(client, /\n {2}if \(env\.on\) outbox\.flush\(\);\n/);
+  assert.match(client, /async function start\(\) \{\n {4}if \(!env\.on\) \{ worker\(\); return; \}/);
+  // assert.match(js, /asgCloseNotices\(null\);\n {2}if \(!asgOn\) return;\n {2}asgOutbox\.release\(\);/, 'a session change sends nothing with the switch off'); // CHANGED: the session change is the client's sessionSeen
+  assert.match(client, /closeNotices\(null\);\n {4}if \(!env\.on\) return true;\n {4}outbox\.release\(\);/, 'a session change sends nothing with the switch off');
+  assert.match(js, /createAssignedClient\(\{\n {2}store, keys: ASG_KEYS, on: asgOn,/);
   // assert.match(js, /function asgWorker\(\) \{\n {2}if \(!asgOn\) return Promise\.resolve\(false\);/, 'no worker record with the switch off'); // CHANGED: with the switch off an old record is emptied (only where push was used)
-  assert.match(js, /if \(!asgOn\) return store\.get\(ASG_PUSH, null\) == null \? Promise\.resolve\(false\) : ASG\.writeWorkerState\(\{\}, /, 'with the switch off: no record, or an emptied one');
-  assert.equal((js.match(/asgOutbox\.flush\(/g) || []).length, 1, 'the only flush is inside the switch');
+  // assert.match(js, /if \(!asgOn\) return store\.get\(ASG_PUSH, null\) == null \? Promise\.resolve\(false\) : ASG\.writeWorkerState\(\{\}, /, 'with the switch off: no record, or an emptied one'); // CHANGED: the worker record is the client's
+  assert.match(client, /if \(!env\.on\) return store\.get\(K\.push, null\) == null \? Promise\.resolve\(false\) : writeWorkerState\(\{\}, env\.workerScope\);/, 'with the switch off: no record, or an emptied one');
+  // assert.equal((js.match(/asgOutbox\.flush\(/g) || []).length, 1, 'the only flush is inside the switch'); // CHANGED: the flush is the client's
+  assert.equal((js.match(/\.flush\(/g) || []).length, 0, 'the page itself never flushes');
+  assert.equal((client.match(/outbox\.flush\(/g) || []).length, 1, 'the only flush is behind env.on');
   assert.match(js, /history\.replaceState\(null, '', location\.pathname \+ location\.search \+ \(asgOn && link \? ASG\.meetHash\(link\.meetId\) : ''\)\);\n {2}if \(!asgOn \|\| !link\) return;/);
   assert.match(js, /function renderAssigned\(\) \{\n(?: {2}.*\n){6} {2}if \(!asgOn\) return;/);
   assert.doesNotMatch(js, /console\./, 'nothing here writes to the console, so a token never reaches a log');

@@ -42,7 +42,10 @@ export const TEXT = Object.freeze({
   signin: 'Your link has ended. Ask the organiser for a new link.',
   schema: 'Update Tabula to see these rounds: reload the page.',
   notAccepted: 'Your answer did not go through. Ask the organiser.',
+  wrongKind: 'This round belongs to the other Tabula app. Ask the organiser.',
 });
+// The ballot's kind marker: which app's payload shape it carries (the server refuses a mismatch with 422 wrong_kind).
+export const KINDS = Object.freeze(['debate', 'speech']);
 // After the meet ends, the device keeps its copies of assigned-round ballots for 2 more days, then deletes them.
 export const KEEP_AFTER_MEET_MS = 2 * 24 * 60 * 60 * 1000;
 export const STATUS_LABEL = Object.freeze({ upcoming: 'Upcoming', now: 'Now', due: 'Ballot due', submitted: 'Submitted', confirmed: 'Confirmed' });
@@ -196,9 +199,9 @@ export const renewRequest = (meetId, token) => ({ url: base(meetId) + 'links/ren
 export const noticeRequest = (meetId, noticeId, deviceToken) => ({ url: base(meetId) + 'notices/' + encodeURIComponent(noticeId), init: jsonInit('GET', null, deviceToken) });
 export const checkInRequest = (meetId, deviceToken) => ({ url: base(meetId) + 'check-in', init: jsonInit('POST', {}, deviceToken) });
 export const acceptRequest = (meetId, version, deviceToken) => ({ url: base(meetId) + 'accept', init: jsonInit('POST', { version }, deviceToken) });
-export const ballotRequest = (item, deviceToken) => ({
+export const ballotRequest = (item, deviceToken, kind) => ({
   url: base(item.meetId) + 'ballots',
-  init: jsonInit('POST', { client_ballot_id: item.id, rev: item.rev, panel_id: item.panelId, panel_version: item.panelVersion, schema_version: item.schemaVersion, payload: item.payload }, deviceToken),
+  init: jsonInit('POST', { client_ballot_id: item.id, rev: item.rev, panel_id: item.panelId, panel_version: item.panelVersion, schema_version: item.schemaVersion, kind, payload: item.payload }, deviceToken),
 });
 
 // The device token from the answer to the link exchange, or null.
@@ -335,7 +338,7 @@ export function roundStatus(round, item, now) {
 // navigator.locks lock): only one page sends at a time, and an older rev never goes out after a newer one. The server
 // also keeps the newest rev of a client_ballot_id and answers an older one with the stored receipt.
 //
-// o: { store: { get(key, fallback), set(key, value) }, key, meetsKey, fetch, now(), deviceToken(meetId), online(), dropped(item),
+// o: { store: { get(key, fallback), set(key, value) }, key, meetsKey, kind ('debate' | 'speech', sent with each ballot), fetch, now(), deviceToken(meetId), online(), dropped(item),
 //      stopped(item), gated(meetId) (the three optional),
 //      setTimer(fn, ms), clearTimer(id), random(), newId(), changed(), lock(fn) (optional: runs fn alone, returns its promise),
 //      active() (optional: false on a stale page, which then sends nothing) }
@@ -433,7 +436,7 @@ export function createOutbox(o) {
   async function sendOne(snap) {
     let status = 0, body = null;
     try {
-      const req = ballotRequest(snap, o.deviceToken(snap.meetId));
+      const req = ballotRequest(snap, o.deviceToken(snap.meetId), o.kind);
       const res = await o.fetch(req.url, req.init);
       status = res.status;
       body = await res.json().catch(() => null);
@@ -469,6 +472,8 @@ export function createOutbox(o) {
       const tries = cur.tries + 1;
       all[snap.id] = { ...cur, status: 'waiting', tries, nextAt: newer ? 0 : o.now() + retryDelay(tries, o.random) };
     } else {
+      // Any other answer is a refusal of this rev: kept on the device, not sent again as it is. 422 wrong_kind too (the
+      // error names it, and itemLine says so).
       all[snap.id] = newer ? { ...cur, status: 'waiting', nextAt: 0 } : { ...cur, status: 'refused', error: status === 401 ? 'signin' : str(body && body.error, 60) || 'refused' };
     }
     put(all);
@@ -673,12 +678,12 @@ export function itemLine(item) {
   if (item.status === 'moved') return TEXT.moved;
   if (item.status === 'final') return TEXT.final;
   if (item.status === 'sending') return TEXT.sending;
-  if (item.status === 'refused') return item.error === 'signin' ? TEXT.signin : TEXT.refused;
+  if (item.status === 'refused') return item.error === 'signin' ? TEXT.signin : item.error === 'wrong_kind' ? TEXT.wrongKind : TEXT.refused;
   if (item.status === 'held') return item.errorText || TEXT.refused;
   if (item.status === 'waiting') return TEXT.waiting;
   return '';
 }
 
-(globalThis.TabulaCore = globalThis.TabulaCore || {}).assigned = Object.freeze({ SCHEMA_VERSION, schemaOk, API_BASE, DEVICE_HEADER, meetIdOk, tokenOk, TEXT,
+(globalThis.TabulaCore = globalThis.TabulaCore || {}).assigned = Object.freeze({ SCHEMA_VERSION, schemaOk, KINDS, API_BASE, DEVICE_HEADER, meetIdOk, tokenOk, TEXT,
   STATUS_LABEL, receiptText, linkFromHash, hashHasLink, deviceRequest, roundsRequest, acceptRequest, pushRequest, checkInRequest, serverText, deviceOutcome, acceptOutcome, checkInOutcome, freePushRequest, shortHash, sessionChanged, pushTokenFrom, pushEndpoint, pushKeyRequest, pushKeyFrom, subscribePush, accountMarkOk, sessionMarkOf, retireRequest, meetsRequest, meetIdsFrom, renewRequest, noticeRequest, meetHash, linkUrl, pastedLink, TRY_AGAIN, createLinkPage, createPushQueue, createHideState, writeWorkerState, workerKey, closeMeetNotifications, ballotRequest, deviceTokenFrom, pointsRule, statementFrom, roundsOutcome, parseRounds, KEEP_AFTER_MEET_MS,
   roundStatus, RETRY_MS, retryDelay, createOutbox, itemLine });

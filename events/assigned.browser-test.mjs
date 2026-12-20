@@ -171,6 +171,7 @@ test('switch on: open a round in speaking order, submit offline, then it sends o
   const sent = calls.filter((c) => c.path.endsWith('/ballots'));
   assert.equal(sent.length, 1);
   assert.deepEqual(sent[0].body.payload.ranks, { A12: 1, B07: 2 });
+  assert.equal(sent[0].body.kind, 'speech', 'the ballot says which app sent it');
   assert.equal(sent[0].body.rev, 1);
   // The round never enters the local History.
   await page.goto(ORIGIN + '/#/history');

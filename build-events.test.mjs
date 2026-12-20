@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ALLOW, OPTIONAL, build, gitSha, listFiles, outPath, swFiles, pageRefs, manifestLinks, manifestIcons, missingRefs } from './build-events.mjs';
+import { ALLOW, OPTIONAL, build, gitSha, listFiles, outPath, swFiles, pageRefs, manifestLinks, manifestIcons, missingRefs, workerImports } from './build-events.mjs';
 import { ALLOW as APP_ALLOW } from './build-app.mjs';
 import { tempDir } from './test-temp.mjs';
 
@@ -54,7 +54,9 @@ test('every file sw-files.js lists is in the output', () => {
 
 // Why: the host is public. Only what the page loads may ship; anything else (drafts of unpublished league rules, tests, notes, dev scripts) would go on the open web the moment someone added it to an allowed folder.
 test('ships only the files the page loads, plus the worker files, the headers and the font licence', () => {
-  const extras = new Set(['sw.js', 'sw-files.js', '_headers', 'version.json', 'assets/fonts/LICENSE.txt']);
+  // const extras = new Set(['sw.js', 'sw-files.js', '_headers', 'version.json', 'assets/fonts/LICENSE.txt']); // CHANGED: the files the worker imports ship too
+  const extras = new Set(['sw.js', 'sw-files.js', '_headers', 'version.json', 'assets/fonts/LICENSE.txt', ...workerImports(out)]);
+  assert.deepEqual(workerImports(out), ['sw-files.js', 'assets/assigned-sw.js']);
   // The install manifest the page links, and every icon it names (some are read only at install, so not cached).
   const html = readFileSync(join(out, 'index.html'), 'utf8');
   for (const m of manifestLinks(html)) { extras.add(m); for (const i of manifestIcons(readFileSync(join(out, m), 'utf8'), m)) extras.add(i); }

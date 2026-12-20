@@ -7,7 +7,10 @@ import * as A from './core/assigned.js';
 
 const read = (f) => readFileSync(new URL(f, import.meta.url), 'utf8');
 const MARK = '// ---------- assigned rounds: a push is shown only after the notice is fetched ----------';
-const block = (f) => { const s = read(f); const i = s.indexOf(MARK); return i < 0 ? '' : s.slice(i); };
+// const block = (f) => { const s = read(f); const i = s.indexOf(MARK); return i < 0 ? '' : s.slice(i); }; // CHANGED: the block is one file both workers import
+// The assigned-rounds code a worker runs: the file it loads with importScripts, found from the worker's own text.
+const imported = (f) => { const m = /importScripts\('([^']*assigned-sw\.js)'\)/.exec(read(f)); return m ? new URL(m[1], new URL(f, import.meta.url)) : null; };
+const block = (f) => { const u = imported(f); return u ? readFileSync(u, 'utf8') : ''; };
 const MEET = 'meet-0001', NOTICE = 'n'.repeat(32), DEVICE = 'D'.repeat(40), OTHER = 'E'.repeat(40);
 
 // A small in-memory IndexedDB: one database of one 'kv' store, enough for the page's write and the worker's read.
@@ -46,10 +49,12 @@ async function push(state, data, answer = () => ({ status: 200, body: { title: '
 const bodies = (shown) => shown.map((n) => ({ title: n.title, body: n.body, tag: n.tag }));
 const ok = { pending: false, signedIn: true, sessionOk: true, devices: { [MEET]: DEVICE, 'meet-0002': OTHER } };
 
-// Why: a drift between the two workers would show meet data in one app that the other hides.
-test('the push block is the same in sw.js and events/sw.js', () => {
+// Why: a drift between the two workers would show meet data in one app that the other hides; both load one file.
+test('the push block is the same in sw.js and events/sw.js (one file both import)', () => {
   assert.ok(block('sw.js').length > 500);
-  assert.equal(block('events/sw.js'), block('sw.js'));
+  // assert.equal(block('events/sw.js'), block('sw.js')); // CHANGED: both workers import the one file
+  assert.equal(imported('sw.js').href, imported('events/sw.js').href, 'both workers load the same file');
+  assert.equal(imported('sw.js').href, new URL('assets/assigned-sw.js', import.meta.url).href);
 });
 
 // Why: a push carries only ids; meet data may show only when the notice fetch, made with the session and only this

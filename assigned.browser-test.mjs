@@ -154,6 +154,7 @@ test('an opened assigned round hides AI, recording and Send to both sides; Submi
   assert.equal(sent.length, 1);
   assert.equal(sent[0].body.rev, 1);
   assert.equal(sent[0].body.panel_id, 'panel-0001');
+  assert.equal(sent[0].body.kind, 'debate', 'the ballot says which app sent it');
   assert.deepEqual(errors, []);
 });
 

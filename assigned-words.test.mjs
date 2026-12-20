@@ -7,7 +7,8 @@ import { readFileSync, existsSync } from 'node:fs';
 
 // The feature's own files, in both apps. This file is left out: it has to name the words it looks for.
 const OWN = ['core/assigned.js', 'core/assigned.test.mjs', 'logic/assigned.js', 'js/assigned.js', 'assigned.test.js', 'assigned.browser-test.mjs',
-  'events/js/assigned.js', 'events/js/assigned-screen.js', 'events/js/assigned-flags.js', 'events/assigned.test.mjs', 'events/assigned.browser-test.mjs', 'assigned-sw.test.mjs'];
+  'events/js/assigned.js', 'events/js/assigned-screen.js', 'events/js/assigned-flags.js', 'events/assigned.test.mjs', 'events/assigned.browser-test.mjs', 'assigned-sw.test.mjs',
+  'core/assigned-client.js', 'core/assigned-client.test.mjs', 'assets/assigned-sw.js'];
 // A word matches only as a whole word: a letter, digit, _, $, - or a dot next to it makes it part of another name
 // (location.host, hostname, tabula), so those do not match.
 const esc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -21,9 +22,9 @@ const LIST = process.env.TABULA_LEAK_TERMS;
 // The private list's own rule: case-insensitive, no letter, digit or _ next to either end, and plurals (s, es) match.
 const listWord = (t) => new RegExp('(?<![A-Za-z0-9_])' + esc(t) + '(?:s|es)?(?![A-Za-z0-9_])', 'i');
 const privateWords = () => readFileSync(LIST, 'utf8').split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#')).map(listWord);
-// The push block both service workers end with (the rest of each worker is not this feature's).
-const MARK = '// ---------- assigned rounds: a push is shown only after the notice is fetched ----------';
-const workerBlock = (f) => { const t = read(f); return t.slice(Math.max(0, t.indexOf(MARK))); };
+// Each worker's own part (from its marker on); the code itself is assets/assigned-sw.js, in OWN above.
+const MARK = '// ---------- assigned rounds ----------';
+const workerBlock = (f) => { const t = read(f); const i = t.indexOf(MARK); return i < 0 ? '' : t.slice(i); };
 const WORKERS = ['sw.js', 'events/sw.js'];
 
 // Why: the matcher is the only guard on these files; if it missed a planted word, or flagged a name that only holds
@@ -43,7 +44,7 @@ test('the word matcher finds whole words only', () => {
 // Why: these files are public. A neutral word from the list would say more than "assigned rounds" about the feature.
 test('the feature\'s own files hold none of the neutral words', () => {
   for (const f of OWN) assert.deepEqual(hits(read(f), NEUTRAL), [], f);
-  for (const f of WORKERS) assert.deepEqual(hits(workerBlock(f), NEUTRAL), [], f);
+  for (const f of WORKERS) { assert.ok(workerBlock(f), f + ' has its assigned-rounds marker'); assert.deepEqual(hits(workerBlock(f), NEUTRAL), [], f); }
 });
 
 // Why: the private list holds words that must never be public; they are read only from that list, never written here.

@@ -2,15 +2,16 @@
 // opening one makes a normal round from the round's codes and speaking order; on the Review screen, "Submit to
 // organiser" sends the ranks and comments. The shared rules (the link, the list, the status and the outbox) are in
 // core/assigned.js. The switch is ASSIGNED_ROUNDS_ON (assigned-flags.js), off by default: while it is off, app.js never
-// calls createAssigned and the page calls nothing; it only takes a one-time link out of the address.
+// calls createAssigned and the page calls nothing; it only takes a one-time link out of the address. The client (the
+// link page, the list, the session, push, hide and show) is core/assigned-client.js, the same in both apps.
 // On an assigned round the page has no AI (app.js gives the round a gate with nothing on) and no practice path.
 // The builders at the top are pure (Node tests call them); createAssigned does the storage and the network.
 import { createRoom, roomEvent, present, DEFAULT_PROFILE } from './room.js';
 import { ballotComment } from './comments.js';
 import { ASSIGNED_DEVICE_KEY, ASSIGNED_OUTBOX_KEY, ASSIGNED_MEET_KEY, ASSIGNED_ACCEPTED_KEY, ASSIGNED_MEETS_KEY, ASSIGNED_PUSH_KEY, ASSIGNED_HIDDEN_KEY, ASSIGNED_SESSION_KEY, ROOMS_KEY } from './store.js';
 import { ranksProblems, noShows } from './ballot.js';
-import { createOutbox, roundsRequest, acceptRequest, checkInRequest, acceptOutcome, checkInOutcome, roundsOutcome, linkFromHash, hashHasLink, meetIdOk, tokenOk, itemLine, TEXT,
-  createLinkPage, createPushQueue, createHideState, meetsRequest, meetIdsFrom, meetHash, pastedLink, TRY_AGAIN, writeWorkerState, closeMeetNotifications, subscribePush, sessionMarkOf, sessionChanged } from '../../core/assigned.js';
+import { createOutbox, linkFromHash, hashHasLink, itemLine, createHideState, meetHash, writeWorkerState } from '../../core/assigned.js';
+import { createAssignedClient } from '../../core/assigned-client.js';
 
 // The keys live in store.js: never in a backup file, and a restore keeps the device's own (settings.js).
 // The service-worker scope of this app (the same as offline.js registers): the key of the worker's record.
@@ -19,6 +20,9 @@ export const MEET_KEY = ASSIGNED_MEET_KEY; // { meetId }
 export const OUTBOX_KEY = ASSIGNED_OUTBOX_KEY;
 export const DEVICE_KEY = ASSIGNED_DEVICE_KEY; // { [meetId]: device token } of a judge with no account
 export const ACCEPTED_KEY = ASSIGNED_ACCEPTED_KEY;
+// The client's storage keys (core/assigned-client.js).
+const KEYS = Object.freeze({ meet: ASSIGNED_MEET_KEY, outbox: ASSIGNED_OUTBOX_KEY, device: ASSIGNED_DEVICE_KEY, accepted: ASSIGNED_ACCEPTED_KEY,
+  meets: ASSIGNED_MEETS_KEY, push: ASSIGNED_PUSH_KEY, hidden: ASSIGNED_HIDDEN_KEY, session: ASSIGNED_SESSION_KEY });
 // The fixed reminder above the comments on an assigned round.
 export const CODES_NOTE = 'Use entry codes, not names.';
 const str = (v, max = 80) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
@@ -119,230 +123,40 @@ export function clearAssignedWorker(store) {
 // so a hidden room cannot be opened or read until a later call shows it again.
 export const hideState = (store) => createHideState({ store, key: ASSIGNED_HIDDEN_KEY });
 export const roomHidden = (hide, room) => Boolean(room && room.assigned && hide.isHidden(room.assigned.meetId, room.assigned.panelId));
-// The signed-in state as a hash of the profile's name and teams (GET /api/v1/me/profile; it has no account id).
-// The server's account_mark when the profile has one; else a hash of the name and teams (core/assigned.js sessionMarkOf).
+// The signed-in state when the profile has no account_mark: a hash of its name and teams (core/assigned.js sessionMarkOf).
 const fallbackMark = (p) => hashOf(JSON.stringify([p.displayName || '', (Array.isArray(p.programs) ? p.programs : []).map((x) => x && x.id)]));
-const markOf = (profile) => sessionMarkOf(profile, fallbackMark);
 
-// The page part. env: the app env (store, now, ui, data, rooms, saveRoom, go, refresh).
+// The page part: the shared client (core/assigned-client.js, the same in both apps) with this app's adapter, and what
+// is this app's own: opening a round as a room, and submitting a room's ballot. env: the app env (store, now, ui, data,
+// rooms, saveRoom, go, refresh, live). Made only while the switch is on.
 export function createAssigned(env) {
   const store = env.store;
-  const meet = () => { const m = store.get(MEET_KEY, null); return m && meetIdOk(m.meetId) ? m.meetId : null; };
-  const devices = () => store.get(DEVICE_KEY, null) || {};
-  const token = (meetId) => { const all = devices(); return tokenOk(all[meetId]) ? all[meetId] : ''; };
-  const allMeets = () => [...new Set([meet(), ...Object.keys(devices()), ...(store.get(ROOMS_KEY, []) || []).map((r) => r && r.assigned && r.assigned.meetId)].filter(meetIdOk))];
-  const listeners = new Set();
-  const tell = () => listeners.forEach((fn) => fn());
-  const net = (url, init) => fetch(url, { ...init, signal: AbortSignal.timeout(15000) });
-  const hide = hideState(store);
-  const live = () => (env.live ? env.live() : true); // false once this page lost the writer
-  // signedIn: the last known state (kept, also offline); sessionOk: this page saw a live session (a 200 profile
-  // answer). gen counts session changes: an answer to a call sent before a change is not shown.
-  let pushToken = null, canPush = false, sessionOk = false, gen = 0; // pushToken: core/assigned.js pushTokenFrom
-  const permission = () => (typeof Notification === 'undefined' ? 'denied' : Notification.permission);
-  const lastMark = () => (store.get(ASSIGNED_SESSION_KEY, null) || {}).mark;
-  const signedInNow = () => String(lastMark() || '').startsWith('in:');
-  const swReg = () => (navigator.serviceWorker ? navigator.serviceWorker.getRegistration().catch(() => null) : Promise.resolve(null));
-  const closeNotices = (meetIds) => swReg().then((reg) => closeMeetNotifications(reg, meetIds)).catch(() => 0);
-  function hideMeets(meetIds) {
-    if (!meetIds.length) return;
-    hide.hideMeets(meetIds);
-    if (meetIds.includes(meet())) rounds = null;
-    closeNotices(meetIds);
-    env.refresh();
-    tell();
-  }
-  const outbox = createOutbox({
-    store, key: OUTBOX_KEY, meetsKey: ASSIGNED_MEETS_KEY, fetch: net, now: env.now,
-    deviceToken: token, online: () => navigator.onLine !== false, random: Math.random,
-    setTimer: (fn, ms) => setTimeout(fn, ms), clearTimer: (id) => clearTimeout(id),
-    newId: () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2)),
-    changed: tell,
-    // A ballot the device no longer keeps (lock + receipt, 2 days after the meet, or stopped for good): its room goes.
-    dropped: () => { if (sweepAssigned(store, env.now, outbox)) env.refresh(); },
-    stopped: (item) => env.ui.toast(item.errorText || TEXT.refused, { kind: 'error', key: 'assigned' }),
-    gated: (meetId) => hideMeets([meetId]), // 403 not_available for a ballot is a gated answer for its meet
-    // One page sends at a time. The writer lock already keeps one page in charge; this keeps the rule in one place.
-    lock: (fn) => (navigator.locks ? navigator.locks.request('tabula-events-assigned-outbox', fn) : fn()),
-    active: () => live(), // a page that lost the writer sends nothing more
-  });
-  let rounds = null, statement = null, message = '', note = '', busy = false;
-  let link = null, linkMsg = ''; // the link page: the token lives only in link, in memory
-
-  async function getJson(req) {
-    try { const res = await net(req.url, req.init); return { status: res.status, body: await res.json().catch(() => null) }; }
-    catch { return { status: 0, body: null }; }
-  }
-  async function profile() {
-    const r = await getJson({ url: '/api/v1/me/profile', init: { credentials: 'same-origin', cache: 'no-store', headers: { accept: 'application/json' } } });
+  const keptMeets = () => (store.get(ROOMS_KEY, []) || []).map((r) => r && r.assigned && r.assigned.meetId);
+  const client = createAssignedClient({
+    store, keys: KEYS, on: true, kind: 'speech', lockPrefix: 'tabula-events-assigned', now: env.now, workerScope: WORKER_SCOPE,
+    pointsFallback: { min: 1, max: 100, step: 1 },
     // As Debate reads it (logic/account.js profileOutcome): only a 401 is signed out; anything else unclear is unknown.
-    return r.status === 200 && r.body && typeof r.body === 'object' ? { state: 'in', profile: r.body } : r.status === 401 ? { state: 'out' } : { state: 'unknown' };
-  }
-  // What the service worker reads before it shows a push (events/sw.js).
-  const worker = () => writeWorkerState({ pending: pushQ.pending(), signedIn: signedInNow(), sessionOk, devices: devices() }, WORKER_SCOPE);
-  // Push registration (core/assigned.js createPushQueue): intents in a durable queue, sent with the refreshed session,
-  // the push token and each meet's own device token as they are at send time.
-  const pushQ = createPushQueue({ store, key: ASSIGNED_PUSH_KEY, fetch: net, pushToken: () => pushToken, deviceToken: token,
-    refresh: async () => { await checkSession(); }, sessionMark: () => (store.get(ASSIGNED_SESSION_KEY, null) || {}).mark || 'out',
-    changed: () => worker(), setTimer: (fn, ms) => setTimeout(fn, ms), clearTimer: (id) => clearTimeout(id),
-    lock: (fn) => (navigator.locks ? navigator.locks.request('tabula-events-assigned-push', fn) : fn()), active: live });
-
-  // ---------- the session ----------
-  // A change of the signed-in state (sign-in, sign-out, another account), seen at start, when the page shows again, and
-  // before each push registration: every meet's rooms are hidden, shown meet notifications close, held ballots go
-  // again, and push is registered again (the meet-free call first; after a sign-in also every meet GET /meets lists).
-  let checking = null;
-  function checkSession() {
-    if (checking) return checking;
-    checking = (async () => {
-      const p = await profile();
-      if (p.state === 'unknown') { sessionOk = false; worker(); return; } // offline: the last known state stays
-      sessionOk = p.state === 'in';
-      const mark = markOf(p.profile || null);
-      const was = lastMark();
-      if (was !== mark) store.set(ASSIGNED_SESSION_KEY, { mark });
-      worker();
-      if (!sessionChanged(was, p.profile || null, fallbackMark)) return; // also: the first account_mark of the same account
-      gen++;
-      hideMeets(allMeets());
-      closeNotices(null);
-      outbox.release();
-      pushQ.changedSession(Object.keys(devices()));
-      if (sessionOk) meetsCall({ hideMissing: false });
-    })().finally(() => { checking = null; });
-    return checking;
-  }
-  // GET /api/v1/meets with every device token: registers any meet not yet registered with this session and push token,
-  // and hides a meet the device holds that the answer leaves out (a gated answer).
-  async function meetsCall({ hideMissing = true } = {}) {
-    const r = await getJson(meetsRequest(Object.values(devices())));
-    const ids = meetIdsFrom(r.status, r.body);
-    if (!ids) return null;
-    pushQ.meets(pushQ.unregistered(ids));
-    if (hideMissing) hideMeets(allMeets().filter((m) => !ids.includes(m)));
-    return ids;
-  }
-
-  // "Turn on alerts" on My rounds: only on the person's tap is permission asked. Then every meet is registered.
-  const alertsOffer = () => canPush && !pushToken && permission() !== 'denied' && Boolean(meet());
-  async function turnOnAlerts() {
-    if (!alertsOffer() || busy) return;
-    // The ask starts at once, inside the tap (some browsers refuse an ask that comes after other waits).
-    const asked = permission() === 'default' ? Notification.requestPermission() : null;
-    const t = await subscribePush({ reg: await swReg(), fetch: net, permission, ask: asked ? () => asked : null });
-    if (t) { pushToken = t; pushQ.checkToken(allMeets()); if (sessionOk) pushQ.changedSession(allMeets()); else pushQ.meets(allMeets()); note = 'Alerts are on for this device.'; }
-    else message = permission() === 'denied' ? 'Alerts are blocked for this site in the browser settings.' : 'Could not turn on alerts. Try again later.';
-    tell();
-  }
-
-  // ---------- the link page ----------
-  // app.js has already moved the address to #/meet/<meet id>. Nothing is sent until the judge taps Continue.
-  function startLink(l) { if (link) link.drop(); link = createLinkPage({ meetId: l.meetId, token: l.token, fetch: net }); linkMsg = ''; tell(); }
-  function dropLink() { if (link) link.drop(); link = null; linkMsg = ''; tell(); }
-  async function continueLink() {
-    if (!link || busy) return;
-    busy = true; linkMsg = ''; tell();
-    const l = link;
-    const out = await l.exchange();
-    busy = false;
-    if (!out) { tell(); return; }
-    if (out.token) {
-      store.set(DEVICE_KEY, { ...devices(), [l.meetId]: out.token });
-      store.set(MEET_KEY, { meetId: l.meetId });
-      link = null;
-      worker();
-      outbox.release(); // a new device token: held ballots go again
-      pushQ.meets([l.meetId]);
-      env.ui.toast('You are signed in to this meet on this device.', { key: 'assigned' });
-      rounds = null; tell(); await load();
-      return;
-    }
-    if (out.text) { linkMsg = out.text + ' ' + TRY_AGAIN; link = null; }
-    else if (out.renewable) linkMsg = 'This link does not work any more.';
-    else { linkMsg = (out.offline ? 'Could not reach the server.' : 'This link does not work any more.') + ' ' + TRY_AGAIN; link = null; }
-    tell();
-  }
-  async function renewLink() {
-    if (!link || !link.canRenew() || busy) return;
-    busy = true; tell();
-    const out = await link.renew();
-    busy = false; link = null;
-    linkMsg = out === 'offline' ? 'Could not reach the server. ' + TRY_AGAIN : 'Thank you. If a new link can be sent, it will come by email.';
-    tell();
-  }
-  async function copyLink() {
-    const text = link && link.copyText(location.href);
-    if (!text) return;
-    try { await navigator.clipboard.writeText(text); linkMsg = 'Copied. Open the home-screen app and paste the link there.'; }
-    catch { linkMsg = 'This browser blocked copying. Open the link again in the home-screen app.'; }
-    tell();
-  }
-  // The paste-link field's text, read once on the judge's tap (the screen clears the field).
-  function usePasted(text) {
-    const l = pastedLink(text);
-    if (!l) { linkMsg = 'That is not a link to a meet. Paste the whole link.'; tell(); return; }
-    history.replaceState(null, '', location.pathname + location.search + meetHash(l.meetId));
-    startLink(l);
-  }
-
-  // ---------- My rounds ----------
-  async function load() {
-    const meetId = meet();
-    if (!meetId || busy || link) return;
-    busy = true; message = ''; note = ''; tell();
-    const sent = gen, sentMark = lastMark();
-    const r = await getJson(roundsRequest(meetId, token(meetId)));
-    busy = false;
-    if (sent !== gen || sentMark !== lastMark()) { tell(); return; } // the session changed while the call was out: its answer is not shown
-    const accepted = (store.get(ACCEPTED_KEY, null) || {})[meetId] || '';
-    const out = roundsOutcome(r.status, r.body, { accepted, fallback: { min: 1, max: 100, step: 1 } });
-    statement = out.state === 'accept' ? out.statement : null;
-    if (out.state === 'rounds') {
-      if (!out.rounds.length) hideMeets([meetId]); // an empty list is a gated answer (or nothing yet): the cache stays hidden
-      else { hide.show(meetId, out.rounds.map((x) => x.panelId)); env.refresh(); } // only what this call returned comes back
-      rounds = out.rounds;
-      outbox.setMeetEnd(meetId, out.meetEnds);
-      outbox.prune(meetId, rounds.filter((x) => x.state === 'locked').map((x) => x.panelId));
-      outbox.expire();
-    } else if (out.state === 'gated') { hideMeets([meetId]); rounds = null; message = out.text || TEXT.refused; } // a gated answer
-    else if (out.state === 'error') message = out.reason === 'schema' ? TEXT.schema : out.reason === 'signin' ? TEXT.signin : 'Could not load your rounds. Check your connection and try again.';
-    tell();
-  }
-  // The judge accepts the server's statement for this meet: the app posts back its version, then loads the rounds.
-  async function accept() {
-    const meetId = meet(), st = statement;
-    if (!meetId || !st || busy) return;
-    busy = true; message = ''; tell();
-    const r = await getJson(acceptRequest(meetId, st.version, token(meetId)));
-    busy = false;
-    const out = acceptOutcome(r.status, r.body);
-    if (out === 'ok') { store.set(ACCEPTED_KEY, { ...(store.get(ACCEPTED_KEY, null) || {}), [meetId]: st.version }); statement = null; pushQ.meets([meetId]); await load(); return; }
-    if (out === 'changed') { statement = null; await load(); return; } // the statement changed: load the new one
-    if (out.gated) hideMeets([meetId]); // a gated answer for this meet
-    message = out.text || (out.gated ? TEXT.refused : out === 'offline' ? 'Could not reach the server. Check your connection and try again.' : out === 'signin' ? TEXT.signin : TEXT.notAccepted);
-    tell();
-  }
-  // Self check-in for the meet. A refusal shows the server's own text (and is a gated answer for the meet).
-  async function checkIn() {
-    const meetId = meet();
-    if (!meetId || busy) return;
-    busy = true; message = ''; tell();
-    const r = await getJson(checkInRequest(meetId, token(meetId)));
-    busy = false;
-    const out = checkInOutcome(r.status, r.body);
-    if (out && out.text) hideMeets([meetId]);
-    note = out === 'ok' ? 'You are checked in.' : '';
-    message = out === 'ok' ? '' : out.text || (out === 'offline' ? 'Could not reach the server. Check your connection and try again.' : out === 'signin' ? TEXT.signin : 'Could not check in. Try again.');
-    tell();
-  }
-  // The round's room on this device, or a new one. -> the room id, or null when this copy lacks the event. The round is
-  // in the list the server just returned, so it is shown.
+    readProfile: async (fetch) => {
+      const res = await fetch('/api/v1/me/profile', { credentials: 'same-origin', cache: 'no-store', headers: { accept: 'application/json' } });
+      const body = res.status === 200 ? await res.json().catch(() => null) : null;
+      return res.status === 200 && body && typeof body === 'object' ? { state: 'in', profile: body } : res.status === 401 ? { state: 'out' } : { state: 'unknown' };
+    },
+    fallbackMark, keptMeets,
+    hidden: () => env.refresh(), // a hidden room on screen leaves it (app.js env.refresh)
+    dropped: () => { if (sweepAssigned(store, env.now, client.outbox)) env.refresh(); }, // its room goes
+    resumed: () => env.refresh(),
+    toast: (text, o) => env.ui.toast(text, { ...o, key: 'assigned' }),
+    live: () => (env.live ? env.live() : true), // false once this page lost the writer
+  });
+  // The round's room on this device, or a new one. -> the room id, or null when this copy lacks the event, or the round
+  // is not in the list the server returned, or it is hidden since.
   function open(panelId) {
-    const round = (rounds || []).find((x) => x.panelId === panelId);
-    if (!round || hide.isHidden(meet(), panelId)) return null; // hidden since the list came: it cannot be opened
-    const have = (store.get(ROOMS_KEY, []) || []).find((x) => x && x.assigned && x.assigned.meetId === meet() && x.assigned.panelId === panelId);
+    const round = client.listed(panelId);
+    if (!round) return null;
+    const meetId = client.meet();
+    const have = (store.get(ROOMS_KEY, []) || []).find((x) => x && x.assigned && x.assigned.meetId === meetId && x.assigned.panelId === panelId);
     if (have) return have.id;
-    const opts = assignedRoomOpts(round, env.data, meet(), env.now());
+    const opts = assignedRoomOpts(round, env.data, meetId, env.now());
     if (!opts) return null;
     const room = assignedRoom(opts);
     env.saveRoom(room);
@@ -352,36 +166,14 @@ export function createAssigned(env) {
     const out = assignedPayload(room);
     if (out.err) { env.ui.toast(out.err, { kind: 'error', key: 'assigned' }); return false; }
     const a = room.assigned;
-    outbox.submit(a.meetId, { panelId: a.panelId, panelVersion: a.panelVersion, schemaVersion: a.schemaVersion }, out.payload);
+    client.submit(a.meetId, { panelId: a.panelId, panelVersion: a.panelVersion, schemaVersion: a.schemaVersion }, out.payload);
     return true;
   }
-  const itemOf = (room) => (room && room.assigned ? outbox.find(room.assigned.meetId, room.assigned.panelId) : null);
-
-  // Each start: the push token as the device has it now (a change retires the old one first), then every meet; and
-  // the session as it is now. The session is checked again when the page shows after a minute or more.
-  async function start() {
-    const reg = await swReg();
-    canPush = Boolean(reg && reg.pushManager);
-    // The device's subscription, or a new one when the person already allowed alerts. The app never asks by itself.
-    pushToken = await subscribePush({ reg, fetch: net, permission, ask: null });
-    await checkSession();
-    pushQ.checkToken(allMeets());
-    pushQ.meets(allMeets());
-    worker();
-  }
-  let shownAt = env.now();
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && env.now() - shownAt >= 60000) { shownAt = env.now(); checkSession(); } });
-  window.addEventListener('online', () => { outbox.online(); pushQ.flush(); });
-  window.addEventListener('pagehide', () => { if (link) dropLink(); }); // the token never outlives the page (nor a back-forward restore)
-  outbox.flush();
-  start();
+  const itemOf = (room) => (room && room.assigned ? client.itemOf(room.assigned.meetId, room.assigned.panelId) : null);
+  client.start();
   return Object.freeze({
-    meet, load, accept, checkIn, open, submit, itemOf, outbox, hide, pushQ, checkSession, meetsCall,
-    alertsOffer, turnOnAlerts, startLink, dropLink, continueLink, renewLink, copyLink, usePasted,
-    link: () => link, linkMsg: () => linkMsg, clearLinkMsg: () => { linkMsg = ''; tell(); },
-    rounds: () => rounds, statement: () => statement, message: () => message, note: () => note, busy: () => busy,
+    ...client, open, submit, itemOf, checkSession: client.liveCheck,
     roomEvent: (room) => roomEvent(env.data.events, room),
-    onChange: (fn) => { listeners.add(fn); return () => listeners.delete(fn); },
   });
 }
 

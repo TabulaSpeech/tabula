@@ -33,7 +33,7 @@ export const ALLOW = [
   'events/practice',
   'events/comment-kit/kit.js', 'events/comment-kit/kit-view.js', 'events/comment-kit/kit-data.js', 'events/comment-kit/kit.css',
   'core',
-  'assets/theme-boot.js', 'assets/demo-boot.js', 'assets/fonts',
+  'assets/theme-boot.js', 'assets/demo-boot.js', 'assets/assigned-sw.js', 'assets/fonts',
   'events/sample-guide/demo.css', 'events/sample-guide/journey.js', 'events/sample-guide/rules.js', 'events/sample-guide/scenario.js',
   'events/manifest.webmanifest', 'events/icons', 'events/kit/index.html', 'events/kit/kit.css', 'events/kit/kit.js', 'events/kit/qr.js',
 ];
@@ -122,6 +122,12 @@ export function manifestIcons(json, manifestPath) {
   return (m.icons || []).map((i) => i && i.src).filter((r) => r && !/^[a-z][a-z0-9+.-]*:|^\/\//i.test(r)).map((r) => toOut(r, manifestPath));
 }
 
+/** Every file the worker (sw.js in the output) loads with importScripts, as output paths. */
+export function workerImports(out) {
+  const f = join(out, 'sw.js');
+  return existsSync(f) ? [...readFileSync(f, 'utf8').matchAll(/importScripts\('([^']+)'\)/g)].map((m) => toOut(m[1], 'sw.js')) : [];
+}
+
 /** Every output path the page links to, its manifest names, or the worker caches, that the output does not have. */
 export function missingRefs(out) {
   const html = readFileSync(join(out, 'index.html'), 'utf8');
@@ -131,6 +137,8 @@ export function missingRefs(out) {
     ...pageRefs(html),
     ...icons,
     ...swFiles(readFileSync(join(out, 'sw-files.js'), 'utf8')).map((p) => toOut(p, 'sw.js')),
+    // Every file the worker loads with importScripts: a missing one stops the worker for everyone.
+    ...workerImports(out),
   ];
   return [...new Set(need)].filter((p) => { const f = join(out, p); return !(existsSync(f) && statSync(f).isFile()); });
 }
