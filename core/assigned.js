@@ -13,7 +13,7 @@
 // Every call sends the signed-in session when there is one: the session cookie is same-site, so same-origin
 // credentials carry it. Some answers carry a text from the server (statement, refusals); the app shows that text and
 // writes none of it here.
-//   POST ballots   { client_ballot_id, rev, panel_id, panel_version, schema_version, payload } -> receipt
+//   POST ballots   { client_ballot_id, rev, panel_id, panel_version, schema_version, kind, payload } -> receipt
 // A judge with no account sends the device token in a header (never a cookie). The token and the link never go to a log.
 //
 // The switch for each app is off by default (Debate: logic/flags.js assignedRounds; Speech Events:
@@ -43,11 +43,14 @@ export const TEXT = Object.freeze({
   schema: 'Update Tabula to see these rounds: reload the page.',
   notAccepted: 'Your answer did not go through. Ask the organiser.',
   wrongKind: 'This round belongs to the other Tabula app. Ask the organiser.',
+  exists: 'A ballot for this round is already in. Ask the organiser.', // 409 ballot_exists: one ballot per panel and judge row
 });
 // The ballot's kind marker: which app's payload shape it carries (the server refuses a mismatch with 422 wrong_kind).
 export const KINDS = Object.freeze(['debate', 'speech']);
 // After the meet ends, the device keeps its copies of assigned-round ballots for 2 more days, then deletes them.
 export const KEEP_AFTER_MEET_MS = 2 * 24 * 60 * 60 * 1000;
+// When the server never says when a meet ends: 30 days after its last list.
+export const NO_END_KEEP_MS = 30 * 24 * 60 * 60 * 1000;
 export const STATUS_LABEL = Object.freeze({ upcoming: 'Upcoming', now: 'Now', due: 'Ballot due', submitted: 'Submitted', confirmed: 'Confirmed' });
 
 // "Received at 10:42." from a time in ms (the device clock; 24-hour).
@@ -192,8 +195,11 @@ export function shortHash(text) {
   return run(0x811c9dc5) + run(0x9e3779b9);
 }
 // A profile a device cached may carry account_mark_hash (cacheableProfile) in place of the mark: the same session mark.
-export const sessionMarkOf = (profile, fallback) => (!profile ? 'out' : accountMarkOk(profile.account_mark) ? 'in:a:' + shortHash(profile.account_mark)
-  : typeof profile.account_mark_hash === 'string' && /^[0-9a-f]{16}$/.test(profile.account_mark_hash) ? 'in:a:' + profile.account_mark_hash : 'in:' + fallback(profile));
+// The marks carry a version (a1, f1), so a later change of how a mark is made never matches an old one by chance.
+export const MARK_ACCOUNT = 'in:a1:', MARK_FALLBACK = 'in:f1:';
+export const fallbackMarkOf = (profile, fallback) => MARK_FALLBACK + fallback(profile);
+export const sessionMarkOf = (profile, fallback) => (!profile ? 'out' : accountMarkOk(profile.account_mark) ? MARK_ACCOUNT + shortHash(profile.account_mark)
+  : typeof profile.account_mark_hash === 'string' && /^[0-9a-f]{16}$/.test(profile.account_mark_hash) ? MARK_ACCOUNT + profile.account_mark_hash : fallbackMarkOf(profile, fallback));
 // A profile as a device may store it: account_mark (stable, opaque) is replaced by its hash, so it never sits on disk.
 export function cacheableProfile(profile) {
   if (!profile || typeof profile !== 'object' || !accountMarkOk(profile.account_mark)) return profile;
@@ -208,8 +214,8 @@ export function cacheableProfile(profile) {
 export function sessionChanged(was, profile, fallback, wasFallback) {
   const mark = sessionMarkOf(profile, fallback);
   if (was === undefined || was === mark) return false;
-  if (profile && String(was).startsWith('in:a:') && !mark.startsWith('in:a:') && wasFallback && wasFallback === 'in:' + fallback(profile)) return false;
-  return !(profile && mark.startsWith('in:a:') && !String(was).startsWith('in:a:') && was === 'in:' + fallback(profile));
+  if (profile && String(was).startsWith(MARK_ACCOUNT) && !mark.startsWith(MARK_ACCOUNT) && wasFallback && wasFallback === fallbackMarkOf(profile, fallback)) return false;
+  return !(profile && mark.startsWith(MARK_ACCOUNT) && !String(was).startsWith(MARK_ACCOUNT) && was === fallbackMarkOf(profile, fallback));
 }
 // GET /api/v1/meets: the client sends every device token it holds (one header, comma-separated); every other call for
 // one meet carries only that meet's token.
@@ -313,10 +319,23 @@ export function roundsOutcome(status, body, { accepted = '', fallback, kind = nu
   if (!out.ok) return { state: 'error', reason: out.reason };
   // Rounds came, but this copy could read none of them (a newer schema): not a gated answer, the app is too old.
   if (!out.rounds.length && body.rounds.length) return { state: 'error', reason: 'schema' };
-  const mine = out.rounds.filter((r) => !kind || !r.kind || r.kind === kind);
-  return { state: 'rounds', rounds: mine, others: out.rounds.length - mine.length, recordingAllowed: out.recordingAllowed, meetEnds: out.meetEnds };
+  const ofMine = (k) => !kind || !k || k === kind;
+  const mine = out.rounds.filter((r) => ofMine(r.kind));
+  // This app's own rounds came in a schema it cannot read (another kind's could be read): update, not "none yet".
+  const unread = body.rounds.filter((r) => r && typeof r === 'object' && ofMine(KINDS.includes(r.kind) ? r.kind : null)).length - mine.length;
+  if (!mine.length && unread > 0) return { state: 'error', reason: 'schema' };
+  return { state: 'rounds', rounds: mine, others: out.rounds.length - mine.length, kinds: kindsFrom(body.kinds), recordingAllowed: out.recordingAllowed, meetEnds: out.meetEnds };
 }
 
+// The kinds a meet holds ("debate", "speech"), from the server; null when it does not say (an older server).
+export const kindsFrom = (v) => (Array.isArray(v) ? [...new Set(v.filter((k) => KINDS.includes(k)))] : null);
+// The answer to GET /api/v1/meets: { [meet id]: its kinds or null }, or null.
+export function meetKindsFrom(status, body) {
+  if (status !== 200 || !body || !Array.isArray(body.meets)) return null;
+  const out = {};
+  for (const m of body.meets) { const id = m && (m.id || m.meet_id); if (meetIdOk(id)) out[id] = kindsFrom(m.kinds); }
+  return out;
+}
 // The answer to GET my-rounds -> { ok: true, rounds, recordingAllowed, meetEnds } or { ok: false, reason: 'schema' | 'bad' }.
 // Each round keeps the fields every app needs; the app reads its own fields (sides, speaking order, codes) from
 // round.source. Recording is one setting for the whole meet, off unless the server says true.
@@ -423,7 +442,8 @@ export function createOutbox(o) {
   // with no ballot in the outbox (a round opened but never submitted), and refuse to save a deleted round again.
   const meets = () => { const v = o.meetsKey ? o.store.get(o.meetsKey, null) : null; return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; };
   const putMeets = (m) => { if (o.meetsKey) o.store.set(o.meetsKey, m); };
-  const meetOver = (m) => Number.isFinite(m && m.ends) && m.ends + KEEP_AFTER_MEET_MS <= o.now();
+  // Over: 2 days after the meet's end; or, when the server never said when it ends, 30 days after its last list (seen).
+  const meetOver = (m) => Boolean(m) && (Number.isFinite(m.ends) ? m.ends + KEEP_AFTER_MEET_MS <= o.now() : Number.isFinite(m.seen) && m.seen + NO_END_KEEP_MS <= o.now());
   // True when every copy of this round must be gone: the device deleted its ballot, or the meet ended 2 days ago.
   function isGone(meetId, panelId) {
     const m = meets()[meetId];
@@ -459,7 +479,14 @@ export function createOutbox(o) {
     for (const x of Object.values(all)) if (x.meetId === meetId && x.deleteAt !== meetEnds + KEEP_AFTER_MEET_MS) { all[x.id] = { ...x, deleteAt: meetEnds + KEEP_AFTER_MEET_MS }; n++; }
     if (n) put(all);
   }
-  const expire = () => drop((x) => !((Number.isFinite(x.deleteAt) && x.deleteAt <= o.now()) || meetOver(meets()[x.meetId])));
+  const expire = () => {
+    const gone = drop((x) => !((Number.isFinite(x.deleteAt) && x.deleteAt <= o.now()) || meetOver(meets()[x.meetId])));
+    // A meet over for 30 days more holds no copy any more: its record goes too, so the record does not grow for ever.
+    const m = meets(); let n = 0;
+    for (const id of Object.keys(m)) if (meetOver(m[id]) && (Number.isFinite(m[id].ends) ? m[id].ends + KEEP_AFTER_MEET_MS : m[id].seen + NO_END_KEEP_MS) + NO_END_KEEP_MS <= o.now()) { delete m[id]; n++; }
+    if (n) putMeets(m);
+    return gone;
+  };
 
   function schedule() {
     if (timer != null) { o.clearTimer(timer); timer = null; }
@@ -487,6 +514,8 @@ export function createOutbox(o) {
       all[snap.id] = { ...cur, status: 'moved', error: 'not_your_panel' };
     } else if (status === 409 && body && body.error === 'ballot_final') {
       all[snap.id] = { ...cur, status: 'final', error: 'ballot_final' };
+    } else if (status === 409 && body && body.error === 'ballot_exists') {
+      all[snap.id] = { ...cur, status: 'final', error: 'ballot_exists' }; // another ballot for this panel and row is in
     } else if (status === 403 && body && body.error === 'not_available' && body.scope !== 'row') {
       // The device's session is refused (scope "device"; also no scope, so a ballot is never lost by mistake): the
       // ballot stays queued and hidden, and goes again after a session change
@@ -538,7 +567,8 @@ export function createOutbox(o) {
           again = false;
           if (!o.online()) break;
           const all = items();
-          const due = Object.values(all).filter((x) => x.status === 'waiting' && ((force && pass === 0) || x.nextAt <= o.now()));
+          // o.canSend(item): only this account's ballots and those of a device token go (another account's wait for it).
+          const due = Object.values(all).filter((x) => x.status === 'waiting' && (!o.canSend || o.canSend(x)) && ((force && pass === 0) || x.nextAt <= o.now()));
           pass++;
           for (const x of due) {
             const fresh = items();
@@ -566,9 +596,19 @@ export function createOutbox(o) {
     return n;
   }
   // Whether the meet holds a round of this app's kind (the last list said so): push is registered only for such a meet.
-  function setMeetMine(meetId, mine) { const m = meets(); m[meetId] = { ...(m[meetId] || {}), mine: Boolean(mine) }; putMeets(m); }
-  const isMine = (meetId) => Boolean((meets()[meetId] || {}).mine);
-  return Object.freeze({ items, find, submit, prune, setMeetEnd, setMeetMine, isMine, expire, isGone, meetsOver, release, flush, online, schedule });
+  // mine: true, false, or null (not known: an older server; push is registered then too).
+  function setMeetMine(meetId, mine) { const m = meets(); m[meetId] = { ...(m[meetId] || {}), mine: mine == null ? null : Boolean(mine) }; putMeets(m); }
+  const isMine = (meetId) => (meets()[meetId] || {}).mine !== false;
+  // The meet's list was loaded now: the start of the 30-day keep when the server sends no end.
+  function setMeetSeen(meetId) { const m = meets(); m[meetId] = { ...(m[meetId] || {}), seen: o.now() }; putMeets(m); }
+  // The owner of a meet's items changes (the same account's first account_mark): from -> to.
+  function reown(from, to) {
+    const all = items(); let n = 0;
+    for (const x of Object.values(all)) if (x.owner === from) { all[x.id] = { ...x, owner: to }; n++; }
+    if (n) { put(all); changed(); flush(); }
+    return n;
+  }
+  return Object.freeze({ items, find, submit, prune, setMeetEnd, setMeetMine, setMeetSeen, reown, isMine, expire, isGone, meetsOver, release, flush, online, schedule });
 }
 
 // ---------- push registration queue ----------
@@ -692,7 +732,7 @@ export function writeWorkerState(state, scope, idb = globalThis.indexedDB) {
         const done = (ok) => { try { db.close(); } catch {} resolve(ok); }; // never left open: a later version can upgrade
         try {
           const tx = db.transaction('kv', 'readwrite');
-          tx.objectStore('kv').put({ v: 1, pending: Boolean(state.pending), signedIn: Boolean(state.signedIn), sessionOk: Boolean(state.sessionOk), devices: { ...(state.devices || {}) } }, workerKey(scope));
+          tx.objectStore('kv').put({ v: 1, pending: Boolean(state.pending), signedIn: Boolean(state.signedIn), sessionOk: Boolean(state.sessionOk), checkedAt: Number(state.checkedAt) || 0, devices: { ...(state.devices || {}) } }, workerKey(scope));
           tx.oncomplete = () => done(true); tx.onerror = () => done(false);
         } catch { done(false); }
       };
@@ -722,7 +762,7 @@ export function itemLine(item) {
   if (!item) return '';
   if (item.status === 'sent' && item.receipt) return receiptText(item.receipt.at);
   if (item.status === 'moved') return TEXT.moved;
-  if (item.status === 'final') return TEXT.final;
+  if (item.status === 'final') return item.error === 'ballot_exists' ? TEXT.exists : TEXT.final;
   if (item.status === 'sending') return TEXT.sending;
   if (item.status === 'refused') return item.error === 'signin' ? TEXT.signin : item.error === 'wrong_kind' ? TEXT.wrongKind : TEXT.refused;
   if (item.status === 'held') return item.errorText || TEXT.refused;
@@ -730,6 +770,6 @@ export function itemLine(item) {
   return '';
 }
 
-(globalThis.TabulaCore = globalThis.TabulaCore || {}).assigned = Object.freeze({ SCHEMA_VERSION, schemaOk, KINDS, API_BASE, DEVICE_HEADER, meetIdOk, tokenOk, TEXT,
+(globalThis.TabulaCore = globalThis.TabulaCore || {}).assigned = Object.freeze({ SCHEMA_VERSION, schemaOk, KINDS, kindsFrom, meetKindsFrom, MARK_ACCOUNT, MARK_FALLBACK, fallbackMarkOf, NO_END_KEEP_MS, API_BASE, DEVICE_HEADER, meetIdOk, tokenOk, TEXT,
   STATUS_LABEL, receiptText, linkFromHash, hashHasLink, deviceRequest, roundsRequest, acceptRequest, pushRequest, checkInRequest, serverText, deviceOutcome, acceptOutcome, checkInOutcome, freePushRequest, shortHash, sessionChanged, cacheableProfile, MEETS_TOKENS_MAX, pushTokenFrom, pushEndpoint, pushKeyRequest, pushKeyFrom, subscribePush, accountMarkOk, sessionMarkOf, retireRequest, meetsRequest, meetIdsFrom, renewRequest, noticeRequest, meetHash, linkUrl, pastedLink, TRY_AGAIN, createLinkPage, createPushQueue, createHideState, writeWorkerState, clearWorker, workerKey, closeMeetNotifications, ballotRequest, deviceTokenFrom, pointsRule, statementFrom, roundsOutcome, parseRounds, KEEP_AFTER_MEET_MS,
   roundStatus, RETRY_MS, retryDelay, createOutbox, itemLine });

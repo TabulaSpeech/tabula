@@ -60,6 +60,18 @@ const asgClient = ASG_CLIENT.createAssignedClient({
   resumed: () => asgSweep(),
   toast: (text, o) => toast(text, { ...o, key: 'assigned' }),
   linked: () => { asgClearMeetHash(); renderAssigned(); }, // the link page is done
+  // The same account's first account_mark: its kept rounds (and the open one) are still its own.
+  reown: (from, to) => {
+    const drafts = store.get(ASG_DRAFTS, null) || {};
+    let n = 0;
+    for (const [key, round] of Object.entries(drafts)) {
+      if (!round || !round.assigned || round.assigned.owner !== from) continue;
+      const next = { ...round, assigned: { ...round.assigned, owner: to } };
+      delete drafts[key]; drafts[asgDraftKey(next.assigned)] = next; n++;
+    }
+    if (n) store.set(ASG_DRAFTS, drafts);
+    if (R.assigned && R.assigned.owner === from) { R.assigned = { ...R.assigned, owner: to }; save(); }
+  },
 });
 asgClient.onChange(() => { renderAssigned(); if (asgDlg) drawAssignedSheet(); });
 // The names the other parts and the tests use.
@@ -190,7 +202,7 @@ function asgRowHtml(r, now) {
   const code = (s) => escapeHtml(String((sides[s] && sides[s].code) || '?'));
   const time = r.start == null ? '' : new Date(r.start).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   const fmt = L.assignedFormat(r);
-  const open = R.assigned && R.assigned.meetId === asgMeet() && R.assigned.panelId === r.panelId && R.assigned.owner === asgClient.owner();
+  const open = R.assigned && R.assigned.meetId === asgMeet() && R.assigned.panelId === r.panelId && R.assigned.owner === asgClient.ownerFor(asgMeet());
   const btn = !fmt ? '<span class="muted">This copy of Tabula does not have this format.</span>'
     : `<button class="b${st === 'now' || st === 'due' ? ' primary' : ''}" type="button" data-asg-open="${escapeHtml(r.panelId)}"${open ? ' disabled' : ''}>${open ? 'Open now' : 'Open'}</button>`;
   return `<li class="asg-row" data-asg-row="${escapeHtml(r.panelId)}"><div class="asg-main"><strong>${escapeHtml(r.label || 'Round')}</strong>
@@ -282,10 +294,10 @@ async function asgOpenRound(panelId) {
   CQ.clear(); clipStore.clear().catch(() => {});
   const oldId = R.id;
   const drafts = store.get(ASG_DRAFTS, null) || {};
-  const key = asgDraftKey({ meetId: asgMeet(), panelId: r.panelId, owner: asgClient.owner() }); // this account's own copy only
+  const key = asgDraftKey({ meetId: asgMeet(), panelId: r.panelId, owner: asgClient.ownerFor(asgMeet()) }); // its owner's own copy only
   const back = drafts[key];
   R = back && back.assigned ? Object.assign(freshRound(back, fmt), back, { programId: null, aiConsent: null, run: null, prepRun: null })
-    : Object.assign(freshRound(R, fmt), L.assignedRoundFields(r, asgMeet(), asgClient.owner()), { programId: null, aiConsent: null, started: true });
+    : Object.assign(freshRound(R, fmt), L.assignedRoundFields(r, asgMeet(), asgClient.ownerFor(asgMeet())), { programId: null, aiConsent: null, started: true });
   delete drafts[key];
   store.set(ASG_DRAFTS, drafts);
   save();

@@ -47,7 +47,7 @@ async function push(state, data, answer = () => ({ status: 200, body: { title: '
   return { shown, fetched };
 }
 const bodies = (shown) => shown.map((n) => ({ title: n.title, body: n.body, tag: n.tag }));
-const ok = { pending: false, signedIn: true, sessionOk: true, devices: { [MEET]: DEVICE, 'meet-0002': OTHER } };
+const ok = { pending: false, signedIn: true, sessionOk: true, checkedAt: Date.now(), devices: { [MEET]: DEVICE, 'meet-0002': OTHER } };
 
 // Why: a drift between the two workers would show meet data in one app that the other hides; both load one file.
 test('the push block is the same in sw.js and events/sw.js (one file both import)', () => {
@@ -201,4 +201,38 @@ test('push: a notice fetch that never answers still shows the neutral line', asy
   listeners.push({ data: { json: () => ({ m: MEET, n: NOTICE }) }, waitUntil: (p) => { until = p; } });
   await until;
   assert.deepEqual(shown, ['Open the app for an update']);
+});
+
+// Why: three places read a meet id from text (the <head> link script, core/assigned.js and the worker); one set of
+// sample addresses must give the same answer in all three, or a link works in one place and not another.
+test('the head link script, core and the worker agree on every sample link and meet id', () => {
+  const T = 'L'.repeat(40);
+  const samples = ['#/meet/meet-0001/link/' + T, '#/meet/m1/link/' + T, '#/meet/meet_0001-x/link/' + T, '#/meet/' + 'm'.repeat(65) + '/link/' + T,
+    '#/meet/meet 1/link/' + T, '#/meet//link/' + T, '#/meet/meet-0001/link/short', '#/meet/meet-0001', '#/'];
+  const src = read('assets/link-boot.js');
+  const worker = { URL, setTimeout, clearTimeout, indexedDB: memIdb(), fetch: async () => ({ status: 500 }),
+    self: { location: new URL('https://app.example/sw.js'), addEventListener: () => {}, registration: { scope: 'https://app.example/' } } };
+  vm.createContext(worker);
+  vm.runInContext(block('sw.js'), worker);
+  for (const hash of samples) {
+    const loc = { hash, pathname: '/', search: '' }; let to = null;
+    const ctx = { location: loc, history: { replaceState: (a, b, url) => { to = url; } }, addEventListener: () => {}, window: {} };
+    vm.createContext(ctx); vm.runInContext(src, ctx);
+    const held = ctx.window.TabulaLinkBoot.take();
+    const core = A.linkFromHash(hash);
+    assert.equal(held !== null, A.hashHasLink(hash), hash + ': the head script takes the same addresses as core');
+    if (core) assert.equal(to, '/' + A.meetHash(core.meetId), hash + ': it leaves the meet address core would');
+    if (held && !core) assert.equal(to, '/', hash + ': a bad link leaves no meet address');
+    const m = /^#\/meet\/([^/]*)\//.exec(hash);
+    if (m) assert.equal(vm.runInContext('assignedIds', worker)({ m: m[1], n: 'n'.repeat(32) }).meetId !== null, A.meetIdOk(m[1]), hash + ': the worker reads the same meet ids');
+  }
+});
+
+// Why: the worker must not fetch with a session the page last saw live long ago (the contract: no fetch without a
+// valid session); a record older than 12 hours gives only the neutral line.
+test('push: a live session older than 12 hours counts as none', async () => {
+  const stale = await push({ ...ok, checkedAt: Date.now() - 13 * 60 * 60 * 1000 }, { m: MEET, n: NOTICE });
+  assert.deepEqual([stale.fetched.length, stale.shown.map((n) => n.body)], [0, ['Open the app for an update']]);
+  const fresh = await push({ ...ok, checkedAt: Date.now() - 60 * 1000 }, { m: MEET, n: NOTICE });
+  assert.equal(fresh.fetched.length, 1);
 });

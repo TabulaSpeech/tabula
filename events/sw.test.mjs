@@ -58,7 +58,8 @@ test('the cache list holds only core/, events/ and the needed assets/ files, and
   const files = await pageFiles();
   for (const p of files) {
     // assert.ok(/^(core|events)\//.test(p) || p === 'assets/theme-boot.js' || p === 'assets/demo-boot.js' || /^assets\/fonts\/[^/]+\.woff2$/.test(p), p + ' is outside core/, events/ and the needed assets/'); // CHANGED: the worker's own import (assigned rounds) is in the release too
-    assert.ok(/^(core|events)\//.test(p) || p === 'assets/theme-boot.js' || p === 'assets/demo-boot.js' || p === 'assets/assigned-sw.js' || /^assets\/fonts\/[^/]+\.woff2$/.test(p), p + ' is outside core/, events/ and the needed assets/');
+    // assert.ok(/^(core|events)\//.test(p) || p === 'assets/theme-boot.js' || p === 'assets/demo-boot.js' || p === 'assets/assigned-sw.js' || /^assets\/fonts\/[^/]+\.woff2$/.test(p), p + ' is outside core/, events/ and the needed assets/'); // CHANGED: the head script that takes a link out of the address
+    assert.ok(/^(core|events)\//.test(p) || p === 'assets/theme-boot.js' || p === 'assets/demo-boot.js' || p === 'assets/assigned-sw.js' || p === 'assets/link-boot.js' || /^assets\/fonts\/[^/]+\.woff2$/.test(p), p + ' is outside core/, events/ and the needed assets/');
     assert.doesNotMatch(p, /\.test\.|^events\/(prototype|fixtures|sw\.js|sw-files\.js|build-sw)|(^|\/)api\//, p + ' must not be cached');
     assert.ok(existsSync(new URL(p, ROOT)), p + ' exists');
   }

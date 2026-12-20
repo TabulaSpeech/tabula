@@ -40,7 +40,7 @@ import { createReviewScreen } from './review-screen.js';
 import { createPracticeFeedbackScreen, createPracticeFeedbackLink, takePracticeLink } from './practice-feedback.js';
 import { SCHOOL_ACCOUNT_ON } from './account-flags.js';
 import { ASSIGNED_ROUNDS_ON } from './assigned-flags.js';
-import { createAssigned, takeLink, sweepAssigned, assignedGone, hideState, roomHidden, ownerNow, clearAssignedWorker } from './assigned.js';
+import { createAssigned, takeLink, takeEarlyLink, sweepAssigned, assignedGone, hideState, roomHidden, ownerNow, clearAssignedWorker } from './assigned.js';
 import { createAssignedScreen } from './assigned-screen.js';
 import { createHistoryScreen } from './history-screen.js';
 import { createSettingsScreen } from './settings-screen.js';
@@ -83,7 +83,9 @@ function dropOldPracticeLink() {
 if (SCHOOL_ACCOUNT_ON) takePracticeLink(); else dropOldPracticeLink();
 // A one-time link for assigned rounds (#/meet/<id>/link/<token>) leaves the address before anything draws, with the
 // switch on or off. With it on, boot() exchanges it once (events/js/assigned.js).
-let pendingLink = takeLink(ASSIGNED_ROUNDS_ON);
+// The link left the address in <head> already (assets/link-boot.js); this takes it from there, or from the address.
+const earlyLink = globalThis.TabulaLinkBoot ? globalThis.TabulaLinkBoot.take() : null;
+let pendingLink = earlyLink ? takeEarlyLink(ASSIGNED_ROUNDS_ON, earlyLink) : takeLink(ASSIGNED_ROUNDS_ON);
 // Until boot() takes it, leaving the page or the meet address drops it too (the route listener is added in boot).
 window.addEventListener('hashchange', () => { pendingLink = null; });
 mountAccountNavigation({ el: $('#account-navigation') });

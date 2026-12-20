@@ -85,6 +85,7 @@ const each = (name, fn) => { for (const kind of Object.keys(ADAPTERS)) test(name
 // token (never the link token), frees held ballots, registers push for the meet and tells the app.
 each('link page: nothing before Continue; the exchange keeps only the device token', async (kind) => {
   const { client, store, w, extra } = rig(kind);
+  await client.start(); await settle(); // the push token
   client.startLink({ meetId: MEET, token: TOKEN });
   await settle();
   assert.equal(w.calls.filter((c) => c.path.endsWith('/device')).length, 0);
@@ -95,6 +96,8 @@ each('link page: nothing before Continue; the exchange keeps only the device tok
   assert.equal([...store.m.values()].join('').includes(TOKEN), false, 'the link token is never stored');
   assert.deepEqual(extra.linked, [MEET]);
   assert.ok(client.statement(), 'the statement comes first');
+  await settle(); await settle();
+  assert.ok(w.calls.some((c) => c.path === '/api/v1/meets/meet-0001/push'), 'push is registered for the meet (its kind not known yet)');
 });
 
 // Why: after link_invalid the page keeps the token for exactly one "Ask for a new link" call, then drops it.
@@ -367,8 +370,10 @@ each('kind: only this app\'s rounds list; a list of the other kind hides nothing
   const other = kind === 'debate' ? 'speech' : 'debate';
   let body = { ...ROUNDS, rounds: [{ ...ROUND('panel-0001'), kind: other }] };
   const { client, store, w } = rig(kind, { server: { '/my-rounds': () => ({ status: 200, body }) } });
-  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET }); store.set(KEYS.accepted, { [MEET]: 'test-1' });
+  // store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET }); store.set(KEYS.accepted, { [MEET]: 'test-1' }); // CHANGED: the start comes first, while the device holds no meet (a start registers a meet of unknown kind)
+  // await client.start(); await settle();
   await client.start(); await settle();
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET }); store.set(KEYS.accepted, { [MEET]: 'test-1' });
   await client.load(); await settle();
   assert.deepEqual(client.rounds(), []);
   assert.equal(client.isHidden(MEET, 'panel-0001'), false, 'not gated');
@@ -387,7 +392,8 @@ each('kind: only this app\'s rounds list; a list of the other kind hides nothing
 // account's ballot: it gets its own, with a new id.
 each('owner: another account never sees or reuses a ballot for the same panel', async (kind) => {
   const { client, store, w } = rig(kind);
-  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET });
+  // store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET }); // CHANGED: a meet reached by a link is the device's (next test); this one is the account's only
+  store.set(KEYS.meet, { meetId: MEET });
   client.sessionSeen({ displayName: 'A' });
   client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { rfd: 'A private RFD' }); await settle();
   assert.deepEqual(client.itemOf(MEET, 'panel-0001').payload, { rfd: 'A private RFD' });
@@ -479,4 +485,104 @@ each('listed() refuses a list of a meet that is no longer current', async (kind)
   assert.ok(client.listed('panel-0001'));
   store.set(KEYS.meet, { meetId: OTHER }); // written by another page; no event yet
   assert.equal(client.listed('panel-0001'), null);
+});
+
+// Why: a meet reached by a link belongs to the device token, whoever signs in or out: a link judge who signs in keeps
+// their own ballot (the same id, the next rev), and no second ballot is made for the panel.
+each('a link judge who signs in keeps their own ballot (device-owned)', async (kind) => {
+  const { client, store, w } = rig(kind);
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET });
+  client.sessionSeen(null);
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 1 }); await settle(); await settle();
+  client.sessionSeen({ displayName: 'A' }); // the judge signs in
+  assert.deepEqual(client.itemOf(MEET, 'panel-0001').payload, { v: 1 }, 'still theirs');
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 2 }); await settle(); await settle();
+  const sent = w.calls.filter((c) => c.path.endsWith('/ballots')).map((c) => c.body.client_ballot_id + '@' + c.body.rev);
+  assert.equal(new Set(sent.map((x) => x.split('@')[0])).size, 1, 'one ballot id for the panel');
+  assert.ok(sent.at(-1).endsWith('@2'), 'the fix is the next rev');
+  assert.equal(client.ownerFor(MEET), 'device:' + MEET);
+});
+
+// Why: the same account's first account_mark (the server began to send it) must not orphan its own work: what it owned
+// under its old mark is re-owned, so its ballot is still found and the fix is the next rev.
+each('the same account\'s first account_mark re-owns its ballots', async (kind) => {
+  const { client, store, w, extra } = rig(kind);
+  store.set(KEYS.meet, { meetId: MEET });
+  client.sessionSeen({ displayName: 'A' });
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 1 }); await settle(); await settle();
+  client.sessionSeen({ displayName: 'A', account_mark: 'm'.repeat(32) });
+  assert.deepEqual(client.itemOf(MEET, 'panel-0001').payload, { v: 1 });
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 2 }); await settle(); await settle();
+  assert.equal(new Set(w.calls.filter((c) => c.path.endsWith('/ballots')).map((c) => c.body.client_ballot_id)).size, 1);
+  void extra;
+});
+
+// Why: an account-only ballot waiting while another account signs in must not be sent with the other account's
+// session (it would be filed under the wrong judge); it waits for its own account.
+each('another account\'s waiting ballot is not sent under this session', async (kind) => {
+  let up = false;
+  const { client, store, w } = rig(kind, { server: { '/ballots': () => (up ? { status: 200, body: { state: 'submitted' } } : { status: 503 }) } });
+  store.set(KEYS.meet, { meetId: MEET });
+  client.sessionSeen({ displayName: 'A' });
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 'A' }); await settle(); await settle();
+  client.sessionSeen({ displayName: 'B' });
+  up = true;
+  const before = w.calls.filter((c) => c.path.endsWith('/ballots')).length;
+  await client.outbox.online(); await settle();
+  assert.equal(w.calls.filter((c) => c.path.endsWith('/ballots')).length, before, 'A\'s ballot waits for A');
+  client.sessionSeen({ displayName: 'A' });
+  await client.outbox.online(); await settle();
+  assert.equal(w.calls.filter((c) => c.path.endsWith('/ballots')).length, before + 1, 'and goes when A is back');
+});
+
+// Why: the server keeps one ballot per panel and judge row; 409 ballot_exists keeps the draft and says so, once.
+each('409 ballot_exists keeps the draft and shows its fixed line', async (kind) => {
+  const { client, store } = rig(kind, { server: { '/ballots': () => ({ status: 409, body: { error: 'ballot_exists' } }) } });
+  store.set(KEYS.meet, { meetId: MEET });
+  const it = client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 1 }); await settle(); await settle();
+  const now = client.itemOf(MEET, 'panel-0001');
+  assert.deepEqual([now.status, now.payload, A.itemLine(now)], ['final', { v: 1 }, A.TEXT.exists]);
+  void it;
+});
+
+// Why: push must reach a judge before the draw, when no round is assigned yet: the meet's kinds (from GET /meets or
+// my-rounds) decide; an older server that sends none still gets the registration.
+each('kinds at meet level: push before any round; another kind\'s meet gets none; no kinds registers', async (kind) => {
+  const other = kind === 'debate' ? 'speech' : 'debate';
+  const { client, store, w } = rig(kind, { server: {
+    '/api/v1/meets': () => ({ status: 200, body: { meets: [{ id: MEET, kinds: [kind] }, { id: OTHER, kinds: [other] }, { id: 'meet-0003' }] } }),
+    '/my-rounds': () => ({ status: 200, body: { ...ROUNDS, rounds: [], kinds: [kind] } }),
+  } });
+  await client.start(); await settle(); // the push token; the device holds no meet yet
+  store.set(KEYS.device, { [MEET]: DEVICE, [OTHER]: DEVICE, 'meet-0003': DEVICE }); store.set(KEYS.meet, { meetId: MEET }); store.set(KEYS.accepted, { [MEET]: 'test-1' });
+  await client.meetsCall({ hideMissing: false }); await settle(); await settle();
+  await client.load(); await settle();
+  const pushed = new Set(w.calls.filter((c) => /\/meet-\d+\/push$/.test(c.path)).map((c) => c.path.split('/')[4]));
+  assert.deepEqual([pushed.has(MEET), pushed.has(OTHER), pushed.has('meet-0003')], [true, false, true]);
+  assert.deepEqual(client.rounds(), [], 'no round yet: registered all the same');
+});
+
+// Why: an ended meet must leave nothing behind in the client's records: its token, its statement answer and its hide
+// record go, so the records do not grow for ever.
+test('dropEndedMeets: an ended meet leaves no token, answer or hide record', async () => {
+  const { dropEndedMeets } = await import('./assigned-client.js');
+  const store = memStore();
+  store.set(KEYS.device, { [MEET]: DEVICE, [OTHER]: DEVICE }); store.set(KEYS.accepted, { [MEET]: 'v' }); store.set(KEYS.meet, { meetId: MEET });
+  store.set(KEYS.hidden, { [MEET]: { shown: [] }, [OTHER]: { shown: [] } });
+  assert.equal(dropEndedMeets(store, KEYS, { meetsOver: () => [MEET] }), true);
+  assert.deepEqual([Object.keys(store.get(KEYS.device, {})), store.get(KEYS.accepted, {}), store.get(KEYS.meet, null), Object.keys(store.get(KEYS.hidden, {}))], [[OTHER], {}, null, [OTHER]]);
+});
+
+// Why: with the switch off where push was used, no notice may come for a feature that is off: the worker's record is
+// pending with no token, and the subscription is ended here (no request to the server).
+each('switch off: push used here is turned off, with no request', async (kind) => {
+  const { client, store, w } = rig(kind, { on: false });
+  let ended = 0;
+  w.sub = { endpoint: 'https://push.example/one', keys: { p256dh: 'p', auth: 'a' }, unsubscribe: async () => { ended++; return true; } };
+  await client.worker();
+  assert.equal(ended, 0, 'never used here: nothing to end');
+  store.set(KEYS.push, { queue: [], last: 'https://push.example/one', registered: {}, n: 0 });
+  await client.worker(); await settle();
+  assert.equal(ended, 1);
+  assert.deepEqual(w.calls, []);
 });

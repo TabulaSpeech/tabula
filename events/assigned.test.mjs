@@ -86,7 +86,9 @@ test('page code: an assigned round gets a gate with nothing on; nothing assigned
   assert.match(read('js/page-ai.js'), /return Object\.freeze\(\{ get gate\(\) \{ return assignedOpen\(\) \? none : gate; \}, own \}\);/);
   assert.match(app, /\{ const link = takeLink\(ASSIGNED_ROUNDS_ON\); if \(link && env\.assigned\)/, 'a link opened on a running page is taken too');
   assert.match(app, /if \(ASSIGNED_ROUNDS_ON\) \{\n {4}env\.assigned = createAssigned\(env\);/);
-  assert.match(app, /let pendingLink = takeLink\(ASSIGNED_ROUNDS_ON\);/);
+  // assert.match(app, /let pendingLink = takeLink\(ASSIGNED_ROUNDS_ON\);/); // CHANGED: the link is taken in <head> (assets/link-boot.js) and handed over at boot
+  assert.match(app, /let pendingLink = earlyLink \? takeEarlyLink\(ASSIGNED_ROUNDS_ON, earlyLink\) : takeLink\(ASSIGNED_ROUNDS_ON\);/);
+  assert.match(read('index.html'), /<head>[\s\S]*<script src="\.\.\/assets\/link-boot\.js"><\/script>[\s\S]*<\/head>/, 'the link leaves the address in <head>');
   assert.match(read('js/review-screen.js'), /const submitLine = \(r\) => \(r\.assigned && env\.assigned \?/);
 });
 
@@ -186,7 +188,8 @@ test('page code: the sweep runs at start and on each dropped ballot; saveRoom re
 // address must still drop the token; else the link page starts after the judge has left it.
 test('page code: a link token waiting for boot is dropped on pagehide and on any address change', () => {
   const app = readFileSync(new URL('./js/app.js', import.meta.url), 'utf8');
-  assert.match(app, /let pendingLink = takeLink\(ASSIGNED_ROUNDS_ON\);\n(?:\/\/.*\n)*window\.addEventListener\('hashchange', \(\) => \{ pendingLink = null; \}\);/);
+  // assert.match(app, /let pendingLink = takeLink\(ASSIGNED_ROUNDS_ON\);\n(?:\/\/.*\n)*window\.addEventListener\('hashchange', \(\) => \{ pendingLink = null; \}\);/); // CHANGED: the link is taken in <head> and handed over at boot
+  assert.match(app, /let pendingLink = earlyLink \? takeEarlyLink\(ASSIGNED_ROUNDS_ON, earlyLink\) : takeLink\(ASSIGNED_ROUNDS_ON\);\n(?:\/\/.*\n)*window\.addEventListener\('hashchange', \(\) => \{ pendingLink = null; \}\);/);
   assert.match(app, /window\.addEventListener\('pagehide', \(\) => \{\n {2}pendingLink = null;/);
 });
 
@@ -208,4 +211,33 @@ test('every storage key the shared client uses is device-only (never in a backup
   const { KEYS } = await import('./js/assigned.js');
   const { DEVICE_ONLY_KEYS } = await import('./js/store.js');
   for (const k of Object.values(KEYS)) assert.ok(DEVICE_ONLY_KEYS.includes(k), k);
+});
+
+// Why: the link taken in <head> must be handed over once: with the switch on it opens the link page; with it off the
+// address goes to My day and the link is dropped.
+test('takeEarlyLink: the link from <head>, with the switch on or off', async () => {
+  const { takeEarlyLink } = await import('./js/assigned.js');
+  const hist = { at: null, replaceState(a, b, url) { this.at = url; } };
+  const loc = { pathname: '/', search: '' };
+  const early = '#/meet/meet-0001/link/' + 'L'.repeat(40);
+  assert.deepEqual(takeEarlyLink(true, early, loc, hist), { meetId: 'meet-0001', token: 'L'.repeat(40) });
+  assert.equal(hist.at, null, 'the address already shows #/meet/<meet id>');
+  assert.equal(takeEarlyLink(false, early, loc, hist), null);
+  assert.equal(hist.at, '/#/');
+  assert.equal(takeEarlyLink(true, null, loc, hist), null);
+});
+
+// Why: a room reached by a link is the device's, so it stays in My day when the judge signs in or out; a room of
+// another account, or of a hidden meet, does not.
+test('roomHidden: device rooms stay after a session change; other accounts and hidden meets do not', async () => {
+  const { roomHidden } = await import('./js/assigned.js');
+  const hide = (hidden) => ({ isHidden: (m) => m === hidden });
+  const of = (owner) => ({ assigned: { meetId: 'meet-0001', panelId: 'panel-0001', owner } });
+  assert.equal(roomHidden(hide(null), of('device:meet-0001'), 'in:a1:aaaa'), false, 'a link room, signed in');
+  assert.equal(roomHidden(hide(null), of('device:meet-0001'), 'out'), false, 'a link room, signed out');
+  assert.equal(roomHidden(hide(null), of('device:meet-0002'), 'out'), true, 'the device mark of a different meet');
+  assert.equal(roomHidden(hide(null), of('in:a1:aaaa'), 'in:a1:bbbb'), true, 'another account');
+  assert.equal(roomHidden(hide(null), of('in:a1:aaaa'), 'in:a1:aaaa'), false, 'the same account');
+  assert.equal(roomHidden(hide('meet-0001'), of('device:meet-0001'), 'out'), true, 'a hidden meet');
+  assert.equal(roomHidden(hide(null), { id: 'r1' }, 'out'), false, 'a practice room');
 });

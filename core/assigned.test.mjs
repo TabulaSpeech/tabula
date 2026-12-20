@@ -631,7 +631,8 @@ test('writeWorkerState: writes the worker record with the four fields only', asy
   assert.equal(await A.writeWorkerState({ pending: 1, signedIn: true, sessionOk: false, devices: { 'meet-0001': 'D' }, extra: 'x' }, '/events/', idb), true);
   // assert.deepEqual(put, { k: 'worker', v: { pending: true, signedIn: true, sessionOk: false, devices: { 'meet-0001': 'D' } } }); // CHANGED: key 'worker:<scope>'
   // assert.deepEqual(put, { k: 'worker:/events/', v: { pending: true, signedIn: true, sessionOk: false, devices: { 'meet-0001': 'D' } } }); // CHANGED: the record has a version
-  assert.deepEqual(put, { k: 'worker:/events/', v: { v: 1, pending: true, signedIn: true, sessionOk: false, devices: { 'meet-0001': 'D' } } });
+  // assert.deepEqual(put, { k: 'worker:/events/', v: { v: 1, pending: true, signedIn: true, sessionOk: false, devices: { 'meet-0001': 'D' } } }); // CHANGED: the record says when the session was last seen live
+  assert.deepEqual(put, { k: 'worker:/events/', v: { v: 1, pending: true, signedIn: true, sessionOk: false, checkedAt: 0, devices: { 'meet-0001': 'D' } } });
   // assert.equal(await A.writeWorkerState({}, null), false); // CHANGED: the scope comes second
   assert.equal(await A.writeWorkerState({}, '/', null), false);
   assert.equal(await A.writeWorkerState({}, '', idb), false, 'no scope, no record');
@@ -688,11 +689,14 @@ test('subscribePush: reuses a subscription; asks only when given ask; subscribes
 test('sessionMarkOf: account_mark when valid, else the fallback hash; out when signed out', () => {
   const fb = () => 'h1';
   // assert.equal(A.sessionMarkOf({ account_mark: 'm'.repeat(32), displayName: 'X' }, fb), 'in:a:' + 'm'.repeat(32)); // CHANGED: the device keeps a hash of the mark
-  assert.equal(A.sessionMarkOf({ account_mark: 'm'.repeat(32), displayName: 'X' }, fb), 'in:a:' + A.shortHash('m'.repeat(32)));
+  // assert.equal(A.sessionMarkOf({ account_mark: 'm'.repeat(32), displayName: 'X' }, fb), 'in:a:' + A.shortHash('m'.repeat(32))); // CHANGED: marks carry a version (in:a1:, in:f1:)
+  assert.equal(A.sessionMarkOf({ account_mark: 'm'.repeat(32), displayName: 'X' }, fb), A.MARK_ACCOUNT + A.shortHash('m'.repeat(32)));
   assert.notEqual(A.shortHash('m'.repeat(32)), A.shortHash('n'.repeat(32)));
   assert.equal(A.sessionMarkOf({ account_mark: 'm'.repeat(32) }, fb).includes('m'.repeat(32)), false, 'the mark itself is not kept');
-  assert.equal(A.sessionMarkOf({ account_mark: 'bad mark', displayName: 'X' }, fb), 'in:h1');
-  assert.equal(A.sessionMarkOf({ displayName: 'X' }, fb), 'in:h1');
+  // assert.equal(A.sessionMarkOf({ account_mark: 'bad mark', displayName: 'X' }, fb), 'in:h1'); // CHANGED: marks carry a version (in:a1:, in:f1:)
+  assert.equal(A.sessionMarkOf({ account_mark: 'bad mark', displayName: 'X' }, fb), A.MARK_FALLBACK + 'h1');
+  // assert.equal(A.sessionMarkOf({ displayName: 'X' }, fb), 'in:h1'); // CHANGED: marks carry a version (in:a1:, in:f1:)
+  assert.equal(A.sessionMarkOf({ displayName: 'X' }, fb), A.MARK_FALLBACK + 'h1');
   assert.equal(A.sessionMarkOf(null, fb), 'out');
 });
 
@@ -701,11 +705,16 @@ test('sessionMarkOf: account_mark when valid, else the fallback hash; out when s
 test('sessionChanged: the first account_mark of the same account is no change; another account is', () => {
   const fb = (p) => 'h-' + p.displayName;
   const same = { displayName: 'A', account_mark: 'm'.repeat(32) };
-  assert.equal(A.sessionChanged('in:h-A', same, fb), false);
-  assert.equal(A.sessionChanged('in:h-B', same, fb), true);
-  assert.equal(A.sessionChanged('in:a:' + A.shortHash('n'.repeat(32)), same, fb), true);
-  assert.equal(A.sessionChanged('in:a:' + A.shortHash('m'.repeat(32)), same, fb), false);
-  assert.equal(A.sessionChanged('in:h-A', null, fb), true);
+  // assert.equal(A.sessionChanged('in:h-A', same, fb), false); // CHANGED: marks carry a version (in:a1:, in:f1:)
+  assert.equal(A.sessionChanged(A.MARK_FALLBACK + 'h-A', same, fb), false);
+  // assert.equal(A.sessionChanged('in:h-B', same, fb), true); // CHANGED: marks carry a version (in:a1:, in:f1:)
+  assert.equal(A.sessionChanged(A.MARK_FALLBACK + 'h-B', same, fb), true);
+  // assert.equal(A.sessionChanged('in:a:' + A.shortHash('n'.repeat(32)), same, fb), true); // CHANGED: marks carry a version (in:a1:, in:f1:)
+  assert.equal(A.sessionChanged(A.MARK_ACCOUNT + A.shortHash('n'.repeat(32)), same, fb), true);
+  // assert.equal(A.sessionChanged('in:a:' + A.shortHash('m'.repeat(32)), same, fb), false); // CHANGED: marks carry a version (in:a1:, in:f1:)
+  assert.equal(A.sessionChanged(A.MARK_ACCOUNT + A.shortHash('m'.repeat(32)), same, fb), false);
+  // assert.equal(A.sessionChanged('in:h-A', null, fb), true); // CHANGED: marks carry a version (in:a1:, in:f1:)
+  assert.equal(A.sessionChanged(A.MARK_FALLBACK + 'h-A', null, fb), true);
   assert.equal(A.sessionChanged(undefined, same, fb), false);
 });
 
@@ -792,7 +801,8 @@ test('cacheableProfile: the mark becomes its hash, and the session mark stays th
   assert.equal(JSON.stringify(cached).includes('m'.repeat(32)), false);
   assert.equal(A.sessionMarkOf(cached, fb), A.sessionMarkOf(live, fb));
   assert.deepEqual(A.cacheableProfile({ displayName: 'Y' }), { displayName: 'Y' });
-  assert.equal(A.sessionMarkOf({ account_mark_hash: 'not a hash' }, fb), 'in:h');
+  // assert.equal(A.sessionMarkOf({ account_mark_hash: 'not a hash' }, fb), 'in:h'); // CHANGED: marks carry a version (in:a1:, in:f1:)
+  assert.equal(A.sessionMarkOf({ account_mark_hash: 'not a hash' }, fb), A.MARK_FALLBACK + 'h');
 });
 
 // Why: a subscription made with an old server key can never be reached after the server changes its key; the device
@@ -830,5 +840,32 @@ test('clearWorker: a pending record with no device token', async () => {
   let put = null;
   const idb = { open: () => { const req = {}; setTimeout(() => { req.result = { close() {}, createObjectStore() {}, transaction: () => { const tx = { objectStore: () => ({ put: (v, k) => { put = { k, v }; setTimeout(() => tx.oncomplete()); } }) }; return tx; } }; req.onsuccess(); }); return req; } };
   assert.equal(await A.clearWorker('/', idb), true);
-  assert.deepEqual(put.v, { v: 1, pending: true, signedIn: false, sessionOk: false, devices: {} });
+  // assert.deepEqual(put.v, { v: 1, pending: true, signedIn: false, sessionOk: false, devices: {} }); // CHANGED: the record says when the session was last seen live
+  assert.deepEqual(put.v, { v: 1, pending: true, signedIn: false, sessionOk: false, checkedAt: 0, devices: {} });
+});
+
+// Why: when the server never says when a meet ends, nothing on the device may stay for ever: 30 days after the meet's
+// last list, its ballots go; 30 days after that its record goes too.
+test('outbox: with no meet end, a ballot goes 30 days after the last list, and the record later', async () => {
+  let now = 1_000_000;
+  const store = { m: new Map(), get(k, d) { return this.m.has(k) ? JSON.parse(this.m.get(k)) : d; }, set(k, v) { this.m.set(k, JSON.stringify(v)); return true; } };
+  const o = A.createOutbox({ store, key: 'k', meetsKey: 'k.meets', fetch: async () => ({ status: 200, json: async () => ({}) }), now: () => now,
+    deviceToken: () => '', online: () => true, random: () => 0.5, setTimer: () => 0, clearTimer: () => {}, newId: () => 'cb-1' });
+  o.setMeetSeen(MEET);
+  o.submit(MEET, ROUND, BALLOT); await settle(); await settle();
+  now += A.NO_END_KEEP_MS - 1; assert.equal(o.expire(), 0);
+  now += 1; assert.equal(o.expire(), 1);
+  assert.deepEqual(o.meetsOver(), [MEET]);
+  now += A.NO_END_KEEP_MS; o.expire();
+  assert.equal(MEET in store.get('k.meets', {}), false, 'the record goes 30 days later');
+});
+
+// Why: when this app's own rounds came in a schema it cannot read (the other app's could be read), the judge must be
+// told to update, not that nothing is assigned yet.
+test('roundsOutcome: own rounds unreadable while another kind is readable is a schema error', () => {
+  const body = { schema_version: 2, statement: { version: 'v', text: 't' }, rounds: [
+    { schema_version: 99, panel_id: 'panel-0001', panel_version: 1, event: { id: 'x' }, rules: {}, state: 'open', kind: 'debate' },
+    { schema_version: 2, panel_id: 'panel-0002', panel_version: 1, event: { id: 'x' }, rules: {}, state: 'open', kind: 'speech' }] };
+  assert.deepEqual(A.roundsOutcome(200, body, { accepted: 'v', kind: 'debate' }), { state: 'error', reason: 'schema' });
+  assert.equal(A.roundsOutcome(200, body, { accepted: 'v', kind: 'speech' }).rounds.length, 1);
 });

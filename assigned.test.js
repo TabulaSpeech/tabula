@@ -107,7 +107,9 @@ test('page code: with the switch off, js/assigned.js sends nothing and adds no l
   // assert.match(js, /function asgWorker\(\) \{\n {2}if \(!asgOn\) return Promise\.resolve\(false\);/, 'no worker record with the switch off'); // CHANGED: with the switch off an old record is emptied (only where push was used)
   // assert.match(js, /if \(!asgOn\) return store\.get\(ASG_PUSH, null\) == null \? Promise\.resolve\(false\) : ASG\.writeWorkerState\(\{\}, /, 'with the switch off: no record, or an emptied one'); // CHANGED: the worker record is the client's
   // assert.match(client, /if \(!env\.on\) return store\.get\(K\.push, null\) == null \? Promise\.resolve\(false\) : writeWorkerState\(\{\}, env\.workerScope\);/, 'with the switch off: no record, or an emptied one'); // CHANGED: the emptied record is also pending, so the worker fetches nothing
-  assert.match(client, /if \(!env\.on\) return store\.get\(K\.push, null\) == null \? Promise\.resolve\(false\) : clearWorker\(env\.workerScope\);/, 'with the switch off: no record, or an emptied one');
+  // assert.match(client, /if \(!env\.on\) return store\.get\(K\.push, null\) == null \? Promise\.resolve\(false\) : clearWorker\(env\.workerScope\);/, 'with the switch off: no record, or an emptied one'); // CHANGED: and push is turned off here (offPush)
+  assert.match(client, /if \(!env\.on\) return store\.get\(K\.push, null\) == null \? Promise\.resolve\(false\) : offPush\(\);/, 'with the switch off: no record, or an emptied one');
+  assert.match(client, /async function offPush\(\) \{\n {4}await clearWorker\(env\.workerScope\);/);
   // assert.equal((js.match(/asgOutbox\.flush\(/g) || []).length, 1, 'the only flush is inside the switch'); // CHANGED: the flush is the client's
   assert.equal((js.match(/\.flush\(/g) || []).length, 0, 'the page itself never flushes');
   assert.equal((client.match(/outbox\.flush\(/g) || []).length, 1, 'the only flush is behind env.on');

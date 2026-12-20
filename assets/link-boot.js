@@ -8,7 +8,8 @@
   var held = null;
   if (/^#\/meet\/[^/]*\/link\//.test(hash)) {
     held = hash;
-    var m = /^#\/meet\/([A-Za-z0-9_-]{4,64})\/link\//.exec(hash);
+    // A well-formed link (the meet id and the token as core/assigned.js linkFromHash reads them) keeps its meet address.
+    var m = /^#\/meet\/([A-Za-z0-9_-]{4,64})\/link\/[A-Za-z0-9_-]{16,512}$/.exec(hash);
     try { history.replaceState(null, '', location.pathname + location.search + (m ? '#/meet/' + m[1] : '')); } catch (e) {}
   }
   window.TabulaLinkBoot = Object.freeze({ take: function () { var h = held; held = null; return h; } });

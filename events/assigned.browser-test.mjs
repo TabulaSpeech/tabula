@@ -499,10 +499,23 @@ test('Clear this device: warns about unsent ballots; the worker record is emptie
 
 // Why: on a shared device two accounts may judge the same panel; after a session change the second account's list shows
 // that panel again, but the first account's room must not open or show for it: the second gets its own room.
+// (An account-only meet: no link on this device. A meet reached by a link is the device's, whoever signs in.)
 test('two accounts, one panel: the second account never sees the first account\'s room', async (t) => {
   let who = 'Account A';
-  const { page, errors } = await fixture(t, { profile: () => ({ status: 200, body: { displayName: who, programs: [] } }) });
-  const idA = await openRanked(page);
+  const { page, context, errors } = await fixture(t, { profile: () => ({ status: 200, body: { displayName: who, programs: [] } }), over: { myrounds: () => ({ status: 200, body: ROUNDS }) } });
+  // const idA = await openRanked(page); // CHANGED: opened from My rounds with no link (an account-only meet)
+  await context.addInitScript(() => { if (!localStorage.getItem('tabulaEvents.assignedMeet.v1')) { localStorage.setItem('tabulaEvents.assignedMeet.v1', JSON.stringify({ meetId: 'meet-0001' })); localStorage.setItem('tabulaEvents.assignedAccepted.v1', JSON.stringify({ 'meet-0001': 'test-1' })); } });
+  await page.goto(ORIGIN + '/#/meet'); await ready(page);
+  await page.locator('[data-asg-open="panel-0001"]').click();
+  await page.waitForFunction(() => /^#\/round\//.test(location.hash));
+  const idA = await page.evaluate(() => location.hash.split('/')[2]);
+  await page.evaluate((rid) => {
+    const rooms = JSON.parse(localStorage.getItem('tabulaEvents.rooms.v1'));
+    const r = rooms.find((x) => x.id === rid);
+    r.entries.forEach((e, i) => { e.rank = String(i + 1); e.status = 'done'; e.notes = 'Fictional comment ' + (i + 1) + '.'; });
+    localStorage.setItem('tabulaEvents.rooms.v1', JSON.stringify(rooms));
+  }, idA);
+  assert.equal(await page.evaluate((rid) => JSON.parse(localStorage.getItem('tabulaEvents.rooms.v1')).find((x) => x.id === rid).assigned.owner.startsWith('in:'), idA), true, 'owned by the account');
   who = 'Account B';
   await page.evaluate(() => window.dispatchEvent(new Event('online'))); // the session check sees B
   await page.waitForFunction(() => !/^#\/round\//.test(location.hash), null, { timeout: 5000 });

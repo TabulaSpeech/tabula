@@ -7,7 +7,7 @@
 // root of a host, so "../core/ui.js" from "/" is "/core/ui.js". No source file is rewritten.
 //   events/<x>  ->  /<x>          (the page, its js/, congress/, data, sw.js, sw-files.js, _headers)
 //   core/<x>    ->  /core/<x>
-//   assets/<x>  ->  /assets/<x>   (only theme-boot.js and the fonts)
+//   assets/<x>  ->  /assets/<x>   (only the files ALLOW names, and the fonts)
 // The service worker (sw.js, at /sw.js) names its files relative to itself, so its "../core/ui.js" is /core/ui.js too.
 //
 // After the copy it checks that every local file index.html links to, and every file in sw-files.js (what the
@@ -33,7 +33,7 @@ export const ALLOW = [
   'events/practice',
   'events/comment-kit/kit.js', 'events/comment-kit/kit-view.js', 'events/comment-kit/kit-data.js', 'events/comment-kit/kit.css',
   'core',
-  'assets/theme-boot.js', 'assets/demo-boot.js', 'assets/assigned-sw.js', 'assets/fonts',
+  'assets/theme-boot.js', 'assets/demo-boot.js', 'assets/assigned-sw.js', 'assets/link-boot.js', 'assets/fonts',
   'events/sample-guide/demo.css', 'events/sample-guide/journey.js', 'events/sample-guide/rules.js', 'events/sample-guide/scenario.js',
   'events/manifest.webmanifest', 'events/icons', 'events/kit/index.html', 'events/kit/kit.css', 'events/kit/kit.js', 'events/kit/qr.js',
 ];

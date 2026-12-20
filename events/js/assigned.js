@@ -135,9 +135,11 @@ export async function clearAssignedDevice(hadPush, nav = globalThis.navigator) {
 // Hidden rounds (core/assigned.js createHideState): app.js leaves them out of env.rooms(), with the switch on or off,
 // so a hidden room cannot be opened or read until a later call shows it again.
 export const hideState = (store) => createHideState({ store, key: ASSIGNED_HIDDEN_KEY });
-// owner: the session mark now (ownerNow). A room is hidden when its meet is hidden, or it is another account's.
+// owner: the session mark now (ownerNow). A room is hidden when its meet is hidden, or it is another account's. A room
+// of a meet reached by a link is the device's ("device:<meet id>"), whoever is signed in.
 export const ownerNow = (store) => (store.get(ASSIGNED_SESSION_KEY, null) || {}).mark || 'out';
-export const roomHidden = (hide, room, owner) => Boolean(room && room.assigned && (hide.isHidden(room.assigned.meetId, room.assigned.panelId) || room.assigned.owner !== owner));
+export const roomHidden = (hide, room, owner) => Boolean(room && room.assigned && (hide.isHidden(room.assigned.meetId, room.assigned.panelId)
+  || (room.assigned.owner !== owner && room.assigned.owner !== 'device:' + room.assigned.meetId)));
 
 // The page part: the shared client (core/assigned-client.js, the same in both apps) with this app's adapter, and what
 // is this app's own: opening a round as a room, and submitting a room's ballot. env: the app env (store, now, ui, data,
@@ -153,6 +155,13 @@ export function createAssigned(env) {
     dropped: () => { if (sweepAssigned(store, env.now, client.outbox)) env.refresh(); client.worker(); }, // its room goes; the worker's record follows
     resumed: () => (env.leaveHidden ? env.leaveHidden() : env.refresh()),
     toast: (text, o) => env.ui.toast(text, { ...o, key: 'assigned' }),
+    // The same account's first account_mark: its rooms are still its own.
+    reown: (from, to) => {
+      const list = store.get(ROOMS_KEY, []) || [];
+      let n = 0;
+      const next = list.map((r) => (r && r.assigned && r.assigned.owner === from ? (n++, { ...r, assigned: { ...r.assigned, owner: to } }) : r));
+      if (n) { store.set(ROOMS_KEY, next); env.refresh(); }
+    },
     live: () => (env.live ? env.live() : true), // false once this page lost the writer
   });
   // The round's room on this device, or a new one. -> the room id, or null when this copy lacks the event, or the round
@@ -161,7 +170,7 @@ export function createAssigned(env) {
     const round = client.listed(panelId);
     if (!round) return null;
     const meetId = client.meet();
-    const by = client.owner();
+    const by = client.ownerFor(meetId); // the device's for a meet reached by a link, else this account's
     const have = (store.get(ROOMS_KEY, []) || []).find((x) => x && x.assigned && x.assigned.meetId === meetId && x.assigned.panelId === panelId && x.assigned.owner === by);
     if (have) return have.id; // this account's own room only
     const opts = assignedRoomOpts(round, env.data, meetId, env.now(), by);
@@ -189,6 +198,14 @@ export function createAssigned(env) {
 // The one-time link in the address: taken out at once (with the switch on or off), so the token never stays on screen
 // or in the history; with the switch on the address becomes #/meet/<meet id>. -> the link for the link page, or null.
 // on: the switch. With it off the address goes to My day and the link is dropped.
+// early: the link text assets/link-boot.js took out of the address in <head> (it left #/meet/<meet id> there). With the
+// switch off the address goes to My day. -> the link for the link page, or null.
+export function takeEarlyLink(on, early, loc = location, hist = history) {
+  if (typeof early !== 'string' || !hashHasLink(early)) return null;
+  const link = on ? linkFromHash(early) : null;
+  if (!link) hist.replaceState(null, '', loc.pathname + loc.search + '#/');
+  return link;
+}
 export function takeLink(on, loc = location, hist = history) {
   if (!hashHasLink(loc.hash)) return null;
   const link = on ? linkFromHash(loc.hash) : null;

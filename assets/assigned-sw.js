@@ -11,6 +11,7 @@ const ASSIGNED_NEUTRAL = 'Open the app for an update';
 // Every push shows a notification: the record read and the notice fetch each get at most this long, then the neutral
 // line shows (a push that shows nothing can cost the subscription on some browsers).
 const ASSIGNED_WAIT_MS = 8000;
+const ASSIGNED_SESSION_FRESH_MS = 12 * 60 * 60 * 1000;
 const assignedWithin = (p, fallback) => new Promise((resolve) => {
   const t = setTimeout(() => resolve(fallback), ASSIGNED_WAIT_MS);
   Promise.resolve(p).then((v) => { clearTimeout(t); resolve(v); }, () => { clearTimeout(t); resolve(fallback); });
@@ -42,7 +43,10 @@ async function assignedNotice(data) {
   if (!meetId || !noticeId) return assignedNeutral('');
   const neutral = assignedNeutral(meetId);
   const st = await assignedWithin(assignedWorkerState(), null);
-  if (!st || st.v !== 1 || st.pending || (st.signedIn && !st.sessionOk)) return neutral; // a record of another version: neutral
+  // A record of another version, a registration waiting, or signed in with no live session the page saw in the last 12
+  // hours: the neutral line, no fetch.
+  const fresh = st && st.sessionOk && typeof st.checkedAt === 'number' && Date.now() - st.checkedAt < ASSIGNED_SESSION_FRESH_MS;
+  if (!st || st.v !== 1 || st.pending || (st.signedIn && !fresh)) return neutral;
   const headers = { accept: 'application/json', 'x-tabula': '1' };
   const device = st.devices && st.devices[meetId];
   if (typeof device === 'string' && device) headers['x-tabula-device'] = device;
