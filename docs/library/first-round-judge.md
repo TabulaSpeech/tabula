@@ -82,7 +82,7 @@ If something goes wrong at any time, such as rude or unsafe behavior, a team tha
 
 Take a few minutes alone. Then ask yourself:
 
-1. What was the main fight in the last two speeches?
+1. What was the main fight in the last speeches?
 2. Which side explained its part of that fight better, with reasons?
 3. Did either side ignore an important argument from the other side?
 4. Which side told you how to compare the arguments? Did that make sense?
