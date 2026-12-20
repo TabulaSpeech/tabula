@@ -20,13 +20,11 @@ export function comparisonPanelHtml(state, room) {
   const close = iconButton('x', 'Close room comparison', 'b quiet', 'data-vact="room-close"');
   const result = state.result;
   const gaps = [...coverage.missing.map((e) => `${e.code || 'Speaker'}: ${e.status !== 'done' ? 'speech not finished' : 'no original public notes'}.`), ...(result?.gaps || [])];
-  const body = state.status === 'busy' ? `<p role="status">${state.mode === 'order' ? 'Considering a suggested order…' : 'Comparing the recorded notes…'}</p>`
+  const body = state.status === 'busy' ? '<p role="status">Comparing the recorded notes…</p>'
     : state.status === 'error' || state.status === 'stale' ? `<p role="alert">${esc(state.error)}</p>${button('compare', 'Try again')}`
       : `<ul class="room-comparison-points">${(result?.comparisons || []).map((p) => `<li>${pointHtml(p, entries)}</li>`).join('')}</ul>${!result?.comparisons.length ? '<p>The notes do not support a clear comparison yet.</p>' : ''}
         ${gaps.length ? `<details class="fold room-gaps" open>${foldSummaryHtml('Gaps and close calls')}<ul>${gaps.map((g) => `<li>${esc(g)}</li>`).join('')}</ul></details>` : ''}
-        ${result?.order.length ? `<section aria-labelledby="room-order-title"><h3 id="room-order-title">Suggested order <span class="muted">· for your review</span></h3><ol class="room-suggested-order">${result.order.map((p) => `<li><strong>${esc(sourceLabel(entries, p.id))}</strong>${pointHtml(p, entries)}</li>`).join('')}</ol><p class="field-help">Check this against the performances and room rules. Change any final ranks yourself on the Rank screen.</p></section>` : state.mode === 'order' ? '<p>No complete order suggested. The evidence does not separate the room clearly enough.</p>' : ''}
-        <div class="room-comparison-actions">${coverage.canOrder && !result?.order.length ? button('order', 'Suggest an order') : ''}${button('compare', 'Compare again')}</div>
-        ${!coverage.canOrder && !result?.order.length ? '<p class="field-help">Suggested order needs ranks enabled, every speech finished and public notes for every speaker.</p>' : ''}`;
+        <div class="room-comparison-actions">${button('compare', 'Compare again')}</div>`;
   return `<section class="room-comparison card" aria-labelledby="room-comparison-title"><div class="edit-head"><h2 id="room-comparison-title" tabindex="-1">Compare the room</h2>${close}</div><p class="field-help">AI review of your notes. Your final ranks stay yours.</p>${body}<details class="fold room-comparison-about">${foldSummaryHtml('About this review')}<p class="field-help">Only use this where the tournament permits AI review. It uses original public notes and event criteria, with your saved <a href="#/settings">judging priorities</a>. It cannot see the performances. Longer notes do not mean better work. Private notes, existing ranks and ratings are not sent. Known names and codes are replaced; other private details in public notes are sent as written. Nothing here goes on the ballot.</p></details></section>`;
 }
 
@@ -85,7 +83,6 @@ export function createRoomComparison(env, hooks) {
     click(act, target) {
       if (act === 'room-close') return close();
       if (act === 'room-compare') return run('compare');
-      if (act === 'room-order') return run('order');
     },
     key(ev) { if (ev.key === 'Escape' && state) { ev.preventDefault(); close(); } },
     invalidate, close,
