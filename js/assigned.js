@@ -25,7 +25,7 @@ const asgOn = flagOn('assignedRounds');
 const ASG_KEYS = Object.freeze({
   meet: 'tabula.assignedMeet.v1', // { meetId }: the meet whose rounds "My rounds" lists
   outbox: 'tabula.assignedOutbox.v1', // core/assigned.js createOutbox
-  device: 'tabula.assignedDevice.v1', // { [meetId]: device token } of a judge with no account
+  device: 'tabula.assignedDevice.v1', // { [meetId]: device token } of a meet reached by a link
   accepted: 'tabula.assignedAccepted.v1', // { [meetId]: the statement version this judge accepted }
   meets: 'tabula.assignedMeets.v1', // core/assigned.js: each meet's end and the rounds already gone
   push: 'tabula.assignedPush.v1', // core/assigned.js createPushQueue: the registration queue (intents only)
@@ -33,7 +33,7 @@ const ASG_KEYS = Object.freeze({
   session: 'tabula.assignedSession.v1', // { mark }: the signed-in state this device last saw (a hash of account_mark)
   listed: 'tabula.assignedListed.v1', // the meets GET /meets lists for the signed-in account
 });
-const ASG_LOST = 'tabula.assignedLost.v1'; // ids of hidden assigned rounds that could not be kept: their docs stay out of backups
+const ASG_LOST = 'tabula.assignedLost.v1'; // [{ id, meetId }]: hidden assigned rounds that could not be kept (docs out of backups, gone with the meet)
 const ASG_DRAFTS = 'tabula.assignedDrafts.v1'; // { [meet|panel|owner]: the whole round }: an assigned round while another is open
 // A kept round's key: its meet, its panel and its owner (the account it was opened under), so another account's copy of
 // the same panel is never the one that opens.
@@ -108,6 +108,14 @@ function asgSweep() {
     if (round && round.id) docStore.clearRound(round.id);
   }
   if (changed) store.set(ASG_DRAFTS, drafts);
+  // A hidden round that could not be kept: its docs go with its meet (2 days after it ends), and so does the note.
+  const lostNow = store.get(ASG_LOST, null);
+  if (Array.isArray(lostNow) && lostNow.length) {
+    const over = new Set(asgOutbox.meetsOver());
+    const ended = lostNow.filter((x) => x && over.has(x.meetId));
+    for (const x of ended) docStore.clearRound(x.id);
+    if (ended.length) store.set(ASG_LOST, lostNow.filter((x) => !ended.includes(x)));
+  }
   // The open round's state is read before the ended meets' keys and records go (core: dropEndedMeets prunes the meet
   // record last, and with it what says the round is gone; the device token, which decides the owner, goes too).
   const openGone = Boolean(R.assigned) && gone(R.assigned);
@@ -119,13 +127,15 @@ function asgSweep() {
   stopAll(); // the clocks stop first, so a kept round keeps its time
   const kept = hidden ? asgKeepRound() : false; // hidden: kept for later, never shown now
   resetting = true;
-  const oldId = R.id;
+  const oldId = R.id, oldMeet = R.assigned.meetId;
   R = freshRound(R);
   save();
   // A hidden round always leaves the screen. Its docs stay when it was hidden; only a round that is gone for good loses
   // them. A hidden round that could not be kept (storage full) is noted, so its docs never go into a backup.
-  if (hidden && !kept) { const lost = store.get(ASG_LOST, null); store.set(ASG_LOST, [...new Set([...(Array.isArray(lost) ? lost : []), oldId])]); }
-  (hidden ? Promise.resolve() : docStore.clearRound(oldId)).finally(() => location.reload());
+  // If even that note cannot be written, its docs go at once (they must never go into a backup).
+  let noted = true;
+  if (hidden && !kept) { const lost = store.get(ASG_LOST, null); noted = store.set(ASG_LOST, [...(Array.isArray(lost) ? lost : []), { id: oldId, meetId: oldMeet }]) !== false; }
+  (hidden && noted ? Promise.resolve() : docStore.clearRound(oldId)).finally(() => location.reload());
 }
 
 // A backup holds no assigned round: the open round's key is left out when it is assigned, and so are the docs of the
@@ -138,13 +148,13 @@ function asgBackupParts(storage, docs) {
     const ids = new Set();
     try { const r = JSON.parse(out[STORE] || 'null'); if (r && r.assigned) { delete out[STORE]; ids.add(r.id); } } catch {}
     try { Object.values(JSON.parse(localStorage.getItem('tabula.assignedDrafts.v1') || '{}') || {}).forEach((r) => { if (r && r.id) ids.add(r.id); }); } catch {}
-    try { const lost = JSON.parse(localStorage.getItem('tabula.assignedLost.v1') || '[]'); if (Array.isArray(lost)) lost.forEach((id) => ids.add(id)); } catch {}
+    try { const lost = JSON.parse(localStorage.getItem('tabula.assignedLost.v1') || '[]'); if (Array.isArray(lost)) lost.forEach((x) => { if (x && x.id) ids.add(x.id); }); } catch {}
     return { storage: out, docs: (docs || []).filter((d) => !ids.has(d.roundId)) };
   }
   const out = { ...storage };
   const ids = new Set(Object.values(store.get(ASG_DRAFTS, null) || {}).map((r) => r && r.id).filter(Boolean));
   const lost = store.get(ASG_LOST, null);
-  if (Array.isArray(lost)) lost.forEach((id) => ids.add(id));
+  if (Array.isArray(lost)) lost.forEach((x) => { if (x && x.id) ids.add(x.id); });
   try { const r = JSON.parse(out[STORE] || 'null'); if (r && r.assigned) { delete out[STORE]; ids.add(r.id); } } catch {}
   return { storage: out, docs: (docs || []).filter((d) => !ids.has(d.roundId)) };
 }

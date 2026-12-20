@@ -19,7 +19,7 @@ import { createAssignedClient, dropEndedMeets, turnOffPush, pushOffOnce } from '
 const WORKER_SCOPE = new URL('../', import.meta.url).pathname;
 export const MEET_KEY = ASSIGNED_MEET_KEY; // { meetId }
 export const OUTBOX_KEY = ASSIGNED_OUTBOX_KEY;
-export const DEVICE_KEY = ASSIGNED_DEVICE_KEY; // { [meetId]: device token } of a judge with no account
+export const DEVICE_KEY = ASSIGNED_DEVICE_KEY; // { [meetId]: device token } of a meet reached by a link
 export const ACCEPTED_KEY = ASSIGNED_ACCEPTED_KEY;
 // The client's storage keys (core/assigned-client.js).
 export const KEYS = Object.freeze({ meet: ASSIGNED_MEET_KEY, outbox: ASSIGNED_OUTBOX_KEY, device: ASSIGNED_DEVICE_KEY, accepted: ASSIGNED_ACCEPTED_KEY,

@@ -1929,28 +1929,45 @@ each('the daily registration also runs when the page shows again', async (kind) 
   assert.equal(meetCalls(), first + 1);
 });
 
-// Why: a session change seen in one app must also send the meet-free call for the other app's subscription on this site (its own endpoint), with this page's session; nothing is subscribed or asked.
-each('a session change sends the meet-free call for the other app\'s subscription too', async (kind) => {
-  const { client, state, w } = rig(kind);
-  let made = 0;
-  const otherSub = { endpoint: 'https://push.example/other-app', keys: { p256dh: 'p2', auth: 'a2' } };
-  const other = { pushManager: { getSubscription: async () => otherSub, subscribe: async () => { made++; return otherSub; } } };
-  w.navigator.serviceWorker.getRegistrations = async () => [w.reg, other];
-  await client.start(); await settle();
-  as(state, client, P('A')); await settle(); await settle(); await settle(); await settle();
-  const free = w.calls.filter((c) => c.path === '/api/v1/meets/push');
-  assert.ok(free.some((c) => c.body && c.body.push_token && c.body.push_token.endpoint === otherSub.endpoint), 'the other app\'s endpoint got the call');
-  assert.equal(made, 0, 'no subscribe');
-  assert.notEqual(client.pushQ.state().last, otherSub.endpoint, 'this app\'s own token record is not the other app\'s');
+
+
+// Why: a page that lost the right to write must neither mark the daily registration as done (the writer would then skip it) nor write its old session into the worker record.
+each('a stale page shown again marks nothing as done and writes no worker record', async (kind) => {
+  let alive = true;
+  const { client, store, state, w } = rig(kind, { live: () => alive });
+  store.set(KEYS.device, { [MEET]: DEVICE }); client.outbox.setMeetMine(MEET, true);
+  await client.start(); await settle(); await settle();
+  const fullAt = client.pushQ.state().fullAt;
+  alive = false; state.now += 25 * 60 * 60 * 1000;
+  w.fireDoc('visibilitychange'); await settle(); await settle();
+  assert.equal(client.pushQ.state().fullAt, fullAt, 'not marked as done');
+  client.pushQ.stamp('fullAt', 1); // the queue's own guard too
+  assert.equal(client.pushQ.state().fullAt, fullAt, 'the queue writes nothing for a stale page');
+  // The worker record: a stale page never opens it.
+  let opened = 0; const had = globalThis.indexedDB;
+  globalThis.indexedDB = { open: () => { opened++; const r = {}; setTimeout(() => r.onerror && r.onerror()); return r; } };
+  try { await client.worker(); } finally { globalThis.indexedDB = had; }
+  assert.equal(opened, 0, 'no worker record from a stale page');
 });
 
-// Why: the other app's meet-free call must go even when this app has no subscription of its own (its own call waits for a token).
-each('the other app\'s meet-free call goes when this app has no subscription', async (kind) => {
-  const { client, state, w } = rig(kind);
-  w.sub = null;
-  const otherSub = { endpoint: 'https://push.example/other-app', keys: { p256dh: 'p2', auth: 'a2' } };
-  w.navigator.serviceWorker.getRegistrations = async () => [w.reg, { pushManager: { getSubscription: async () => otherSub } }];
+// Why: once Turn on alerts gives a fresh token, the adopted mark must go, or the button would still show next to "Alerts are on"; an adopted token the device no longer has must go too.
+each('Turn on alerts clears the adopted mark; an adopted token the device lost goes', async (kind) => {
+  const { client, store, state, w } = rig(kind);
   await client.start(); await settle();
-  as(state, client, P('A')); await settle(); await settle(); await settle(); await settle();
-  assert.ok(w.calls.some((c) => c.path === '/api/v1/meets/push' && c.body && c.body.push_token && c.body.push_token.endpoint === otherSub.endpoint));
+  as(state, client, P('A')); await settle(); await settle(); await settle(); // the meet-free call adopts the subscription
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET }); client.outbox.setMeetMine(MEET, true);
+  w.Notification.permission = 'default';
+  assert.equal(client.alertsOffer(), true, 'adopted: alerts still offered');
+  await client.turnOnAlerts(); await settle();
+  assert.equal(client.alertsOffer(), false, 'a fresh token: no more offer');
+  // A second client whose adopted subscription is gone when a meet of this kind comes.
+  const two = rig(kind);
+  await two.client.start(); await settle();
+  as(two.state, two.client, P('A')); await settle(); await settle(); await settle();
+  two.w.sub = null; two.w.Notification.permission = 'denied';
+  two.store.set(KEYS.device, { [MEET]: DEVICE }); two.client.outbox.setMeetMine(MEET, true); two.store.set(KEYS.meet, { meetId: MEET });
+  const n = two.w.calls.filter((c) => c.path === '/api/v1/meets/' + MEET + '/push').length;
+  two.store.set(KEYS.accepted, { [MEET]: STATEMENT.version }); two.state.accepted = true;
+  await two.client.load(); await settle(); await settle(); await settle();
+  assert.equal(two.w.calls.filter((c) => c.path === '/api/v1/meets/' + MEET + '/push').length, n, 'no registration with a token the device no longer has');
 });

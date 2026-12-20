@@ -293,7 +293,8 @@ test('page code: restore stops when the assigned round cannot be kept; an open s
   assert.match(read('js/decide.js'), /let parts;\n {2}try \{\n(?: {4}\/\/.*\n)* {4}parts = typeof asgRestoreParts === 'function'/);
   // assert.match(js, /if \(!wrap\.hidden\) \{ if \(!asgClient\.link\(\) && !asgClient\.rounds\(\) && !asgClient\.busy\(\)\) asgClient\.loadChecked\(\); return; \}/); // CHANGED: always a load (one already out runs once more after it)
   assert.match(js, /if \(!wrap\.hidden\) \{ if \(!asgClient\.link\(\)\) asgClient\.loadChecked\(\); return; \}/);
-  assert.match(js, /\(hidden \? Promise\.resolve\(\) : docStore\.clearRound\(oldId\)\)/);
+  // assert.match(js, /\(hidden \? Promise\.resolve\(\) : docStore\.clearRound\(oldId\)\)/); // CHANGED: the docs stay only when the note was written
+  assert.match(js, /\(hidden && noted \? Promise\.resolve\(\) : docStore\.clearRound\(oldId\)\)/);
 });
 
 // Why: opening a kept round must not delete its kept copy until the round on screen is saved, or a failed save would lose it.
@@ -304,7 +305,11 @@ test('page code: the kept copy goes only after the round on screen is saved', ()
 // Why: the docs of a hidden assigned round that could not be kept (storage full) must never go into a backup.
 test('page code: the docs of a hidden round that could not be kept stay out of backups', () => {
   const js = read('js/assigned.js');
-  assert.match(js, /if \(hidden && !kept\) \{ const lost = store\.get\(ASG_LOST, null\); store\.set\(ASG_LOST,/);
-  assert.match(js, /const lost = store\.get\(ASG_LOST, null\);\n {2}if \(Array\.isArray\(lost\)\) lost\.forEach\(\(id\) => ids\.add\(id\)\);/);
+  // assert.match(js, /if \(hidden && !kept\) \{ const lost = store\.get\(ASG_LOST, null\); store\.set\(ASG_LOST,/); // CHANGED: the note keeps the meet, and a failed note deletes the docs at once
+  assert.match(js, /if \(hidden && !kept\) \{ const lost = store\.get\(ASG_LOST, null\); noted = store\.set\(ASG_LOST, \[\.\.\.\(Array\.isArray\(lost\) \? lost : \[\]\), \{ id: oldId, meetId: oldMeet \}\]\) !== false; \}/);
+  assert.match(js, /\(hidden && noted \? Promise\.resolve\(\) : docStore\.clearRound\(oldId\)\)/, 'a note that cannot be written: the docs go at once');
+  assert.match(js, /const ended = lostNow\.filter\(\(x\) => x && over\.has\(x\.meetId\)\);\n {4}for \(const x of ended\) docStore\.clearRound\(x\.id\);/, 'the docs and the note go with the meet');
+  // assert.match(js, /const lost = store\.get\(ASG_LOST, null\);\n {2}if \(Array\.isArray\(lost\)\) lost\.forEach\(\(id\) => ids\.add\(id\)\);/); // CHANGED: entries are { id, meetId }
+  assert.match(js, /const lost = store\.get\(ASG_LOST, null\);\n {2}if \(Array\.isArray\(lost\)\) lost\.forEach\(\(x\) => \{ if \(x && x\.id\) ids\.add\(x\.id\); \}\);/);
   assert.match(js, /localStorage\.getItem\('tabula\.assignedLost\.v1'\)/);
 });

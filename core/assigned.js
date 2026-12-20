@@ -792,13 +792,6 @@ export function createPushQueue(o) {
       if (!v.queue.some((x) => x.kind === 'retire')) v.queue.unshift({ id: nextId(v), kind: 'retire', token: e.token });
     } else if (e.kind === 'free') {
       v.queue = v.queue.filter((x) => x.kind === 'retire').concat([{ id: nextId(v), kind: 'free' }]);
-    } else if (e.kind === 'other') {
-      // The meet-free call for another app's subscription on this site (its own endpoint), with this page's session.
-      // It goes near the front (after a retire), so it does not wait for this app's own push token.
-      if (!v.queue.some((x) => x.kind === 'other' && pushEndpoint(x.token) === pushEndpoint(e.token))) {
-        const at = v.queue.findIndex((x) => x.kind !== 'retire' && x.kind !== 'other');
-        v.queue.splice(at < 0 ? v.queue.length : at, 0, { id: nextId(v), kind: 'other', token: e.token });
-      }
     } else if (!has(v.queue, e)) v.queue.push({ id: nextId(v), kind: 'meet', meetId: e.meetId });
     put(v);
   }
@@ -818,8 +811,8 @@ export function createPushQueue(o) {
   }
   // -> { status (0: no answer), mark (the session and push token the call went with) }
   async function send(e) {
-    const token = e.kind === 'other' ? e.token : o.pushToken(), sent = mark();
-    const req = e.kind === 'retire' ? retireRequest(e.token) : e.kind === 'free' || e.kind === 'other' ? freePushRequest(token) : pushRequest(e.meetId, o.deviceToken(e.meetId), token);
+    const token = o.pushToken(), sent = mark();
+    const req = e.kind === 'retire' ? retireRequest(e.token) : e.kind === 'free' ? freePushRequest(token) : pushRequest(e.meetId, o.deviceToken(e.meetId), token);
     try {
       const res = await o.fetch(req.url, req.init);
       const body = res.status === 401 && typeof res.json === 'function' ? await res.json().catch(() => null) : null;
@@ -829,7 +822,7 @@ export function createPushQueue(o) {
   // Any 4xx answer but 408 and 429 is final: the item goes, so it does not stop the items after it. 401 too: a call with
   // no usable session never works later, and a session change queues every call again.
   const final = (s) => s >= 400 && s < 500 && s !== 408 && s !== 429;
-  const ready = () => Boolean(o.pushToken()) || ['retire', 'other'].includes((st().queue[0] || {}).kind);
+  const ready = () => Boolean(o.pushToken()) || (st().queue[0] || {}).kind === 'retire';
   async function flush() {
     if (busy) { again = true; return; }
     if (!ready() || (o.active && !o.active())) return; // no push token here (the queue waits), or the page is stale
@@ -862,7 +855,7 @@ export function createPushQueue(o) {
         const v = st();
         v.queue = v.queue.filter((x) => x.id !== e.id);
         if (ok && e.kind === 'meet') v.registered[e.meetId] = r.mark;
-        if (ok && e.kind !== 'retire' && e.kind !== 'other' && r.token) v.last = pushEndpoint(r.token);
+        if (ok && e.kind !== 'retire' && r.token) v.last = pushEndpoint(r.token);
         // A retire that went (or was refused for good) is done: the old token is not retired again at each start.
         if (e.kind === 'retire' && v.last === e.token) v.last = pushEndpoint(o.pushToken());
         put(v);
@@ -870,7 +863,7 @@ export function createPushQueue(o) {
     } while (again && (!o.active || o.active()));
   }
   // A small field of the record (e.g. fullAt: when every held meet was last queued again).
-  function stamp(field, value) { const v = st(); v[field] = value; put(v); }
+  function stamp(field, value) { if (o.active && !o.active()) return; const v = st(); v[field] = value; put(v); }
   return Object.freeze({ state: st, add, changedSession, meets, unregistered, checkToken, flush, stamp, pending: () => st().queue.length > 0 });
 }
 
