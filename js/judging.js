@@ -203,7 +203,7 @@ function slotSheetHtml() {
   const head = `<h2 id="slot-title">Send this ballot to the debaters</h2><button class="iconbtn ask-x" type="button" data-slot="no" aria-label="Close">×</button>
     <p class="muted">Judging for ${escapeHtml(team)}. Nothing is sent until you press Send.</p>`;
   if (slot.sent) return head + `<p role="status">Sent to ${slot.sent.n} of ${slot.sent.of} debaters.</p><div class="ask-btns"><button class="b primary" type="button" data-slot="no">Done</button></div>`;
-  const code = `<label for="slot-code">Round code</label><div class="row"><input id="slot-code" data-slot-code maxlength="200" autocomplete="off" spellcheck="false" value="${escapeHtml(slot.code)}"${slot.round ? ' readonly' : ''}>
+  const code = `<label for="slot-code">Round code</label><div class="row"><input id="slot-code" data-slot-code maxlength="2000" autocomplete="off" spellcheck="false" value="${escapeHtml(slot.code)}"${slot.round ? ' readonly' : ''}>
     <button class="b" type="button" data-slot="open"${slot.busy || slot.round ? ' disabled' : ''}>Open</button></div>`;
   if (!slot.round) return head + code + msg + `<div class="ask-btns"><button class="b" type="button" data-slot="no">Not now</button></div>`;
   const student = (s) => `<div class="mt-2" data-slot-student="${escapeHtml(s.id)}"><strong>${escapeHtml(s.name)}</strong>
@@ -243,7 +243,9 @@ function slotCodeFrom(text) {
 
 async function slotOpenRound() {
   if (!slotShown()) return slotNotNow(); // the switch went off while the sheet was open: close, call nothing
-  const code = slotCodeFrom(slot.code);
+  const typed = String(slot.code || '').trim();
+  // 8 characters that are not all code characters go to the server as before, so its "No round has that code" shows.
+  const code = slotCodeFrom(typed) || (/^\S{8}$/.test(typed) ? typed : '');
   if (!code) { slot.msg = 'The round code has 8 characters.'; return drawSlotSheet(); }
   slot.busy = true; slot.msg = ''; drawSlotSheet();
   const r = await slotCall('open', { code });

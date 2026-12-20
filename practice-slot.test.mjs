@@ -449,7 +449,7 @@ test('the round code box takes a pasted line and finds the one code in it', () =
     ['', ''],
   ];
   for (const [text, want] of cases) assert.equal(T.slotCodeFrom(text), want, JSON.stringify(text));
-  assert.match(SRC, /data-slot-code maxlength="200"/, 'the box no longer cuts a pasted line at 8 characters');
+  assert.match(SRC, /data-slot-code maxlength="2000"/, 'the box no longer cuts a pasted line or a long link');
 });
 
 // Why: the open call must send only the found code, and two codes or none must keep the old message and send nothing.
@@ -475,4 +475,12 @@ test('pasting a line into the box replaces it with the code', () => {
   const two = { ...box, value: 'KQXWMRTZ HJ7P4WXN' };
   for (const fn of doc.listeners.input) fn({ target: two });
   assert.equal(two.value, 'KQXWMRTZ HJ7P4WXN', 'two codes: left as typed');
+});
+
+// Why: 8 characters that are not all code characters must reach the server as before, not get a false "has 8 characters".
+test('an 8-character entry with a non-code character is sent as typed and gets the server message', async () => {
+  const { T, calls, card } = load({ on: true, replies: [{ status: 404, body: { error: 'no_such_round' } }] });
+  T.openSlotSheet(); T.slot.code = ' KQXW0RTZ '; await T.slotOpenRound();
+  assert.equal(calls.length, 1); assert.deepEqual(calls[0].body, { programId: 'prog_north', code: 'KQXW0RTZ' });
+  assert.match(card(), /No round has that code/); assert.doesNotMatch(card(), /The round code has 8 characters/);
 });
