@@ -257,7 +257,8 @@ test('assignedCodesOk: both sides need a text code', () => {
 // Why: the session or the list may change while "Open this round?" is up (another page), so the round must still be listed, with an owner, after the answer.
 test('page code: Open checks the round and its owner again after the question', () => {
   // assert.match(read('js/assigned.js'), /if \(!res \|\| !res\.value\) return;\n(?: {4}\/\/.*\n)* {4}r = asgClient\.listed\(panelId\);\n {4}if \(!r \|\| !asgClient\.ownerFor\(asgMeet\(\)\)\) return;/); // CHANGED: every check again (the format and the codes too)
-  assert.match(read('js/assigned.js'), /if \(!res \|\| !res\.value\) return;\n(?: {4}\/\/.*\n)* {4}r = asgClient\.listed\(panelId\);\n {4}fmt = r && L\.assignedFormat\(r\);\n {4}if \(!r \|\| !fmt \|\| !L\.assignedCodesOk\(r\) \|\| !asgClient\.ownerFor\(asgMeet\(\)\)\) return;/);
+  // assert.match(read('js/assigned.js'), /if \(!res \|\| !res\.value\) return;\n(?: {4}\/\/.*\n)* {4}r = asgClient\.listed\(panelId\);\n {4}fmt = r && L\.assignedFormat\(r\);\n {4}if \(!r \|\| !fmt \|\| !L\.assignedCodesOk\(r\) \|\| !asgClient\.ownerFor\(asgMeet\(\)\)\) return;/); // CHANGED: and no load out (Open waits for the newer list)
+  assert.match(read('js/assigned.js'), /if \(!res \|\| !res\.value\) return;\n(?: {4}\/\/.*\n)* {4}r = asgClient\.listed\(panelId\);\n {4}fmt = r && L\.assignedFormat\(r\);\n {4}if \(!r \|\| !fmt \|\| !L\.assignedCodesOk\(r\) \|\| !asgClient\.ownerFor\(asgMeet\(\)\) \|\| asgClient\.busy\(\)\) return;/);
 });
 
 // Why: the outbox tells a refused version and codes from new ones only if each app passes the codes its ballot names.
@@ -274,4 +275,9 @@ test('page code: Open is off while a load is out', () => {
   assert.match(read('js/assigned.js'), /\$\{open \|\| asgClient\.busy\(\) \? ' disabled' : ''\}/);
   assert.match(read('events/js/assigned-screen.js'), /data-asg-open="\$\{esc\(r\.panelId\)\}"\$\{busy \? ' disabled' : ''\}/);
   assert.match(read('events/js/assigned-screen.js'), /Boolean\(env\.data\.events\.get\(r\.event\.id\)\), part\.busy\(\)\)/);
+});
+
+// Why: starting a new round must never throw away an assigned round that could not be kept (storage full): its unsent ballot would be lost.
+test('page code: a new round changes nothing when the assigned round cannot be kept', () => {
+  assert.match(read('js/core.js'), /function startNewRound\(fmt\) \{\n(?: {2}\/\/.*\n)* {2}const kept = asgKeepRound\(\);\n {2}if \(R\.assigned && !kept\) \{ toast\('The assigned round could not be kept, so nothing was changed\.'\); return; \}\n {2}resetting = true; stopAll\(\);/);
 });

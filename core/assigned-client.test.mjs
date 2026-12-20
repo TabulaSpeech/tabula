@@ -1807,3 +1807,27 @@ each('a load asked for while one is out runs once more after it', async (kind) =
   assert.equal(w.calls.filter((c) => c.path.endsWith('/my-rounds')).length, 2);
   assert.ok(client.listSeq() > firstSeq, 'the list on screen comes from the later call');
 });
+
+// Why: Open must wait while the session check before a list runs (the list on screen is older), and only a list call out may queue another load (not an accept or a check-in).
+each('busy during the session check before a list; a load during an accept is not queued', async (kind) => {
+  let answer;
+  const { client, store, state, w } = rig(kind);
+  store.set(KEYS.meet, { meetId: MEET });
+  as(state, client, P('A')); state.now += 6000;
+  const prof = state.profile;
+  Object.defineProperty(state, 'profile', { get: () => new Promise((r) => { answer = () => r(prof); }), set: () => {}, configurable: true });
+  const going = client.loadChecked(); await settle();
+  assert.equal(client.busy(), true, 'busy while the check runs');
+  Object.defineProperty(state, 'profile', { value: prof, writable: true, configurable: true });
+  answer(); await going; await settle();
+  // An accept is out: a load asked for then is not queued after it.
+  let release;
+  const two = rig(kind, { server: { '/accept': () => new Promise((r) => { release = () => r({ status: 200 }); }) } });
+  two.store.set(KEYS.device, { [MEET]: DEVICE }); two.store.set(KEYS.meet, { meetId: MEET });
+  await two.client.load(); await settle();
+  const accepting = two.client.accept(); await settle();
+  await two.client.load();
+  release(); await accepting; await settle(); await settle();
+  assert.equal(two.w.calls.filter((c) => c.path.endsWith('/my-rounds')).length, 2, 'the first list and the one after the accept, no more');
+  void w;
+});

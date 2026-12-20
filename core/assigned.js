@@ -455,7 +455,9 @@ export function roundStatus(round, item, now) {
 //      active() (optional: false when nothing may be sent: the switch off, or a stale page),
 //      canSend(item) (optional: whether this ballot may go now), refresh(items) (optional: a session check before a send),
 //      confirm(item) (optional, async: whether a refusal of this ballot is taken for good), mark() (optional: the session now) }
-// An item: { id, meetId, panelId, panelVersion, schemaVersion, rev, payload, status, tries, nextAt, receipt, error }
+// An item: { id, meetId, panelId, panelVersion, schemaVersion, rev, payload, status, tries, nextAt, receipt, error,
+//   owner, kind, codes (the codes this rev names), deleteAt, errorText, and after 409 panel_changed: refusedSeq,
+//   refusedVersion, refusedCodes (gone at the next rev) }
 //   status: 'waiting' (to send) | 'sending' | 'sent' (a receipt for this rev) | 'moved' | 'final' | 'held' | 'refused'
 export const RETRY_MS = Object.freeze({ first: 2000, max: 5 * 60 * 1000 });
 export function retryDelay(tries, random = Math.random) {
@@ -464,9 +466,11 @@ export function retryDelay(tries, random = Math.random) {
 }
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 // A ballot refused as changed (409 panel_changed): released for a round copy whose list's call went out after the
-// refusal (listSeq: that call's number in the meet's count, which every page of the device shares and which never
-// goes back); sameAsRefused: a round (or rev) with the version and codes the server refused.
-const released = (item, listSeq) => Number.isFinite(listSeq) && Number.isFinite(item.refusedSeq) && listSeq > item.refusedSeq;
+// refusal (listSeq: that call's number in the meet's count, which every page of the device shares, with no clock);
+// sameAsRefused: a round (or rev) with the version and codes the server refused.
+// A refusal with no number (made before the count existed) counts as number 0. Equal numbers never release: a race
+// between pages, or a failed write, may give two calls one number.
+const released = (item, listSeq) => Number.isFinite(listSeq) && listSeq > (Number.isFinite(item.refusedSeq) ? item.refusedSeq : 0);
 const sameAsRefused = (item, round) => round.panelVersion === item.refusedVersion && same(round.codes, item.refusedCodes);
 
 export function createOutbox(o) {
@@ -522,8 +526,9 @@ export function createOutbox(o) {
     flush();
     return item;
   }
-  // The meet record, on the device only (o.meetsKey): { [meetId]: { ends, gone: [panelId] } }. ends: when the meet ends
-  // (ms); gone: the rounds whose copies the device has deleted. It lets the app delete every copy of a round, also one
+  // The meet record, on the device only (o.meetsKey): { [meetId]: { ends, gone: [panelId], seen, mine, row, seq } }.
+  // ends: when the meet ends (ms); gone: the rounds whose copies the device has deleted; seen: its last list; mine: the
+  // meet has rounds of this app's kind; row: the judge row of its device token; seq: the meet's count (nextSeq). It lets the app delete every copy of a round, also one
   // with no ballot in the outbox (a round opened but never submitted), and refuse to save a deleted round again.
   const meets = () => { const v = o.meetsKey ? o.store.get(o.meetsKey, null) : null; return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; };
   const putMeets = (m) => { if (o.meetsKey) o.store.set(o.meetsKey, m); };
@@ -737,7 +742,8 @@ export function createOutbox(o) {
   function setMeetRow(meetId, row) { const m = meets(); m[meetId] = { ...(m[meetId] || {}), row: row || null }; putMeets(m); }
   const meetRow = (meetId) => (meets()[meetId] || {}).row || null;
   // The meet's count: the next number, for a list call as it goes out and for a refusal as changed. It is kept with
-  // the meet, so every page of the device shares it, and it never goes back (no clock).
+  // the meet, so every page of the device shares it (no clock). Two pages that write at once may take one number
+  // twice; equal numbers never release a refusal, so the worst case is one more refused send.
   function nextSeq(meetId) {
     const m = meets(), e = m[meetId] || {};
     const n = (Number.isInteger(e.seq) && e.seq > 0 ? e.seq : 0) + 1;

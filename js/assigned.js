@@ -312,7 +312,7 @@ async function asgOpenRound(panelId) {
     // The session or the list may have changed while the question was up (another page, or a load): every check again.
     r = asgClient.listed(panelId);
     fmt = r && L.assignedFormat(r);
-    if (!r || !fmt || !L.assignedCodesOk(r) || !asgClient.ownerFor(asgMeet())) return;
+    if (!r || !fmt || !L.assignedCodesOk(r) || !asgClient.ownerFor(asgMeet()) || asgClient.busy()) return; // a load out: Open waits for it
   }
   const kept = asgKeepRound();
   resetting = true; stopAll();

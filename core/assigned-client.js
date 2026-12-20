@@ -146,7 +146,9 @@ export function createAssignedClient(env) {
   // signed in. gen counts returns from the back-forward cache: an answer to a call sent before one is not shown (a
   // session change is seen from the stored mark, also when another open page wrote it).
   // roundsSeq: the number (outbox.nextSeq) of the call for the list on screen; each round copy keeps it (listSeq).
-  let roundsSeq = null, loadAgain = false;
+  // loading: a list call is out (a load asked for meanwhile runs once more after it); waiting: a session check before a
+  // list runs (busy() is true for both, so Open waits for the newer list).
+  let roundsSeq = null, loadAgain = false, loading = false, waiting = 0;
   let rounds = null, roundsMeet = null, statement = null, message = '', note = '', busy = false; // roundsMeet: whose list
   let link = null, linkMsg = ''; // the link page: the token lives only in link, in memory
   let pushToken = null, canPush = false, sessionOk = false, checkedAt = 0, gen = 0; // checkedAt: the last live "in" answer
@@ -477,7 +479,7 @@ export function createAssignedClient(env) {
   // ---------- My rounds ----------
   // A load asked for while one is out runs once more after it (a Check again after a refusal gets a list newer than it).
   async function load() {
-    if (busy) { loadAgain = true; return; }
+    if (loading) { loadAgain = true; return; }
     await loadOnce();
     while (loadAgain) { loadAgain = false; await loadOnce(); }
   }
@@ -486,10 +488,10 @@ export function createAssignedClient(env) {
     if (!active() || !meetId || busy || link) return;
     // No owner for this meet now (signed out or an unknown session, and no device token): no call, nothing to open.
     if (!ownerFor(meetId)) { rounds = null; roundsMeet = null; message = TEXT.signin; tell(); return; }
-    busy = true; message = ''; note = ''; tell();
+    busy = true; loading = true; message = ''; note = ''; tell();
     const sent = gen, sentMark = lastMark(), askedSeq = outbox.nextSeq(meetId);
     const r = await getJson(roundsRequest(meetId, token(meetId)));
-    busy = false;
+    busy = false; loading = false;
     if (!live()) { tell(); return; } // the page lost the right to write while the call was out
     // The session changed while the call was out (here, or in another open page), or the current meet changed: its
     // answer is not shown.
@@ -520,8 +522,13 @@ export function createAssignedClient(env) {
   // token alone, and its owner is the device.
   async function loadChecked() {
     if (!active()) return;
-    if (!token(meet())) await recentCheck();
+    if (!token(meet())) await checkFirst();
     await load();
+  }
+  // The session check before a list: busy() is true while it runs (Open waits for the list that follows).
+  async function checkFirst() {
+    waiting++; tell();
+    try { await recentCheck(); } finally { waiting--; tell(); }
   }
   // The judge's own Check again: the same, and the meets call, which goes with the session (a check first, also for a
   // link meet: another site page may have signed in). A tap while one runs for the same meet joins it.
@@ -532,7 +539,7 @@ export function createAssignedClient(env) {
     againMeet = meet();
     const run = (async () => {
       const linked = Boolean(token(meet()));
-      if (!linked) await recentCheck();
+      if (!linked) await checkFirst();
       await Promise.all([load(), (async () => { if (linked) await recentCheck(); await meetsCall(); })()]);
     })().finally(() => { if (again === run) { again = null; againMeet = null; } });
     again = run;
@@ -672,7 +679,7 @@ export function createAssignedClient(env) {
     refusedChanged: (meetId, panelId) => { const by = ownerFor(meetId), it = by ? outbox.find(meetId, panelId, by) : null; return Boolean(it && it.status === 'refused' && it.error === 'panel_changed'); },
     ownerFor, visible,
     isHidden: (meetId, panelId) => hide.isHidden(meetId, panelId),
-    link: () => link, linkMsg: () => linkMsg, rounds: () => rounds, statement: () => statement, message: () => message, note: () => note, busy: () => busy,
+    link: () => link, linkMsg: () => linkMsg, rounds: () => rounds, statement: () => statement, message: () => message, note: () => note, busy: () => busy || waiting > 0,
     sessionOk: () => sessionOk,
     onChange: (fn) => { listeners.add(fn); return () => listeners.delete(fn); },
   });

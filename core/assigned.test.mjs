@@ -1086,3 +1086,14 @@ test('outbox: the meet count only goes up and is shared; itemLine for a copy fro
   const it = Object.values(r.outbox.items())[0];
   assert.deepEqual([A.itemLine(it, b), A.itemLine(it, it.refusedSeq + 1)], [A.TEXT.panelChanged, A.TEXT.roundChanged]);
 });
+
+// Why: two pages may take one number at once, so a list with the refusal's own number must not release it; a refusal from before the count existed counts as number 0.
+test('outbox: an equal number does not release; a refusal with no number counts as 0', async () => {
+  const r = rig(() => ({ status: 409, body: { error: 'panel_changed' } }));
+  r.outbox.submit(MEET, { ...ROUND, codes: ['A12'], listSeq: null }, BALLOT); await settle(); await settle();
+  const it = Object.values(r.outbox.items())[0];
+  r.outbox.submit(MEET, { ...ROUND, codes: ['A12'], listSeq: it.refusedSeq }, BALLOT); await settle(); await settle();
+  assert.equal(r.calls.length, 1, 'the same number does not release');
+  assert.equal(A.itemLine({ status: 'refused', error: 'panel_changed', refusedVersion: 3, refusedCodes: ['A12'] }, 1), A.TEXT.roundChanged, 'no number: refused at 0');
+  assert.equal(A.itemLine({ status: 'refused', error: 'panel_changed', refusedVersion: 3, refusedCodes: ['A12'] }, null), A.TEXT.panelChanged);
+});

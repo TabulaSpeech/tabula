@@ -231,7 +231,8 @@ export function createAssigned(env) {
       if (Number.isFinite(have.assigned.listSeq) && !(listSeq >= have.assigned.listSeq)) return have.id;
       // The organiser changed the round since the room was made (a new version, or other codes), or its ballot was
       // refused as changed: it takes the server's fields again, and now comes from this list (listSeq: a refusal before
-      // this list's call no longer holds its ballot).
+      // this list's call no longer holds its ballot). An unchanged room keeps its own number (Debate stamps every
+      // open): an older number can only hold a ballot, never release one.
       const refused = client.refusedChanged(meetId, panelId);
       if (refused || assignedRoomChanged(have, round)) env.saveRoom(refreshAssignedRoom(have, round, listSeq));
       return have.id;
