@@ -1097,3 +1097,11 @@ test('outbox: an equal number does not release; a refusal with no number counts 
   assert.equal(A.itemLine({ status: 'refused', error: 'panel_changed', refusedVersion: 3, refusedCodes: ['A12'] }, 1), A.TEXT.roundChanged, 'no number: refused at 0');
   assert.equal(A.itemLine({ status: 'refused', error: 'panel_changed', refusedVersion: 3, refusedCodes: ['A12'] }, null), A.TEXT.panelChanged);
 });
+
+// Why: with storage full the meet record cannot be written, and the count must still go up on this page, or a refused ballot could never be released.
+test('outbox: the count still goes up on this page when its write fails', () => {
+  const saved = new Map();
+  const store = { get: (k, d) => (saved.has(k) ? JSON.parse(saved.get(k)) : d), set: (k, v) => { if (k === 'k.meets') return false; saved.set(k, JSON.stringify(v)); return true; } };
+  const outbox = A.createOutbox({ store, key: 'k.outbox', meetsKey: 'k.meets', fetch: async () => ({ status: 200, json: async () => ({}) }), now: () => 1, deviceToken: () => '', online: () => false, random: () => 0.5, setTimer: () => 0, clearTimer: () => {}, newId: () => 'x' });
+  assert.deepEqual([outbox.nextSeq(MEET), outbox.nextSeq(MEET), outbox.nextSeq(MEET)], [1, 2, 3]);
+});

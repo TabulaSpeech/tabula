@@ -984,3 +984,22 @@ test('a kept round from a newer list is not rewritten by an open from an older l
   assert.deepEqual(await page.evaluate(() => [R.assigned.panelVersion, R.neg.team, R.ballot.winner, R.assigned.listSeq]), [1, 'CD34', 'aff', 1000]);
   assert.deepEqual(errors, []);
 });
+
+// Why: when the open assigned round cannot be kept (storage full), opening another round or starting a new one must change nothing, so its unsent ballot is never lost.
+test('storage full: Open another round and New round leave the open assigned round as it is', async (t) => {
+  const { page, errors } = await open(t);
+  await openAndFill(page, 'Unsent words.');
+  await page.evaluate(() => { // the kept-rounds write fails, as with storage full
+    const set = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (k, v) { if (k === 'tabula.assignedDrafts.v1') throw new DOMException('full', 'QuotaExceededError'); return set.call(this, k, v); };
+  });
+  await page.locator('#asg-pill').click();
+  const other = page.locator('#asg-card [data-asg-open="panel-0002"]:not([disabled])');
+  await other.waitFor();
+  await other.click();
+  await page.getByText('The assigned round could not be kept, so nothing was changed.').first().waitFor();
+  assert.deepEqual(await page.evaluate(() => [R.assigned.panelId, R.ballot.rfd]), ['panel-0001', 'Unsent words.']);
+  await page.evaluate(() => startNewRound());
+  assert.deepEqual(await page.evaluate(() => [R.assigned && R.assigned.panelId, R.ballot.rfd]), ['panel-0001', 'Unsent words.']);
+  assert.deepEqual(errors, []);
+});

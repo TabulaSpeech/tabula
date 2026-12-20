@@ -400,8 +400,10 @@ $('#restore-file').addEventListener('change', async (e) => {
   };
   const writeDocs = (docs) => docStore.tx('readwrite', (store2) => { store2.clear(); let last = null; for (const d of docs) last = store2.put(d); return last; });
   // Assigned rounds (js/assigned.js): the open one is kept, the file's round is an ordinary round, their docs stay.
-  const parts = typeof asgRestoreParts === 'function' ? asgRestoreParts(b.storage, b.docs, oldDocs) : { storage: b.storage, docs: b.docs };
+  let parts;
   try {
+    // An assigned round that cannot be kept stops the restore here, before anything is written.
+    parts = typeof asgRestoreParts === 'function' ? asgRestoreParts(b.storage, b.docs, oldDocs) : { storage: b.storage, docs: b.docs };
     // Docs first, in one all-or-nothing step.
     await writeDocs(parts.docs);
     // Then the saved data. Keys stay as they are unless the backup carries its own.

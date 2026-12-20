@@ -30,7 +30,7 @@
 //       document, crypto, setTimeout, clearTimeout, AbortSignal }; the real window by default)
 import { meetIdOk, tokenOk, TEXT, TRY_AGAIN, roundsRequest, acceptRequest, checkInRequest, acceptOutcome, checkInOutcome, roundsOutcome,
   createOutbox, createPushQueue, createHideState, createLinkPage, meetsRequest, meetIdsFrom, meetHash, pastedLink, writeWorkerState,
-  closeMeetNotifications, subscribePush, sessionMarkOf, sessionChanged, clearWorker, DEVICE_HEADER, meetKindsFrom, MARK_ACCOUNT, shortHash } from './assigned.js';
+  closeMeetNotifications, subscribePush, pushTokenFrom, sessionMarkOf, sessionChanged, clearWorker, DEVICE_HEADER, meetKindsFrom, MARK_ACCOUNT, shortHash } from './assigned.js';
 
 // The one profile route both apps read (GET /api/v1/me/profile, same origin): only a 401 is signed out; any other
 // answer but a 200 with an object is unknown. -> { state, profile }
@@ -242,9 +242,24 @@ export function createAssignedClient(env) {
     pushQ.meets(mine);
     if (!pushToken) ensurePush();
   }
+  // A meet-free call waits with no push token in memory (no meet of this app's kind here, so none was taken): the
+  // device's existing subscription is read (no subscribe, no ask), so the call can go. With none, nothing is sent.
+  async function adoptSubscription() {
+    if (pushToken || !active() || !pushQ.state().queue.some((x) => x.kind === 'free')) return;
+    try {
+      const reg = await swReg();
+      const sub = reg && reg.pushManager ? await reg.pushManager.getSubscription() : null;
+      const t = sub ? pushTokenFrom(sub) : null;
+      if (!t || pushToken || !active()) return;
+      pushToken = t;
+      pushQ.checkToken(mineOnly(allMeets()), { signedIn: signedIn() });
+      pushQ.flush();
+    } catch { /* no push here: the call waits */ }
+  }
   // The device's push subscription, or a new one when the person already allowed alerts (never an ask): only when the
   // device holds a meet of this app's kind. Then the queue goes.
   let subscribing = null;
+  const DAY_MS = 24 * 60 * 60 * 1000; // every held meet is registered again at least this often
   function ensurePush() {
     if (pushToken || !active()) return Promise.resolve(pushToken);
     if (!subscribing) subscribing = (async () => {
@@ -286,7 +301,7 @@ export function createAssignedClient(env) {
     worker();
     // First sight on this device, signed in to an account: its meets and the meet-free call, as after a sign-in.
     // A list the page could not load yet (no owner before this answer) loads now.
-    if (was === undefined && env.on && account()) { pushQ.changedSession(mineOnly(allMeets())); meetsCall({ hideMissing: false }); if (meet() && !rounds && !statement) load(); }
+    if (was === undefined && env.on && account()) { pushQ.changedSession(mineOnly(allMeets())); adoptSubscription(); meetsCall({ hideMissing: false }); if (meet() && !rounds && !statement) load(); }
     if (!changed) return false;
     // Only meets with no device token here hide: a link meet is the device's, the same whoever signs in or out.
     const held = allMeets().filter((m) => !token(m));
@@ -296,6 +311,7 @@ export function createAssignedClient(env) {
     if (!env.on) return true;
     outbox.release(); // held ballots go again with the new session
     pushQ.changedSession(mineOnly(Object.keys(devices())));
+    adoptSubscription();
     if (profile) meetsCall({ hideMissing: false });
     return true;
   }
@@ -339,6 +355,7 @@ export function createAssignedClient(env) {
       if (lastMark() !== sessionMarkOf(profile)) sessionSeen(profile);
       sessionOk = out.state === 'in';
       checkedAt = sessionOk ? env.now() : 0;
+      checkedLast = env.now(); // this check saw the new mark (sessionSeen cleared the time for an older check's word)
       const was = liveMark;
       liveMark = lastMark() || null;
       worker(); // the record holds this check's sessionOk
@@ -599,7 +616,8 @@ export function createAssignedClient(env) {
   }
 
   // ---------- each start ----------
-  // The push token as the device has it now (a change retires the old one first), then every meet; and the session as
+  // The push token as the device has it now (a change retires the old one first), then each meet not yet registered with
+  // this session and that token (every held meet at least once a day); and the session as
   // it is now. The session is checked again when the page shows (at least 5 seconds apart).
   async function start() {
     if (!env.on) { worker(); return; }
@@ -608,7 +626,13 @@ export function createAssignedClient(env) {
     canPush = Boolean(reg && reg.pushManager);
     // The device's subscription only once it holds a meet of this app's kind (ensurePush). The app never asks by itself.
     await ensurePush();
-    pushMeets(pushQ.unregistered(allMeets())); // a meet already registered with this session and push token is not sent again
+    await adoptSubscription(); // a meet-free call left waiting (no meet of this kind here) goes with the existing subscription
+    // A meet already registered with this session and push token is not sent again; but every held meet is registered
+    // again at least once a day, in case the server dropped a binding.
+    const fullAt = pushQ.state().fullAt; // none yet: due now
+    const daily = !Number.isFinite(fullAt) || !(env.now() - fullAt < DAY_MS && env.now() >= fullAt);
+    pushMeets(daily ? allMeets() : pushQ.unregistered(allMeets()));
+    if (daily) pushQ.stamp('fullAt', env.now());
     await liveCheck();
     // A meet the device holds that GET /meets leaves out is gated: hidden. Not twice: a first view signed in made one.
     if (allMeets().length && meetsCalls === calls) await meetsCall();

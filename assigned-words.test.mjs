@@ -8,7 +8,7 @@ import { readFileSync, existsSync } from 'node:fs';
 // The feature's own files, in both apps. This file is left out: it has to name the words it looks for.
 const OWN = ['core/assigned.js', 'core/assigned.test.mjs', 'logic/assigned.js', 'js/assigned.js', 'assigned.test.js', 'assigned.browser-test.mjs',
   'events/js/assigned.js', 'events/js/assigned-screen.js', 'events/js/assigned-flags.js', 'events/assigned.test.mjs', 'events/assigned.browser-test.mjs', 'assigned-sw.test.mjs',
-  'core/assigned-client.js', 'core/assigned-client.test.mjs', 'assets/assigned-sw.js'];
+  'core/assigned-client.js', 'core/assigned-client.test.mjs', 'assets/assigned-sw.js', 'assets/link-boot.js'];
 // A word matches only as a whole word: a letter, digit, _, $, - or a dot next to it makes it part of another name
 // (location.host, hostname, tabula), so those do not match.
 const esc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

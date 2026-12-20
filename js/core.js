@@ -433,9 +433,10 @@ $('#round-open').addEventListener('change', async (e) => {
 function startNewRound(fmt) {
   // An assigned round stays on the device, with its docs (js/assigned.js). If it cannot be kept (storage full), nothing
   // changes: its unsent ballot is never thrown away.
+  stopAll(); // the clocks stop first, so a kept round keeps its time
   const kept = asgKeepRound();
   if (R.assigned && !kept) { toast('The assigned round could not be kept, so nothing was changed.'); return; }
-  resetting = true; stopAll();
+  resetting = true;
   CQ.clear(); clipStore.clear().catch(() => {}); // the old round's waiting audio is deleted now
   const oldId = R.id;
   R = freshRound(R, fmt);

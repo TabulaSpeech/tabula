@@ -258,7 +258,8 @@ test('assignedCodesOk: both sides need a text code', () => {
 test('page code: Open checks the round and its owner again after the question', () => {
   // assert.match(read('js/assigned.js'), /if \(!res \|\| !res\.value\) return;\n(?: {4}\/\/.*\n)* {4}r = asgClient\.listed\(panelId\);\n {4}if \(!r \|\| !asgClient\.ownerFor\(asgMeet\(\)\)\) return;/); // CHANGED: every check again (the format and the codes too)
   // assert.match(read('js/assigned.js'), /if \(!res \|\| !res\.value\) return;\n(?: {4}\/\/.*\n)* {4}r = asgClient\.listed\(panelId\);\n {4}fmt = r && L\.assignedFormat\(r\);\n {4}if \(!r \|\| !fmt \|\| !L\.assignedCodesOk\(r\) \|\| !asgClient\.ownerFor\(asgMeet\(\)\)\) return;/); // CHANGED: and no load out (Open waits for the newer list)
-  assert.match(read('js/assigned.js'), /if \(!res \|\| !res\.value\) return;\n(?: {4}\/\/.*\n)* {4}r = asgClient\.listed\(panelId\);\n {4}fmt = r && L\.assignedFormat\(r\);\n {4}if \(!r \|\| !fmt \|\| !L\.assignedCodesOk\(r\) \|\| !asgClient\.ownerFor\(asgMeet\(\)\) \|\| asgClient\.busy\(\)\) return;/);
+  // assert.match(read('js/assigned.js'), /if \(!res \|\| !res\.value\) return;\n(?: {4}\/\/.*\n)* {4}r = asgClient\.listed\(panelId\);\n {4}fmt = r && L\.assignedFormat\(r\);\n {4}if \(!r \|\| !fmt \|\| !L\.assignedCodesOk\(r\) \|\| !asgClient\.ownerFor\(asgMeet\(\)\) \|\| asgClient\.busy\(\)\) return;/); // CHANGED: a load out shows the loading line (it no longer returns without a word)
+  assert.match(read('js/assigned.js'), /if \(!res \|\| !res\.value\) return;\n(?: {4}\/\/.*\n)* {4}r = asgClient\.listed\(panelId\);\n {4}fmt = r && L\.assignedFormat\(r\);\n {4}if \(!r \|\| !fmt \|\| !L\.assignedCodesOk\(r\) \|\| !asgClient\.ownerFor\(asgMeet\(\)\)\) return;\n {4}if \(asgClient\.busy\(\)\) \{ toast\(ASG\.TEXT\.loading\); return; \}/);
 });
 
 // Why: the outbox tells a refused version and codes from new ones only if each app passes the codes its ballot names.
@@ -279,5 +280,20 @@ test('page code: Open is off while a load is out', () => {
 
 // Why: starting a new round must never throw away an assigned round that could not be kept (storage full): its unsent ballot would be lost.
 test('page code: a new round changes nothing when the assigned round cannot be kept', () => {
-  assert.match(read('js/core.js'), /function startNewRound\(fmt\) \{\n(?: {2}\/\/.*\n)* {2}const kept = asgKeepRound\(\);\n {2}if \(R\.assigned && !kept\) \{ toast\('The assigned round could not be kept, so nothing was changed\.'\); return; \}\n {2}resetting = true; stopAll\(\);/);
+  // assert.match(read('js/core.js'), /function startNewRound\(fmt\) \{\n(?: {2}\/\/.*\n)* {2}const kept = asgKeepRound\(\);\n {2}if \(R\.assigned && !kept\) \{ toast\('The assigned round could not be kept, so nothing was changed\.'\); return; \}\n {2}resetting = true; stopAll\(\);/); // CHANGED: the clocks stop before the keep (the kept round keeps its time)
+  assert.match(read('js/core.js'), /function startNewRound\(fmt\) \{\n(?: {2}\/\/.*\n)* {2}stopAll\(\);.*\n {2}const kept = asgKeepRound\(\);\n {2}if \(R\.assigned && !kept\) \{ toast\('The assigned round could not be kept, so nothing was changed\.'\); return; \}\n {2}resetting = true;/);
+});
+
+// Why: a restore must stop, with the old data kept, when the open assigned round cannot be kept; a tapped notice must load its meet also while My rounds is open.
+test('page code: restore stops when the assigned round cannot be kept; an open sheet loads a switched meet', () => {
+  const js = read('js/assigned.js');
+  assert.match(js, /if \(R\.assigned && !asgKeepRound\(\)\) throw new Error\('The assigned round could not be kept, so nothing was changed\.'\);/);
+  assert.match(read('js/decide.js'), /let parts;\n {2}try \{\n(?: {4}\/\/.*\n)* {4}parts = typeof asgRestoreParts === 'function'/);
+  assert.match(js, /if \(!wrap\.hidden\) \{ if \(!asgClient\.link\(\) && !asgClient\.rounds\(\) && !asgClient\.busy\(\)\) asgClient\.loadChecked\(\); return; \}/);
+  assert.match(js, /\(hidden \? Promise\.resolve\(\) : docStore\.clearRound\(oldId\)\)/);
+});
+
+// Why: opening a kept round must not delete its kept copy until the round on screen is saved, or a failed save would lose it.
+test('page code: the kept copy goes only after the round on screen is saved', () => {
+  assert.match(read('js/assigned.js'), /if \(save\(\)\) \{ delete drafts\[key\]; store\.set\(ASG_DRAFTS, drafts\); \}/);
 });

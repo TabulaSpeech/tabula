@@ -1831,3 +1831,45 @@ each('busy during the session check before a list; a load during an accept is no
   assert.equal(two.w.calls.filter((c) => c.path.endsWith('/my-rounds')).length, 2, 'the first list and the one after the accept, no more');
   void w;
 });
+
+// Why: a sign-in or sign-out must reach the server even on a device with no meet of this app's kind, using the subscription it already has (never a new one, never an ask); with none, nothing is sent.
+each('the meet-free call goes with the existing subscription when no meet of this kind is held', async (kind) => {
+  for (const hasSub of [true, false]) {
+    const { client, state, w } = rig(kind);
+    if (!hasSub) w.sub = null;
+    let made = 0; const sub = w.reg.pushManager.subscribe; w.reg.pushManager.subscribe = async (o) => { made++; return sub(o); };
+    await client.start(); await settle();
+    as(state, client, P('A')); await settle(); await settle(); await settle();
+    assert.equal(w.calls.some((c) => c.path === '/api/v1/meets/push'), hasSub, hasSub ? 'the call went' : 'no subscription: nothing sent');
+    assert.deepEqual([made, w.asked || 0], [0, 0], 'no new subscription, no ask');
+  }
+});
+
+// Why: a meet already registered is not sent again at each start, but every held meet is registered again at least once a day, in case the server dropped a binding.
+each('every held meet is registered again once a day; between, only unregistered ones', async (kind) => {
+  const { client, store, state, w } = rig(kind);
+  store.set(KEYS.device, { [MEET]: DEVICE }); client.outbox.setMeetMine(MEET, true);
+  const meetCalls = () => w.calls.filter((c) => c.path === '/api/v1/meets/' + MEET + '/push').length;
+  await client.start(); await settle(); await settle();
+  const first = meetCalls();
+  assert.ok(first >= 1);
+  state.now += 60 * 60 * 1000; await client.start(); await settle(); await settle();
+  assert.equal(meetCalls(), first, 'registered already: not again within a day');
+  state.now += 24 * 60 * 60 * 1000; await client.start(); await settle(); await settle();
+  assert.equal(meetCalls(), first + 1, 'again after a day');
+});
+
+// Why: a device first seen signed in (no mark yet) sends its meet-free call too, with the subscription it has, when it holds no meet of this kind.
+each('first sight signed in: the meet-free call goes with the existing subscription', async (kind) => {
+  const { client, w } = rig(kind, { profile: { state: 'in', profile: P('A') } });
+  await client.start(); await settle(); await settle(); await settle();
+  assert.equal(w.calls.some((c) => c.path === '/api/v1/meets/push'), true);
+});
+
+// Why: with no meet of this kind and no meet-free call waiting, a start must not take up the device's subscription or send any push call.
+each('a start with no meet of this kind and nothing waiting sends no push call', async (kind) => {
+  const { client, store, w } = rig(kind);
+  store.set(KEYS.push, { queue: [], last: 'https://push.example/old', registered: {}, n: 0, fullAt: 1 });
+  await client.start(); await settle(); await settle();
+  assert.equal(w.calls.filter((c) => c.path.endsWith('/push')).length, 0);
+});

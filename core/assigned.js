@@ -744,9 +744,12 @@ export function createOutbox(o) {
   // The meet's count: the next number, for a list call as it goes out and for a refusal as changed. It is kept with
   // the meet, so every page of the device shares it (no clock). Two pages that write at once may take one number
   // twice; equal numbers never release a refusal, so the worst case is one more refused send.
+  // This page's last number per meet is a floor too: a failed write (storage full) or a stale read never repeats it here.
+  const issued = {};
   function nextSeq(meetId) {
     const m = meets(), e = m[meetId] || {};
-    const n = (Number.isInteger(e.seq) && e.seq > 0 ? e.seq : 0) + 1;
+    const n = Math.max(Number.isInteger(e.seq) && e.seq > 0 ? e.seq : 0, issued[meetId] || 0) + 1;
+    issued[meetId] = n;
     m[meetId] = { ...e, seq: n, seen: Number.isFinite(e.seen) ? e.seen : o.now() }; putMeets(m);
     return n;
   }
@@ -856,7 +859,9 @@ export function createPushQueue(o) {
       }
     } while (again && (!o.active || o.active()));
   }
-  return Object.freeze({ state: st, add, changedSession, meets, unregistered, checkToken, flush, pending: () => st().queue.length > 0 });
+  // A small field of the record (e.g. fullAt: when every held meet was last queued again).
+  function stamp(field, value) { const v = st(); v[field] = value; put(v); }
+  return Object.freeze({ state: st, add, changedSession, meets, unregistered, checkToken, flush, stamp, pending: () => st().queue.length > 0 });
 }
 
 // ---------- hide and show ----------

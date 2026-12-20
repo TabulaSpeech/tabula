@@ -115,12 +115,15 @@ function asgSweep() {
   if (tokensGone || !asgOn) asgClient.worker(); // the worker's record drops old device tokens too
   if (resetting || !R.assigned) return;
   if (!openGone && !hidden) return;
+  stopAll(); // the clocks stop first, so a kept round keeps its time
   const kept = hidden ? asgKeepRound() : false; // hidden: kept for later, never shown now
-  resetting = true; stopAll();
+  resetting = true;
   const oldId = R.id;
   R = freshRound(R);
   save();
-  (kept ? Promise.resolve() : docStore.clearRound(oldId)).finally(() => location.reload());
+  // A hidden round always leaves the screen. Its docs stay when it was hidden (also when it could not be kept: storage
+  // full); only a round that is gone for good loses them.
+  (hidden ? Promise.resolve() : docStore.clearRound(oldId)).finally(() => location.reload());
 }
 
 // A backup holds no assigned round: the open round's key is left out when it is assigned, and so are the docs of the
@@ -146,7 +149,8 @@ function asgBackupParts(storage, docs) {
 // ordinary round then), and the docs of every kept assigned round stay. js/decide.js calls this. -> { storage, docs }
 function asgRestoreParts(storage, docs, oldDocs) {
   if (!asgReady) return { storage, docs };
-  asgKeepRound();
+  // An open assigned round that cannot be kept (storage full): the restore stops, and the old data stays.
+  if (R.assigned && !asgKeepRound()) throw new Error('The assigned round could not be kept, so nothing was changed.');
   const out = { ...storage };
   try {
     const r = JSON.parse(out[STORE] || 'null');
@@ -285,7 +289,8 @@ function openAssignedSheet() {
     asgDlg = modalDialog(wrap, document.getElementById('asg-card'), { name: 'assigned', rank: 85, onClose: () => { asgClient.dropLink(); asgClearMeetHash(); } });
   }
   drawAssignedSheet();
-  if (!wrap.hidden) return;
+  // Already open: a tapped notice may have switched the meet (its list is not loaded yet).
+  if (!wrap.hidden) { if (!asgClient.link() && !asgClient.rounds() && !asgClient.busy()) asgClient.loadChecked(); return; }
   asgDlg.open(document.querySelector('#asg-card [data-asg="close"]'));
   if (!asgClient.link()) asgClient.loadChecked(); // a session check first
 }
@@ -312,10 +317,14 @@ async function asgOpenRound(panelId) {
     // The session or the list may have changed while the question was up (another page, or a load): every check again.
     r = asgClient.listed(panelId);
     fmt = r && L.assignedFormat(r);
-    if (!r || !fmt || !L.assignedCodesOk(r) || !asgClient.ownerFor(asgMeet()) || asgClient.busy()) return; // a load out: Open waits for it
+    if (!r || !fmt || !L.assignedCodesOk(r) || !asgClient.ownerFor(asgMeet())) return;
+    if (asgClient.busy()) { toast(ASG.TEXT.loading); return; } // a load out: Open waits for the newer list
   }
+  stopAll(); // the clocks stop first, so a kept round keeps its time
   const kept = asgKeepRound();
-  resetting = true; stopAll();
+  // An open assigned round that cannot be kept (storage full) is never thrown away: nothing changes.
+  if (R.assigned && !kept) { toast('The assigned round could not be kept, so nothing was changed.'); return; }
+  resetting = true;
   CQ.clear(); clipStore.clear().catch(() => {});
   const oldId = R.id;
   const drafts = store.get(ASG_DRAFTS, null) || {};
@@ -331,9 +340,8 @@ async function asgOpenRound(panelId) {
   const newer = back && back.assigned && Number.isFinite(back.assigned.listSeq) && !(listSeq >= back.assigned.listSeq);
   if (back && back.assigned && !newer && (asgClient.refusedChanged(asgMeet(), r.panelId) || L.assignedRoundChanged(R, r))) R = L.refreshAssignedRound(R, r, asgMeet());
   if (R.assigned && !newer) R.assigned = { ...R.assigned, listSeq };
-  delete drafts[key];
-  store.set(ASG_DRAFTS, drafts);
-  save();
+  // The kept copy goes only once the round on screen is saved (else it stays, and nothing is lost).
+  if (save()) { delete drafts[key]; store.set(ASG_DRAFTS, drafts); }
   // A kept round keeps its docs (they come back with it); any other round's docs go, as for "New round".
   (kept ? Promise.resolve() : docStore.clearRound(oldId)).finally(() => location.reload());
 }
@@ -411,7 +419,7 @@ if (asgOn) {
 // With the switch on or off: copies the device must no longer keep go at every page start (before any call). A failure
 // here never stops the page (the next start sweeps again).
 try { asgSweep(); } catch {}
-if (asgOn) asgClient.start(); // each page start: every meet is registered again, after any push token change
+if (asgOn) asgClient.start(); // each page start: meets not yet registered with this session and push token (every held meet once a day)
 asgTakeLink(window.TabulaLinkBoot ? window.TabulaLinkBoot.take() : null);
 window.addEventListener('hashchange', () => asgTakeLink()); // a link opened while the page is open leaves the address too; leaving the link page drops the token
 renderAssigned();
