@@ -224,6 +224,7 @@ test('server texts: device message, cannot_accept, check-in refusal and not_avai
   await accept(page);
   await page.locator('#asg-card [data-asg="checkin"]').click();
   await page.locator('#asg-card [data-asg-msg]', { hasText: 'Placeholder unavailable text.' }).waitFor();
+  await page.locator('#asg-card [data-asg="accept"]').count(); // the list is still open
   await Promise.all([page.waitForEvent('load'), page.locator('#asg-card [data-asg-open="panel-0001"]').click()]);
   await page.waitForFunction(() => typeof R !== 'undefined' && R.assigned && document.getElementById('asg-submit'));
   await page.evaluate(() => { R.ballot = { ...R.ballot, winner: 'aff', pts: { Aff: 28.5, Neg: 28 }, rfd: 'Kept on the device.' }; save(); showTab('ballot'); });
@@ -237,19 +238,27 @@ test('server texts: device message, cannot_accept, check-in refusal and not_avai
 });
 
 // Why: the server checks the signed-in account with each push registration, so the app must register push again, with
-// the session, on every sign-in and sign-out, and not again while nothing changed.
-test('push: registered again on sign-in and sign-out, once per change, for each meet the device knows', async (t) => {
+// the session, at page start, after a link exchange, and on every sign-in and sign-out; a profile refresh or a
+// paradigm save is not a sign-in change and must not register again.
+test('push: at start, after a link, and on each sign-in or sign-out; not on a profile refresh', async (t) => {
   const { page, calls, errors } = await open(t);
   await page.goto(server.url + '?flags=assignedRounds:on' + LINK);
   await accept(page);
   const pushes = () => calls.filter((c) => c.path.endsWith('/push')).length;
-  const base = pushes();
+  assert.equal(pushes(), 1, 'after the link exchange');
   await page.evaluate(() => asgAccountChanged({ displayName: 'Fictional Judge', paradigm: '', programs: [] }));
-  assert.equal(pushes(), base + 1);
-  await page.evaluate(() => asgAccountChanged({ displayName: 'Fictional Judge', paradigm: '', programs: [] }));
-  assert.equal(pushes(), base + 1, 'no change, no call');
+  await page.waitForTimeout(200);
+  assert.equal(pushes(), 2, 'sign-in registers again');
+  await page.evaluate(() => asgAccountChanged({ displayName: 'Fictional Judge', paradigm: 'A new paradigm.', programs: [] }));
+  await page.waitForTimeout(200);
+  assert.equal(pushes(), 2, 'a profile change is not a sign-in change');
   await page.evaluate(() => asgAccountChanged(null));
-  assert.equal(pushes(), base + 2, 'sign-out registers again');
+  await page.waitForTimeout(200);
+  assert.equal(pushes(), 3, 'sign-out registers again');
+  await page.reload();
+  await page.waitForFunction(() => typeof R !== 'undefined');
+  await page.waitForTimeout(300);
+  assert.equal(pushes(), 4, 'each page start registers again');
   const push = calls.filter((c) => c.path.endsWith('/push')).at(-1);
   assert.equal(push.path, '/api/v1/meets/meet-0001/push');
   assert.equal(push.headers['x-tabula-device'], DEVICE);

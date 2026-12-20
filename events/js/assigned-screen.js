@@ -40,7 +40,9 @@ export function createAssignedScreen(env) {
     const list = rounds == null ? `<p class="muted" role="status">${part.busy() ? 'Loading your rounds…' : ''}</p>`
       : rounds.length ? `<ul class="asg-list">${rounds.map((r) => roundRowHtml(r, part.outbox.find(part.meet(), r.panelId), env.now(), Boolean(env.data.events.get(r.event.id)))).join('')}</ul>`
         : '<p class="muted">The organiser has not assigned you a round yet.</p>';
-    box.innerHTML = (msg ? `<p class="warn" role="alert" data-asg-msg>${esc(msg)}</p>` : '') + list;
+    const note = part.note();
+    box.innerHTML = (msg ? `<p class="warn" role="alert" data-asg-msg>${esc(msg)}</p>` : '') + (note ? `<p class="muted" role="status" data-asg-note>${esc(note)}</p>` : '') + list
+      + `<div class="row mt-3"><button class="b" type="button" data-asg-checkin${part.busy() ? ' disabled' : ''}>Check in</button><button class="b" type="button" data-asg-reload>Check again</button></div>`;
   }
   function onClick(ev) {
     const b = ev.target.closest('[data-asg-open], [data-asg-reload], [data-asg-accept], [data-asg-checkin]');
@@ -55,7 +57,7 @@ export function createAssignedScreen(env) {
     scope: 'meet',
     show() {
       env.el.innerHTML = `<div class="screen-head"><a class="b quiet back" href="#/">${icon('chevron-left')}My day</a><h1 id="screen-title" tabindex="-1">My rounds</h1></div>
-        <div id="asg-body"></div><div class="row mt-3"><button class="b" type="button" data-asg-checkin>Check in</button><button class="b" type="button" data-asg-reload>Check again</button></div>`;
+        <div id="asg-body"></div>`;
       env.el.addEventListener('click', onClick);
       stop = part.onChange(draw);
       draw();

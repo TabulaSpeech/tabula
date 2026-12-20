@@ -104,12 +104,42 @@ export function pointsRule(raw, fallback) {
 // A text the server sent with a refusal (body.text), shown as plain text, or '' when it sent none.
 export const serverText = (body) => (body && typeof body.text === 'string' && body.text.trim() && body.text.length <= 2000 ? body.text.trim() : '');
 
-// What the answer to POST device means: { token } | { text } (the server's own message for this device) | { invalid }.
+// What the answer to POST device means: { token } | { text } (403 with the server's own message for this device) |
+// { invalid } (link_invalid, any other answer, or offline).
 export function deviceOutcome(status, body) {
   const token = deviceTokenFrom(status, body);
   if (token) return { token };
-  const text = status >= 400 && status < 500 ? serverText(body) : '';
+  const text = status === 403 && body && body.error !== 'link_invalid' ? serverText(body) : '';
   return text ? { text } : { invalid: true, offline: status === 0 };
+}
+
+// What the answer to POST check-in means: 'ok' | { text } (403 not_available, the server's text) | 'signin' |
+// 'offline' | 'failed'.
+export function checkInOutcome(status, body) {
+  if (status >= 200 && status < 300) return 'ok';
+  if (status === 403 && body && body.error === 'not_available' && serverText(body)) return { text: serverText(body) };
+  if (status === 401) return 'signin';
+  return status === 0 ? 'offline' : 'failed';
+}
+
+// Push registration. The client registers push again, with its session, for every meet it knows: at each page start
+// (a sign-in or sign-out comes back to the page as a new start), when the app sees the signed-in state change, and
+// after a link exchange. The server reads the session on each call, so the client keeps no account state. One run at
+// a time; a call during a run queues one more run after it. o: { meets(), token(meetId), fetch }.
+export function createPushSync(o) {
+  let running = null, again = false;
+  async function once() {
+    for (const meetId of [...new Set(o.meets().filter(meetIdOk))]) {
+      const req = pushRequest(meetId, o.token(meetId));
+      try { await o.fetch(req.url, req.init); } catch {} // a failed call tries again at the next start
+    }
+  }
+  function run() {
+    if (running) { again = true; return running; }
+    running = (async () => { do { again = false; await once(); } while (again); })().finally(() => { running = null; });
+    return running;
+  }
+  return Object.freeze({ run });
 }
 
 // What the answer to POST accept means: 'ok' | 'changed' (409: load the new statement) | { text } (403 cannot_accept,
@@ -232,6 +262,8 @@ export function createOutbox(o) {
     } else if (!same(item.payload, payload)) {
       // A fix: the next rev. Also while an earlier rev is still waiting, because the server may have it already.
       item = { ...item, rev: item.rev + 1, payload, panelVersion: round.panelVersion, schemaVersion: SCHEMA_VERSION, status: 'waiting', tries: 0, nextAt: 0, error: '' };
+    } else if (item.status === 'unavailable') {
+      return item; // the server will not take this ballot: the same ballot again is not sent (a changed one is)
     } else {
       item = { ...item, status: 'waiting', tries: 0, nextAt: 0, error: '' }; // the same ballot again: same id, same rev
     }
@@ -378,5 +410,5 @@ export function itemLine(item) {
 }
 
 (globalThis.TabulaCore = globalThis.TabulaCore || {}).assigned = Object.freeze({ SCHEMA_VERSION, schemaOk, API_BASE, DEVICE_HEADER, meetIdOk, tokenOk, TEXT,
-  STATUS_LABEL, receiptText, linkFromHash, hashHasLink, deviceRequest, roundsRequest, acceptRequest, pushRequest, checkInRequest, serverText, deviceOutcome, acceptOutcome, ballotRequest, deviceTokenFrom, pointsRule, statementFrom, roundsOutcome, parseRounds, KEEP_AFTER_MEET_MS,
+  STATUS_LABEL, receiptText, linkFromHash, hashHasLink, deviceRequest, roundsRequest, acceptRequest, pushRequest, checkInRequest, serverText, deviceOutcome, acceptOutcome, checkInOutcome, createPushSync, ballotRequest, deviceTokenFrom, pointsRule, statementFrom, roundsOutcome, parseRounds, KEEP_AFTER_MEET_MS,
   roundStatus, RETRY_MS, retryDelay, createOutbox, itemLine });

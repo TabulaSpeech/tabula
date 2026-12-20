@@ -7,9 +7,9 @@
 // The builders at the top are pure (Node tests call them); createAssigned does the storage and the network.
 import { createRoom, roomEvent, present, DEFAULT_PROFILE } from './room.js';
 import { ballotComment } from './comments.js';
-import { ASSIGNED_DEVICE_KEY, ASSIGNED_OUTBOX_KEY, ASSIGNED_MEET_KEY, ASSIGNED_ACCEPTED_KEY, ASSIGNED_MEETS_KEY, ASSIGNED_PUSH_KEY, ROOMS_KEY } from './store.js';
+import { ASSIGNED_DEVICE_KEY, ASSIGNED_OUTBOX_KEY, ASSIGNED_MEET_KEY, ASSIGNED_ACCEPTED_KEY, ASSIGNED_MEETS_KEY, ROOMS_KEY } from './store.js';
 import { ranksProblems, noShows } from './ballot.js';
-import { createOutbox, roundsRequest, deviceRequest, acceptRequest, pushRequest, checkInRequest, deviceOutcome, acceptOutcome, serverText, roundsOutcome, linkFromHash, hashHasLink, meetIdOk, tokenOk, itemLine, TEXT } from '../../core/assigned.js';
+import { createOutbox, roundsRequest, deviceRequest, acceptRequest, checkInRequest, deviceOutcome, acceptOutcome, checkInOutcome, createPushSync, roundsOutcome, linkFromHash, hashHasLink, meetIdOk, tokenOk, itemLine, TEXT } from '../../core/assigned.js';
 
 // The keys live in store.js: never in a backup file, and a restore keeps the device's own (settings.js).
 export const MEET_KEY = ASSIGNED_MEET_KEY; // { meetId }
@@ -122,7 +122,7 @@ export function createAssigned(env) {
     // One page sends at a time. The writer lock already keeps one page in charge; this keeps the rule in one place.
     lock: (fn) => (navigator.locks ? navigator.locks.request('tabula-events-assigned-outbox', fn) : fn()),
   });
-  let rounds = null, statement = null, message = '', busy = false, exchanging = null;
+  let rounds = null, statement = null, message = '', note = '', busy = false, exchanging = null;
 
   async function getJson(req) {
     try { const res = await fetch(req.url, { ...req.init, signal: AbortSignal.timeout(15000) }); return { status: res.status, body: await res.json().catch(() => null) }; }
@@ -130,7 +130,7 @@ export function createAssigned(env) {
   }
   // #/meet/<meet id>/link/<token>: exchanged once for a device token. app.js has already taken it out of the address.
   function exchange(link) {
-    exchanging = exchangeNow(link).then((ok) => { if (ok) { store.del(ASSIGNED_PUSH_KEY); syncPush(); } return ok; }).finally(() => { exchanging = null; });
+    exchanging = exchangeNow(link).then((ok) => { if (ok) syncPush(); return ok; }).finally(() => { exchanging = null; });
     return exchanging;
   }
   async function exchangeNow(link) {
@@ -147,7 +147,7 @@ export function createAssigned(env) {
     if (exchanging) await exchanging;
     const meetId = meet();
     if (!meetId || busy) return;
-    busy = true; message = ''; listeners.forEach((fn) => fn());
+    busy = true; message = ''; note = ''; listeners.forEach((fn) => fn());
     const r = await getJson(roundsRequest(meetId, token(meetId)));
     busy = false;
     const accepted = (store.get(ACCEPTED_KEY, null) || {})[meetId] || '';
@@ -181,22 +181,19 @@ export function createAssigned(env) {
     busy = true; message = ''; listeners.forEach((fn) => fn());
     const r = await getJson(checkInRequest(meetId, token(meetId)));
     busy = false;
-    message = r.status >= 200 && r.status < 300 ? 'You are checked in.' : serverText(r.body) || (r.status === 0 ? 'Could not reach the server. Check your connection and try again.' : 'Could not check in. Try again.');
+    const out = checkInOutcome(r.status, r.body);
+    note = out === 'ok' ? 'You are checked in.' : '';
+    message = out === 'ok' ? '' : out.text || (out === 'offline' ? 'Could not reach the server. Check your connection and try again.' : out === 'signin' ? TEXT.signin : 'Could not check in. Try again.');
     listeners.forEach((fn) => fn());
   }
-  // Push is registered again, with the session, whenever the signed-in account changed since the last registration
-  // (a sign-in or a sign-out), for every meet this device knows. The account is kept only as a hash.
-  async function syncPush() {
-    const meets = [...new Set([meet(), ...Object.keys(store.get(DEVICE_KEY, null) || {})].filter(Boolean))];
-    if (!meets.length) return;
-    const me = await getJson({ url: '/api/v1/me', init: { credentials: 'same-origin', cache: 'no-store', headers: { accept: 'application/json' } } });
-    if (me.status === 0 || me.status >= 500) return; // unknown: try at the next start
-    const as = me.status === 200 && me.body && typeof me.body.id === 'string' ? 'in:' + hashOf(me.body.id) : 'out';
-    if ((store.get(ASSIGNED_PUSH_KEY, null) || {}).as === as) return;
-    let ok = true;
-    for (const meetId of meets) { const r = await getJson(pushRequest(meetId, token(meetId))); ok = ok && r.status >= 200 && r.status < 300; }
-    if (ok) store.set(ASSIGNED_PUSH_KEY, { as });
-  }
+  // Push is registered again, with the session, for every meet this device knows (core/assigned.js createPushSync): at
+  // each start, after a link exchange, and when the page shows again (at most once a minute), since a sign-in or
+  // sign-out in another page comes back that way. The server reads the session on each call; the app keeps none.
+  const push = createPushSync({ meets: () => [meet(), ...Object.keys(store.get(DEVICE_KEY, null) || {})].filter(Boolean), token,
+    fetch: (url, init) => fetch(url, { ...init, signal: AbortSignal.timeout(15000) }) });
+  let pushedAt = 0;
+  const syncPush = () => { pushedAt = env.now(); return push.run(); };
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && env.now() - pushedAt >= 60000) syncPush(); });
   // The round's room on this device, or a new one. -> the room id, or null when this copy lacks the event.
   function open(panelId) {
     const round = (rounds || []).find((x) => x.panelId === panelId);
@@ -222,7 +219,7 @@ export function createAssigned(env) {
   syncPush();
   return Object.freeze({
     meet, exchange, load, accept, checkIn, syncPush, open, submit, itemOf, outbox,
-    rounds: () => rounds, statement: () => statement, message: () => message, busy: () => busy,
+    rounds: () => rounds, statement: () => statement, message: () => message, note: () => note, busy: () => busy,
     roomEvent: (room) => roomEvent(env.data.events, room),
     onChange: (fn) => { listeners.add(fn); return () => listeners.delete(fn); },
   });

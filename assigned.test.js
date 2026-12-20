@@ -92,7 +92,8 @@ test('page code: Save to History refuses an assigned round', () => {
 test('page code: with the switch off, js/assigned.js sends nothing and adds no listener', () => {
   const js = read('js/assigned.js');
   assert.match(js, /if \(asgOn\) \{\n {2}document\.addEventListener\('click'/);
-  assert.match(js, /if \(asgOn\) \{[\s\S]*window\.addEventListener\('online', \(\) => asgOutbox\.online\(\)\);\n {2}asgOutbox\.flush\(\);\n\}/);
+  assert.match(js, /if \(asgOn\) \{[\s\S]*window\.addEventListener\('online', \(\) => asgOutbox\.online\(\)\);\n {2}asgOutbox\.flush\(\);\n {2}asgPush\.run\(\);[^\n]*\n\}/);
+  assert.match(js, /\n {2}if \(asgOn\) asgPush\.run\(\);\n\}/, 'a sign-in change registers push only with the switch on');
   assert.equal((js.match(/asgOutbox\.flush\(/g) || []).length, 1, 'the only flush is inside the switch');
   assert.match(js, /history\.replaceState\(null, '', location\.pathname \+ location\.search\);\n {2}if \(!asgOn \|\| !link\) return;/);
   assert.match(js, /function renderAssigned\(\) \{\n(?: {2}.*\n){6} {2}if \(!asgOn\) return;/);

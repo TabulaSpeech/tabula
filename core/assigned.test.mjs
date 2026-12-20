@@ -360,3 +360,41 @@ test('requests: every meets call carries the session; push and check-in routes',
   assert.deepEqual([reqs[5].url, reqs[5].init.method], ['/api/v1/meets/meet-0001/check-in', 'POST']);
   assert.equal(reqs[4].init.headers[A.DEVICE_HEADER], 'tok');
 });
+
+// Why: a ballot the server will not take must not go again when the judge presses Submit with no change; a changed
+// ballot (a fix) still goes, as rev 2.
+test('outbox: after not_available, the same ballot is not sent again; a changed one is', async () => {
+  const r = rig(() => ({ status: 403, body: { error: 'not_available', text: 'Placeholder unavailable text.' } }));
+  r.outbox.submit(MEET, ROUND, BALLOT); await settle();
+  r.outbox.submit(MEET, ROUND, { ...BALLOT }); await settle();
+  assert.equal(r.calls.length, 1);
+  r.outbox.submit(MEET, ROUND, { ...BALLOT, rfd: 'Changed.' }); await settle();
+  assert.deepEqual(r.calls.map((c) => c.body.rev), [1, 2]);
+});
+
+// Why: only the server's own refusal texts may show. A device message needs a 403 that is not link_invalid, and a
+// check-in refusal needs 403 not_available; any other answer shows the app's own plain words.
+test('outcomes: device message and check-in text only for their own answers', () => {
+  assert.deepEqual(A.deviceOutcome(404, { text: 'Placeholder device message.' }), { invalid: true, offline: false });
+  assert.deepEqual(A.deviceOutcome(403, { error: 'link_invalid', text: 'Placeholder device message.' }), { invalid: true, offline: false });
+  assert.deepEqual(A.checkInOutcome(403, { error: 'not_available', text: 'Placeholder unavailable text.' }), { text: 'Placeholder unavailable text.' });
+  assert.equal(A.checkInOutcome(500, { text: 'Placeholder server text.' }), 'failed');
+  assert.equal(A.checkInOutcome(204, null), 'ok');
+  assert.equal(A.checkInOutcome(401, {}), 'signin');
+  assert.equal(A.checkInOutcome(0, null), 'offline');
+});
+
+// Why: push registration may be asked for from several places at once (page start, a sign-in change, a link
+// exchange). One run at a time with one queued rerun means no lost registration for a new meet and no pile-up.
+test('createPushSync: one run at a time; a call during a run gives exactly one more run with the newest meets', async () => {
+  let meets = ['meet-0001'];
+  const sent = [];
+  let hold = null;
+  const p = A.createPushSync({ meets: () => meets, token: (m) => 'tok-' + m, fetch: async (url) => { sent.push(url); if (sent.length === 1) await new Promise((res) => { hold = res; }); return { status: 204 }; } });
+  const first = p.run();
+  await settle();
+  meets = ['meet-0001', 'meet-0002']; // a link exchange adds a meet while the first run is out
+  p.run(); p.run();
+  hold(); await first; await settle(); await settle();
+  assert.deepEqual(sent, ['/api/v1/meets/meet-0001/push', '/api/v1/meets/meet-0001/push', '/api/v1/meets/meet-0002/push']);
+});

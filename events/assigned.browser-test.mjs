@@ -38,8 +38,7 @@ function builds() {
 test.after(() => { if (temp) rmSync(temp, { recursive: true, force: true }); });
 
 // over: { device, accept, checkin, ballots } answers that replace the default ones, each () => { status, body }.
-// me: the answer to GET /api/v1/me (signed out by default).
-async function fixture(t, { on = true, width = 1280, over = {}, me = () => ({ status: 401, body: {} }) } = {}) {
+async function fixture(t, { on = true, width = 1280, over = {} } = {}) {
   builds();
   const out = on ? outOn : outOff;
   const browser = await chromium.launch();
@@ -52,7 +51,6 @@ async function fixture(t, { on = true, width = 1280, over = {}, me = () => ({ st
   await context.route('**/*', async (route) => {
     const req = route.request(), url = new URL(req.url());
     if (url.origin !== ORIGIN) return route.fulfill({ contentType: 'text/html', body: '<h1>Elsewhere</h1>' });
-    if (url.pathname === '/api/v1/me') { const m = me(); return route.fulfill({ status: m.status, json: m.body }); }
     if (url.pathname.startsWith('/api/v1/meets/')) {
       calls.push({ method: req.method(), path: url.pathname, headers: req.headers(), body: req.postDataJSON?.() ?? null });
       const name = url.pathname.split('/').pop().replace('-', '');
@@ -205,25 +203,22 @@ test('server texts: device message, cannot_accept, check-in refusal and not_avai
 });
 
 // Why: the server checks the signed-in account with each push registration, so the app must register push again, with
-// the session, when the account changed (a sign-in or a sign-out), and not again while nothing changed.
-test('push: registered again when the signed-in account changes, once per change', async (t) => {
-  let signedIn = false;
-  const { page, calls, errors } = await fixture(t, { me: () => (signedIn ? { status: 200, body: { id: 'acct-0001' } } : { status: 401, body: {} }) });
+// the session, at each start (a sign-in or sign-out elsewhere comes back as a new start), after a link exchange, and
+// when the page shows again after a minute or more.
+test('push: after a link, at each start, and when the page shows again', async (t) => {
+  const { page, calls, errors } = await fixture(t);
   await page.goto(ORIGIN + '/' + LINK);
   await ready(page);
   await accept(page);
   const pushes = () => calls.filter((c) => c.path.endsWith('/push'));
-  await page.waitForFunction(() => true);
-  assert.equal(pushes().length, 1, 'the new meet registers push once');
-  assert.equal(pushes()[0].headers['x-tabula-device'], DEVICE);
+  await page.waitForTimeout(300);
+  const afterLink = pushes().length;
+  assert.ok(afterLink >= 1, 'the new meet registers push');
+  assert.equal(pushes().at(-1).headers['x-tabula-device'], DEVICE);
   await page.reload(); await ready(page); await page.waitForTimeout(300);
-  assert.equal(pushes().length, 1, 'no change, no call');
-  signedIn = true;
-  await page.reload(); await ready(page); await page.waitForTimeout(300);
-  assert.equal(pushes().length, 2, 'sign-in registers again');
-  signedIn = false;
-  await page.reload(); await ready(page); await page.waitForTimeout(300);
-  assert.equal(pushes().length, 3, 'sign-out registers again');
-  assert.equal(await page.evaluate(() => localStorage.getItem('tabulaEvents.assignedPushAs.v1')), JSON.stringify({ as: 'out' }));
+  assert.equal(pushes().length, afterLink + 1, 'each start registers again');
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await page.waitForTimeout(200);
+  assert.equal(pushes().length, afterLink + 1, 'not again within a minute');
   assert.deepEqual(errors, []);
 });
