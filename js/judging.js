@@ -135,7 +135,8 @@ function slotBallotCount(round) {
   const all = [...round.aff, ...round.neg];
   const whole = (v) => Number.isInteger(v) && v >= 0;
   const of = whole(round.debaterCount) ? round.debaterCount : all.length;
-  const n = whole(round.ballotCount) ? round.ballotCount : all.filter((s) => s.getsBallot === true).length;
+  // A student who left the team (id null) is still in the room size but never gets the ballot.
+  const n = whole(round.ballotCount) ? round.ballotCount : all.filter((s) => s.id !== null && s.getsBallot === true).length;
   return { n: Math.min(n, of), of };
 }
 // How many got the ballot, from the ballot reply: the server's sentCount when present, else the length of sentTo.
@@ -152,7 +153,7 @@ function slotPrefillPoints() {
   const pts = (R.ballot && R.ballot.pts) || {};
   for (const side of ['aff', 'neg']) {
     const speakers = FMT().speakers.filter((sp) => sp.side === side);
-    const students = slot.round[side];
+    const students = slot.round[side].filter((st) => st.id !== null); // a student who left the team gets no points
     const key = (t) => String(t || '').trim().toLowerCase();
     const pairs = new Map();
     for (const st of students) {
@@ -183,7 +184,7 @@ function slotBallot() {
   const rfd = String(b.rfd || '').trim();
   if (!rfd) return { err: 'Write a reason for decision on the ballot first.' };
   if (rfd.length > SLOT_RFD_MAX) return { err: 'The reason for decision is too long to send (10,000 characters at most).' };
-  const ids = slotStudents().map((s) => s.id);
+  const ids = slotStudents().map((s) => s.id).filter((id) => id !== null); // a student who left the team is not in the ballot
   const points = {}, themes = {};
   for (const id of ids) {
     const raw = slot.pts[id];
@@ -206,7 +207,8 @@ function slotSheetHtml() {
   const code = `<label for="slot-code">Round code</label><div class="row"><input id="slot-code" data-slot-code maxlength="2000" autocomplete="off" spellcheck="false" value="${escapeHtml(slot.code)}"${slot.round ? ' readonly' : ''}>
     <button class="b" type="button" data-slot="open"${slot.busy || slot.round ? ' disabled' : ''}>Open</button></div>`;
   if (!slot.round) return head + code + msg + `<div class="ask-btns"><button class="b" type="button" data-slot="no">Not now</button></div>`;
-  const student = (s) => `<div class="mt-2" data-slot-student="${escapeHtml(s.id)}"><strong>${escapeHtml(s.name)}</strong>
+  // A student who left the team (id null) is one plain line: no points and no themes.
+  const student = (s) => s.id === null ? `<p class="mt-2">${escapeHtml('No longer on the team')}</p>` : `<div class="mt-2" data-slot-student="${escapeHtml(s.id)}"><strong>${escapeHtml(s.name)}</strong>
     <label class="row">Points <input type="number" min="0" max="30" step="0.1" class="w-auto" data-slot-pts="${escapeHtml(s.id)}" value="${escapeHtml(slot.pts[s.id] ?? '')}">${slot.from[s.id] ? ` <span class="muted">from the ballot: ${escapeHtml(slot.from[s.id])}</span>` : ''}</label>
     <div class="row">${SLOT_THEMES.map(([v, label]) => { const on = (slot.themes[s.id] || []).includes(v); return `<button class="b small" type="button" id="${slotChipId(s.id, v)}" aria-pressed="${on}" data-slot-theme="${v}" data-slot-for="${escapeHtml(s.id)}">${escapeHtml(label)}</button>`; }).join('')}</div></div>`;
   const side = (label, list) => `<fieldset class="dlg-set mt-3"><legend>${label}</legend>${list.map(student).join('')}</fieldset>`;
