@@ -87,8 +87,9 @@ const each = (name, fn) => { for (const kind of Object.keys(ADAPTERS)) test(name
 // page's own live check saw that account.
 const as = (state, client, profile) => { state.profile = profile ? { state: 'in', profile } : { state: 'out' }; return client.sessionSeen(profile); };
 
-// Why: the link token is a one-time secret: nothing may be sent before Continue, the exchange stores only the device
-// token (never the link token), frees held ballots, registers push for the meet and tells the app.
+// Why: the link token is a one-time secret.
+// Nothing may be sent before Continue, the exchange stores only the device token (never the link token), frees held
+// ballots, registers push for the meet and tells the app.
 each('link page: nothing before Continue; the exchange keeps only the device token', async (kind) => {
   const { client, store, w, extra } = rig(kind);
   await client.start(); await settle(); // the push token
@@ -118,8 +119,8 @@ each('link page: link_invalid, then one renew call with only the token', async (
   assert.equal(client.link(), null);
 });
 
-// Why: the statement is accepted before rounds show; then only what the call returned is shown again, and the ballot
-// carries this app's kind.
+// Why: the statement is accepted before rounds show.
+// Then only what the call returned is shown again, and the ballot carries this app's kind.
 each('accept, then rounds; a ballot carries the kind of the app', async (kind) => {
   const { client, w, store } = rig(kind);
   store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET });
@@ -132,8 +133,8 @@ each('accept, then rounds; a ballot carries the kind of the app', async (kind) =
   assert.equal(w.calls.find((c) => c.path.endsWith('/ballots')).body.kind, kind);
 });
 
-// Why: 403 not_available on my-rounds, accept or check-in is a gated answer: the meet's content is hidden, the server's
-// text shows, and a round of the old list can no longer be opened.
+// Why: 403 not_available on my-rounds, accept or check-in is a gated answer.
+// The meet's content is hidden, the server's text shows, and a round of the old list can no longer be opened.
 each('gated answers hide the meet and show the server text', async (kind) => {
   let gated = false;
   const { client, store, extra } = rig(kind, { server: { '/my-rounds': () => (gated ? { status: 403, body: { error: 'not_available', text: 'Placeholder gate text.' } } : { status: 200, body: ROUNDS }) } });
@@ -148,8 +149,8 @@ each('gated answers hide the meet and show the server text', async (kind) => {
   assert.ok(extra.hidden.some((ids) => ids.includes(MEET)));
 });
 
-// Why: a session change hides every meet, frees held ballots and registers push again with the meet-free call first;
-// a rounds answer to a call sent before the change is not shown.
+// Why: a session change hides every meet, frees held ballots and registers push again with the meet-free call first.
+// A rounds answer to a call sent before the change is not shown.
 each('a session change hides every meet; a late rounds answer is not shown', async (kind) => {
   let release;
   const { client, store, w } = rig(kind, { server: { '/my-rounds': () => new Promise((r) => { release = () => r({ status: 200, body: ROUNDS }); }) } });
@@ -180,8 +181,7 @@ each('a session change seen by another page stops a late answer here', async (ki
   assert.equal(client.rounds(), null);
 });
 
-// Why: with the switch off nothing is sent, but a session change still hides (nothing stays readable on a shared
-// device), and an old worker record is emptied only where push was used.
+// Why: with the switch off nothing is sent, but a session change still hides (nothing stays readable on a shared device), and an old worker record is emptied only where push was used.
 each('switch off: a session change hides and sends nothing; no listener', async (kind) => {
   const { client, store, w } = rig(kind, { on: false });
   store.set(KEYS.device, { [MEET]: DEVICE });
@@ -197,8 +197,9 @@ each('switch off: a session change hides and sends nothing; no listener', async 
   assert.equal(client.link(), null, 'no link page with the switch off');
 });
 
-// Why: the worker fetches a notice only when the page saw a live session; offline, the last known state stays and no
-// live session is claimed. A new signed-in state goes through the app's own profile path when it has one.
+// Why: the worker fetches a notice only when the page saw a live session.
+// Offline, the last known state stays and no live session is claimed. A new signed-in state goes through the app's own
+// profile path when it has one.
 each('live check: sessionOk only from a live answer; a change goes through the app\'s profile path', async (kind) => {
   const { client, state, extra } = rig(kind, { profile: { state: 'in', profile: P('A') } });
   await client.liveCheck();
@@ -297,8 +298,8 @@ each('back from the back-forward cache: a late answer is not shown', async (kind
   assert.equal(client.rounds(), null);
 });
 
-// Why: with the switch off another open page's hide must still put away a hidden round here (a shared device), and a
-// back-forward restore must check again; neither sends anything.
+// Why: with the switch off another open page's hide must still put away a hidden round here (a shared device), and a back-forward restore must check again.
+// Neither sends anything.
 each('switch off: another page\'s hide reaches the app; nothing is sent', async (kind) => {
   const { client, w, extra, store } = rig(kind, { on: false });
   store.set(KEYS.hidden, { [MEET]: { shown: [] } }); w.fire('storage', { key: KEYS.hidden });
@@ -361,8 +362,8 @@ each('GET /meets sends the current meet\'s token first', async (kind) => {
   assert.equal(sent[0], devices['meet-0024']);
 });
 
-// Why: on iPhone and iPad Safari outside the home-screen app, push cannot work; the link page must offer the two ways.
-// iPadOS Safari reports a Mac with touch, so the platform check is needed too.
+// Why: on iPhone and iPad Safari outside the home-screen app, push cannot work.
+// The link page must offer the two ways. iPadOS Safari reports a Mac with touch, so the platform check is needed too.
 test('homeScreenNeeded: iPhone and iPad Safari outside the home-screen app only', () => {
   const w = (nav, standalone = false) => ({ navigator: nav, matchMedia: () => ({ matches: standalone }) });
   assert.equal(homeScreenNeeded(w({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)' })), true);
@@ -372,8 +373,9 @@ test('homeScreenNeeded: iPhone and iPad Safari outside the home-screen app only'
   assert.equal(homeScreenNeeded(w({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)', standalone: true })), false);
 });
 
-// Why: each app lists and registers push only for its own kind of round; a list of only the other app's rounds is not
-// a gated answer (nothing hides) and the meet gets no push here (the other app registers it).
+// Why: each app lists and registers push only for its own kind of round.
+// A list of only the other app's rounds is not a gated answer (nothing hides) and the meet gets no push here (the other
+// app registers it).
 each('kind: only this app\'s rounds list; a list of the other kind hides nothing and registers no push', async (kind) => {
   const other = kind === 'debate' ? 'speech' : 'debate';
   let body = { ...ROUNDS, rounds: [{ ...ROUND('panel-0001'), kind: other }] };
@@ -396,8 +398,8 @@ each('kind: only this app\'s rounds list; a list of the other kind hides nothing
   assert.equal(w.calls.find((c) => c.path.endsWith('/ballots')).body.kind, kind, 'the ballot kind comes from the round');
 });
 
-// Why: on a shared device, another account that judges the same panel must never see, open or reuse the first
-// account's ballot: it gets its own, with a new id.
+// Why: on a shared device, another account that judges the same panel must never see, open or reuse the first account's ballot.
+// It gets its own, with a new id.
 each('owner: another account never sees or reuses a ballot for the same panel', async (kind) => {
   const { client, store, w, state } = rig(kind);
   // store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET }); // CHANGED: a meet reached by a link is the device's (next test); this one is the account's only
@@ -417,8 +419,7 @@ each('owner: another account never sees or reuses a ballot for the same panel', 
   assert.deepEqual(client.itemOf(MEET, 'panel-0001').payload, { rfd: 'B own' });
 });
 
-// Why: a list loaded for one meet must never open a round under another meet (a tapped notice or another page can
-// change the current meet while the call is out).
+// Why: a list loaded for one meet must never open a round under another meet (a tapped notice or another page can change the current meet while the call is out).
 each('a list answer for another meet is dropped; listed() needs the current meet\'s list', async (kind) => {
   let release;
   const { client, store, w } = rig(kind, { server: { '/my-rounds': () => new Promise((r) => { release = () => r({ status: 200, body: ROUNDS }); }) } });
@@ -432,8 +433,7 @@ each('a list answer for another meet is dropped; listed() needs the current meet
   assert.equal(client.listed('panel-0001'), null, 'another page changed the meet: the list is forgotten');
 });
 
-// Why: another open page that deletes a round for good (the meet record) or sends a ballot must reach this page too,
-// so it puts the deleted round away instead of saving it back.
+// Why: another open page that deletes a round for good (the meet record) or sends a ballot must reach this page too, so it puts the deleted round away instead of saving it back.
 each('another page\'s meet record or outbox change reaches the app', (kind) => {
   const { w, extra } = rig(kind);
   const n = extra.hidden.length;
@@ -441,8 +441,8 @@ each('another page\'s meet record or outbox change reaches the app', (kind) => {
   assert.equal(extra.hidden.length, n + 2);
 });
 
-// Why: a signed-in judge with no link reaches a meet through the account; GET /meets keeps those meets, so a tapped
-// notice for one opens it; they go with the account on a session change.
+// Why: a signed-in judge with no link reaches a meet through the account.
+// GET /meets keeps those meets, so a tapped notice for one opens it; they go with the account on a session change.
 each('the account\'s meets from GET /meets are held; they go on a session change', async (kind) => {
   const { client, store } = rig(kind, { profile: { state: 'in', profile: P('A') }, server: { '/api/v1/meets': () => ({ status: 200, body: { meets: [{ id: OTHER }] } }) } });
   await client.liveCheck();
@@ -453,8 +453,8 @@ each('the account\'s meets from GET /meets are held; they go on a session change
   assert.equal(store.get(KEYS.listed, null), null);
 });
 
-// Why: GET /meets carries at most 20 tokens; a held meet whose token was not sent is not "left out" by the answer and
-// must not be hidden as gated.
+// Why: GET /meets carries at most 20 tokens.
+// A held meet whose token was not sent is not "left out" by the answer and must not be hidden as gated.
 each('a meet whose token was not sent is not hidden by GET /meets', async (kind) => {
   const { client, store } = rig(kind, { server: { '/api/v1/meets': () => ({ status: 200, body: { meets: [] } }) } });
   const devices = {};
@@ -465,8 +465,8 @@ each('a meet whose token was not sent is not hidden by GET /meets', async (kind)
   assert.equal(client.isHidden('meet-0021', 'p'), false, 'not sent: not hidden');
 });
 
-// Why: account_mark is required: a signed-in answer without it is an unknown session (a change), under which no
-// account's item shows or goes; a device's items are not affected.
+// Why: account_mark is required: a signed-in answer without it is an unknown session (a change), under which no account's item shows or goes.
+// A device's items are not affected.
 // CHANGED: was 'a profile answer without the mark but the same name and teams is not a session change' (the
 // name-and-teams mark is gone).
 each('a signed-in answer without account_mark is an unknown session', async (kind) => {
@@ -504,8 +504,8 @@ each('the ballot kind is the round\'s', async (kind) => {
   assert.equal(w.calls.find((c) => c.path.endsWith('/ballots')).body.kind, other);
 });
 
-// Why: another page can change the current meet before its storage event arrives here; a list of the old meet must not
-// open a round under the new one meanwhile.
+// Why: another page can change the current meet before its storage event arrives here.
+// A list of the old meet must not open a round under the new one meanwhile.
 each('listed() refuses a list of a meet that is no longer current', async (kind) => {
   const { client, store } = rig(kind, { server: { '/my-rounds': () => ({ status: 200, body: ROUNDS }) } });
   store.set(KEYS.device, { [MEET]: DEVICE, [OTHER]: DEVICE }); store.set(KEYS.meet, { meetId: MEET }); store.set(KEYS.accepted, { [MEET]: 'test-1' });
@@ -515,8 +515,9 @@ each('listed() refuses a list of a meet that is no longer current', async (kind)
   assert.equal(client.listed('panel-0001'), null);
 });
 
-// Why: a meet reached by a link belongs to the device token, whoever signs in or out: a link judge who signs in keeps
-// their own ballot (the same id, the next rev), and no second ballot is made for the panel.
+// Why: a meet reached by a link belongs to the device token, whoever signs in or out.
+// A link judge who signs in keeps their own ballot (the same id, the next rev), and no second ballot is made for the
+// panel.
 each('a link judge who signs in keeps their own ballot (device-owned)', async (kind) => {
   const { client, store, w } = rig(kind);
   store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET });
@@ -531,8 +532,8 @@ each('a link judge who signs in keeps their own ballot (device-owned)', async (k
   assert.equal(client.ownerFor(MEET), 'device:' + MEET);
 });
 
-// Why: the same account with its account_mark is one owner across sessions: its ballot is still found after a sign-out
-// and sign-in, and the fix is the next rev of the same ballot.
+// Why: the same account with its account_mark is one owner across sessions.
+// Its ballot is still found after a sign-out and sign-in, and the fix is the next rev of the same ballot.
 // CHANGED: was 'the same account's first account_mark re-owns its ballots' (there is no other mark to re-own from).
 each('the same account after a sign-out and sign-in keeps its ballot', async (kind) => {
   const { client, store, w, state } = rig(kind);
@@ -547,8 +548,8 @@ each('the same account after a sign-out and sign-in keeps its ballot', async (ki
   assert.equal(new Set(w.calls.filter((c) => c.path.endsWith('/ballots')).map((c) => c.body.client_ballot_id)).size, 1);
 });
 
-// Why: an account-only ballot waiting while another account signs in must not be sent with the other account's
-// session (it would be filed under the wrong judge); it waits for its own account.
+// Why: an account-only ballot waiting while another account signs in must not be sent with the other account's session (it would be filed under the wrong judge).
+// It waits for its own account.
 each('another account\'s waiting ballot is not sent under this session', async (kind) => {
   let up = false;
   const { client, store, w, state } = rig(kind, { server: { '/ballots': () => (up ? { status: 200, body: { state: 'submitted' } } : { status: 503 }) } });
@@ -579,8 +580,9 @@ each('409 ballot_exists keeps the draft and shows its fixed line', async (kind) 
   void it;
 });
 
-// Why: push must reach a judge before the draw, when no round is assigned yet: the meet's kinds (GET /meets or
-// my-rounds) decide, and a meet whose kinds are not known gets none (one notice never comes twice).
+// Why: push must reach a judge before the draw, when no round is assigned yet.
+// The meet's kinds (GET /meets or my-rounds) decide, and a meet whose kinds are not known gets none (one notice never
+// comes twice).
 // CHANGED: the name ended 'no kinds registers'; a meet with no kinds now gets no push.
 each('kinds at meet level: push before any round; another kind\'s meet gets none; no kinds gets none', async (kind) => {
   const other = kind === 'debate' ? 'speech' : 'debate';
@@ -598,8 +600,8 @@ each('kinds at meet level: push before any round; another kind\'s meet gets none
   assert.deepEqual(client.rounds(), [], 'no round yet: registered all the same');
 });
 
-// Why: an ended meet must leave nothing behind in the client's records: its token, its statement answer and its hide
-// record go, so the records do not grow for ever.
+// Why: an ended meet must leave nothing behind in the client's records.
+// Its token, its statement answer and its hide record go, so the records do not grow for ever.
 test('dropEndedMeets: an ended meet leaves no token, answer or hide record', async () => {
   const { dropEndedMeets } = await import('./assigned-client.js');
   const store = memStore();
@@ -614,8 +616,8 @@ test('dropEndedMeets: an ended meet leaves no token, answer or hide record', asy
   assert.deepEqual([Object.keys(store.get(KEYS.push, {}).registered), store.get(KEYS.listed, null)], [[OTHER], [OTHER]], 'its push mark and its place in the account list go too');
 });
 
-// Why: a device that was not opened for a long time must still forget an ended meet's device token: the meet record
-// that says the meet is over must outlive the sweep that reads it.
+// Why: a device that was not opened for a long time must still forget an ended meet's device token.
+// The meet record that says the meet is over must outlive the sweep that reads it.
 test('a long gap: a meet with no end still loses its device token at the first sweep', async () => {
   const { dropEndedMeets } = await import('./assigned-client.js');
   const store = memStore();
@@ -630,8 +632,8 @@ test('a long gap: a meet with no end still loses its device token at the first s
   assert.deepEqual(store.get(KEYS.meets, {}), {}, 'and then the record');
 });
 
-// Why: with the switch off where push was used, no notice may come for a feature that is off: the worker's record is
-// pending with no token, and the subscription is ended here (no request to the server).
+// Why: with the switch off where push was used, no notice may come for a feature that is off.
+// The worker's record is pending with no token, and the subscription is ended here (no request to the server).
 each('switch off: push used here is turned off, with no request', async (kind) => {
   const { client, store, w } = rig(kind, { on: false });
   let ended = 0;
@@ -644,8 +646,9 @@ each('switch off: push used here is turned off, with no request', async (kind) =
   assert.deepEqual(w.calls, []);
 });
 
-// Why: the stored mark can be stale when the page opens (another page of the site changed the account); an account's
-// waiting ballot must not go with another account's cookie, where a refusal would mark it moved or delete it.
+// Why: the stored mark can be stale when the page opens (another page of the site changed the account).
+// An account's waiting ballot must not go with another account's cookie, where a refusal would mark it moved or delete
+// it.
 each('a stale stored mark at start: an account ballot waits for its own account', async (kind) => {
   const { client, store, w, state } = rig(kind);
   store.set(KEYS.meet, { meetId: MEET });
@@ -661,8 +664,8 @@ each('a stale stored mark at start: an account ballot waits for its own account'
   assert.equal(sentAt(), 1, 'it goes once the page saw A live');
 });
 
-// Why: when the session changes while a ballot is out, a refusal may be the new session's: the ballot must wait for
-// its owner, not be marked moved, final, held or deleted.
+// Why: when the session changes while a ballot is out, a refusal may be the new session's.
+// The ballot must wait for its owner, not be marked moved, final, held or deleted.
 each('a session change while a ballot is out: a refusal keeps it waiting', async (kind) => {
   let swap;
   const { client, store, state } = rig(kind, { server: { '/ballots': () => { swap(); return { status: 409, body: { error: 'not_your_panel' } }; } } });
@@ -673,8 +676,8 @@ each('a session change while a ballot is out: a refusal keeps it waiting', async
   assert.equal(client.outbox.items()[it.id].status, 'waiting');
 });
 
-// Why: an account judge who later opens the organiser's link for the same meet must keep the draft and ballot made
-// before; a fix must go with the same ballot id (a new id answers 409 ballot_exists).
+// Why: an account judge who later opens the organiser's link for the same meet must keep the draft and ballot made before.
+// A fix must go with the same ballot id (a new id answers 409 ballot_exists).
 each('a link for a meet the account reached first: its ballot moves to the device', async (kind) => {
   const { client, store, w, state } = rig(kind, { server: { '/api/v1/meets': () => ({ status: 500 }) } }); // no list: seen comes from the exchange
   await client.start(); await settle();
@@ -700,8 +703,8 @@ each('a final or moved ballot is not sent again', async (kind) => {
   assert.equal(client.itemOf(MEET, 'panel-0001').status, 'final');
 });
 
-// Why: each start must not post every meet again: a meet already registered with this session and push token is
-// left alone.
+// Why: each start must not post every meet again.
+// A meet already registered with this session and push token is left alone.
 each('a second start does not register a registered meet again', async (kind) => {
   const { client, store, w } = rig(kind);
   store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET });
@@ -726,8 +729,8 @@ test('push token change while signed in: the meet-free call goes with the new to
   assert.deepEqual(q.state().queue.map((e) => e.kind), ['retire', 'meet'], 'signed out: no meet-free call');
 });
 
-// Why: with no live answer about the session (offline, a server error on the profile), the cookie may belong to
-// anyone: an account's waiting ballot must wait, not go with an unknown session.
+// Why: with no live answer about the session (offline, a server error on the profile), the cookie may belong to anyone.
+// An account's waiting ballot must wait, not go with an unknown session.
 each('no live answer about the session: an account ballot waits', async (kind) => {
   const { client, store, w, state } = rig(kind);
   store.set(KEYS.meet, { meetId: MEET });
@@ -741,8 +744,7 @@ each('no live answer about the session: an account ballot waits', async (kind) =
   assert.equal(w.calls.filter((c) => c.path.endsWith('/ballots')).length, 1, 'the next live check sends it');
 });
 
-// Why: when one send in a pass reveals a new session (another page's sign-in), the next waiting ballot of the old
-// account must not go in the same pass.
+// Why: when one send in a pass reveals a new session (another page's sign-in), the next waiting ballot of the old account must not go in the same pass.
 each('a session change between two sends: the second ballot waits', async (kind) => {
   let mode = 'down';
   const { client, store, w, state } = rig(kind, { server: { '/ballots': () => {
@@ -759,8 +761,9 @@ each('a session change between two sends: the second ballot waits', async (kind)
   assert.equal(w.calls.filter((c) => c.path.endsWith('/ballots')).length, before + 1, 'one went; the other waits for its account');
 });
 
-// Why: a meet GET /meets lists is still live: its keep time starts again, also when the server sends no kinds, so its
-// device token is not dropped while the meet goes on.
+// Why: a meet GET /meets lists is still live.
+// Its keep time starts again, also when the server sends no kinds, so its device token is not dropped while the meet
+// goes on.
 each('GET /meets: every listed meet is seen now', async (kind) => {
   const { client, store } = rig(kind, { server: { '/api/v1/meets': () => ({ status: 200, body: { meets: [{ id: MEET, kinds: [kind] }, { id: OTHER }] } }) } });
   store.set(KEYS.device, { [MEET]: DEVICE });
@@ -769,8 +772,9 @@ each('GET /meets: every listed meet is seen now', async (kind) => {
   assert.deepEqual([Number.isFinite((m[MEET] || {}).seen), Number.isFinite((m[OTHER] || {}).seen)], [true, true]);
 });
 
-// Why: the one owner rule: a link room shows whoever is signed in; another account's, a hidden meet's, or a device
-// room whose token is gone does not; with no owner (signed out, unknown session) an account room does not.
+// Why: the one owner rule: a link room shows whoever is signed in.
+// Another account's, a hidden meet's, or a device room whose token is gone does not; with no owner (signed out, unknown
+// session) an account room does not.
 each('visible: device rooms stay after a session change; other accounts and hidden meets do not', async (kind) => {
   const { client, store, state } = rig(kind);
   store.set(KEYS.device, { [MEET]: DEVICE });
@@ -795,8 +799,7 @@ each('visible: device rooms stay after a session change; other accounts and hidd
   assert.equal(client.visible(MEET, 'panel-0001', 'device:' + MEET), false, 'a device room whose token is gone');
 });
 
-// Why: an account's ballot must go with the session alone, never with the device token another judge's link left for
-// the same meet (the server could file it under that judge).
+// Why: an account's ballot must go with the session alone, never with the device token another judge's link left for the same meet (the server could file it under that judge).
 each('an account ballot carries no device token; a device ballot does', async (kind) => {
   const { client, store, w, state } = rig(kind);
   store.set(KEYS.meet, { meetId: MEET });
@@ -813,8 +816,8 @@ each('an account ballot carries no device token; a device ballot does', async (k
   assert.equal(w.calls.filter((c) => c.path.endsWith('/ballots')).at(-1).headers[A.DEVICE_HEADER], DEVICE, 'a device ballot carries it');
 });
 
-// Why: a refusal of an account's ballot may be the answer to another account's cookie (a sign-in on another page that
-// the stored mark does not show yet): it is taken for good only after a fresh check says the same account.
+// Why: a refusal of an account's ballot may be the answer to another account's cookie (a sign-in on another page that the stored mark does not show yet).
+// It is taken for good only after a fresh check says the same account.
 each('a refusal of an account ballot: a fresh check first; another account keeps it waiting', async (kind) => {
   const { client, store, state } = rig(kind, { server: { '/ballots': () => { state.profile = { state: 'in', profile: P('B') }; return { status: 409, body: { error: 'not_your_panel' } }; } } });
   store.set(KEYS.meet, { meetId: MEET });
@@ -823,8 +826,8 @@ each('a refusal of an account ballot: a fresh check first; another account keeps
   assert.equal(client.outbox.items()[it.id].status, 'waiting', 'not moved: the cookie was B\'s');
 });
 
-// Why: when the session check gets no answer (a server error) while an account's ballot waits, the check must run
-// again later by itself, or the ballot waits until the judge reloads; with nothing waiting no timer is set.
+// Why: when the session check gets no answer (a server error) while an account's ballot waits, the check must run again later by itself, or the ballot waits until the judge reloads.
+// With nothing waiting no timer is set.
 each('no answer to the session check: it runs again later while an account ballot waits', async (kind) => {
   const { client, store, state, w } = rig(kind);
   store.set(KEYS.meet, { meetId: MEET });
@@ -850,8 +853,8 @@ each('a fresh check with no answer while an account ballot waits sets the next c
   assert.equal(n(), before + 1);
 });
 
-// Why: a check of the last 5 seconds is used again, so a run of sends makes one profile call, not one per ballot; after
-// 5 seconds the next send checks again.
+// Why: a check of the last 5 seconds is used again, so a run of sends makes one profile call, not one per ballot.
+// After 5 seconds the next send checks again.
 each('the session check before a send is used again for 5 seconds', async (kind) => {
   const { client, store, state, w } = rig(kind, { server: { '/api/v1/me/profile': () => ({ status: 200, body: {} }) } });
   store.set(KEYS.meet, { meetId: MEET });
@@ -866,8 +869,8 @@ each('the session check before a send is used again for 5 seconds', async (kind)
   assert.equal(w.calls.filter((c) => c.path.endsWith('/ballots')).length, 3);
 });
 
-// Why: within one pass, a later ballot must be checked again just before it goes: a cookie that changed during the
-// earlier sends (another page signed in) shows up only in a fresh check.
+// Why: within one pass, a later ballot must be checked again just before it goes.
+// A cookie that changed during the earlier sends (another page signed in) shows up only in a fresh check.
 each('a later ballot in one pass is checked again just before it goes', async (kind) => {
   let mode = 'down';
   const { client, store, state, w } = rig(kind, { server: { '/ballots': () => {
@@ -885,8 +888,8 @@ each('a later ballot in one pass is checked again just before it goes', async (k
   assert.equal(w.calls.filter((c) => c.path.endsWith('/ballots')).length, before + 1, 'the second waits for A');
 });
 
-// Why: a device must not subscribe to push (or fetch the push key) before it holds a meet of this app's kind; once
-// the server says a held meet is this app's, it subscribes and registers.
+// Why: a device must not subscribe to push (or fetch the push key) before it holds a meet of this app's kind.
+// Once the server says a held meet is this app's, it subscribes and registers.
 each('push: no subscription before a meet of this kind; then it subscribes and registers', async (kind) => {
   const { client, store, w } = rig(kind, { server: { '/api/v1/meets': () => ({ status: 200, body: { meets: [{ id: MEET, kinds: [kind] }] } }) } });
   w.Notification.permission = 'granted'; w.sub = null;
@@ -899,8 +902,8 @@ each('push: no subscription before a meet of this kind; then it subscribes and r
   assert.ok(w.calls.some((c) => c.path === '/api/v1/meets/' + MEET + '/push'));
 });
 
-// Why: with the switch off nothing may be sent, also by a path that reaches the outbox indirectly (a release, a
-// re-own): the outbox and the push queue share one gate with the switch.
+// Why: with the switch off nothing may be sent, also by a path that reaches the outbox indirectly (a release, a re-own).
+// The outbox and the push queue share one gate with the switch.
 each('switch off: a waiting ballot is never sent', async (kind) => {
   const { client, store, w } = rig(kind, { on: false });
   store.set(KEYS.outbox, { x: { id: 'x', meetId: MEET, panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2, rev: 1, payload: {}, status: 'waiting', tries: 0, nextAt: 0, owner: 'device:' + MEET } });
@@ -909,8 +912,7 @@ each('switch off: a waiting ballot is never sent', async (kind) => {
   assert.deepEqual(w.calls, []);
 });
 
-// Why: a ballot refused for want of a session (401) must go again by itself after a sign-in or a new link, not only
-// after another tap.
+// Why: a ballot refused for want of a session (401) must go again by itself after a sign-in or a new link, not only after another tap.
 each('a 401 refusal goes again after a session change', async (kind) => {
   let code = 401;
   const { client, store, state, w } = rig(kind, { server: { '/ballots': () => ({ status: code, body: {} }) } });

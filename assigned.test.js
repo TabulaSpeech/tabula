@@ -16,8 +16,8 @@ const parsed = (o = {}) => ({ panelId: 'panel-0001', panelVersion: 2, schemaVers
   source: { room: 'B-114', sides: { aff: { code: 'AB12', speakers: ['Avery Bell'] }, neg: { code: 'CD34', speakers: ['Casey Diaz'] } } }, ...o });
 const round = (ballot, r = rules(), fmt = LD) => ({ ...L.formatFields(fmt), assigned: { meetId: 'meet-0001', panelId: 'panel-0001', panelVersion: 2, schemaVersion: 2, rules: r, recordingAllowed: false }, ballot });
 
-// Why: the switch must be off until the owner turns it on. If it shipped on, judges would see "My rounds" and the app
-// would call a server that is not ready.
+// Why: the switch must be off until the owner turns it on.
+// If it shipped on, judges would see "My rounds" and the app would call a server that is not ready.
 test('flags: assignedRounds is off by default and cannot be turned on from a link on the website', () => {
   assert.equal(L.FLAGS.assignedRounds, false);
   assert.equal(L.flagOn('assignedRounds', {}), false);
@@ -25,8 +25,7 @@ test('flags: assignedRounds is off by default and cannot be turned on from a lin
   assert.equal(L.flagOn('assignedRounds', { search: '?flags=assignedRounds:on', local: true }), true);
 });
 
-// Why: opening a round must fill the judging screen with the round's codes, room and points range, and mark the
-// round, so the AI, practice and record rules apply to it.
+// Why: opening a round must fill the judging screen with the round's codes, room and points range, and mark the round, so the AI, practice and record rules apply to it.
 test('assignedRoundFields: codes, room and range from the round, and the round is marked assigned', () => {
   // const f = L.assignedRoundFields(parsed(), 'meet-0001'); // CHANGED: the round is opened under an owner (the session mark)
   const f = L.assignedRoundFields(parsed(), 'meet-0001', 'in:a:0123456789abcdef');
@@ -43,8 +42,9 @@ test('assignedRoundFields: codes, room and range from the round, and the round i
   assert.equal(L.assignedFormat(parsed({ event: { id: 'worlds', name: '' } })), null, 'a format this copy lacks is never guessed');
 });
 
-// Why: the app checks the round's rules before it submits. A ballot outside the range or step, or a low-point win the
-// event does not allow, must be stopped on the device with a plain reason, not sent.
+// Why: the app checks the round's rules before it submits.
+// A ballot outside the range or step, or a low-point win the event does not allow, must be stopped on the device with a
+// plain reason, not sent.
 test('assignedPayload: range, step and low-point win follow the round rules', () => {
   const ok = { winner: 'aff', pts: { Aff: 28.5, Neg: 28 }, rfd: 'Aff won the framework.', affFb: 'Good.', negFb: '' };
   assert.deepEqual(L.assignedPayload(round(ok), LD).payload, { winner: 'aff', low_point_win: false, points: { Aff: 28.5, Neg: 28 }, ranks: {}, rfd: 'Aff won the framework.', comments: { aff: 'Good.', neg: '' } });
@@ -63,15 +63,17 @@ test('assignedPayload: tied ranks only when the round allows ties', () => {
   assert.deepEqual(L.assignedPayload(round(b, rules({ ties: true }), POLICY), POLICY).payload.ranks, { '1A': 1, '2A': 2, '1N': 2, '2N': 4 });
 });
 
-// Why: an assigned round has no AI and no transcription. If the gate did not check the round, AI controls would show
-// before the page code runs (the boot file) or after it (js/caps.js).
+// Why: an assigned round has no AI and no transcription.
+// If the gate did not check the round, AI controls would show before the page code runs (the boot file) or after it
+// (js/caps.js).
 test('page code: an assigned round turns the AI gate off in the boot file and in js/caps.js', () => {
   assert.match(read('assets/caps-boot.js'), /off: q\.get\('ai'\) === 'off' \|\| q\.has\('caps'\) \|\| Boolean\(round\.assigned\),/);
   assert.match(read('js/caps.js'), /if \(R\.assigned\) return \{ mode: 'none', features: \{\} \};/);
 });
 
-// Why: the app submits this round only to the organiser. Both practice buttons ("Send to students" in the bar and "Send to both
-// sides" in its sheet) come from slotShown, so it must be false as soon as meet_id or panel_id is set.
+// Why: the app submits this round only to the organiser.
+// Both practice buttons ("Send to students" in the bar and "Send to both sides" in its sheet) come from slotShown, so it
+// must be false as soon as meet_id or panel_id is set.
 test('page code: slotShown is false when meet_id or panel_id is set', () => {
   assert.match(read('js/judging.js'), /function slotShown\(\) \{\n(?: {2}\/\/.*\n)+ {2}if \(R\.meet_id \|\| R\.panel_id \|\| R\.assigned\) return false;/);
   const f = L.assignedRoundFields(parsed(), 'meet-0001');
@@ -83,15 +85,17 @@ test('page code: coach feedback checks for an assigned round', () => {
   assert.match(read('js/practice-feedback.js'), /const off=demoOn\|\|Boolean\(R\.assigned\);/);
 });
 
-// Why: an assigned round's ballot must never enter the local History; it leaves the device on lock + receipt or 2 days
-// after the meet. Save to History is hidden, and its handler refuses too (the palette can still press it).
+// Why: an assigned round's ballot must never enter the local History.
+// It leaves the device on lock + receipt or 2 days after the meet. Save to History is hidden, and its handler refuses
+// too (the palette can still press it).
 test('page code: Save to History refuses an assigned round', () => {
   assert.match(read('js/decide.js'), /\$\('#b-save'\)\.addEventListener\('click', async \(\) => \{\n {2}if \(R\.assigned\) return;/);
   assert.match(read('js/assigned.js'), /if \(save\) save\.hidden = Boolean\(R\.assigned\);/);
 });
 
-// Why: with the switch off, the page must not change and must call nothing new. The outbox exists only to delete old
-// copies (no flush, no listener); the one-time link only leaves the address, so the token is not left on screen.
+// Why: with the switch off, the page must not change and must call nothing new.
+// The outbox exists only to delete old copies (no flush, no listener); the one-time link only leaves the address, so the
+// token is not left on screen.
 test('page code: with the switch off, js/assigned.js sends nothing and adds no listener', () => {
   const js = read('js/assigned.js');
   assert.match(js, /if \(asgOn\) \{\n {2}document\.addEventListener\('click'/);
@@ -124,8 +128,9 @@ test('page code: with the switch off, js/assigned.js sends nothing and adds no l
   assert.doesNotMatch(js, /console\./, 'nothing here writes to the console, so a token never reaches a log');
 });
 
-// Why: a saved round file can go to another judge. If it carried the assigned mark, that judge's app would submit the
-// ballot to the first judge's panel. Opening a file drops it, as it drops another judge's school.
+// Why: a saved round file can go to another judge.
+// If it carried the assigned mark, that judge's app would submit the ballot to the first judge's panel. Opening a file
+// drops it, as it drops another judge's school.
 test('page code: opening a round file drops the assigned mark; a link opened on a running page leaves the address', () => {
   assert.match(read('js/core.js'), /programId: null, assigned: undefined, meet_id: undefined, panel_id: undefined, aiConsent: null \}\);/);
   // assert.match(read('js/assigned.js'), /window\.addEventListener\('hashchange', asgTakeLink\);/); // CHANGED: the first link is taken in <head> (assets/link-boot.js)
@@ -133,8 +138,8 @@ test('page code: opening a round file drops the assigned mark; a link opened on 
   assert.match(read('index.html'), /<head>[\s\S]*<script src="assets\/link-boot\.js"><\/script>[\s\S]*<\/head>/);
 });
 
-// Why: an assigned round must never leave the device in a round file or a backup, and a dropped ballot must clear its
-// round at once. These lines are the wiring; assigned.browser-test.mjs runs the sweep and the backup filter.
+// Why: an assigned round must never leave the device in a round file or a backup, and a dropped ballot must clear its round at once.
+// These lines are the wiring; assigned.browser-test.mjs runs the sweep and the backup filter.
 test('page code: round files refuse an assigned round, backups filter it, a dropped ballot sweeps', () => {
   assert.match(read('js/core.js'), /async function saveRoundFile\(strict\) \{\n {2}if \(R\.assigned\) \{ toast\(ASG_STAYS\); return; \}/);
   assert.match(read('js/decide.js'), /const kept = asgBackupParts\(all, await readAllDocs\(\)\);[^\n]*\n {4}backup = L\.buildBackup\(kept\.storage, kept\.docs, \{ includeKeys \}\);/);
@@ -142,8 +147,8 @@ test('page code: round files refuse an assigned round, backups filter it, a drop
   assert.match(read('js/assigned.js'), /\nasgSweep\(\); \/\/ with the switch on or off/);
 });
 
-// Why: push must be registered again on every sign-in and sign-out. applyProfile is the one place that changes the
-// signed-in state, so the hook must be there.
+// Why: push must be registered again on every sign-in and sign-out.
+// ApplyProfile is the one place that changes the signed-in state, so the hook must be there.
 test('page code: the sign-in state change calls the push registration', () => {
   assert.match(read('js/account.js'), /function applyProfile\(next\) \{[\s\S]*?acctProfile = next;\n.*\n {2}if \(typeof asgAccountChanged === 'function'\) asgAccountChanged\(next\);/);
 });

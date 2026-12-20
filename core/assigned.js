@@ -50,6 +50,13 @@ export const TEXT = Object.freeze({
   notAccepted: 'Your answer did not go through. Ask the organiser.',
   wrongKind: 'This round belongs to the other Tabula app. Ask the organiser.',
   exists: 'A ballot for this round is already in. Ask the organiser.', // 409 ballot_exists: one ballot per panel and judge row
+  // The words of the link page, the list and the submit button: the same in both apps (each app draws its own screens).
+  myRounds: 'My rounds', submit: 'Submit to organiser', fix: 'Send the fix',
+  linkIntro: 'This link opens your assigned rounds for this meet on this device.',
+  useHere: 'Use here (no alerts)', copyLink: 'Copy the link, then paste it in the home-screen app', askNew: 'Ask for a new link',
+  pasteLabel: 'Paste a link to a meet', pasteUse: 'Use this link', noMeet: 'Open the link the organiser sent you, or paste it here.',
+  loading: 'Loading your rounds…', none: 'The organiser has not assigned you a round yet.',
+  checkIn: 'Check in', checkAgain: 'Check again', alerts: 'Turn on alerts', accept: 'Accept', notNow: 'Not now', next: 'Continue', close: 'Close',
 });
 // The ballot's kind marker: which app's payload shape it carries (the server refuses a mismatch with 422 wrong_kind).
 export const KINDS = Object.freeze(['debate', 'speech']);

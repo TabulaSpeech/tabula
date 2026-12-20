@@ -109,8 +109,7 @@ test('each deploy build in wrangler.app.jsonc is strict and names its mode', () 
   assert.match(cfg.env.staging.build.command, /&& node build-app\.mjs --strict --mode=staging$/);
 });
 
-// Why: a file the worker loads with importScripts that the release lacks stops the worker for everyone, so the build
-// must refuse it as it refuses a missing page file.
+// Why: a file the worker loads with importScripts that the release lacks stops the worker for everyone, so the build must refuse it as it refuses a missing page file.
 test('missingRefs: a file the worker imports must ship', () => {
   const out = tempDir('missing-refs');
   writeFileSync(join(out, 'index.html'), '<html></html>'); writeFileSync(join(out, 'about.html'), '<html></html>');

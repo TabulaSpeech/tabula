@@ -27,8 +27,9 @@ const MARK = '// ---------- assigned rounds ----------';
 const workerBlock = (f) => { const t = read(f); const i = t.indexOf(MARK); return i < 0 ? '' : t.slice(i); };
 const WORKERS = ['sw.js', 'events/sw.js'];
 
-// Why: the matcher is the only guard on these files; if it missed a planted word, or flagged a name that only holds
-// the word, the tests below would either pass on a leak or fail for nothing.
+// Why: the matcher is the only guard on these files.
+// If it missed a planted word, or flagged a name that only holds the word, the tests below would either pass on a leak
+// or fail for nothing.
 test('the word matcher finds whole words only', () => {
   assert.equal(hits('the host said', NEUTRAL).length, 1);
   assert.equal(hits('a new tab', NEUTRAL).length, 1);

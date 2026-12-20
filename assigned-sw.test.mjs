@@ -57,8 +57,7 @@ test('the push block is the same in sw.js and events/sw.js (one file both import
   assert.equal(imported('sw.js').href, new URL('assets/assigned-sw.js', import.meta.url).href);
 });
 
-// Why: a push carries only ids; meet data may show only when the notice fetch, made with the session and only this
-// meet's device token, returns it.
+// Why: a push carries only ids; meet data may show only when the notice fetch, made with the session and only this meet's device token, returns it.
 test('push: fetches the notice with the session and only this meet\'s device token, then shows what it returns', async () => {
   // const { shown, fetched } = await push(ok, { meet_id: MEET, notice_id: NOTICE }); // CHANGED: the server sends { m, n }
   const { shown, fetched } = await push(ok, { m: MEET, n: NOTICE });
@@ -79,8 +78,7 @@ test('push: any answer but 200 with a text shows only the neutral line', async (
   }
 });
 
-// Why: while a registration waits for its answer, or when the page is signed in but saw no live session, the worker
-// must not fetch at all and shows only the neutral line (a gated child never sees a parent's notice).
+// Why: while a registration waits for its answer, or when the page is signed in but saw no live session, the worker must not fetch at all and shows only the neutral line (a gated child never sees a parent's notice).
 test('push: no fetch, only the neutral line, while a registration waits or with no live session', async () => {
   for (const st of [{ ...ok, pending: true }, { ...ok, sessionOk: false }, null]) {
     // const { shown, fetched } = await push(st, { meet_id: MEET, notice_id: NOTICE }); // CHANGED: the server sends { m, n }
@@ -90,8 +88,8 @@ test('push: no fetch, only the neutral line, while a registration waits or with 
   }
 });
 
-// Why: a push with no valid ids carries nothing to fetch; it shows only the neutral line (a browser needs a shown
-// notification for each push, and the line tells nothing).
+// Why: a push with no valid ids carries nothing to fetch.
+// It shows only the neutral line (a browser needs a shown notification for each push, and the line tells nothing).
 test('push: no valid meet id or notice id fetches nothing and shows only the neutral line', async () => {
   // for (const d of [null, { meet_id: MEET }, { meet_id: 'x', notice_id: NOTICE }]) { // CHANGED: the server sends { m, n }
   for (const d of [null, { m: MEET }, { m: 'x', n: NOTICE }]) {
@@ -102,8 +100,7 @@ test('push: no valid meet id or notice id fetches nothing and shows only the neu
   }
 });
 
-// Why: the two apps share one origin; each worker must read only its own app's record, written by the page with the
-// same key (a drift between core/assigned.js and the worker copies would lose the record).
+// Why: the two apps share one origin; each worker must read only its own app's record, written by the page with the same key (a drift between core/assigned.js and the worker copies would lose the record).
 test('push: each worker reads only the record its own app wrote (round trip through writeWorkerState)', async () => {
   // const mine = await push(ok, { meet_id: MEET, notice_id: NOTICE }, undefined, { file: 'events/sw.js', scope: '/events/', page: '/events/' }); // CHANGED: the server sends { m, n }
   const mine = await push(ok, { m: MEET, n: NOTICE }, undefined, { file: 'events/sw.js', scope: '/events/', page: '/events/' });
@@ -134,8 +131,8 @@ test('notificationclick: focuses an open window of the app and goes to the meet;
   }
 });
 
-// Why: the Debate worker's scope is the origin root; a tap must not take over a window of another app or page on the
-// same origin (the Speech Events app, a help page).
+// Why: the Debate worker's scope is the origin root.
+// A tap must not take over a window of another app or page on the same origin (the Speech Events app, a help page).
 test('notificationclick: at the root scope, a window of another page is never used', async () => {
   const listeners = {}, opened = [], went = [];
   const other = { url: 'https://app.example/events/#/', focus: async () => other, navigate: async (u) => { went.push(u); return other; } };
@@ -152,8 +149,8 @@ test('notificationclick: at the root scope, a window of another page is never us
   assert.deepEqual([went, opened], [[], ['https://app.example/#/meet/meet-0001']]);
 });
 
-// Why: the worker repeats a few names from core/assigned.js (it cannot import it); they must stay the same, and a
-// record of another version must not be trusted.
+// Why: the worker repeats a few names from core/assigned.js (it cannot import it).
+// They must stay the same, and a record of another version must not be trusted.
 test('the worker uses core\'s device header, and shows only the neutral line for a record of another version', async () => {
   const src = block('sw.js');
   assert.ok(src.includes("headers['" + A.DEVICE_HEADER + "']"), 'the same device header');
@@ -174,8 +171,8 @@ test('the worker uses core\'s device header, and shows only the neutral line for
   assert.deepEqual([fetched, shown], [[], ['Open the app for an update']]);
 });
 
-// Why: the worker cannot import core/assigned.js, so it repeats the notice request and the notification tag; both must
-// stay exactly what core builds and closes (a drift would send other headers, or leave a notice in the tray).
+// Why: the worker cannot import core/assigned.js, so it repeats the notice request and the notification tag.
+// Both must stay exactly what core builds and closes (a drift would send other headers, or leave a notice in the tray).
 test('the worker\'s notice request and tag are core\'s own', async () => {
   const { shown, fetched } = await push(ok, { m: MEET, n: NOTICE });
   const want = A.noticeRequest(MEET, NOTICE, DEVICE);
@@ -185,8 +182,8 @@ test('the worker\'s notice request and tag are core\'s own', async () => {
   assert.equal(await A.closeMeetNotifications({ getNotifications: async () => tray }, [MEET]), 1);
 });
 
-// Why: every push must show a notification even when the notice fetch hangs (a push that shows nothing can cost the
-// subscription); after the wait, the neutral line shows.
+// Why: every push must show a notification even when the notice fetch hangs (a push that shows nothing can cost the subscription).
+// After the wait, the neutral line shows.
 test('push: a notice fetch that never answers still shows the neutral line', async () => {
   const idb = memIdb();
   await A.writeWorkerState(ok, '/', idb);
@@ -203,8 +200,8 @@ test('push: a notice fetch that never answers still shows the neutral line', asy
   assert.deepEqual(shown, ['Open the app for an update']);
 });
 
-// Why: three places read a meet id from text (the <head> link script, core/assigned.js and the worker); one set of
-// sample addresses must give the same answer in all three, or a link works in one place and not another.
+// Why: three places read a meet id from text (the <head> link script, core/assigned.js and the worker).
+// One set of sample addresses must give the same answer in all three, or a link works in one place and not another.
 test('the head link script, core and the worker agree on every sample link and meet id', () => {
   const T = 'L'.repeat(40);
   const samples = ['#/meet/meet-0001/link/' + T, '#/meet/m1/link/' + T, '#/meet/meet_0001-x/link/' + T, '#/meet/' + 'm'.repeat(65) + '/link/' + T,
@@ -228,8 +225,8 @@ test('the head link script, core and the worker agree on every sample link and m
   }
 });
 
-// Why: the worker must not fetch with a session the page last saw live long ago (the contract: no fetch without a
-// valid session); a record older than 12 hours gives only the neutral line.
+// Why: the worker must not fetch with a session the page last saw live long ago (the contract: no fetch without a valid session).
+// A record older than 12 hours gives only the neutral line.
 test('push: a live session older than 12 hours counts as none', async () => {
   const stale = await push({ ...ok, checkedAt: Date.now() - 13 * 60 * 60 * 1000 }, { m: MEET, n: NOTICE });
   assert.deepEqual([stale.fetched.length, stale.shown.map((n) => n.body)], [0, ['Open the app for an update']]);

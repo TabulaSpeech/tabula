@@ -73,8 +73,8 @@ async function accept(page) {
 }
 const visible = (page, sel) => page.locator(sel).evaluateAll((els) => els.filter((e) => e.offsetParent !== null || getComputedStyle(e).position === 'fixed').length);
 
-// Why: the switch is off until the owner turns it on. With it off, a link must change nothing on the page and call
-// nothing; only the token leaves the address.
+// Why: the switch is off until the owner turns it on.
+// With it off, a link must change nothing on the page and call nothing; only the token leaves the address.
 test('switch off: no "My rounds", no Submit, no call to the meet server, and the link leaves the address', async (t) => {
   const { page, calls, errors } = await open(t);
   await page.goto(server.url + LINK);
@@ -89,9 +89,9 @@ test('switch off: no "My rounds", no Submit, no call to the meet server, and the
   assert.deepEqual(errors, []);
 });
 
-// Why: the judge with no account opens a one-time link. It must be exchanged once for a device token that later calls
-// send in a header, the link must leave the address, and My rounds works only after the judge accepts the statement
-// the server sent (a neutral placeholder here).
+// Why: the judge with no account opens a one-time link.
+// It must be exchanged once for a device token that later calls send in a header, the link must leave the address, and
+// My rounds works only after the judge accepts the statement the server sent (a neutral placeholder here).
 test('switch on: the link is exchanged once, the statement is accepted, then My rounds lists the rounds', async (t) => {
   const { page, calls, errors } = await open(t);
   await page.goto(server.url + '?flags=assignedRounds:on' + LINK);
@@ -115,8 +115,8 @@ test('switch on: the link is exchanged once, the statement is accepted, then My 
 });
 
 for (const width of [390, 1280]) {
-  // Why: judges use phones in the hall and laptops at a desk. The list must fit both with no sideways scroll, and each
-  // Open button must be on screen and big enough to tap.
+  // Why: judges use phones in the hall and laptops at a desk.
+  // The list must fit both with no sideways scroll, and each Open button must be on screen and big enough to tap.
   test(`My rounds fits at ${width} px: no sideways scroll, Open buttons on screen`, async (t) => {
     const { page, errors } = await open(t, { viewport: { width, height: 800 } });
     await page.goto(server.url + '?flags=assignedRounds:on' + LINK);
@@ -130,9 +130,8 @@ for (const width of [390, 1280]) {
   });
 }
 
-// Why: an assigned round must have no AI, no transcription, no practice path (neither button, also when only panel_id
-// is set), no record control and no Save to History, and it shows the codes reminder. Then Submit sends the ballot once
-// and shows the receipt.
+// Why: an assigned round must have no AI, no transcription, no practice path (neither button, also when only panel_id is set), no record control and no Save to History, and it shows the codes reminder.
+// Then Submit sends the ballot once and shows the receipt.
 test('an opened assigned round hides AI, recording and Send to both sides; Submit shows the receipt', async (t) => {
   const { page, calls, errors } = await open(t);
   await page.goto(server.url + '?flags=assignedRounds:on' + LINK);
@@ -164,8 +163,7 @@ test('an opened assigned round hides AI, recording and Send to both sides; Submi
   assert.deepEqual(errors, []);
 });
 
-// Why: on 409 not_your_panel the app must show the moved words, and the
-// ballot must stay on the screen and on the device.
+// Why: on 409 not_your_panel the app must show the moved words, and the ballot must stay on the screen and on the device.
 test('409 not_your_panel: the moved words show and the ballot stays', async (t) => {
   const { page, errors } = await open(t, { ballot: () => ({ status: 409, body: { error: 'not_your_panel' } }) });
   await page.goto(server.url + '?flags=assignedRounds:on' + LINK);
@@ -181,8 +179,9 @@ test('409 not_your_panel: the moved words show and the ballot stays', async (t) 
   assert.deepEqual(errors, []);
 });
 
-// Why: a judge may hear two rounds and go back to the first. Opening another assigned round must keep the first one's
-// ballot on the device, and opening it again must bring it back.
+// Why: a judge may hear two rounds and go back to the first.
+// Opening another assigned round must keep the first one's ballot on the device, and opening it again must bring it
+// back.
 test('switching between assigned rounds keeps each round', async (t) => {
   const { page, errors } = await open(t);
   await page.goto(server.url + '?flags=assignedRounds:on' + LINK);
@@ -203,8 +202,8 @@ test('switching between assigned rounds keeps each round', async (t) => {
   assert.deepEqual(errors, []);
 });
 
-// Why: local copies must end 2 days after the meet, with the switch on or off, even for a round that was never
-// submitted; and a backup must never hold an assigned round or its docs.
+// Why: local copies must end 2 days after the meet, with the switch on or off, even for a round that was never submitted.
+// And a backup must never hold an assigned round or its docs.
 test('sweep at page start: an ended meet\'s open round and kept rounds go; backups leave assigned rounds out', async (t) => {
   const { page, calls, errors } = await open(t);
   await page.goto(server.url);
@@ -230,8 +229,8 @@ test('sweep at page start: an ended meet\'s open round and kept rounds go; backu
   assert.deepEqual(errors, []);
 });
 
-// Why: the server may refuse with a text of its own (for this device, this account, or this check-in). The app must
-// show exactly that text (neutral placeholders here) and drop the link token on the device-only refusal.
+// Why: the server may refuse with a text of its own (for this device, this account, or this check-in).
+// The app must show exactly that text (neutral placeholders here) and drop the link token on the device-only refusal.
 test('server texts: device message, cannot_accept and check-in refusal are shown as sent', async (t) => {
   const device = await open(t, { over: { device: () => ({ status: 403, body: { error: 'device_gated', text: 'Placeholder device message.' } }) } });
   await device.page.goto(server.url + '?flags=assignedRounds:on' + LINK);
@@ -263,8 +262,9 @@ async function openAndFill(page, rfd = 'Kept on the device.') {
 }
 const outbox = (page) => page.evaluate(() => Object.values(JSON.parse(localStorage.getItem('tabula.assignedOutbox.v1') || '{}')));
 
-// Why: 403 not_available with scope "device" means the session is refused, not the row: the ballot stays queued and
-// hidden (the round leaves the screen), is not sent again, and goes again after a session change.
+// Why: 403 not_available with scope "device" means the session is refused, not the row.
+// The ballot stays queued and hidden (the round leaves the screen), is not sent again, and goes again after a session
+// change.
 test('not_available, scope device: the ballot is held and hidden, then goes again after a session change', async (t) => {
   let n = 0;
   const { page, calls, errors } = await open(t, { ballot: () => (++n === 1 ? { status: 403, body: { error: 'not_available', scope: 'device', text: 'Placeholder device text.' } } : { status: 200, body: { state: 'submitted' } }) });
@@ -279,8 +279,8 @@ test('not_available, scope device: the ballot is held and hidden, then goes agai
   assert.deepEqual(errors, []);
 });
 
-// Why: 403 not_available for the row stops the outbox for good: the draft is never readable again, so the app deletes
-// it at once with its outbox item, and shows the server's text.
+// Why: 403 not_available for the row stops the outbox for good.
+// The draft is never readable again, so the app deletes it at once with its outbox item, and shows the server's text.
 test('not_available, scope row: the ballot and the kept round are deleted at once; the server text shows', async (t) => {
   const { page, calls, errors } = await open(t, { ballot: () => ({ status: 403, body: { error: 'not_available', scope: 'row', text: 'Placeholder row text.' } }) });
   await openAndFill(page, 'Deleted for good.');
@@ -295,8 +295,9 @@ test('not_available, scope row: the ballot and the kept round are deleted at onc
   assert.deepEqual(errors, []);
 });
 
-// Why: the link token is a one-time secret. Opening the link page alone must send nothing; the token must leave the
-// address before any request; it must never be written to storage; and it must be dropped when the judge leaves.
+// Why: the link token is a one-time secret.
+// Opening the link page alone must send nothing; the token must leave the address before any request; it must never be
+// written to storage; and it must be dropped when the judge leaves.
 test('link page: no request on open, token out of the address at once, never stored, dropped on leaving', async (t) => {
   const { page, calls, errors } = await open(t);
   await page.goto(server.url + '?flags=assignedRounds:on' + LINK);
@@ -315,8 +316,8 @@ test('link page: no request on open, token out of the address at once, never sto
   assert.deepEqual(errors, []);
 });
 
-// Why: an expired link offers "Ask for a new link", which sends only { token } to links/renew, and then no token stays
-// in memory; the page gives the same words whatever the server decides.
+// Why: an expired link offers "Ask for a new link", which sends only { token } to links/renew, and then no token stays in memory.
+// The page gives the same words whatever the server decides.
 test('link page: link_invalid, then Ask for a new link sends only the token, then drops it', async (t) => {
   const { page, calls, errors } = await open(t, { over: { device: () => ({ status: 403, body: { error: 'link_invalid' } }), renew: () => ({ status: 202, body: {} }) } });
   await page.goto(server.url + '?flags=assignedRounds:on' + LINK);
@@ -330,9 +331,10 @@ test('link page: link_invalid, then Ask for a new link sends only the token, the
   assert.deepEqual(errors, []);
 });
 
-// Why: on iPhone Safari outside the home-screen app, push needs that app. The page offers "Use here" and "Copy the
-// link"; copying builds the link from memory on the tap only, with no exchange before it; pasted in the app's field,
-// the link exchanges once, and the field never submits by itself and is empty after the read.
+// Why: on iPhone Safari outside the home-screen app, push needs that app.
+// The page offers "Use here" and "Copy the link"; copying builds the link from memory on the tap only, with no exchange
+// before it; pasted in the app's field, the link exchanges once, and the field never submits by itself and is empty
+// after the read.
 test('iPhone: Copy the link copies the full link on the tap only; the paste field exchanges it once', async (t) => {
   const iphone = await browser.newContext({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1', viewport: { width: 390, height: 800 }, serviceWorkers: 'block' });
   t.after(() => iphone.close());
@@ -368,8 +370,9 @@ const errors = (x) => x.errors;
 // Waits until fn() is true (calls the fake server saw), at most 5 s: push registration runs after the list loads.
 async function until(fn, ms = 5000) { const end = Date.now() + ms; while (!fn() && Date.now() < end) await new Promise((r) => setTimeout(r, 25)); return fn(); }
 
-// Why: on a session change the meet-free push call must go first, then each meet with only its own device token; after
-// a sign-in, every meet GET /meets lists with the new session is registered; a profile edit is not a session change.
+// Why: on a session change the meet-free push call must go first, then each meet with only its own device token.
+// After a sign-in, every meet GET /meets lists with the new session is registered; a profile edit is not a session
+// change.
 test('push: meet-free call first on a session change, then each meet; GET /meets after a sign-in', async (t) => {
   const { page, calls, errors } = await open(t, { over: { meets: () => ({ status: 200, body: { meets: [{ id: 'meet-0001' }, { id: 'meet-0002' }] } }) } });
   await page.goto(server.url + '?flags=assignedRounds:on' + LINK);
@@ -401,8 +404,8 @@ test('push: meet-free call first on a session change, then each meet; GET /meets
   assert.deepEqual(errors, []);
 });
 
-// Why: on a shared phone, a session change must hide every cached round and draft and close every shown meet
-// notification; only a later call that returns content shows it again, and only what it returned.
+// Why: on a shared phone, a session change must hide every cached round and draft and close every shown meet notification.
+// Only a later call that returns content shows it again, and only what it returned.
 test('session change: the open round is put away hidden, notifications close, and content comes back only from a later call', async (t) => {
   const { page, errors } = await open(t);
   await openAndFill(page, 'Account A words.');
@@ -434,8 +437,7 @@ test('session change: every shown meet notification closes; others stay', async 
   assert.deepEqual(errors, []);
 });
 
-// Why: a rounds answer to a call sent before a session change must not bring the cached rounds back under the new
-// session (on a shared phone, the next person would see them).
+// Why: a rounds answer to a call sent before a session change must not bring the cached rounds back under the new session (on a shared phone, the next person would see them).
 test('session change while My rounds loads: the late answer does not show the hidden rounds again', async (t) => {
   const { page, errors } = await open(t);
   await page.goto(server.url + '?flags=assignedRounds:on' + LINK);
@@ -453,8 +455,7 @@ test('session change while My rounds loads: the late answer does not show the hi
   assert.deepEqual(errors, []);
 });
 
-// Why: a session change seen in one open page must put the hidden round away in every other open page too, not only
-// after a reload.
+// Why: a session change seen in one open page must put the hidden round away in every other open page too, not only after a reload.
 test('another open page hides the meet: this page puts its open round away at once', async (t) => {
   const { page, errors } = await open(t);
   await openAndFill(page, 'Seen in the first page.');
@@ -466,8 +467,9 @@ test('another open page hides the meet: this page puts its open round away at on
   assert.deepEqual(errors, []);
 });
 
-// Why: a tapped meet notification opens the app at #/meet/<id>; My rounds for that meet must open, and the address
-// must go back to the page's own, so a reload does not open it again. A meet the device does not hold opens nothing.
+// Why: a tapped meet notification opens the app at #/meet/<id>.
+// My rounds for that meet must open, and the address must go back to the page's own, so a reload does not open it again.
+// A meet the device does not hold opens nothing.
 test('#/meet/<id> opens My rounds for a meet the device holds, then leaves the address', async (t) => {
   const { page, errors } = await open(t);
   await page.goto(server.url + '?flags=assignedRounds:on' + LINK);
@@ -485,8 +487,8 @@ test('#/meet/<id> opens My rounds for a meet the device holds, then leaves the a
   assert.deepEqual(errors, []);
 });
 
-// Why: a new link exchange gives the device a new token; a held ballot must go again with it, not wait for a session
-// change that may never come (a judge with no account).
+// Why: a new link exchange gives the device a new token.
+// A held ballot must go again with it, not wait for a session change that may never come (a judge with no account).
 test('not_available, scope device: a new link exchange sends the held ballot again', async (t) => {
   let n = 0;
   const { page, calls, errors } = await open(t, { ballot: () => (++n === 1 ? { status: 403, body: { error: 'not_available', scope: 'device', text: 'Placeholder device text.' } } : { status: 200, body: { state: 'submitted' } }) });
@@ -500,8 +502,9 @@ test('not_available, scope device: a new link exchange sends the held ballot aga
   assert.deepEqual(errors, []);
 });
 
-// Why: the worker fetches a notice only when the page saw a live session; a cached profile (offline) must not count,
-// or a push could be fetched with a session that is gone. The record is the app's own (key worker:<scope>).
+// Why: the worker fetches a notice only when the page saw a live session.
+// A cached profile (offline) must not count, or a push could be fetched with a session that is gone. The record is the
+// app's own (key worker:<scope>).
 test('worker record: sessionOk only after a live profile answer; signedIn from the last known state', async (t) => {
   let answer = { status: 503, body: {} };
   const { page, errors } = await open(t);
@@ -525,8 +528,8 @@ test('worker record: sessionOk only after a live profile answer; signedIn from t
   assert.deepEqual(errors, []);
 });
 
-// Why: a round hidden after the list came (here by a gated answer on this page) must not open from that list; only a
-// later call that returns it shows it again.
+// Why: a round hidden after the list came (here by a gated answer on this page) must not open from that list.
+// Only a later call that returns it shows it again.
 test('a hidden round does not open from a list loaded before it was hidden', async (t) => {
   const { page, errors } = await open(t);
   await page.goto(server.url + '?flags=assignedRounds:on' + LINK);
@@ -538,8 +541,9 @@ test('a hidden round does not open from a list loaded before it was hidden', asy
   assert.deepEqual(errors, []);
 });
 
-// Why: alerts need the person's yes. The app must never ask by itself; on the "Turn on alerts" tap it asks once,
-// subscribes with the server's public key, and registers every meet with the new subscription.
+// Why: alerts need the person's yes. The app must never ask by itself.
+// On the "Turn on alerts" tap it asks once, subscribes with the server's public key, and registers every meet with the
+// new subscription.
 test('Turn on alerts: no ask before the tap; one ask, a subscription with the server key, then every meet registers', async (t) => {
   const key = Buffer.from(Uint8Array.from({ length: 65 }, (_, i) => (i === 0 ? 4 : i))).toString('base64url');
   const { page, calls, errors } = await open(t, { over: { key: () => ({ status: 200, body: { key } }) } });
@@ -560,8 +564,8 @@ test('Turn on alerts: no ask before the tap; one ask, a subscription with the se
   assert.deepEqual(errors, []);
 });
 
-// Why: the server's stable account_mark decides a session change when the profile has one: a new mark hides the
-// cached rounds even when the name and teams are the same.
+// Why: the server's stable account_mark decides a session change when the profile has one.
+// A new mark hides the cached rounds even when the name and teams are the same.
 test('account_mark: a new mark with the same name and teams is a session change', async (t) => {
   const { page, errors } = await open(t);
   await page.goto(server.url + '?flags=assignedRounds:on');
@@ -576,8 +580,7 @@ test('account_mark: a new mark with the same name and teams is a session change'
   assert.deepEqual(errors, []);
 });
 
-// Why: a session change seen by another open page must also stop a rounds answer that is still out in this page from
-// showing the old session's rounds again.
+// Why: a session change seen by another open page must also stop a rounds answer that is still out in this page from showing the old session's rounds again.
 test('another page changes the session while My rounds loads: the late answer shows nothing', async (t) => {
   const { page, errors } = await open(t);
   await page.goto(server.url + '?flags=assignedRounds:on' + LINK);
@@ -615,8 +618,8 @@ test('link page: Esc drops the token', async (t) => {
   assert.deepEqual(errors, []);
 });
 
-// Why: 403 not_available on my-rounds or accept is a gated answer for the meet: its cached content is hidden and the
-// server's text shows (not "your link has ended").
+// Why: 403 not_available on my-rounds or accept is a gated answer for the meet.
+// Its cached content is hidden and the server's text shows (not "your link has ended").
 test('gated my-rounds: the meet is hidden and the server text shows', async (t) => {
   let gated = false;
   const { page, errors } = await open(t, { over: { myrounds: () => (gated ? { status: 403, body: { error: 'not_available', text: 'Placeholder gate text.' } } : { status: 200, body: ROUNDS }) } });
@@ -631,8 +634,9 @@ test('gated my-rounds: the meet is hidden and the server text shows', async (t) 
   assert.deepEqual(errors, []);
 });
 
-// Why: a restore replaces every round key and doc. The open assigned round must be kept (with its docs), and a file's
-// round with an assigned mark must come back as an ordinary round, never as a live assigned one.
+// Why: a restore replaces every round key and doc.
+// The open assigned round must be kept (with its docs), and a file's round with an assigned mark must come back as an
+// ordinary round, never as a live assigned one.
 test('restore: the open assigned round and its docs are kept; the file\'s round loses the assigned mark', async (t) => {
   const { page, errors } = await open(t);
   await openAndFill(page, 'Kept through a restore.');
@@ -647,8 +651,8 @@ test('restore: the open assigned round and its docs are kept; the file\'s round 
   assert.deepEqual(errors, []);
 });
 
-// Why: a page back from the back-forward cache missed every storage event while frozen; it must check again and put
-// away a round that was hidden meanwhile.
+// Why: a page back from the back-forward cache missed every storage event while frozen.
+// It must check again and put away a round that was hidden meanwhile.
 test('back from the back-forward cache: a round hidden meanwhile is put away', async (t) => {
   const { page, errors } = await open(t);
   await openAndFill(page, 'Hidden while frozen.');
@@ -659,8 +663,8 @@ test('back from the back-forward cache: a round hidden meanwhile is put away', a
   assert.deepEqual(errors, []);
 });
 
-// Why: account_mark is required: a signed-in profile without it is an unknown session, a change that hides; the same
-// account (the same mark) hides nothing; another account with a mark is a change.
+// Why: account_mark is required: a signed-in profile without it is an unknown session, a change that hides.
+// The same account (the same mark) hides nothing; another account with a mark is a change.
 // CHANGED: was 'account_mark: the first mark of the same account hides nothing; another account does' (no
 // name-and-teams mark now: the first mark after none is a change).
 test('account_mark: the same mark hides nothing; no mark, or another mark, does', async (t) => {
@@ -679,8 +683,9 @@ test('account_mark: the same mark hides nothing; no mark, or another mark, does'
   assert.deepEqual(errors, []);
 });
 
-// Why: an assigned round is never saved to a file; Save round file must say so (not break), and opening a round file
-// over it must keep it on the device with its docs, not drop it.
+// Why: an assigned round is never saved to a file.
+// Save round file must say so (not break), and opening a round file over it must keep it on the device with its docs,
+// not drop it.
 test('round files: Save says the assigned round stays; opening a file keeps the assigned round', async (t) => {
   const { page, errors } = await open(t);
   await openAndFill(page, 'Kept when a file opens.');
@@ -696,8 +701,8 @@ test('round files: Save says the assigned round stays; opening a file keeps the 
   assert.deepEqual(errors, []);
 });
 
-// Why: with the switch off, a session change seen in one open page must still put away the assigned round in another
-// open page (a shared device); nothing is sent.
+// Why: with the switch off, a session change seen in one open page must still put away the assigned round in another open page (a shared device).
+// Nothing is sent.
 test('switch off: another open page hides the meet, and this page puts its round away', async (t) => {
   const { page, calls, errors } = await open(t);
   await openAndFill(page, 'Seen with the switch off.');
@@ -725,8 +730,7 @@ test('the cached profile keeps only a hash of account_mark', async (t) => {
   assert.deepEqual(errors, []);
 });
 
-// Why: after a reload the cached profile (with only the mark's hash) must give the same session mark as the live
-// profile, or every page start would count as a session change and hide every meet.
+// Why: after a reload the cached profile (with only the mark's hash) must give the same session mark as the live profile, or every page start would count as a session change and hide every meet.
 test('account_mark: a reload with the cached profile is not a session change', async (t) => {
   const { page, errors } = await open(t);
   await page.goto(server.url + '?flags=assignedRounds:on');
@@ -742,9 +746,10 @@ test('account_mark: a reload with the cached profile is not a session change', a
   assert.deepEqual(errors, []);
 });
 
-// Why: on a shared device two accounts may judge the same panel. After a session change, the second account's list
-// shows that panel again, but the first account's kept round must not open for it: the second gets a fresh round.
-// (An account-only meet: no link on this device. A meet reached by a link is the device's, whoever signs in.)
+// Why: on a shared device two accounts may judge the same panel.
+// After a session change, the second account's list shows that panel again, but the first account's kept round must not
+// open for it: the second gets a fresh round. (An account-only meet: no link on this device. A meet reached by a link is
+// the device's, whoever signs in.)
 test('two accounts, one panel: the second account never opens the first account\'s round', async (t) => {
   const { page, errors } = await open(t);
   // await page.goto(server.url + '?flags=assignedRounds:on'); // CHANGED: an account-only meet (no link), set up below
@@ -770,8 +775,8 @@ test('two accounts, one panel: the second account never opens the first account\
   assert.deepEqual(errors, []);
 });
 
-// Why: the link token must leave the address in <head>, before anything draws or any request goes out; the head script
-// hands it over once and keeps nothing after.
+// Why: the link token must leave the address in <head>, before anything draws or any request goes out.
+// The head script hands it over once and keeps nothing after.
 test('link page: the head script takes the link before anything else and hands it over once', async (t) => {
   const { page, errors } = await open(t);
   await page.addInitScript(() => { window.__hashAtFirstScript = null; document.addEventListener('readystatechange', () => { if (window.__hashAtFirstScript === null) window.__hashAtFirstScript = location.hash; }, { once: true }); });
@@ -782,8 +787,9 @@ test('link page: the head script takes the link before anything else and hands i
   assert.deepEqual(errors, []);
 });
 
-// Why: a meet reached by a link belongs to the device token: a link judge who signs in (or out) mid-meet keeps their
-// own round; after the hide, the next list shows it again and it opens with their work.
+// Why: a meet reached by a link belongs to the device token.
+// A link judge who signs in (or out) mid-meet keeps their own round; after the hide, the next list shows it again and it
+// opens with their work.
 test('a link judge who signs in keeps their own round', async (t) => {
   const { page, errors } = await open(t);
   await openAndFill(page, 'My own words, before sign-in.');
@@ -798,9 +804,9 @@ test('a link judge who signs in keeps their own round', async (t) => {
   assert.deepEqual(errors, []);
 });
 
-// Why: a link for a meet the account reached first must move only that meet's kept and open rounds of that account
-// to the device; a backup made before this file finished loading must still leave the open assigned round out; and a
-// ballot the server answered for good cannot be sent again.
+// Why: a link for a meet the account reached first must move only that meet's kept and open rounds of that account to the device.
+// A backup made before this file finished loading must still leave the open assigned round out; and a ballot the server
+// answered for good cannot be sent again.
 test('reown for one meet; a backup before the page part is ready; a final ballot\'s button is off', async (t) => {
   const { page, errors } = await open(t);
   await page.goto(server.url + '?flags=assignedRounds:on');
@@ -832,8 +838,7 @@ test('reown for one meet; a backup before the page part is ready; a final ballot
   assert.deepEqual(errors, []);
 });
 
-// Why: a device not opened for weeks after a meet ended must still delete the open assigned round, also when the same
-// sweep prunes the meet record that says the meet is over.
+// Why: a device not opened for weeks after a meet ended must still delete the open assigned round, also when the same sweep prunes the meet record that says the meet is over.
 test('a long gap: the open round of a meet that ended long ago goes, and is not kept', async (t) => {
   const { page, calls, errors } = await open(t);
   await page.goto(server.url);

@@ -93,8 +93,8 @@ async function accept(page) {
   await page.locator('[data-asg-accept]').click();
 }
 
-// Why: the switch is off until the owner turns it on. With it off, a link must add nothing to the page and call
-// nothing; the token only leaves the address.
+// Why: the switch is off until the owner turns it on.
+// With it off, a link must add nothing to the page and call nothing; the token only leaves the address.
 test('switch off: a link adds no My rounds and calls nothing; the token leaves the address', async (t) => {
   const { page, calls, errors } = await fixture(t, { on: false });
   await page.goto(ORIGIN + '/' + LINK);
@@ -110,9 +110,10 @@ test('switch off: a link adds no My rounds and calls nothing; the token leaves t
 });
 
 for (const width of [390, 1280]) {
-  // Why: judges use phones in the hall and laptops at a desk. My rounds must fit both with no sideways scroll, with each
-  // Open button on screen and big enough to tap on a phone (44 px); the link is exchanged once and leaves the address, and
-  // the judge accepts the server's statement (a neutral placeholder) before the rounds show.
+  // Why: judges use phones in the hall and laptops at a desk.
+  // My rounds must fit both with no sideways scroll, with each Open button on screen and big enough to tap on a phone
+  // (44 px); the link is exchanged once and leaves the address, and the judge accepts the server's statement (a neutral
+  // placeholder) before the rounds show.
   test(`switch on at ${width} px: the link is exchanged once and My rounds fits the screen`, async (t) => {
     const { page, calls, errors } = await fixture(t, { width });
     await page.goto(ORIGIN + '/' + LINK);
@@ -134,9 +135,9 @@ for (const width of [390, 1280]) {
   });
 }
 
-// Why: judges lose signal in school halls. A ballot submitted offline must stay on the device and be sent
-// once when the device is back online, with the receipt time on screen. The round carries meet_id and panel_id, shows
-// the codes reminder, and never enters the local History.
+// Why: judges lose signal in school halls.
+// A ballot submitted offline must stay on the device and be sent once when the device is back online, with the receipt
+// time on screen. The round carries meet_id and panel_id, shows the codes reminder, and never enters the local History.
 test('switch on: open a round in speaking order, submit offline, then it sends once online', async (t) => {
   const { page, context, calls, errors } = await fixture(t);
   await page.goto(ORIGIN + '/' + LINK);
@@ -181,8 +182,8 @@ test('switch on: open a round in speaking order, submit offline, then it sends o
   assert.deepEqual(errors, []);
 });
 
-// Why: the server may refuse with a text of its own (for this device, this account or this check-in). The app must
-// show exactly that text (neutral placeholders here) and drop the link token on the device-only refusal.
+// Why: the server may refuse with a text of its own (for this device, this account or this check-in).
+// The app must show exactly that text (neutral placeholders here) and drop the link token on the device-only refusal.
 test('server texts: device message, cannot_accept and check-in refusal are shown as sent', async (t) => {
   const device = await fixture(t, { over: { device: () => ({ status: 403, body: { error: 'device_gated', text: 'Placeholder device message.' } }) } });
   await device.page.goto(ORIGIN + '/' + LINK);
@@ -229,8 +230,9 @@ async function openRanked(page) {
 const outboxOf = (page) => page.evaluate(() => Object.values(JSON.parse(localStorage.getItem('tabulaEvents.assignedOutbox.v1') || '{}')));
 const roomOf = (page, id) => page.evaluate((rid) => (JSON.parse(localStorage.getItem('tabulaEvents.rooms.v1')) || []).find((r) => r.id === rid) || null, id);
 
-// Why: 403 not_available with scope "row" stops the outbox for good: the room and the ballot are deleted at once.
-// With scope "device" the ballot is held and the room hidden (it cannot be opened), and nothing is sent again.
+// Why: 403 not_available with scope "row" stops the outbox for good.
+// The room and the ballot are deleted at once. With scope "device" the ballot is held and the room hidden (it cannot be
+// opened), and nothing is sent again.
 test('not_available: scope row deletes the room at once; scope device holds the ballot and hides the room', async (t) => {
   const row = await fixture(t, { over: { ballots: () => ({ status: 403, body: { error: 'not_available', scope: 'row', text: 'Placeholder row text.' } }) } });
   const rowId = await openRanked(row.page);
@@ -253,8 +255,8 @@ test('not_available: scope row deletes the room at once; scope device holds the 
   assert.deepEqual([row.errors, dev.errors], [[], []]);
 });
 
-// Why: a new link exchange gives the device a new token; a held ballot must go again with it, not wait for a session
-// change that may never come (a judge with no account).
+// Why: a new link exchange gives the device a new token.
+// A held ballot must go again with it, not wait for a session change that may never come (a judge with no account).
 test('not_available, scope device: a new link exchange sends the held ballot again', async (t) => {
   let n = 0;
   const dev = await fixture(t, { over: { ballots: () => (++n === 1 ? { status: 403, body: { error: 'not_available', scope: 'device', text: 'Placeholder device text.' } } : { status: 200, body: { state: 'submitted', ballot_id: 'b-1' } }) } });
@@ -268,8 +270,7 @@ test('not_available, scope device: a new link exchange sends the held ballot aga
   assert.deepEqual(dev.errors, []);
 });
 
-// Why: a rounds answer to a call sent before a session change must not bring the hidden rounds back under the new
-// session (on a shared phone, the next person would see them).
+// Why: a rounds answer to a call sent before a session change must not bring the hidden rounds back under the new session (on a shared phone, the next person would see them).
 test('session change while My rounds loads: the late answer does not show the hidden rounds again', async (t) => {
   let signedIn = false;
   const { page, errors } = await fixture(t, { profile: () => (signedIn ? { status: 200, body: { displayName: 'Fictional Judge', account_mark: 'acct-mark-Fictional-Judge', programs: [] } } : { status: 401, body: {} }) });
@@ -291,8 +292,9 @@ test('session change while My rounds loads: the late answer does not show the hi
   assert.deepEqual(errors, []);
 });
 
-// Why: the link token is a one-time secret: opening the link page alone sends nothing, the token leaves the address at
-// once, is never stored, and is dropped when the judge leaves; after link_invalid, "Ask for a new link" sends only it.
+// Why: the link token is a one-time secret.
+// Opening the link page alone sends nothing, the token leaves the address at once, is never stored, and is dropped when
+// the judge leaves; after link_invalid, "Ask for a new link" sends only it.
 test('link page: no request on open, never stored, dropped on leaving; Ask for a new link sends only the token', async (t) => {
   const { page, calls, errors } = await fixture(t, { over: { device: () => ({ status: 403, body: { error: 'link_invalid' } }) } });
   await page.goto(ORIGIN + '/' + LINK);
@@ -319,8 +321,8 @@ test('link page: no request on open, never stored, dropped on leaving; Ask for a
   assert.deepEqual(errors, []);
 });
 
-// Why: on a shared phone a session change must hide every assigned room (it cannot be opened), and push must be
-// registered again: the meet-free call first (with no device token), then each meet.
+// Why: on a shared phone a session change must hide every assigned room (it cannot be opened), and push must be registered again.
+// The meet-free call first (with no device token), then each meet.
 test('session change: rooms hidden, push again with the meet-free call first', async (t) => {
   let signedIn = false;
   const { page, calls, errors } = await fixture(t, { profile: () => (signedIn ? { status: 200, body: { displayName: 'Fictional Judge', account_mark: 'acct-mark-Fictional-Judge', programs: [] } } : { status: 401, body: {} }) });
@@ -344,8 +346,9 @@ test('session change: rooms hidden, push again with the meet-free call first', a
   assert.deepEqual(errors, []);
 });
 
-// Why: the worker fetches a notice only when the page saw a live session. Offline, the last known state stays signed
-// in, but there is no live session, so the worker shows only the neutral line.
+// Why: the worker fetches a notice only when the page saw a live session.
+// Offline, the last known state stays signed in, but there is no live session, so the worker shows only the neutral
+// line.
 test('worker record: offline keeps signedIn from the last state and sets no live session', async (t) => {
   let answer = { status: 200, body: { displayName: 'Fictional Judge', account_mark: 'acct-mark-Fictional-Judge', programs: [] } };
   const { page, errors } = await fixture(t, { profile: () => answer });
@@ -366,8 +369,9 @@ test('worker record: offline keeps signedIn from the last state and sets no live
   assert.deepEqual(errors, []);
 });
 
-// Why: alerts need the person's yes. The app must never ask by itself; on the "Turn on alerts" tap it asks once,
-// subscribes with the server's public key, and registers every meet with the new subscription.
+// Why: alerts need the person's yes. The app must never ask by itself.
+// On the "Turn on alerts" tap it asks once, subscribes with the server's public key, and registers every meet with the
+// new subscription.
 test('Turn on alerts: no ask before the tap; one ask, a subscription with the server key, then every meet registers', async (t) => {
   const key = Buffer.from(Uint8Array.from({ length: 65 }, (_, i) => (i === 0 ? 4 : i))).toString('base64url');
   const { page, context, calls, errors } = await fixture(t, { over: { key: () => ({ status: 200, body: { key } }) } });
@@ -389,8 +393,7 @@ test('Turn on alerts: no ask before the tap; one ask, a subscription with the se
   assert.deepEqual(errors, []);
 });
 
-// Why: a round that is hidden while it is on screen (a gated answer, or a session change seen while the room is open)
-// must leave the screen at once, not stay readable until the judge navigates away.
+// Why: a round that is hidden while it is on screen (a gated answer, or a session change seen while the room is open) must leave the screen at once, not stay readable until the judge navigates away.
 test('a hidden room leaves the screen at once', async (t) => {
   const { page, errors } = await fixture(t, { over: { ballots: () => ({ status: 403, body: { error: 'not_available', scope: 'device', text: 'Placeholder device text.' } }) } });
   await openRanked(page);
@@ -445,8 +448,8 @@ test('switch off: an assigned room kept on the device cannot be opened', async (
   assert.deepEqual(off.errors, []);
 });
 
-// Why: only a 401 means signed out (as Debate reads it); a 403 from the profile route must not count as a session change
-// that hides every meet.
+// Why: only a 401 means signed out (as Debate reads it).
+// A 403 from the profile route must not count as a session change that hides every meet.
 test('a 403 profile answer is not a session change', async (t) => {
   let answer = { status: 200, body: { displayName: 'Fictional Judge', account_mark: 'acct-mark-Fictional-Judge', programs: [] } };
   const { page, errors } = await fixture(t, { profile: () => answer });
@@ -463,8 +466,8 @@ test('a 403 profile answer is not a session change', async (t) => {
   assert.deepEqual(errors, []);
 });
 
-// Why: a tapped notification opens #/meet/<meet id>; My rounds must list that meet's rounds when the device holds it,
-// not the meet that was current before.
+// Why: a tapped notification opens #/meet/<meet id>.
+// My rounds must list that meet's rounds when the device holds it, not the meet that was current before.
 test('#/meet/<id> lists that meet when the device holds it', async (t) => {
   const { page, context, errors } = await fixture(t);
   await context.addInitScript(() => { if (!localStorage.getItem('tabulaEvents.assignedDevice.v1')) { localStorage.setItem('tabulaEvents.assignedDevice.v1', JSON.stringify({ 'meet-0001': 'D'.repeat(40), 'meet-0002': 'E'.repeat(40) })); localStorage.setItem('tabulaEvents.assignedMeet.v1', JSON.stringify({ meetId: 'meet-0001' })); } });
@@ -478,8 +481,9 @@ test('#/meet/<id> lists that meet when the device holds it', async (t) => {
   assert.deepEqual(errors, []);
 });
 
-// Why: Clear this device is for a shared computer. It must warn about ballots not yet sent to the organiser, and leave
-// nothing a later push could use: the worker's record holds no device token and push is turned off here.
+// Why: Clear this device is for a shared computer.
+// It must warn about ballots not yet sent to the organiser, and leave nothing a later push could use: the worker's
+// record holds no device token and push is turned off here.
 test('Clear this device: warns about unsent ballots; the worker record is emptied and push turned off', async (t) => {
   const { page, context, errors } = await fixture(t, { over: { ballots: () => ({ status: 503, body: {} }) } });
   await context.addInitScript(() => { window.__unsubscribed = 0; });
@@ -497,9 +501,10 @@ test('Clear this device: warns about unsent ballots; the worker record is emptie
   assert.deepEqual(errors, []);
 });
 
-// Why: on a shared device two accounts may judge the same panel; after a session change the second account's list shows
-// that panel again, but the first account's room must not open or show for it: the second gets its own room.
-// (An account-only meet: no link on this device. A meet reached by a link is the device's, whoever signs in.)
+// Why: on a shared device two accounts may judge the same panel.
+// After a session change the second account's list shows that panel again, but the first account's room must not open or
+// show for it: the second gets its own room. (An account-only meet: no link on this device. A meet reached by a link is
+// the device's, whoever signs in.)
 test('two accounts, one panel: the second account never sees the first account\'s room', async (t) => {
   let who = 'Account A';
   const { page, context, errors } = await fixture(t, { profile: () => ({ status: 200, body: { displayName: who, account_mark: ('acct-mark-' + who).replace(/[^A-Za-z0-9]/g, '-').padEnd(24, 'x'), programs: [] } }), over: { myrounds: () => ({ status: 200, body: ROUNDS }) } });

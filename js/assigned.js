@@ -227,35 +227,35 @@ function asgRowHtml(r, now) {
 }
 
 // The paste-link field (autocomplete off; it never reads the clipboard; it submits only on the button).
-const asgPasteHtml = () => `<div class="asg-paste mt-3"><label for="asg-paste">Paste a link to a meet</label><div class="row">
+const asgPasteHtml = () => `<div class="asg-paste mt-3"><label for="asg-paste">${ASG.TEXT.pasteLabel}</label><div class="row">
   <input id="asg-paste" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="url">
-  <button class="b" type="button" data-asg="paste">Use this link</button></div></div>`;
+  <button class="b" type="button" data-asg="paste">${ASG.TEXT.pasteUse}</button></div></div>`;
 
 function asgLinkHtml(head) {
   const link = asgClient.link(), lm = asgClient.linkMsg(), busy = asgClient.busy();
   const msg = lm ? `<p class="warn" role="alert" data-asg-link-msg>${escapeHtml(lm)}</p>` : '';
-  if (!link) return head + msg + `<div class="ask-btns"><button class="b" type="button" data-asg="close">Close</button></div>`;
-  if (link.canRenew()) return head + msg + `<div class="ask-btns"><button class="b" type="button" data-asg="close">Close</button><button class="b primary" type="button" data-asg="renew"${busy ? ' disabled' : ''}>Ask for a new link</button></div>`;
+  if (!link) return head + msg + `<div class="ask-btns"><button class="b" type="button" data-asg="close">${ASG.TEXT.close}</button></div>`;
+  if (link.canRenew()) return head + msg + `<div class="ask-btns"><button class="b" type="button" data-asg="close">${ASG.TEXT.close}</button><button class="b primary" type="button" data-asg="renew"${busy ? ' disabled' : ''}>${ASG.TEXT.askNew}</button></div>`;
   const choose = asgIphoneBrowser()
-    ? `<button class="b" type="button" data-asg="continue"${busy ? ' disabled' : ''}>Use here (no alerts)</button><button class="b primary" type="button" data-asg="copy">Copy the link, then paste it in the home-screen app</button>`
-    : `<button class="b" type="button" data-asg="close">Not now</button><button class="b primary" type="button" data-asg="continue"${busy ? ' disabled' : ''}>Continue</button>`;
-  return head + msg + '<p>This link opens your assigned rounds for this meet on this device.</p>' + `<div class="ask-btns">${choose}</div>`;
+    ? `<button class="b" type="button" data-asg="continue"${busy ? ' disabled' : ''}>${ASG.TEXT.useHere}</button><button class="b primary" type="button" data-asg="copy">${ASG.TEXT.copyLink}</button>`
+    : `<button class="b" type="button" data-asg="close">${ASG.TEXT.notNow}</button><button class="b primary" type="button" data-asg="continue"${busy ? ' disabled' : ''}>${ASG.TEXT.next}</button>`;
+  return head + msg + `<p>${ASG.TEXT.linkIntro}</p><div class="ask-btns">${choose}</div>`;
 }
 
 function asgSheetHtml() {
-  const head = '<h2 id="asg-title">My rounds</h2><button class="iconbtn ask-x" type="button" data-asg="close" aria-label="Close">×</button>';
+  const head = `<h2 id="asg-title">${ASG.TEXT.myRounds}</h2><button class="iconbtn ask-x" type="button" data-asg="close" aria-label="Close">×</button>`;
   if (asgClient.link() || asgClient.linkMsg()) return asgLinkHtml(head);
-  if (!asgMeet()) return head + '<p class="muted">Open the link the organiser sent you, or paste it here.</p>' + asgPasteHtml()
-    + '<div class="ask-btns"><button class="b" type="button" data-asg="close">Close</button></div>';
+  if (!asgMeet()) return head + `<p class="muted">${ASG.TEXT.noMeet}</p>` + asgPasteHtml()
+    + `<div class="ask-btns"><button class="b" type="button" data-asg="close">${ASG.TEXT.close}</button></div>`;
   const m = asgClient.message(), n = asgClient.note(), busy = asgClient.busy(), st = asgClient.statement(), rounds = asgClient.rounds();
   const msg = (m ? `<p class="warn" role="alert" data-asg-msg>${escapeHtml(m)}</p>` : '') + (n ? `<p class="muted" role="status" data-asg-note>${escapeHtml(n)}</p>` : '');
   // The statement comes from the server as plain text; it is shown as text, never as HTML.
   if (st) return head + msg + `<div class="asg-statement" data-asg-statement>${escapeHtml(st.text).replace(/\n/g, '<br>')}</div>`
-    + `<div class="ask-btns"><button class="b" type="button" data-asg="close">Not now</button><button class="b primary" type="button" data-asg="accept"${busy ? ' disabled' : ''}>Accept</button></div>`;
-  const list = rounds == null ? `<p class="muted" role="status">${busy ? 'Loading your rounds…' : ''}</p>`
-    : rounds.length ? `<ul class="asg-list">${rounds.map((r) => asgRowHtml(r, Date.now())).join('')}</ul>` : '<p class="muted">The organiser has not assigned you a round yet.</p>';
-  return head + msg + list + asgPasteHtml() + `<div class="ask-btns"><button class="b" type="button" data-asg="checkin"${busy ? ' disabled' : ''}>Check in</button><button class="b" type="button" data-asg="reload"${busy ? ' disabled' : ''}>Check again</button>`
-    + (asgClient.alertsOffer() ? '<button class="b" type="button" data-asg="alerts">Turn on alerts</button>' : '') + '<button class="b" type="button" data-asg="close">Close</button></div>';
+    + `<div class="ask-btns"><button class="b" type="button" data-asg="close">${ASG.TEXT.notNow}</button><button class="b primary" type="button" data-asg="accept"${busy ? ' disabled' : ''}>${ASG.TEXT.accept}</button></div>`;
+  const list = rounds == null ? `<p class="muted" role="status">${busy ? ASG.TEXT.loading : ''}</p>`
+    : rounds.length ? `<ul class="asg-list">${rounds.map((r) => asgRowHtml(r, Date.now())).join('')}</ul>` : `<p class="muted">${ASG.TEXT.none}</p>`;
+  return head + msg + list + asgPasteHtml() + `<div class="ask-btns"><button class="b" type="button" data-asg="checkin"${busy ? ' disabled' : ''}>${ASG.TEXT.checkIn}</button><button class="b" type="button" data-asg="reload"${busy ? ' disabled' : ''}>${ASG.TEXT.checkAgain}</button>`
+    + (asgClient.alertsOffer() ? `<button class="b" type="button" data-asg="alerts">${ASG.TEXT.alerts}</button>` : '') + `<button class="b" type="button" data-asg="close">${ASG.TEXT.close}</button></div>`;
 }
 function drawAssignedSheet() {
   const card = document.getElementById('asg-card');
@@ -343,7 +343,7 @@ function renderAssigned() {
   const pill = document.getElementById('asg-pill');
   if (!pill) {
     const b = document.createElement('button');
-    b.className = 'clock-chip asg-pill-btn'; b.id = 'asg-pill'; b.type = 'button'; b.textContent = 'My rounds';
+    b.className = 'clock-chip asg-pill-btn'; b.id = 'asg-pill'; b.type = 'button'; b.textContent = ASG.TEXT.myRounds;
     const at = document.getElementById('signin-link');
     if (at) at.before(b);
   }
@@ -351,13 +351,13 @@ function renderAssigned() {
   let btn = document.getElementById('asg-submit'), line = document.getElementById('asg-line');
   if (!R.assigned || !bar) { if (btn) btn.remove(); if (line) line.remove(); return; }
   if (!btn) {
-    btn = document.createElement('button'); btn.className = 'b primary'; btn.id = 'asg-submit'; btn.type = 'button'; btn.textContent = 'Submit to organiser';
+    btn = document.createElement('button'); btn.className = 'b primary'; btn.id = 'asg-submit'; btn.type = 'button'; btn.textContent = ASG.TEXT.submit;
     line = document.createElement('span'); line.className = 'bar-status'; line.id = 'asg-line'; line.setAttribute('role', 'status');
     bar.before(btn); btn.after(line);
   }
   const item = asgClient.itemOf(R.assigned.meetId, R.assigned.panelId);
   line.textContent = ASG.itemLine(item);
-  btn.textContent = item && item.receipt ? 'Send the fix' : 'Submit to organiser';
+  btn.textContent = item && item.receipt ? ASG.TEXT.fix : ASG.TEXT.submit;
   btn.disabled = ASG.sentForGood(item); // the server's last word: nothing more goes
 }
 

@@ -173,8 +173,8 @@ test('the page registers events/sw.js with the events/ scope, past the HTTP cach
   try { assert.equal(await registerOffline({ serviceWorker: { register: async () => { throw new Error('blocked'); } } }), null); } finally { console.warn = warn; }
 });
 
-// Why: the worker's own import (assets/assigned-sw.js) must be in the release, so a change to it is a new release that
-// every device installs; outside the list, an old copy could stay on an installed home-screen app.
+// Why: the worker's own import (assets/assigned-sw.js) must be in the release, so a change to it is a new release that every device installs.
+// Outside the list, an old copy could stay on an installed home-screen app.
 test('the release lists every file the worker imports', () => {
   const worker = read('events/sw.js');
   const imports = [...worker.matchAll(/importScripts\('([^']+)'\)/g)].map((m) => m[1]).filter((f) => f !== 'sw-files.js');

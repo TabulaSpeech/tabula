@@ -4,7 +4,7 @@
 import { escapeHtml as esc } from '../../core/sheets.js';
 import { icon } from './icons.js';
 import { statusPillHtml } from './status-pill.js';
-import { roundStatus, STATUS_LABEL } from '../../core/assigned.js';
+import { roundStatus, STATUS_LABEL, TEXT } from '../../core/assigned.js';
 import { homeScreenNeeded } from '../../core/assigned-client.js';
 
 const TONE = Object.freeze({ upcoming: 'outline', now: 'live', due: 'caution', submitted: 'ok', confirmed: 'ok' });
@@ -31,17 +31,17 @@ export function createAssignedScreen(env) {
   // iPhone Safari outside the home-screen app: push needs the home-screen app, so the link page offers both ways.
   const iphoneBrowser = () => homeScreenNeeded(globalThis);
   // The paste-link field (autocomplete off; it never reads the clipboard; it submits only on the button).
-  const pasteHtml = () => `<div class="asg-paste mt-3"><label for="asg-paste">Paste a link to a meet</label><div class="row">
-    <input id="asg-paste" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="url"><button class="b" type="button" data-asg-paste>Use this link</button></div></div>`;
+  const pasteHtml = () => `<div class="asg-paste mt-3"><label for="asg-paste">${TEXT.pasteLabel}</label><div class="row">
+    <input id="asg-paste" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="url"><button class="b" type="button" data-asg-paste>${TEXT.pasteUse}</button></div></div>`;
   function linkHtml() {
     const link = part.link(), lm = part.linkMsg();
     const msg = lm ? `<p class="warn" role="alert" data-asg-link-msg>${esc(lm)}</p>` : '';
-    if (!link) return msg + `<div class="row mt-3"><a class="b" href="#/meet" data-asg-done>Close</a></div>`;
-    if (link.canRenew()) return msg + `<div class="row mt-3"><a class="b" href="#/">Close</a><button class="b primary" type="button" data-asg-renew${part.busy() ? ' disabled' : ''}>Ask for a new link</button></div>`;
+    if (!link) return msg + `<div class="row mt-3"><a class="b" href="#/meet" data-asg-done>${TEXT.close}</a></div>`;
+    if (link.canRenew()) return msg + `<div class="row mt-3"><a class="b" href="#/">${TEXT.close}</a><button class="b primary" type="button" data-asg-renew${part.busy() ? ' disabled' : ''}>${TEXT.askNew}</button></div>`;
     const choose = iphoneBrowser()
-      ? `<button class="b" type="button" data-asg-continue${part.busy() ? ' disabled' : ''}>Use here (no alerts)</button><button class="b primary" type="button" data-asg-copy>Copy the link, then paste it in the home-screen app</button>`
-      : `<a class="b" href="#/">Not now</a><button class="b primary" type="button" data-asg-continue${part.busy() ? ' disabled' : ''}>Continue</button>`;
-    return msg + '<p>This link opens your assigned rounds for this meet on this device.</p>' + `<div class="row mt-3">${choose}</div>`;
+      ? `<button class="b" type="button" data-asg-continue${part.busy() ? ' disabled' : ''}>${TEXT.useHere}</button><button class="b primary" type="button" data-asg-copy>${TEXT.copyLink}</button>`
+      : `<a class="b" href="#/">${TEXT.notNow}</a><button class="b primary" type="button" data-asg-continue${part.busy() ? ' disabled' : ''}>${TEXT.next}</button>`;
+    return msg + `<p>${TEXT.linkIntro}</p><div class="row mt-3">${choose}</div>`;
   }
   function draw() {
     const box = $('#asg-body');
@@ -49,20 +49,20 @@ export function createAssignedScreen(env) {
     const typed = $('#asg-paste') ? $('#asg-paste').value : '';
     if (part.link() || part.linkMsg()) { box.innerHTML = linkHtml(); return; }
     const rounds = part.rounds(), msg = part.message(), st = part.statement();
-    if (!part.meet()) { box.innerHTML = '<p class="muted">Open the link the organiser sent you, or paste it here.</p>' + pasteHtml(); if (typed) $('#asg-paste').value = typed; return; }
+    if (!part.meet()) { box.innerHTML = `<p class="muted">${TEXT.noMeet}</p>` + pasteHtml(); if (typed) $('#asg-paste').value = typed; return; }
     // The statement comes from the server as plain text; it is shown as text, never as HTML.
     if (st) {
       box.innerHTML = (msg ? `<p class="warn" role="alert" data-asg-msg>${esc(msg)}</p>` : '') + `<div class="asg-statement" data-asg-statement>${esc(st.text).replace(/\n/g, '<br>')}</div>`
-        + `<div class="row mt-3"><a class="b" href="#/">Not now</a><button class="b primary" type="button" data-asg-accept${part.busy() ? ' disabled' : ''}>Accept</button></div>`;
+        + `<div class="row mt-3"><a class="b" href="#/">${TEXT.notNow}</a><button class="b primary" type="button" data-asg-accept${part.busy() ? ' disabled' : ''}>${TEXT.accept}</button></div>`;
       return;
     }
-    const list = rounds == null ? `<p class="muted" role="status">${part.busy() ? 'Loading your rounds…' : ''}</p>`
+    const list = rounds == null ? `<p class="muted" role="status">${part.busy() ? TEXT.loading : ''}</p>`
       : rounds.length ? `<ul class="asg-list">${rounds.map((r) => roundRowHtml(r, part.itemOf(part.meet(), r.panelId), env.now(), Boolean(env.data.events.get(r.event.id)))).join('')}</ul>`
-        : '<p class="muted">The organiser has not assigned you a round yet.</p>';
+        : `<p class="muted">${TEXT.none}</p>`;
     const note = part.note();
     box.innerHTML = (msg ? `<p class="warn" role="alert" data-asg-msg>${esc(msg)}</p>` : '') + (note ? `<p class="muted" role="status" data-asg-note>${esc(note)}</p>` : '') + list
-      + `<div class="row mt-3"><button class="b" type="button" data-asg-checkin${part.busy() ? ' disabled' : ''}>Check in</button><button class="b" type="button" data-asg-reload${part.busy() ? ' disabled' : ''}>Check again</button>`
-      + (part.alertsOffer() ? '<button class="b" type="button" data-asg-alerts>Turn on alerts</button>' : '') + '</div>' + pasteHtml();
+      + `<div class="row mt-3"><button class="b" type="button" data-asg-checkin${part.busy() ? ' disabled' : ''}>${TEXT.checkIn}</button><button class="b" type="button" data-asg-reload${part.busy() ? ' disabled' : ''}>${TEXT.checkAgain}</button>`
+      + (part.alertsOffer() ? `<button class="b" type="button" data-asg-alerts>${TEXT.alerts}</button>` : '') + '</div>' + pasteHtml();
     if (typed) $('#asg-paste').value = typed; // a redraw keeps what the judge pasted until they use it
   }
   function onClick(ev) {
@@ -86,7 +86,7 @@ export function createAssignedScreen(env) {
     // #/meet/<meet id> (a tapped notification): that meet's rounds, when the device holds it.
     show(meetId) {
       if (meetId && !part.link()) part.useMeet(meetId);
-      env.el.innerHTML = `<div class="screen-head"><a class="b quiet back" href="#/">${icon('chevron-left')}My day</a><h1 id="screen-title" tabindex="-1">My rounds</h1></div>
+      env.el.innerHTML = `<div class="screen-head"><a class="b quiet back" href="#/">${icon('chevron-left')}My day</a><h1 id="screen-title" tabindex="-1">${TEXT.myRounds}</h1></div>
         <div id="asg-body"></div>`;
       env.el.addEventListener('click', onClick);
       stop = part.onChange(draw);
