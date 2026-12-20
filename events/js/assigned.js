@@ -13,6 +13,8 @@ import { createOutbox, roundsRequest, acceptRequest, checkInRequest, acceptOutco
   createLinkPage, createPushQueue, createHideState, meetsRequest, meetIdsFrom, meetHash, pastedLink, TRY_AGAIN, writeWorkerState, closeMeetNotifications } from '../../core/assigned.js';
 
 // The keys live in store.js: never in a backup file, and a restore keeps the device's own (settings.js).
+// The service-worker scope of this app (the same as offline.js registers): the key of the worker's record.
+const WORKER_SCOPE = new URL('../', import.meta.url).pathname;
 export const MEET_KEY = ASSIGNED_MEET_KEY; // { meetId }
 export const OUTBOX_KEY = ASSIGNED_OUTBOX_KEY;
 export const DEVICE_KEY = ASSIGNED_DEVICE_KEY; // { [meetId]: device token } of a judge with no account
@@ -124,7 +126,11 @@ export function createAssigned(env) {
   const tell = () => listeners.forEach((fn) => fn());
   const net = (url, init) => fetch(url, { ...init, signal: AbortSignal.timeout(15000) });
   const hide = hideState(store);
-  let pushToken = '', signedIn = false, sessionOk = false;
+  // signedIn: the last known state (kept, also offline); sessionOk: this page saw a live session (a 200 profile
+  // answer). gen counts session changes: an answer to a call sent before a change is not shown.
+  let pushToken = '', sessionOk = false, gen = 0;
+  const lastMark = () => (store.get(ASSIGNED_SESSION_KEY, null) || {}).mark;
+  const signedInNow = () => String(lastMark() || '').startsWith('in:');
   const swReg = () => (navigator.serviceWorker ? navigator.serviceWorker.getRegistration().catch(() => null) : Promise.resolve(null));
   const closeNotices = (meetIds) => swReg().then((reg) => closeMeetNotifications(reg, meetIds)).catch(() => 0);
   function hideMeets(meetIds) {
@@ -160,7 +166,7 @@ export function createAssigned(env) {
     return r.status === 200 && r.body && typeof r.body === 'object' ? { state: 'in', profile: r.body } : r.status === 401 || r.status === 403 ? { state: 'out' } : { state: 'unknown' };
   }
   // What the service worker reads before it shows a push (events/sw.js).
-  const worker = () => writeWorkerState({ pending: pushQ.pending(), signedIn, sessionOk, devices: devices() });
+  const worker = () => writeWorkerState({ pending: pushQ.pending(), signedIn: signedInNow(), sessionOk, devices: devices() }, WORKER_SCOPE);
   // Push registration (core/assigned.js createPushQueue): intents in a durable queue, sent with the refreshed session,
   // the push token and each meet's own device token as they are at send time.
   const pushQ = createPushQueue({ store, key: ASSIGNED_PUSH_KEY, fetch: net, pushToken: () => pushToken, deviceToken: token,
@@ -176,18 +182,19 @@ export function createAssigned(env) {
     if (checking) return checking;
     checking = (async () => {
       const p = await profile();
-      if (p.state === 'unknown') return;
-      signedIn = p.state === 'in'; sessionOk = signedIn;
+      if (p.state === 'unknown') { sessionOk = false; worker(); return; } // offline: the last known state stays
+      sessionOk = p.state === 'in';
       const mark = markOf(p.profile || null);
-      const was = (store.get(ASSIGNED_SESSION_KEY, null) || {}).mark;
+      const was = lastMark();
       store.set(ASSIGNED_SESSION_KEY, { mark });
       worker();
       if (was === undefined || was === mark) return;
+      gen++;
       hideMeets(allMeets());
       closeNotices(null);
       outbox.release();
       pushQ.changedSession(Object.keys(devices()));
-      if (signedIn) meetsCall({ hideMissing: false });
+      if (sessionOk) meetsCall({ hideMissing: false });
     })().finally(() => { checking = null; });
     return checking;
   }
@@ -218,6 +225,7 @@ export function createAssigned(env) {
       store.set(MEET_KEY, { meetId: l.meetId });
       link = null;
       worker();
+      outbox.release(); // a new device token: held ballots go again
       pushQ.meets([l.meetId]);
       env.ui.toast('You are signed in to this meet on this device.', { key: 'assigned' });
       rounds = null; tell(); await load();
@@ -256,8 +264,10 @@ export function createAssigned(env) {
     const meetId = meet();
     if (!meetId || busy || link) return;
     busy = true; message = ''; note = ''; tell();
+    const sent = gen;
     const r = await getJson(roundsRequest(meetId, token(meetId)));
     busy = false;
+    if (sent !== gen) { tell(); return; } // the session changed while the call was out: its answer is not shown
     const accepted = (store.get(ACCEPTED_KEY, null) || {})[meetId] || '';
     const out = roundsOutcome(r.status, r.body, { accepted, fallback: { min: 1, max: 100, step: 1 } });
     statement = out.state === 'accept' ? out.statement : null;
@@ -335,7 +345,7 @@ export function createAssigned(env) {
   let shownAt = env.now();
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && env.now() - shownAt >= 60000) { shownAt = env.now(); checkSession(); } });
   window.addEventListener('online', () => { outbox.online(); pushQ.flush(); });
-  window.addEventListener('pagehide', () => { if (link) link.drop(); }); // the token never outlives the page
+  window.addEventListener('pagehide', () => { if (link) dropLink(); }); // the token never outlives the page (nor a back-forward restore)
   outbox.flush();
   start();
   return Object.freeze({

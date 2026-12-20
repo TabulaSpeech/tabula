@@ -3,28 +3,47 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import * as A from './core/assigned.js';
 
 const read = (f) => readFileSync(new URL(f, import.meta.url), 'utf8');
 const MARK = '// ---------- assigned rounds: a push is shown only after the notice is fetched ----------';
 const block = (f) => { const s = read(f); const i = s.indexOf(MARK); return i < 0 ? '' : s.slice(i); };
 const MEET = 'meet-0001', NOTICE = 'n'.repeat(32), DEVICE = 'D'.repeat(40), OTHER = 'E'.repeat(40);
 
-// Runs the block with a fake IndexedDB record (state), a fake fetch (answer) and a fake notification tray.
-async function push(state, data, answer = () => ({ status: 200, body: { title: 'Placeholder title', text: 'Placeholder notice.' } })) {
+// A small in-memory IndexedDB: one database of one 'kv' store, enough for the page's write and the worker's read.
+function memIdb() {
+  const kv = new Map();
+  const later = (fn) => setTimeout(fn);
+  const db = { createObjectStore() {}, transaction: () => {
+    const tx = { objectStore: () => ({
+      put: (v, k) => { kv.set(k, structuredClone(v)); later(() => tx.oncomplete && tx.oncomplete()); },
+      get: (k) => { const g = {}; later(() => { g.result = kv.has(k) ? structuredClone(kv.get(k)) : undefined; g.onsuccess(); }); return g; },
+    }) };
+    return tx;
+  } };
+  return { kv, open: () => { const req = { result: db }; later(() => req.onsuccess()); return req; } };
+}
+
+// Runs one worker block: the page first writes its record with core/assigned.js writeWorkerState (state, for the app at
+// scope page), then a push arrives with data. answer: the fake notice fetch. -> what was shown and fetched.
+async function push(state, data, answer = () => ({ status: 200, body: { title: 'Placeholder title', text: 'Placeholder notice.' } }), { file = 'sw.js', scope = '/', page = '/' } = {}) {
   const listeners = {}, shown = [], fetched = [];
-  const idb = { open: () => { const req = {}; setTimeout(() => { req.result = { createObjectStore() {}, transaction: () => ({ objectStore: () => ({ get: () => { const g = {}; setTimeout(() => { g.result = state; g.onsuccess(); }); return g; } }) }) }; req.onsuccess(); }); return req; } };
+  const idb = memIdb();
+  if (state) assert.equal(await A.writeWorkerState(state, page, idb), true);
   const ctx = {
     URL, indexedDB: idb,
     fetch: async (url, init) => { fetched.push({ url, init }); const a = answer(url); return { status: a.status, json: async () => a.body }; },
-    self: { location: new URL('https://app.example/sw.js'), addEventListener: (t, f) => { listeners[t] = f; }, registration: { showNotification: async (title, o) => shown.push({ title, ...o }) }, clients: { openWindow: async () => {} } },
+    self: { location: new URL('https://app.example' + scope + 'sw.js'), addEventListener: (t, f) => { listeners[t] = f; },
+      registration: { scope: 'https://app.example' + scope, showNotification: async (title, o) => shown.push({ title, ...o }) }, clients: { openWindow: async () => {} } },
   };
   vm.createContext(ctx);
-  vm.runInContext(block('sw.js'), ctx);
+  vm.runInContext(block(file), ctx);
   let until = null;
   listeners.push({ data: data === undefined ? null : { json: () => data }, waitUntil: (p) => { until = p; } });
   await until;
   return { shown, fetched };
 }
+const bodies = (shown) => shown.map((n) => ({ title: n.title, body: n.body, tag: n.tag }));
 const ok = { pending: false, signedIn: true, sessionOk: true, devices: { [MEET]: DEVICE, 'meet-0002': OTHER } };
 
 // Why: a drift between the two workers would show meet data in one app that the other hides.
@@ -41,14 +60,14 @@ test('push: fetches the notice with the session and only this meet\'s device tok
   assert.equal(fetched[0].url, '/api/v1/meets/meet-0001/notices/' + NOTICE);
   assert.equal(fetched[0].init.credentials, 'same-origin');
   assert.equal(fetched[0].init.headers['x-tabula-device'], DEVICE, 'only the token of this meet');
-  assert.deepEqual(shown, [{ title: 'Placeholder title', body: 'Placeholder notice.', tag: 'meet-meet-0001' }]);
+  assert.deepEqual(bodies(shown), [{ title: 'Placeholder title', body: 'Placeholder notice.', tag: 'meet-meet-0001' }]);
 });
 
 // Why: a gated or late push (deleted, another row's, no acceptance) gets 403 not_available: only the neutral line.
 test('push: any answer but 200 with a text shows only the neutral line', async () => {
   for (const a of [{ status: 403, body: { error: 'not_available' } }, { status: 200, body: {} }, { status: 500, body: null }]) {
     const { shown } = await push(ok, { meet_id: MEET, notice_id: NOTICE }, () => a);
-    assert.deepEqual(shown, [{ title: 'Tabula', body: 'Open the app for an update', tag: 'meet-meet-0001' }]);
+    assert.deepEqual(bodies(shown), [{ title: 'Tabula', body: 'Open the app for an update', tag: 'meet-meet-0001' }]);
   }
 });
 
@@ -62,10 +81,43 @@ test('push: no fetch, only the neutral line, while a registration waits or with 
   }
 });
 
-// Why: a push with no valid ids carries nothing to fetch; it shows nothing at all.
-test('push: no valid meet id or notice id shows nothing', async () => {
+// Why: a push with no valid ids carries nothing to fetch; it shows only the neutral line (a browser needs a shown
+// notification for each push, and the line tells nothing).
+test('push: no valid meet id or notice id fetches nothing and shows only the neutral line', async () => {
   for (const d of [null, { meet_id: MEET }, { meet_id: 'x', notice_id: NOTICE }]) {
     const { shown, fetched } = await push(ok, d);
-    assert.deepEqual([shown, fetched], [[], []]);
+    // assert.deepEqual([shown, fetched], [[], []]); // CHANGED: the neutral line shows instead of nothing
+    assert.deepEqual(fetched, []);
+    assert.deepEqual(bodies(shown), [{ title: 'Tabula', body: 'Open the app for an update', tag: 'meet' }]);
+  }
+});
+
+// Why: the two apps share one origin; each worker must read only its own app's record, written by the page with the
+// same key (a drift between core/assigned.js and the worker copies would lose the record).
+test('push: each worker reads only the record its own app wrote (round trip through writeWorkerState)', async () => {
+  const mine = await push(ok, { meet_id: MEET, notice_id: NOTICE }, undefined, { file: 'events/sw.js', scope: '/events/', page: '/events/' });
+  assert.equal(mine.fetched.length, 1);
+  assert.equal(mine.fetched[0].init.headers['x-tabula-device'], DEVICE);
+  const other = await push(ok, { meet_id: MEET, notice_id: NOTICE }, undefined, { file: 'events/sw.js', scope: '/events/', page: '/' });
+  assert.equal(other.fetched.length, 0, 'the other app\'s record is not read');
+  assert.deepEqual(other.shown.map((n) => n.body), ['Open the app for an update']);
+});
+
+// Why: a tap must open the meet's page, in a window that is already open when there is one, not a new window each time.
+test('notificationclick: focuses an open window of the app and goes to the meet; else opens one', async () => {
+  for (const open of [true, false]) {
+    const listeners = {}, opened = [], went = [];
+    const win = { url: 'https://app.example/events/#/', focus: async () => win, navigate: async (u) => { went.push(u); return win; } };
+    const ctx = { URL, indexedDB: memIdb(), fetch: async () => ({ status: 500 }),
+      self: { location: new URL('https://app.example/events/sw.js'), addEventListener: (t, f) => { listeners[t] = f; },
+        registration: { scope: 'https://app.example/events/', showNotification: async () => {} },
+        clients: { matchAll: async () => (open ? [win] : []), openWindow: async (u) => { opened.push(u); } } } };
+    vm.createContext(ctx);
+    vm.runInContext(block('events/sw.js'), ctx);
+    let until = null, closed = false;
+    listeners.notificationclick({ notification: { data: { meetId: MEET }, close: () => { closed = true; } }, waitUntil: (p) => { until = p; } });
+    await until;
+    assert.equal(closed, true);
+    assert.deepEqual(open ? [went, opened] : [went, opened], open ? [['https://app.example/events/#/meet/meet-0001'], []] : [[], ['https://app.example/events/#/meet/meet-0001']]);
   }
 });

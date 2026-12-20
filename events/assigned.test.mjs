@@ -179,3 +179,11 @@ test('page code: the sweep runs at start and on each dropped ballot; saveRoom re
   assert.match(app, /saveRoom: \(room\) => \(assignedGone\(store, env\.now, room\) \? false : store\.set\(ROOMS_KEY/);
   assert.match(read('js/assigned.js'), /dropped: \(\) => \{ if \(sweepAssigned\(store, env\.now, outbox\)\) env\.refresh\(\); \},/);
 });
+
+// Why: before boot() takes the link (the page may wait for the writer lock or a recovery), leaving the page or the
+// address must still drop the token; else the link page starts after the judge has left it.
+test('page code: a link token waiting for boot is dropped on pagehide and on any address change', () => {
+  const app = readFileSync(new URL('./js/app.js', import.meta.url), 'utf8');
+  assert.match(app, /let pendingLink = takeLink\(ASSIGNED_ROUNDS_ON\);\n(?:\/\/.*\n)*window\.addEventListener\('hashchange', \(\) => \{ pendingLink = null; \}\);/);
+  assert.match(app, /window\.addEventListener\('pagehide', \(\) => \{\n {2}pendingLink = null;/);
+});

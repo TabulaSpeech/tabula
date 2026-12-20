@@ -322,11 +322,14 @@ export function createOutbox(o) {
       const ends = (meets()[meetId] || {}).ends; // a ballot sent after the last list load still ends 2 days after the meet
       item = { id: o.newId(), meetId, panelId: round.panelId, panelVersion: round.panelVersion, schemaVersion: SCHEMA_VERSION, rev: 1, payload, status: 'waiting', tries: 0, nextAt: 0, receipt: null, error: '',
         ...(Number.isFinite(ends) ? { deleteAt: ends + KEEP_AFTER_MEET_MS } : {}) };
+    } else if (item.status === 'held') {
+      // Held until a session change (release): nothing is sent before that, also not a fixed ballot. A fix is kept as
+      // the next rev, and goes after the release.
+      if (!same(item.payload, payload)) { item = { ...item, rev: item.rev + 1, payload, panelVersion: round.panelVersion, schemaVersion: SCHEMA_VERSION }; all[item.id] = item; put(all); changed(); }
+      return item;
     } else if (!same(item.payload, payload)) {
       // A fix: the next rev. Also while an earlier rev is still waiting, because the server may have it already.
       item = { ...item, rev: item.rev + 1, payload, panelVersion: round.panelVersion, schemaVersion: SCHEMA_VERSION, status: 'waiting', tries: 0, nextAt: 0, error: '' };
-    } else if (item.status === 'held') {
-      return item; // held until a session change (release); the same ballot again is not sent before that
     } else {
       item = { ...item, status: 'waiting', tries: 0, nextAt: 0, error: '' }; // the same ballot again: same id, same rev
     }
@@ -403,15 +406,16 @@ export function createOutbox(o) {
       all[snap.id] = { ...cur, status: 'moved', error: 'not_your_panel' };
     } else if (status === 409 && body && body.error === 'ballot_final') {
       all[snap.id] = { ...cur, status: 'final', error: 'ballot_final' };
-    } else if (status === 403 && body && body.error === 'not_available' && body.scope === 'device') {
-      // The device's session is refused: the ballot stays queued and hidden, and goes again after a session change
+    } else if (status === 403 && body && body.error === 'not_available' && body.scope !== 'row') {
+      // The device's session is refused (scope "device"; also no scope, so a ballot is never lost by mistake): the
+      // ballot stays queued and hidden, and goes again after a session change
       // (release()). The judge sees the server's text.
       all[snap.id] = { ...cur, status: 'held', error: 'not_available', errorText: serverText(body) };
       put(all);
       if (o.gated) o.gated(cur.meetId); // a gated answer for this meet: the app hides its cached content
       return;
     } else if (status === 403 && body && body.error === 'not_available') {
-      // The row is refused (scope "row", or no scope): the outbox stops for good and the draft is never readable
+      // The row is refused (scope "row"): the outbox stops for good and the draft is never readable
       // again. The ballot is deleted at once; o.dropped(item) deletes the app's copies; o.stopped(item) shows the text.
       put(all);
       const text = serverText(body);
@@ -480,7 +484,7 @@ export function createOutbox(o) {
 }
 
 // ---------- push registration queue ----------
-// Every registration is an intent in a durable queue, sent in order and retried until the server answers 2xx, also
+// Every registration is an intent in a durable queue, sent in order and retried until the server answers 2xx (a final 4xx drops it), also
 // after the page was closed. The queue holds no credentials: at send time the client refreshes its session
 // (o.refresh()), and attaches the current push token and, for a per-meet call only, that meet's current device token.
 // Items: { kind: 'free' } (the meet-free call, on every sign-in and sign-out, before any per-meet call),
@@ -489,53 +493,62 @@ export function createOutbox(o) {
 // except the retire item. o: { store, key, fetch, refresh(), pushToken(), deviceToken(meetId), sessionMark(),
 // changed(pending) (optional), setTimer, clearTimer, now }
 export function createPushQueue(o) {
-  const st = () => { const v = o.store.get(o.key, null); return v && typeof v === 'object' && Array.isArray(v.queue) ? v : { queue: [], last: '', registered: {} }; };
+  const st = () => { const v = o.store.get(o.key, null); return v && typeof v === 'object' && Array.isArray(v.queue) ? v : { queue: [], last: '', registered: {}, n: 0 }; };
   const put = (v) => { o.store.set(o.key, v); if (o.changed) o.changed(v.queue.length > 0); };
   let busy = false, again = false, timer = null, tries = 0;
   const has = (q, e) => q.some((x) => x.kind === e.kind && (e.kind !== 'meet' || x.meetId === e.meetId));
+  // Each item has its own id, so an answer removes the item that was sent, never a newer equal one.
+  const nextId = (v) => { v.n = (Number(v.n) || 0) + 1; return v.n; };
   function add(e) {
     const v = st();
     if (e.kind === 'retire') {
-      if (!v.queue.some((x) => x.kind === 'retire')) v.queue.unshift({ kind: 'retire', token: e.token });
+      if (!v.queue.some((x) => x.kind === 'retire')) v.queue.unshift({ id: nextId(v), kind: 'retire', token: e.token });
     } else if (e.kind === 'free') {
-      v.queue = v.queue.filter((x) => x.kind === 'retire').concat([{ kind: 'free' }]);
-    } else if (!has(v.queue, e)) v.queue.push({ kind: 'meet', meetId: e.meetId });
+      v.queue = v.queue.filter((x) => x.kind === 'retire').concat([{ id: nextId(v), kind: 'free' }]);
+    } else if (!has(v.queue, e)) v.queue.push({ id: nextId(v), kind: 'meet', meetId: e.meetId });
     put(v);
   }
-  const mark = (meetId) => o.sessionMark() + '|' + (o.pushToken() || '');
+  const mark = () => o.sessionMark() + '|' + (o.pushToken() || '');
   // Queue the meet-free call (sign-in, sign-out) and then one call per meet.
-  function changedSession(meetIds) { add({ kind: 'free' }); (meetIds || []).forEach((m) => add({ kind: 'meet', meetId: m })); flush(); }
+  function changedSession(meetIds) { add({ kind: 'free' }); (meetIds || []).filter(meetIdOk).forEach((m) => add({ kind: 'meet', meetId: m })); flush(); }
   // Queue one call per meet (link exchange, accept, each start).
   function meets(meetIds) { (meetIds || []).filter(meetIdOk).forEach((m) => add({ kind: 'meet', meetId: m })); flush(); }
   // A meet a GET /meets answer listed that is not registered with this session and push token yet.
-  function unregistered(meetIds) { return (meetIds || []).filter((m) => st().registered[m] !== mark(m)); }
-  // At each start: if the push token changed, retire the old one first, then register every meet with the new one.
+  function unregistered(meetIds) { return (meetIds || []).filter((m) => st().registered[m] !== mark()); }
+  // At each start: if the push token changed (or is gone), retire the old one first, then register every meet with
+  // the new one.
   function checkToken(meetIds) {
     const now = o.pushToken() || '', v = st();
-    if (v.last && now && v.last !== now) { add({ kind: 'retire', token: v.last }); meets(meetIds); }
+    if (v.last && v.last !== now) { add({ kind: 'retire', token: v.last }); if (now) meets(meetIds); else flush(); }
   }
+  // -> { status (0: no answer), mark (the session and push token the call went with) }
   async function send(e) {
-    const token = o.pushToken();
+    const token = o.pushToken(), sent = mark();
     const req = e.kind === 'retire' ? retireRequest(e.token) : e.kind === 'free' ? freePushRequest(token) : pushRequest(e.meetId, o.deviceToken(e.meetId), token);
-    try { const res = await o.fetch(req.url, req.init); return res.status >= 200 && res.status < 300; } catch { return false; }
+    try { const res = await o.fetch(req.url, req.init); return { status: res.status, mark: sent, token }; } catch { return { status: 0, mark: sent, token }; }
   }
+  // A 4xx answer other than 401, 408 and 429 is final: the item goes, so it does not stop the items after it.
+  const final = (s) => s >= 400 && s < 500 && s !== 401 && s !== 408 && s !== 429;
   async function flush() {
     if (busy) { again = true; return; }
-    if (!o.pushToken()) return; // no push token on this device: nothing to bind (the queue waits)
+    const ready = () => Boolean(o.pushToken()) || (st().queue[0] || {}).kind === 'retire';
+    if (!ready()) return; // no push token on this device: nothing to bind (the queue waits)
     busy = true;
     try {
       do {
         again = false;
         if (o.refresh) await o.refresh();
-        while (st().queue.length) {
+        while (st().queue.length && ready()) {
           const e = st().queue[0];
-          if (!(await send(e))) { tries++; break; }
+          const r = await send(e);
+          const ok = r.status >= 200 && r.status < 300;
+          if (!ok && !final(r.status)) { tries++; break; }
           tries = 0;
           const v = st();
-          const i = v.queue.findIndex((x) => x.kind === e.kind && x.meetId === e.meetId && x.token === e.token);
-          if (i >= 0) v.queue.splice(i, 1);
-          if (e.kind === 'meet') v.registered[e.meetId] = mark(e.meetId);
-          if (e.kind !== 'retire') v.last = o.pushToken() || v.last;
+          v.queue = v.queue.filter((x) => x.id !== e.id);
+          if (ok && e.kind === 'meet') v.registered[e.meetId] = r.mark;
+          if (ok && e.kind !== 'retire' && r.token) v.last = r.token;
+          if (ok && e.kind === 'retire' && v.last === e.token) v.last = o.pushToken() || '';
           put(v);
         }
       } while (again);
@@ -564,12 +577,15 @@ export function createHideState(o) {
 }
 
 // ---------- what the service worker reads, and shown notifications ----------
-// The page writes one record for the worker (IndexedDB 'tabula-assigned', store 'kv', key 'worker'): { pending (a
-// push registration waits for its answer), signedIn, sessionOk (the page saw a live session), devices ({ meetId:
-// device token }) }. The worker reads it before it fetches a notice (sw.js and events/sw.js). -> a promise.
-export function writeWorkerState(state, idb = globalThis.indexedDB) {
+// The page writes one record for its worker (IndexedDB 'tabula-assigned', store 'kv', key workerKey(scope)): {
+// pending (a push registration waits for its answer), signedIn (the last known state), sessionOk (this page saw a
+// live session), devices ({ meetId: device token }) }. scope: the path of the app's service-worker scope, so the two
+// apps on one origin never read each other's record. The worker reads it before it fetches a notice (sw.js and
+// events/sw.js build the same key from self.registration.scope). -> a promise.
+export const workerKey = (scope) => 'worker:' + scope;
+export function writeWorkerState(state, scope, idb = globalThis.indexedDB) {
   return new Promise((resolve) => {
-    if (!idb) { resolve(false); return; }
+    if (!idb || typeof scope !== 'string' || !scope.startsWith('/')) { resolve(false); return; }
     try {
       const open = idb.open('tabula-assigned', 1);
       open.onupgradeneeded = () => open.result.createObjectStore('kv');
@@ -577,7 +593,7 @@ export function writeWorkerState(state, idb = globalThis.indexedDB) {
       open.onsuccess = () => {
         try {
           const tx = open.result.transaction('kv', 'readwrite');
-          tx.objectStore('kv').put({ pending: Boolean(state.pending), signedIn: Boolean(state.signedIn), sessionOk: Boolean(state.sessionOk), devices: { ...(state.devices || {}) } }, 'worker');
+          tx.objectStore('kv').put({ pending: Boolean(state.pending), signedIn: Boolean(state.signedIn), sessionOk: Boolean(state.sessionOk), devices: { ...(state.devices || {}) } }, workerKey(scope));
           tx.oncomplete = () => resolve(true); tx.onerror = () => resolve(false);
         } catch { resolve(false); }
       };
@@ -611,5 +627,5 @@ export function itemLine(item) {
 }
 
 (globalThis.TabulaCore = globalThis.TabulaCore || {}).assigned = Object.freeze({ SCHEMA_VERSION, schemaOk, API_BASE, DEVICE_HEADER, meetIdOk, tokenOk, TEXT,
-  STATUS_LABEL, receiptText, linkFromHash, hashHasLink, deviceRequest, roundsRequest, acceptRequest, pushRequest, checkInRequest, serverText, deviceOutcome, acceptOutcome, checkInOutcome, createPushSync, freePushRequest, retireRequest, meetsRequest, meetIdsFrom, renewRequest, noticeRequest, meetHash, linkUrl, pastedLink, TRY_AGAIN, createLinkPage, createPushQueue, createHideState, writeWorkerState, closeMeetNotifications, ballotRequest, deviceTokenFrom, pointsRule, statementFrom, roundsOutcome, parseRounds, KEEP_AFTER_MEET_MS,
+  STATUS_LABEL, receiptText, linkFromHash, hashHasLink, deviceRequest, roundsRequest, acceptRequest, pushRequest, checkInRequest, serverText, deviceOutcome, acceptOutcome, checkInOutcome, createPushSync, freePushRequest, retireRequest, meetsRequest, meetIdsFrom, renewRequest, noticeRequest, meetHash, linkUrl, pastedLink, TRY_AGAIN, createLinkPage, createPushQueue, createHideState, writeWorkerState, workerKey, closeMeetNotifications, ballotRequest, deviceTokenFrom, pointsRule, statementFrom, roundsOutcome, parseRounds, KEEP_AFTER_MEET_MS,
   roundStatus, RETRY_MS, retryDelay, createOutbox, itemLine });

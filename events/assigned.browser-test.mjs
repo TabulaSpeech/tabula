@@ -244,6 +244,44 @@ test('not_available: scope row deletes the room at once; scope device holds the 
   assert.deepEqual([row.errors, dev.errors], [[], []]);
 });
 
+// Why: a new link exchange gives the device a new token; a held ballot must go again with it, not wait for a session
+// change that may never come (a judge with no account).
+test('not_available, scope device: a new link exchange sends the held ballot again', async (t) => {
+  let n = 0;
+  const dev = await fixture(t, { over: { ballots: () => (++n === 1 ? { status: 403, body: { error: 'not_available', scope: 'device', text: 'Placeholder device text.' } } : { status: 200, body: { state: 'submitted', ballot_id: 'b-1' } }) } });
+  await openRanked(dev.page);
+  await dev.page.locator('[data-vact="asg-submit"]').click();
+  await dev.page.waitForFunction(() => Object.values(JSON.parse(localStorage.getItem('tabulaEvents.assignedOutbox.v1') || '{}')).some((x) => x.status === 'held'));
+  await dev.page.goto(ORIGIN + '/' + LINK);
+  await dev.page.locator('[data-asg-continue]').click();
+  await dev.page.waitForFunction(() => Object.values(JSON.parse(localStorage.getItem('tabulaEvents.assignedOutbox.v1') || '{}')).some((x) => x.status === 'sent'));
+  assert.equal(dev.calls.filter((c) => c.path.endsWith('/ballots')).length, 2);
+  assert.deepEqual(dev.errors, []);
+});
+
+// Why: a rounds answer to a call sent before a session change must not bring the hidden rounds back under the new
+// session (on a shared phone, the next person would see them).
+test('session change while My rounds loads: the late answer does not show the hidden rounds again', async (t) => {
+  let signedIn = false;
+  const { page, errors } = await fixture(t, { profile: () => (signedIn ? { status: 200, body: { displayName: 'Fictional Judge', programs: [] } } : { status: 401, body: {} }) });
+  await page.goto(ORIGIN + '/' + LINK);
+  await ready(page);
+  await accept(page);
+  await page.locator('.asg-row [data-asg-open]').first().waitFor();
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  await page.route(/\/my-rounds$/, async (route) => { await gate; await route.fulfill({ json: ROUNDS }); });
+  await page.locator('[data-asg-reload]').click();
+  signedIn = true;
+  await page.evaluate(() => window.dispatchEvent(new Event('online'))); // the push queue checks the session: it changed
+  await page.waitForFunction(() => 'meet-0001' in JSON.parse(localStorage.getItem('tabulaEvents.assignedHidden.v1') || '{}'));
+  release();
+  await page.waitForTimeout(400);
+  const hidden = await page.evaluate(() => JSON.parse(localStorage.getItem('tabulaEvents.assignedHidden.v1'))['meet-0001']);
+  assert.deepEqual(hidden, { shown: [] }, 'the late answer showed nothing again');
+  assert.deepEqual(errors, []);
+});
+
 // Why: the link token is a one-time secret: opening the link page alone sends nothing, the token leaves the address at
 // once, is never stored, and is dropped when the judge leaves; after link_invalid, "Ask for a new link" sends only it.
 test('link page: no request on open, never stored, dropped on leaving; Ask for a new link sends only the token', async (t) => {
@@ -277,6 +315,9 @@ test('session change: rooms hidden, push again with the meet-free call first', a
   let signedIn = false;
   const { page, calls, errors } = await fixture(t, { profile: () => (signedIn ? { status: 200, body: { displayName: 'Fictional Judge', programs: [] } } : { status: 401, body: {} }) });
   const id = await openRanked(page);
+  // Every registration of the first page has had its answer, so none lands after the count below.
+  await page.waitForFunction(() => (JSON.parse(localStorage.getItem('tabulaEvents.assignedPush.v1') || '{"queue":[]}').queue || []).length === 0);
+  await page.waitForTimeout(200);
   const before = calls.filter((c) => c.path.endsWith('/push')).length;
   signedIn = true;
   await page.goto(ORIGIN + '/#/');
@@ -290,5 +331,27 @@ test('session change: rooms hidden, push again with the meet-free call first', a
   await page.evaluate((rid) => { location.hash = '#/round/' + rid + '/review'; }, id);
   await page.waitForFunction(() => location.hash === '#/', null, { timeout: 5000 }); // hidden: it cannot be opened
   assert.notEqual(await roomOf(page, id), null, 'kept on the device, hidden');
+  assert.deepEqual(errors, []);
+});
+
+// Why: the worker fetches a notice only when the page saw a live session. Offline, the last known state stays signed
+// in, but there is no live session, so the worker shows only the neutral line.
+test('worker record: offline keeps signedIn from the last state and sets no live session', async (t) => {
+  let answer = { status: 200, body: { displayName: 'Fictional Judge', programs: [] } };
+  const { page, errors } = await fixture(t, { profile: () => answer });
+  const record = () => page.evaluate(() => new Promise((resolve) => {
+    const open = indexedDB.open('tabula-assigned', 1);
+    open.onupgradeneeded = () => open.result.createObjectStore('kv');
+    open.onsuccess = () => { const g = open.result.transaction('kv').objectStore('kv').get('worker:/'); g.onsuccess = () => resolve(g.result || null); };
+  }));
+  await page.goto(ORIGIN + '/#/meet');
+  await ready(page);
+  await page.waitForFunction(() => localStorage.getItem('tabulaEvents.assignedSession.v1') !== null);
+  await page.waitForTimeout(300);
+  assert.deepEqual([(await record()).signedIn, (await record()).sessionOk], [true, true]);
+  answer = { status: 503, body: {} };
+  await page.evaluate(() => window.dispatchEvent(new Event('online'))); // the push queue checks the session: no answer
+  await page.waitForTimeout(400);
+  assert.deepEqual([(await record()).signedIn, (await record()).sessionOk], [true, false]);
   assert.deepEqual(errors, []);
 });

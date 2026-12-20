@@ -35,7 +35,8 @@ let asgNote = ''; // a plain note ("You are checked in.")
 let asgBusy = false;
 let asgDlg = null;
 let asgPushToken = ''; // the platform push token (the push subscription), when the device has one
-let asgSessionOk = false; // the page saw a live session since it started
+let asgSessionOk = false; // the last live profile answer said signed in (offline, or before one: false)
+let asgGen = 0; // counts session changes: an answer to a call sent before a change is not shown
 
 const asgFetch = (url, init) => fetch(url, { ...init, signal: AbortSignal.timeout(15000) });
 const asgMeet = () => { const m = store.get(ASG_MEET, null); return m && ASG.meetIdOk(m.meetId) ? m.meetId : null; };
@@ -44,7 +45,8 @@ const asgToken = (meetId) => { const all = asgDevices(); return ASG.tokenOk(all[
 // Every meet this device holds something for: the current one, those with a device token, and those of kept rounds.
 const asgAllMeets = () => [...new Set([asgMeet(), ...Object.keys(asgDevices()),
   ...Object.values(store.get(ASG_DRAFTS, null) || {}).map((r) => r && r.assigned && r.assigned.meetId), R.assigned && R.assigned.meetId].filter(ASG.meetIdOk))];
-// The signed-in state, as a hash of the account's name and teams (the profile has no account id). '' when signed out.
+// The signed-in state, as a hash of the account's name and teams (the profile has no account id). 'out' when signed out.
+const asgLastMark = () => (store.get(ASG_SESSION, null) || {}).mark || 'out';
 const asgSessionMark = (profile) => (profile ? 'in:' + L.hashText(JSON.stringify([profile.displayName, (profile.programs || []).map((p) => p.id)])) : 'out');
 const asgHide = ASG.createHideState({ store, key: ASG_HIDDEN });
 
@@ -71,14 +73,31 @@ const asgOutbox = ASG.createOutbox({
 // refreshed session and the device token of each meet as they are at send time.
 const asgPushQ = ASG.createPushQueue({
   store, key: ASG_PUSH, fetch: asgFetch, pushToken: () => asgPushToken, deviceToken: asgToken,
-  refresh: () => (typeof refreshProfile === 'function' ? refreshProfile().catch(() => {}) : Promise.resolve()),
-  sessionMark: () => asgSessionMark(acctProfile), changed: () => asgWorker(),
+  refresh: () => asgLiveCheck(),
+  sessionMark: asgLastMark, changed: () => asgWorker(),
   setTimer: (fn, ms) => setTimeout(fn, ms), clearTimer: (id) => clearTimeout(id),
 });
 // What the service worker reads before it shows a push (sw.js): a waiting registration, the session, the device tokens.
 function asgWorker() {
   if (!asgOn) return Promise.resolve(false);
-  return ASG.writeWorkerState({ pending: asgPushQ.pending(), signedIn: Boolean(acctProfile), sessionOk: asgSessionOk, devices: asgDevices() });
+  return ASG.writeWorkerState({ pending: asgPushQ.pending(), signedIn: Boolean(acctProfile), sessionOk: asgSessionOk, devices: asgDevices() },
+    new URL('./', location.href).pathname); // the scope of sw.js (assets/sw-register.js): each app has its own record
+}
+// A light live check of the session (one profile GET; no paradigm or capability calls), before each push registration
+// and at each start. A new signed-in state goes through js/account.js applyProfile, as any fresh answer does.
+let asgChecking = null;
+function asgLiveCheck() {
+  if (asgChecking) return asgChecking;
+  asgChecking = (async () => {
+    const req = L.profileGet();
+    let out;
+    try { const res = await asgFetch(req.url, req.init); out = L.profileOutcome(res.status, res.status === 200 ? await res.json().catch(() => null) : null); }
+    catch { out = { state: 'unknown' }; }
+    asgSessionOk = out.state === 'in';
+    if (out.state !== 'unknown' && asgSessionMark(out.state === 'in' ? out.profile : null) !== asgLastMark() && typeof applyProfile === 'function') applyProfile(out.state === 'in' ? out.profile : null);
+    else asgWorker();
+  })().finally(() => { asgChecking = null; });
+  return asgChecking;
 }
 const asgSwReg = () => (navigator.serviceWorker ? navigator.serviceWorker.getRegistration().catch(() => null) : Promise.resolve(null));
 const asgCloseNotices = (meetIds) => asgSwReg().then((reg) => ASG.closeMeetNotifications(reg, meetIds)).catch(() => 0);
@@ -139,11 +158,26 @@ function asgHideMeets(meetIds) {
 // calls out, and lives only in memory. Nothing is sent until the judge taps Continue. With the switch off the link
 // is only dropped.
 function asgTakeLink() {
-  if (!ASG.hashHasLink(location.hash)) { if (asgLink && location.hash !== ASG.meetHash(asgLink.meetId)) asgDropLink(); return; }
+  if (!ASG.hashHasLink(location.hash)) {
+    if (asgLink && location.hash !== ASG.meetHash(asgLink.meetId)) asgDropLink();
+    else if (!asgLink) asgOpenMeetHash();
+    return;
+  }
   const link = ASG.linkFromHash(location.hash);
   history.replaceState(null, '', location.pathname + location.search + (asgOn && link ? ASG.meetHash(link.meetId) : ''));
   if (!asgOn || !link) return;
   asgStartLink(link);
+}
+// #/meet/<meet id> with no link (a tapped notification): opens My rounds for that meet, when the device holds it. The
+// address goes back to the page's own (Debate has no hash routes), so a reload does not open it again.
+const ASG_MEET_HASH = /^#\/meet\/([A-Za-z0-9_-]{4,64})$/;
+function asgClearMeetHash() { if (ASG_MEET_HASH.test(location.hash)) history.replaceState(null, '', location.pathname + location.search); }
+function asgOpenMeetHash() {
+  const m = ASG_MEET_HASH.exec(location.hash);
+  if (!asgOn || !m || !asgAllMeets().includes(m[1])) return;
+  asgClearMeetHash();
+  if (asgMeet() !== m[1]) { store.set(ASG_MEET, { meetId: m[1] }); asgRounds = null; asgStatement = null; }
+  openAssignedSheet();
 }
 function asgStartLink(link) {
   if (asgLink) asgLink.drop();
@@ -166,7 +200,9 @@ async function asgContinue() {
     store.set(ASG_DEVICE, { ...asgDevices(), [link.meetId]: out.token });
     store.set(ASG_MEET, { meetId: link.meetId });
     asgLink = null;
+    asgClearMeetHash(); // the link page is done
     asgWorker();
+    asgOutbox.release(); // a new device token: held ballots go again
     asgPushQ.meets([link.meetId]);
     renderAssigned();
     toast('You are signed in to this meet on this device.');
@@ -209,10 +245,11 @@ async function asgLoad() {
   const meetId = asgMeet();
   if (!meetId || asgBusy) return;
   asgBusy = true; asgMsg = ''; asgNote = ''; if (asgDlg) drawAssignedSheet();
-  const req = ASG.roundsRequest(meetId, asgToken(meetId));
+  const req = ASG.roundsRequest(meetId, asgToken(meetId)), sent = asgGen;
   let status = 0, body = null;
   try { const res = await asgFetch(req.url, req.init); status = res.status; body = await res.json().catch(() => null); } catch { status = 0; }
   asgBusy = false;
+  if (sent !== asgGen) { if (asgDlg) drawAssignedSheet(); return; } // the session changed while the call was out
   const accepted = (store.get(ASG_ACCEPTED, null) || {})[meetId] || '';
   const out = ASG.roundsOutcome(status, body, { accepted, fallback: { ...L.DEFAULT_PTS_RANGE, step: 0.1 } });
   asgStatement = out.state === 'accept' ? out.statement : null;
@@ -276,13 +313,15 @@ async function asgCheckIn() {
 // signed-in state (sign-in, sign-out, another account) hides every meet's cached content, closes shown meet
 // notifications, frees held ballots, and re-registers push: the meet-free call first, then each meet (after a sign-in,
 // also every meet GET /meets lists with the new session). A paradigm save is not a session change.
+// With the switch off, the hide still happens (on purpose): on a shared device another account's assigned round must
+// not stay readable because the switch was turned off later. Nothing is sent.
 function asgAccountChanged(profile) {
-  asgSessionOk = Boolean(profile);
   const mark = asgSessionMark(profile);
   const was = (store.get(ASG_SESSION, null) || {}).mark;
   store.set(ASG_SESSION, { mark });
   asgWorker();
   if (was === undefined || was === mark) return; // first sight on this device, or no change
+  asgGen++;
   asgHideMeets(asgAllMeets());
   asgCloseNotices(null);
   if (!asgOn) return;
@@ -376,7 +415,7 @@ function asgKeepRound() {
 async function asgOpenRound(panelId) {
   const r = (asgRounds || []).find((x) => x.panelId === panelId);
   const fmt = r && L.assignedFormat(r);
-  if (!r || !fmt) return;
+  if (!r || !fmt || asgHide.isHidden(asgMeet(), r.panelId)) return; // another open page may have hidden it since the list came
   if (!R.assigned && L.roundHasContent(R)) {
     const res = await ask({ title: 'Open this round?', body: 'This clears the round on screen. Saved ballots stay in History.',
       buttons: [{ label: 'Not now', value: false, kind: 'plain' }, { label: 'Open the round', value: true, kind: 'primary' }], cancelValue: false });
@@ -445,7 +484,7 @@ async function asgPushStart() {
   } catch { asgPushToken = ''; }
   asgPushQ.checkToken(asgAllMeets());
   asgPushQ.meets(asgAllMeets());
-  asgWorker();
+  await asgLiveCheck(); // sessionOk only from a live answer
 }
 
 if (asgOn) {
@@ -471,7 +510,14 @@ if (asgOn) {
   asgOutbox.flush();
   asgPushStart(); // each page start: every meet is registered again, after any push token change
 }
-window.addEventListener('pagehide', () => { if (asgLink) asgLink.drop(); }); // the token never outlives the page
+window.addEventListener('pagehide', () => { if (asgLink) asgDropLink(); }); // the token never outlives the page (nor a back-forward restore)
+// Another open page saw a session change or a gated answer: this page puts the hidden round away too and forgets its list.
+window.addEventListener('storage', (e) => {
+  if (e.key !== ASG_HIDDEN) return;
+  asgRounds = null;
+  asgSweep();
+  if (asgDlg) drawAssignedSheet();
+});
 asgSweep(); // with the switch on or off: copies the device must no longer keep go at every page start
 asgTakeLink();
 window.addEventListener('hashchange', asgTakeLink); // a link opened while the page is open leaves the address too; leaving the link page drops the token

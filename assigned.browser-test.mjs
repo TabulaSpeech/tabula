@@ -89,7 +89,8 @@ test('switch on: the link is exchanged once, the statement is accepted, then My 
   await page.goto(server.url + '?flags=assignedRounds:on' + LINK);
   await accept(page);
   await page.locator('#asg-card .asg-row').first().waitFor();
-  assert.equal(await page.evaluate(() => location.hash), '#/meet/meet-0001');
+  // assert.equal(await page.evaluate(() => location.hash), '#/meet/meet-0001'); // CHANGED: after the exchange the meet address goes too (a reload must not open the sheet again)
+  assert.equal(await page.evaluate(() => location.hash), '');
   assert.equal(calls.filter((c) => c.path === '/api/v1/meets/meet-0001/push').length, 2, 'push is registered at the link exchange and again at accept');
   assert.deepEqual(calls.filter((c) => !c.path.endsWith('/push') && c.path !== '/api/v1/meets').map((c) => c.method + ' ' + c.path), ['POST /api/v1/meets/meet-0001/device', 'GET /api/v1/meets/meet-0001/my-rounds',
     'POST /api/v1/meets/meet-0001/accept', 'GET /api/v1/meets/meet-0001/my-rounds']);
@@ -408,5 +409,108 @@ test('session change: every shown meet notification closes; others stay', async 
   await page.evaluate(() => asgAccountChanged({ displayName: 'Child', programs: [] }));
   await page.waitForFunction(() => window.__tray[0].closed === true);
   assert.equal(await page.evaluate(() => Boolean(window.__tray[1].closed)), false);
+  assert.deepEqual(errors, []);
+});
+
+// Why: a rounds answer to a call sent before a session change must not bring the cached rounds back under the new
+// session (on a shared phone, the next person would see them).
+test('session change while My rounds loads: the late answer does not show the hidden rounds again', async (t) => {
+  const { page, errors } = await open(t);
+  await page.goto(server.url + '?flags=assignedRounds:on' + LINK);
+  await accept(page);
+  await page.locator('#asg-card .asg-row').first().waitFor();
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  await page.route(/\/my-rounds$/, async (route) => { await gate; await route.fulfill({ json: ROUNDS }); });
+  await page.evaluate(() => { asgAccountChanged({ displayName: 'Account A', programs: [] }); asgLoad(); });
+  await page.evaluate(() => asgAccountChanged({ displayName: 'Account B', programs: [] })); // the session changes while the call is out
+  release();
+  await page.waitForFunction(() => !asgBusy);
+  await page.waitForTimeout(200);
+  assert.equal(await page.evaluate(() => asgHide.isHidden('meet-0001', 'panel-0001')), true, 'still hidden');
+  assert.deepEqual(errors, []);
+});
+
+// Why: a session change seen in one open page must put the hidden round away in every other open page too, not only
+// after a reload.
+test('another open page hides the meet: this page puts its open round away at once', async (t) => {
+  const { page, errors } = await open(t);
+  await openAndFill(page, 'Seen in the first page.');
+  const other = await page.context().newPage();
+  await other.goto(server.url + '/sw.js'); // the same origin, without the app
+  await Promise.all([page.waitForEvent('load'), other.evaluate(() => localStorage.setItem('tabula.assignedHidden.v1', JSON.stringify({ 'meet-0001': { shown: [] } })))]);
+  await page.waitForFunction(() => typeof R !== 'undefined' && !R.assigned);
+  assert.equal(await page.evaluate(() => JSON.stringify(R).includes('Seen in the first page.')), false);
+  assert.deepEqual(errors, []);
+});
+
+// Why: a tapped meet notification opens the app at #/meet/<id>; My rounds for that meet must open, and the address
+// must go back to the page's own, so a reload does not open it again. A meet the device does not hold opens nothing.
+test('#/meet/<id> opens My rounds for a meet the device holds, then leaves the address', async (t) => {
+  const { page, errors } = await open(t);
+  await page.goto(server.url + '?flags=assignedRounds:on' + LINK);
+  await accept(page);
+  await page.locator('#asg-card .asg-row').first().waitFor();
+  await page.locator('#asg-card .ask-x[data-asg="close"]').click();
+  await page.waitForFunction(() => document.getElementById('asg-sheet').hidden);
+  await page.evaluate(() => { location.hash = '#/meet/meet-9999'; });
+  await page.waitForTimeout(200);
+  assert.equal(await page.evaluate(() => document.getElementById('asg-sheet').hidden), true, 'an unknown meet opens nothing');
+  await page.evaluate(() => { location.hash = '#/meet/meet-0001'; });
+  await page.waitForFunction(() => !document.getElementById('asg-sheet').hidden);
+  assert.equal(await page.evaluate(() => location.hash), '');
+  assert.deepEqual(errors, []);
+});
+
+// Why: a new link exchange gives the device a new token; a held ballot must go again with it, not wait for a session
+// change that may never come (a judge with no account).
+test('not_available, scope device: a new link exchange sends the held ballot again', async (t) => {
+  let n = 0;
+  const { page, calls, errors } = await open(t, { ballot: () => (++n === 1 ? { status: 403, body: { error: 'not_available', scope: 'device', text: 'Placeholder device text.' } } : { status: 200, body: { state: 'submitted' } }) });
+  await openAndFill(page);
+  await Promise.all([page.waitForEvent('load'), page.locator('#asg-submit').click()]);
+  await page.waitForFunction(() => typeof R !== 'undefined' && !R.assigned);
+  await page.evaluate((h) => { location.hash = h; }, LINK);
+  await page.locator('#asg-card [data-asg="continue"]').click();
+  await page.waitForFunction(() => Object.values(JSON.parse(localStorage.getItem('tabula.assignedOutbox.v1'))).every((x) => x.status === 'sent'));
+  assert.equal(calls.filter((c) => c.path.endsWith('/ballots')).length, 2);
+  assert.deepEqual(errors, []);
+});
+
+// Why: the worker fetches a notice only when the page saw a live session; a cached profile (offline) must not count,
+// or a push could be fetched with a session that is gone. The record is the app's own (key worker:<scope>).
+test('worker record: sessionOk only after a live profile answer; signedIn from the last known state', async (t) => {
+  let answer = { status: 503, body: {} };
+  const { page, errors } = await open(t);
+  await page.route('**/api/v1/me/profile', (route) => route.fulfill({ status: answer.status, json: answer.body }));
+  await page.addInitScript(() => localStorage.setItem('tabula.profile.v1', JSON.stringify({ displayName: 'Fictional Judge', paradigm: '', programs: [] })));
+  const record = () => page.evaluate(() => new Promise((resolve) => {
+    const open = indexedDB.open('tabula-assigned', 1);
+    open.onupgradeneeded = () => open.result.createObjectStore('kv');
+    open.onsuccess = () => { const g = open.result.transaction('kv').objectStore('kv').get('worker:/'); g.onsuccess = () => resolve(g.result || null); };
+  }));
+  await page.goto(server.url + '?flags=assignedRounds:on');
+  await page.waitForFunction(() => typeof R !== 'undefined' && typeof asgLiveCheck === 'function');
+  await page.evaluate(() => asgLiveCheck());
+  await page.waitForTimeout(200);
+  assert.equal((await record()).sessionOk, false, 'no live answer: no live session');
+  answer = { status: 200, body: { displayName: 'Fictional Judge', paradigm: '', programs: [] } };
+  await page.evaluate(() => asgLiveCheck());
+  await page.waitForFunction(() => asgSessionOk === true);
+  await page.waitForTimeout(200);
+  assert.deepEqual([(await record()).signedIn, (await record()).sessionOk], [true, true]);
+  assert.deepEqual(errors, []);
+});
+
+// Why: a round hidden after the list came (here by a gated answer on this page) must not open from that list; only a
+// later call that returns it shows it again.
+test('a hidden round does not open from a list loaded before it was hidden', async (t) => {
+  const { page, errors } = await open(t);
+  await page.goto(server.url + '?flags=assignedRounds:on' + LINK);
+  await accept(page);
+  await page.locator('#asg-card .asg-row').first().waitFor();
+  await page.evaluate(() => { asgHide.hideMeets(['meet-0001']); return asgOpenRound('panel-0001'); });
+  await page.waitForTimeout(300);
+  assert.equal(await page.evaluate(() => Boolean(R.assigned)), false, 'the round did not open');
   assert.deepEqual(errors, []);
 });

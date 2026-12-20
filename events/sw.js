@@ -79,8 +79,9 @@ self.addEventListener('fetch', (event) => {
 // meet id and an opaque notice id. The worker fetches that notice with the session (same-origin credentials) and only
 // that meet's device token, and shows only what the server returns. Otherwise it shows one fixed neutral line: when
 // the page has a registration waiting for its answer, when the page is signed in but saw no live session, or when the
-// fetch gives anything else. One notification tag per meet. The page writes what the worker needs (record 'worker' in
-// IndexedDB 'tabula-assigned': { pending, signedIn, sessionOk, devices }) and closes shown notifications itself.
+// fetch gives anything else, or the push has no valid ids. One notification tag per meet. The page writes what the
+// worker needs (record 'worker:<scope path>' in IndexedDB 'tabula-assigned', one per app: { pending, signedIn,
+// sessionOk, devices }) and closes shown notifications itself. A tap opens the meet in an open window, or a new one.
 const ASSIGNED_NEUTRAL = 'Open the app for an update';
 function assignedWorkerState() {
   return new Promise((resolve) => {
@@ -89,7 +90,7 @@ function assignedWorkerState() {
       open.onupgradeneeded = () => open.result.createObjectStore('kv');
       open.onerror = () => resolve(null);
       open.onsuccess = () => {
-        try { const get = open.result.transaction('kv').objectStore('kv').get('worker'); get.onsuccess = () => resolve(get.result || null); get.onerror = () => resolve(null); }
+        try { const get = open.result.transaction('kv').objectStore('kv').get('worker:' + new URL(self.registration.scope).pathname); get.onsuccess = () => resolve(get.result || null); get.onerror = () => resolve(null); }
         catch (e) { resolve(null); }
       };
     } catch (e) { resolve(null); }
@@ -98,8 +99,8 @@ function assignedWorkerState() {
 async function assignedNotice(data) {
   const id = (v, re) => (typeof v === 'string' && re.test(v) ? v : null);
   const meetId = id(data && data.meet_id, /^[A-Za-z0-9_-]{4,64}$/), noticeId = id(data && data.notice_id, /^[A-Za-z0-9_-]{16,128}$/);
-  if (!meetId || !noticeId) return null;
-  const neutral = { tag: 'meet-' + meetId, title: 'Tabula', body: ASSIGNED_NEUTRAL };
+  if (!meetId || !noticeId) return { tag: 'meet', title: 'Tabula', body: ASSIGNED_NEUTRAL, meetId: '' };
+  const neutral = { tag: 'meet-' + meetId, title: 'Tabula', body: ASSIGNED_NEUTRAL, meetId };
   const st = await assignedWorkerState();
   if (!st || st.pending || (st.signedIn && !st.sessionOk)) return neutral;
   const headers = { accept: 'application/json', 'x-tabula': '1' };
@@ -110,15 +111,21 @@ async function assignedNotice(data) {
     if (res.status !== 200) return neutral;
     const body = await res.json();
     const text = body && typeof body.text === 'string' ? body.text.trim().slice(0, 500) : '';
-    return text ? { tag: neutral.tag, title: body && typeof body.title === 'string' && body.title.trim() ? body.title.trim().slice(0, 100) : 'Tabula', body: text } : neutral;
+    return text ? { tag: neutral.tag, title: body && typeof body.title === 'string' && body.title.trim() ? body.title.trim().slice(0, 100) : 'Tabula', body: text, meetId } : neutral;
   } catch (e) { return neutral; }
 }
 self.addEventListener('push', (event) => {
   let data = null;
   try { data = event.data ? event.data.json() : null; } catch (e) { data = null; }
-  event.waitUntil(assignedNotice(data).then((n) => (n ? self.registration.showNotification(n.title, { body: n.body, tag: n.tag }) : undefined)));
+  event.waitUntil(assignedNotice(data).then((n) => self.registration.showNotification(n.title, { body: n.body, tag: n.tag, data: { meetId: n.meetId } })));
 });
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  event.waitUntil(self.clients.openWindow(new URL('./', self.location).href));
+  const meetId = event.notification.data && typeof event.notification.data.meetId === 'string' && /^[A-Za-z0-9_-]{4,64}$/.test(event.notification.data.meetId) ? event.notification.data.meetId : '';
+  const url = new URL('./' + (meetId ? '#/meet/' + meetId : ''), self.registration.scope).href;
+  event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+    const win = list.find((c) => c.url.startsWith(self.registration.scope) && typeof c.focus === 'function');
+    if (!win) return self.clients.openWindow(url);
+    return win.focus().then((w) => (w && typeof w.navigate === 'function' ? w.navigate(url) : w)).catch(() => self.clients.openWindow(url));
+  }));
 });

@@ -84,6 +84,8 @@ if (SCHOOL_ACCOUNT_ON) takePracticeLink(); else dropOldPracticeLink();
 // A one-time link for assigned rounds (#/meet/<id>/link/<token>) leaves the address before anything draws, with the
 // switch on or off. With it on, boot() exchanges it once (events/js/assigned.js).
 let pendingLink = takeLink(ASSIGNED_ROUNDS_ON);
+// Until boot() takes it, leaving the page or the meet address drops it too (the route listener is added in boot).
+window.addEventListener('hashchange', () => { pendingLink = null; });
 mountAccountNavigation({ el: $('#account-navigation') });
 mountSprite(document); // the Lucide sprite (icons.js): every icon on every screen points into it
 const store = isDemo ? createEventsStore(ui, undefined, { writer }) : createEventsStore(ui);
@@ -142,6 +144,7 @@ async function acquireWriter() {
 }
 writer.onLost(() => { stalePage = true; stopDemo?.(); stopDemo = null; showWaiting(); });
 window.addEventListener('pagehide', () => {
+  pendingLink = null; // a link token never outlives the page
   stalePage = true;
   if (stopCurrent) stopCurrent();
   writer.release();
