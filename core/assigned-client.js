@@ -145,6 +145,8 @@ export function createAssignedClient(env) {
   // The state the app draws. pushToken: core/assigned.js pushTokenFrom. sessionOk: the last live profile answer said
   // signed in. gen counts returns from the back-forward cache: an answer to a call sent before one is not shown (a
   // session change is seen from the stored mark, also when another open page wrote it).
+  // roundsAt: when the call for the list on screen went out (a refusal before it no longer holds a ballot opened from it).
+  let roundsAt = -Infinity;
   let rounds = null, roundsMeet = null, statement = null, message = '', note = '', busy = false; // roundsMeet: whose list
   let link = null, linkMsg = ''; // the link page: the token lives only in link, in memory
   let pushToken = null, canPush = false, sessionOk = false, checkedAt = 0, gen = 0; // checkedAt: the last live "in" answer
@@ -479,7 +481,7 @@ export function createAssignedClient(env) {
     // No owner for this meet now (signed out or an unknown session, and no device token): no call, nothing to open.
     if (!ownerFor(meetId)) { rounds = null; roundsMeet = null; message = TEXT.signin; tell(); return; }
     busy = true; message = ''; note = ''; tell();
-    const sent = gen, sentMark = lastMark();
+    const sent = gen, sentMark = lastMark(), askedAt = env.now();
     const r = await getJson(roundsRequest(meetId, token(meetId)));
     busy = false;
     if (!live()) { tell(); return; } // the page lost the right to write while the call was out
@@ -498,7 +500,7 @@ export function createAssignedClient(env) {
       outbox.setMeetSeen(meetId);
       if (out.kinds) outbox.setMeetMine(meetId, out.kinds.includes(env.kind));
       if (outbox.isMine(meetId) && pushQ.unregistered([meetId]).length) pushMeets([meetId]);
-      rounds = out.rounds; roundsMeet = meetId;
+      rounds = out.rounds; roundsMeet = meetId; roundsAt = askedAt;
       outbox.setMeetEnd(meetId, out.meetEnds);
       outbox.prune(meetId, rounds.filter((x) => x.state === 'locked').map((x) => x.panelId));
       outbox.expire();
@@ -657,9 +659,9 @@ export function createAssignedClient(env) {
     // No owner (signed out or an unknown session, and no device token for the meet): nothing is made or found.
     submit: (meetId, round, payload) => { const by = ownerFor(meetId); return active() && by ? outbox.submit(meetId, round, payload, by) : null; },
     itemOf: (meetId, panelId) => { const by = ownerFor(meetId); return by ? outbox.find(meetId, panelId, by) : null; },
-    // The judge opened this round from My rounds and the app took the organiser's fields: after 409 panel_changed (also
-    // one that comes later, for a rev still out) the next submit goes as the next rev, also at the same version.
-    reopened: (meetId, panelId) => { const by = ownerFor(meetId); if (active() && by) outbox.reopened(meetId, panelId, by); },
+    // The judge opened this round from My rounds and the app took the organiser's fields from the list on screen: a 409
+    // panel_changed that came before that list's call no longer holds the next submit (it goes as the next rev).
+    reopened: (meetId, panelId) => { const by = ownerFor(meetId); if (active() && by && roundsMeet === meetId) outbox.reopened(meetId, panelId, by, roundsAt); },
     // True when this round's ballot was refused as changed by the organiser (the app then reopens it in full).
     refusedChanged: (meetId, panelId) => { const by = ownerFor(meetId), it = by ? outbox.find(meetId, panelId, by) : null; return Boolean(it && it.status === 'refused' && it.error === 'panel_changed'); },
     ownerFor, visible,

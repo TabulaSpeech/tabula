@@ -1002,17 +1002,23 @@ test('queued: waiting, sending or held; not refused, final, moved or none', () =
   assert.equal(A.queued(null), false);
 });
 
-// Why: after 409 panel_changed, opening the round again from My rounds must let the ballot go as the next rev, also at the same version with the same codes, else it is stuck.
-test('outbox: reopened after panel_changed: the same ballot goes as the next rev; before it, nothing goes', async () => {
+// Why: after 409 panel_changed, the refused version and codes must not go again, until the round is opened from a list loaded after the refusal (the organiser may have put the same codes back); other codes go at once.
+// CHANGED: a yes-or-no "reopened" mark became a refusal record (when, which version and codes) and the time of the list
+// the open used. Old assertion: after reopened(MEET, panel) the same ballot went as rev 2, with no list time.
+test('outbox: after panel_changed the refused codes go only after an open from a newer list; other codes go at once', async () => {
   let n = 0;
   const r = rig(() => (++n === 1 ? { status: 409, body: { error: 'panel_changed' } } : { status: 200, body: { state: 'submitted' } }));
   const round = { ...ROUND, codes: ['A12'] };
   r.outbox.submit(MEET, round, BALLOT); await settle(); await settle();
+  const refusedAt = Object.values(r.outbox.items())[0].refusedAt;
   r.outbox.submit(MEET, round, { ...BALLOT, rfd: 'Edited.' }); await settle(); await settle();
-  assert.equal(r.calls.length, 1, 'not before the round is opened again');
-  r.outbox.reopened(MEET, ROUND.panelId);
+  r.outbox.reopened(MEET, ROUND.panelId, undefined, refusedAt - 1); // an open from a list older than the refusal
   r.outbox.submit(MEET, round, BALLOT); await settle(); await settle();
-  assert.deepEqual([r.calls.length, r.calls[1].body.rev, Object.values(r.outbox.items())[0].status, 'reopened' in Object.values(r.outbox.items())[0]], [2, 2, 'sent', false]);
+  assert.equal(r.calls.length, 1, 'nothing before an open from a newer list');
+  r.outbox.reopened(MEET, ROUND.panelId, undefined, refusedAt + 1);
+  r.outbox.submit(MEET, round, BALLOT); await settle(); await settle();
+  const it = Object.values(r.outbox.items())[0];
+  assert.deepEqual([r.calls.length, r.calls[1].body.rev, it.status, 'refusedAt' in it, 'reopenedAt' in it], [2, 2, 'sent', false, false]);
 });
 
 // Why: a held ballot whose round the organiser changed must go with the new panel version after the release, not the old one (a wrongful 409).
@@ -1025,17 +1031,37 @@ test('outbox: a held ballot takes the new panel version on submit', async () => 
   assert.deepEqual([it.status, it.panelVersion, it.rev], ['held', ROUND.panelVersion + 1, 2]);
 });
 
-// Why: a round opened again while its rev is still out (offline or retrying) must not be stuck by the 409 that comes after the open.
-test('outbox: opened again while a rev is out, a later 409 panel_changed does not hold the next submit', async () => {
+// Why: a round opened again while its rev is still out (offline or retrying) took the organiser's new codes: the 409 that comes after must not hold them, while the refused codes stay held.
+// CHANGED: the outbox compares with the refused version and codes; it no longer keeps a mark made while the rev was
+// out. Old assertion: after reopened() while waiting and a late 409, the same ballot went as rev 2.
+test('outbox: a late 409 refuses only the version and codes it was for; the new codes go', async () => {
   let n = 0;
   const r = rig(() => (++n === 1 ? 'offline' : n === 2 ? { status: 409, body: { error: 'panel_changed' } } : { status: 200, body: { state: 'submitted' } }));
-  r.outbox.submit(MEET, ROUND, BALLOT); await settle(); await settle();
-  assert.equal(Object.values(r.outbox.items())[0].status, 'waiting');
-  r.outbox.reopened(MEET, ROUND.panelId); // the judge opened the round again while it waited
+  r.outbox.submit(MEET, { ...ROUND, codes: ['A12'] }, BALLOT); await settle(); await settle();
   await r.tick(60_000); await settle();
   assert.deepEqual([Object.values(r.outbox.items())[0].status, r.calls.length], ['refused', 2]);
-  r.outbox.submit(MEET, ROUND, BALLOT); await settle(); await settle();
+  r.outbox.submit(MEET, { ...ROUND, codes: ['A12'] }, BALLOT); await settle(); await settle();
+  assert.equal(r.calls.length, 2, 'the refused codes are held');
+  r.outbox.submit(MEET, { ...ROUND, codes: ['C40'] }, { ...BALLOT, codes: ['C40'] }); await settle(); await settle();
   assert.deepEqual([r.calls.length, r.calls[2].body.rev, Object.values(r.outbox.items())[0].status], [3, 2, 'sent']);
+});
+
+// Why: an edit of the rest made while a rev is out must not send the refused codes after that rev's 409.
+test('outbox: a fix with the same codes made while the rev was out is refused with it', async () => {
+  const saved = new Map(), calls = [];
+  let release;
+  const store = { get: (k, d) => (saved.has(k) ? JSON.parse(saved.get(k)) : d), set: (k, v) => { saved.set(k, JSON.stringify(v)); return true; } };
+  const outbox = A.createOutbox({ store, key: 'k.outbox', now: () => 5, deviceToken: () => 'tok', online: () => true, random: () => 0.5,
+    setTimer: () => 0, clearTimer: () => {}, newId: () => 'cb-0001',
+    fetch: (url, init) => { calls.push(JSON.parse(init.body)); return calls.length === 1 ? new Promise((res) => { release = () => res({ status: 409, json: async () => ({ error: 'panel_changed' }) }); }) : Promise.resolve({ status: 200, json: async () => ({}) }); } });
+  const round = { ...ROUND, codes: ['A12'] };
+  outbox.submit(MEET, round, BALLOT); await settle();
+  outbox.submit(MEET, round, { ...BALLOT, rfd: 'Edited while out.' }); await settle(); // rev 2, the same codes
+  release(); await settle(); await settle(); await settle();
+  const it = Object.values(outbox.items())[0];
+  assert.deepEqual([calls.length, it.status, it.error, it.rev], [1, 'refused', 'panel_changed', 2]);
+  outbox.submit(MEET, { ...round, codes: ['C40'] }, { ...BALLOT, codes: ['C40'] }); await settle(); await settle();
+  assert.deepEqual([calls.length, calls[1].rev], [2, 3], 'new codes go as the next rev');
 });
 
 // Why: "Check it before you send." must never cover the server's own text (a held ballot's gated text, a sign-in line, a refusal not yet opened again, a final answer).
@@ -1043,5 +1069,19 @@ test('changedLineShows: only with no ballot, one that goes or went, or a refusal
   const at = (o) => A.changedLineShows(o);
   assert.deepEqual([at(null), at({ status: 'waiting' }), at({ status: 'sending' }), at({ status: 'sent' })], [true, true, true, true]);
   assert.deepEqual([at({ status: 'held', error: 'not_available' }), at({ status: 'refused', error: 'signin' }), at({ status: 'refused', error: 'panel_changed' }), at({ status: 'final' }), at({ status: 'moved' })], [false, false, false, false, false]);
-  assert.equal(at({ status: 'refused', error: 'panel_changed', reopened: true }), true);
+  // assert.equal(at({ status: 'refused', error: 'panel_changed', reopened: true }), true); // CHANGED: opened from a list loaded after the refusal
+  assert.equal(at({ status: 'refused', error: 'panel_changed', refusedAt: 5, reopenedAt: 6 }), true);
+  assert.equal(at({ status: 'refused', error: 'panel_changed', refusedAt: 5, reopenedAt: 4 }), false, 'a list older than the refusal');
+});
+
+// Why: an open from an older list (another page) must not take back a release that an open from a newer list made; the line then tells the judge to check, not to open again.
+test('outbox: the list time of an open only moves forward; itemLine after a release', async () => {
+  const r = rig(() => ({ status: 409, body: { error: 'panel_changed' } }));
+  r.outbox.submit(MEET, { ...ROUND, codes: ['A12'] }, BALLOT); await settle(); await settle();
+  const it0 = Object.values(r.outbox.items())[0];
+  assert.equal(A.itemLine(it0), A.TEXT.panelChanged);
+  r.outbox.reopened(MEET, ROUND.panelId, undefined, it0.refusedAt + 10);
+  r.outbox.reopened(MEET, ROUND.panelId, undefined, it0.refusedAt - 10);
+  const it = Object.values(r.outbox.items())[0];
+  assert.deepEqual([it.reopenedAt, A.itemLine(it)], [it0.refusedAt + 10, A.TEXT.roundChanged]);
 });

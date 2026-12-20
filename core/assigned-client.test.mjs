@@ -1697,21 +1697,28 @@ each('a page that goes stale during Turn on alerts queues nothing', async (kind)
   assert.notEqual(client.note(), A.TEXT.alertsOn, 'no "alerts on" from a stale page');
 });
 
-// Why: a ballot refused as changed at the same panel version must go again once the round was opened again (the organiser's fields taken again), else it is stuck for good; an edit alone must not resend the old codes.
-each('panel_changed at the same version: after Open again the ballot goes as the next rev; an edit alone does not', async (kind) => {
+// Why: a ballot refused as changed at the same panel version must go again once the round was opened from a list loaded after the refusal, else it is stuck for good; an edit alone, or an open from an older list, must not resend the refused codes.
+// CHANGED: an open counts only from a list whose call went out after the refusal. Old assertions: client.reopened()
+// alone released the ballot, with no newer list.
+each('panel_changed at the same version: the ballot goes after an open from a newer list; not after an edit or an older list', async (kind) => {
   let changed = true;
-  const { client, store, w } = rig(kind, { server: { '/ballots': () => (changed ? { status: 409, body: { error: 'panel_changed' } } : { status: 200, body: { state: 'submitted' } }) } });
-  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET });
-  const round = { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 };
+  const { client, store, w, state } = rig(kind, { server: { '/ballots': () => (changed ? { status: 409, body: { error: 'panel_changed' } } : { status: 200, body: { state: 'submitted' } }) } });
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET }); store.set(KEYS.accepted, { [MEET]: STATEMENT.version }); state.accepted = true;
+  await client.load(); // the list on screen, from before the refusal
+  assert.ok(client.rounds(), 'the list is on screen');
+  state.now += 1000;
+  const round = { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2, codes: ['A12'] };
   client.submit(MEET, round, { codes: ['A12'] }); await settle(); await settle();
   client.submit(MEET, round, { codes: ['A12'], rfd: 'An edit of the rest alone.' }); await settle(); await settle();
-  assert.equal(w.calls.filter((c) => c.path.endsWith('/ballots')).length, 1, 'nothing goes again before Open again');
+  client.reopened(MEET, 'panel-0001'); // opened from the older list
+  client.submit(MEET, round, { codes: ['A12'] }); await settle(); await settle();
+  assert.equal(w.calls.filter((c) => c.path.endsWith('/ballots')).length, 1, 'nothing goes again before an open from a newer list');
   assert.equal(client.refusedChanged(MEET, 'panel-0001'), true);
-  changed = false;
-  client.reopened(MEET, 'panel-0001');
-  client.submit(MEET, round, { codes: ['B07'] }); await settle(); await settle();
+  changed = false; state.now += 1000;
+  await client.load(); client.reopened(MEET, 'panel-0001'); // the organiser put the same codes back: a newer list
+  client.submit(MEET, round, { codes: ['A12'] }); await settle(); await settle();
   const sent = w.calls.filter((c) => c.path.endsWith('/ballots'));
-  assert.deepEqual([sent.length, sent.at(-1).body.rev, sent.at(-1).body.payload.codes, client.itemOf(MEET, 'panel-0001').status], [2, 2, ['B07'], 'sent']);
+  assert.deepEqual([sent.length, sent.at(-1).body.rev, client.itemOf(MEET, 'panel-0001').status], [2, 2, 'sent']);
 });
 
 // Why: a late 409 panel_changed for an older rev must not refuse the fix the judge made after opening the round again.
@@ -1757,5 +1764,19 @@ each('Check again on a link meet: the list at once, the meets call after a sessi
   await Promise.all([one, two]);
   assert.ok(at.length >= 1, 'a session check ran');
   assert.equal(at[0].slice(n).includes('/api/v1/meets'), false, 'no meets call before the check');
+  assert.ok(at[0].slice(n).some((p) => p.endsWith('/my-rounds')), 'the list went before the check');
   assert.ok(w.calls.slice(n).some((c) => c.path === '/api/v1/meets'));
+});
+
+// Why: an open counts only from the list of that meet: a list of another meet on screen must not release a refused ballot.
+each('an open counts only from the list of its own meet', async (kind) => {
+  const { client, store, state } = rig(kind, { server: { '/ballots': () => ({ status: 409, body: { error: 'panel_changed' } }) } });
+  store.set(KEYS.device, { [MEET]: DEVICE, [OTHER]: DEVICE }); store.set(KEYS.accepted, { [OTHER]: STATEMENT.version }); state.accepted = true;
+  store.set(KEYS.meet, { meetId: MEET });
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2, codes: ['A12'] }, { codes: ['A12'] }); await settle(); await settle();
+  state.now += 1000;
+  store.set(KEYS.meet, { meetId: OTHER }); await client.load(); // another meet's list, newer than the refusal
+  assert.ok(client.rounds());
+  client.reopened(MEET, 'panel-0001');
+  assert.equal(client.outbox.find(MEET, 'panel-0001').reopenedAt, undefined);
 });

@@ -227,18 +227,17 @@ export function createAssigned(env) {
     const have = (store.get(ROOMS_KEY, []) || []).find((x) => x && x.assigned && x.assigned.meetId === meetId && x.assigned.panelId === panelId && x.assigned.owner === by);
     if (have) { // this account's own room only; with the panel version as the server lists it now
       // The organiser changed the round since the room was made (a new version, or other codes), or its ballot was
-      // refused as changed: it takes the server's fields again, and the next submit goes as the next rev (also after a
-      // 409 for a rev still out that comes later).
+      // refused as changed: it takes the server's fields again.
       const refused = client.refusedChanged(meetId, panelId);
-      const took = refused || assignedRoomChanged(have, round);
-      if (took) { env.saveRoom(refreshAssignedRoom(have, round)); client.reopened(meetId, panelId); }
+      if (refused || assignedRoomChanged(have, round)) env.saveRoom(refreshAssignedRoom(have, round));
+      client.reopened(meetId, panelId); // a refusal as changed before this list's call no longer holds the ballot
       return have.id;
     }
     const opts = assignedRoomOpts(round, env.data, meetId, env.now(), by);
     if (!opts) return null;
     const room = assignedRoom(opts);
     env.saveRoom(room);
-    client.reopened(meetId, panelId); // a ballot of this round already on the device (its room was deleted) goes again
+    client.reopened(meetId, panelId); // a ballot of this round already on the device (its room was deleted): as above
     return room.id;
   }
   function submitRoom(room) {
@@ -246,7 +245,7 @@ export function createAssigned(env) {
     if (out.err) { env.ui.toast(out.err, { kind: 'error', key: 'assigned' }); return false; }
     const a = room.assigned;
     if (!client.visible(a.meetId, a.panelId, a.owner)) { env.ui.toast(TEXT.notOpenHere, { kind: 'error', key: 'assigned' }); return false; } // hidden, or another account's
-    const item = client.submit(a.meetId, { panelId: a.panelId, panelVersion: a.panelVersion, schemaVersion: a.schemaVersion, kind: a.kind }, out.payload);
+    const item = client.submit(a.meetId, { panelId: a.panelId, panelVersion: a.panelVersion, schemaVersion: a.schemaVersion, kind: a.kind, codes: out.payload.codes }, out.payload);
     // The judge checked it and it goes: the line "Check it before you send." ends (not when nothing was queued).
     if (a.changed && queued(item)) env.saveRoom({ ...room, assigned: { ...a, changed: false } });
     return true;

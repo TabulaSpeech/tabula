@@ -463,6 +463,10 @@ export function retryDelay(tries, random = Math.random) {
   return Math.round(d * (0.75 + random() * 0.5)); // spread, so many devices that come online together do not send at once
 }
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+// A ballot refused as changed (409 panel_changed): released once the round was opened from a list loaded after the
+// refusal; sameAsRefused: a round (or rev) with the version and codes the server refused.
+const released = (item) => Number.isFinite(item.reopenedAt) && Number.isFinite(item.refusedAt) && item.reopenedAt > item.refusedAt;
+const sameAsRefused = (item, round) => round.panelVersion === item.refusedVersion && same(round.codes, item.refusedCodes);
 
 export function createOutbox(o) {
   // Only plain ballot records (damaged storage may hold anything): one bad record never stops a sweep or a send.
@@ -481,34 +485,35 @@ export function createOutbox(o) {
   // mark). Another owner never finds it (it makes its own), so a ballot made on a shared device stays its owner's. find with no owner finds any (the sweep and the prune).
   const find = (meetId, panelId, owner) => Object.values(items()).find((x) => x.meetId === meetId && x.panelId === panelId && (owner === undefined || x.owner === owner)) || null;
 
-  // Put a ballot in the outbox and try to send it. round: { panelId, panelVersion, schemaVersion, kind }; owner: the
-  // owner now (as above). Returns the item.
+  // Put a ballot in the outbox and try to send it. round: { panelId, panelVersion, schemaVersion, kind, codes }; codes:
+  // the codes the ballot names, as a list (what 409 panel_changed is about); owner: the owner now (as above). Returns
+  // the item.
   function submit(meetId, round, payload, owner) {
     const all = items();
     let item = find(meetId, round.panelId, owner);
     // The server's last word on this round (moved, or final): nothing more goes, so the line stays what it said.
     if (sentForGood(item)) return item;
-    // Refused as changed by the organiser: nothing goes until the round is opened again from My rounds (reopened(): the
-    // app took the organiser's fields again, also at the same version and with the same codes; a new version comes only
-    // that way too). An edit of the rest of the ballot alone does not send the old codes again.
+    // Refused as changed by the organiser: the refused version and codes do not go again (an edit of the rest of the
+    // ballot alone sends nothing), until the round is opened again from a list loaded after the refusal (released:
+    // the organiser may have put the same codes back). Other codes or another version go as the next rev.
     const refusedChanged = Boolean(item && item.status === 'refused' && item.error === 'panel_changed');
-    if (refusedChanged && !item.reopened && item.panelVersion === round.panelVersion) return item;
+    if (refusedChanged && !released(item) && sameAsRefused(item, round)) return item;
     if (!item) {
       const ends = (meets()[meetId] || {}).ends; // a ballot sent after the last list load still ends 2 days after the meet
       item = { id: o.newId(), meetId, panelId: round.panelId, panelVersion: round.panelVersion, schemaVersion: SCHEMA_VERSION, rev: 1, payload, status: 'waiting', tries: 0, nextAt: 0, receipt: null, error: '',
         owner, kind: KINDS.includes(round.kind) ? round.kind : undefined, // the ballot kind comes from the round
-        ...(Number.isFinite(ends) ? { deleteAt: ends + KEEP_AFTER_MEET_MS } : {}) };
+        codes: round.codes, ...(Number.isFinite(ends) ? { deleteAt: ends + KEEP_AFTER_MEET_MS } : {}) };
     } else if (item.status === 'held') {
       // Held until a session change (release): nothing is sent before that, also not a fixed ballot. A fix is kept as
       // the next rev, and goes after the release.
-      if (!same(item.payload, payload) || item.panelVersion !== round.panelVersion) { item = { ...item, rev: item.rev + 1, payload, panelVersion: round.panelVersion, schemaVersion: SCHEMA_VERSION }; all[item.id] = item; put(all); changed(); }
+      if (!same(item.payload, payload) || item.panelVersion !== round.panelVersion) { item = { ...item, rev: item.rev + 1, payload, panelVersion: round.panelVersion, schemaVersion: SCHEMA_VERSION, codes: round.codes }; all[item.id] = item; put(all); changed(); }
       return item;
     } else if (!same(item.payload, payload) || item.panelVersion !== round.panelVersion || refusedChanged) {
       // (A new panel version is sent as the next rev too: the organiser changed the round. So is a ballot refused as
-      // changed and opened again, also when nothing in it differs.)
+      // changed that may go again (see above), also when nothing in it differs.)
       // A fix: the next rev. Also while an earlier rev is still waiting, because the server may have it already.
-      const { reopened, ...rest } = item;
-      item = { ...rest, rev: item.rev + 1, payload, panelVersion: round.panelVersion, schemaVersion: SCHEMA_VERSION, status: 'waiting', tries: 0, nextAt: 0, error: '' };
+      const { reopenedAt, refusedAt, refusedCodes, refusedVersion, ...rest } = item;
+      item = { ...rest, rev: item.rev + 1, payload, panelVersion: round.panelVersion, schemaVersion: SCHEMA_VERSION, codes: round.codes, status: 'waiting', tries: 0, nextAt: 0, error: '' };
     } else {
       item = { ...item, status: 'waiting', tries: 0, nextAt: 0, error: '' }; // the same ballot again: same id, same rev
     }
@@ -516,13 +521,12 @@ export function createOutbox(o) {
     flush();
     return item;
   }
-  // The judge opened a round again from My rounds, and the app took the organiser's fields again: after 409
-  // panel_changed the next submit goes as the next rev, also at the same version and with the same codes. Also marked
-  // while a rev is still out (waiting, sending, held): a 409 for it that comes after this open keeps the mark.
-  function reopened(meetId, panelId, owner) {
+  // The judge opened a round from My rounds, and the app took the organiser's fields from a list loaded at listAt (ms):
+  // a refusal as changed that came before listAt no longer holds the next submit (released).
+  function reopened(meetId, panelId, owner, listAt) {
     const all = items(), item = find(meetId, panelId, owner);
-    if (!item || item.reopened || !['waiting', 'sending', 'held', 'refused'].includes(item.status)) return;
-    all[item.id] = { ...item, reopened: true }; put(all); changed();
+    if (!item || sentForGood(item) || !Number.isFinite(listAt) || (item.reopenedAt || 0) >= listAt) return;
+    all[item.id] = { ...item, reopenedAt: listAt }; put(all); changed();
   }
   // The meet record, on the device only (o.meetsKey): { [meetId]: { ends, gone: [panelId] } }. ends: when the meet ends
   // (ms); gone: the rounds whose copies the device has deleted. It lets the app delete every copy of a round, also one
@@ -624,10 +628,14 @@ export function createOutbox(o) {
     } else if (status === 409 && body && body.error === 'ballot_final') {
       all[snap.id] = { ...cur, status: 'final', error: 'ballot_final' };
     } else if (status === 409 && body && body.error === 'panel_changed') {
-      // The organiser changed the round since it was opened: kept, not sent again; opening it again from My rounds
-      // takes the new version (the next submit sends it).
-      // A fix the judge made while this send was out (after opening the round again) is not refused by it: it waits.
-      all[snap.id] = newer ? { ...cur, status: 'waiting', nextAt: 0 } : { ...cur, status: 'refused', error: 'panel_changed' };
+      // The organiser changed the round since it was opened: kept, not sent again with the same version and codes;
+      // opening it again from My rounds takes the organiser's fields (the next submit sends them). The refusal keeps
+      // when it came and what it refused.
+      const refused = { status: 'refused', error: 'panel_changed', refusedAt: o.now(), refusedCodes: snap.codes, refusedVersion: snap.panelVersion };
+      // A fix the judge made while this send was out waits, unless it names the same version and codes (an edit of
+      // the rest alone): that one is refused too.
+      all[snap.id] = newer && !sameAsRefused({ refusedCodes: snap.codes, refusedVersion: snap.panelVersion }, { codes: cur.codes, panelVersion: cur.panelVersion })
+        ? { ...cur, status: 'waiting', nextAt: 0 } : { ...cur, ...refused };
     } else if (status === 409 && body && body.error === 'ballot_exists') {
       all[snap.id] = { ...cur, status: 'final', error: 'ballot_exists' }; // another ballot for this panel and row is in
     } else if (status === 403 && body && body.error === 'not_available' && body.scope !== 'row') {
@@ -908,7 +916,7 @@ export const queued = (item) => Boolean(item && (item.status === 'waiting' || it
 // True when "The organiser changed this round. Check it before you send." may show for this ballot: none yet, or one
 // that goes or went, or one refused as changed and opened again. Never over the server's own text (a held ballot's
 // gated text, a sign-in line, a refusal not opened again, or its last word).
-export const changedLineShows = (item) => !item || ['waiting', 'sending', 'sent'].includes(item.status) || (item.status === 'refused' && item.error === 'panel_changed' && Boolean(item.reopened));
+export const changedLineShows = (item) => !item || ['waiting', 'sending', 'sent'].includes(item.status) || (item.status === 'refused' && item.error === 'panel_changed' && released(item));
 // True when the server answered this ballot for good: moved, final, or refused as the other app's kind (422
 // wrong_kind). Another tap sends nothing; the submit button is off.
 export const sentForGood = (item) => Boolean(item && (item.status === 'final' || item.status === 'moved' || (item.status === 'refused' && item.error === 'wrong_kind')));
@@ -919,7 +927,7 @@ export function itemLine(item) {
   if (item.status === 'moved') return TEXT.moved;
   if (item.status === 'final') return item.error === 'ballot_exists' ? TEXT.exists : TEXT.final;
   if (item.status === 'sending') return TEXT.sending;
-  if (item.status === 'refused') return item.error === 'signin' ? TEXT.signin : item.error === 'wrong_kind' ? TEXT.wrongKind : item.error === 'panel_changed' ? TEXT.panelChanged : TEXT.refused;
+  if (item.status === 'refused') return item.error === 'signin' ? TEXT.signin : item.error === 'wrong_kind' ? TEXT.wrongKind : item.error === 'panel_changed' ? (released(item) ? TEXT.roundChanged : TEXT.panelChanged) : TEXT.refused;
   if (item.status === 'held') return item.errorText || TEXT.refused;
   if (item.status === 'waiting') return TEXT.waiting;
   return '';

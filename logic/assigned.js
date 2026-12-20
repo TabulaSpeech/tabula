@@ -81,7 +81,8 @@
   const assignedRoundChanged = (kept, round) => kept.assigned.panelVersion !== round.panelVersion || assignedCodesChanged(kept, round);
 
   // The round as core/assigned.js outbox wants it.
-  const assignedOutboxRound = (a) => ({ panelId: a.panelId, panelVersion: a.panelVersion, schemaVersion: a.schemaVersion, kind: a.kind });
+  // codes: the codes the ballot names, so the outbox knows a refused version and codes (409 panel_changed) from new ones.
+  const assignedOutboxRound = (a) => ({ panelId: a.panelId, panelVersion: a.panelVersion, schemaVersion: a.schemaVersion, kind: a.kind, codes: a.codes ? [a.codes.aff, a.codes.neg] : null });
 
   // The ballot that leaves the device for an assigned round -> { payload } or { err }. Checks the round's own rules:
   // the points range and step, the low-point win (refused unless the round allows it), and ties in the ranks (refused

@@ -2,9 +2,11 @@
 // link page, the round list, the session, push, hide and show) is core/assigned-client.js, the same in both apps; the
 // rules are core/assigned.js; the Debate fields are logic/assigned.js. This file keeps only what is Debate's own: the
 // adapter, the sheet, opening a round into the judging screen, the kept rounds, and backups and restores.
-// The switch is the assignedRounds flag (logic/flags.js), off by default. While it is off, this file adds nothing to
-// the page and calls nothing; it only takes a one-time link out of the address, deletes old local copies, and hides
-// on a session change (so no other account's round stays readable on a shared device).
+// The switch is the assignedRounds flag (logic/flags.js), off by default. While it is off, this file adds no My rounds,
+// link page or Submit, and calls no meet server; it only takes a one-time link out of the address, deletes old local
+// copies, hides on a session change (so no other account's round stays readable on a shared device), and turns push
+// off once where it was used. An assigned round already on the device keeps its rules (the codes reminder, no Save to
+// History, the team codes locked).
 // On an assigned round the page has no AI and no transcription (js/caps.js), no "Send to both sides" (js/judging.js)
 // and no coach feedback (js/practice-feedback.js). In Debate the record control is the Transcribe control, so it is
 // hidden on every assigned round, whether or not the round allows recording (R.assigned.recordingAllowed keeps the
@@ -300,13 +302,17 @@ function asgKeepRound() {
 // Opens an assigned round into the normal judging screen: the kept round when there is one, else a new one. Only a
 // round of the list the server just returned, and not hidden since (another open page may have hidden it).
 async function asgOpenRound(panelId) {
-  const r = asgClient.listed(panelId);
+  let r = asgClient.listed(panelId);
   const fmt = r && L.assignedFormat(r);
   if (!r || !fmt || !L.assignedCodesOk(r)) return; // a code the ballot could not name: the row says so
   if (!R.assigned && L.roundHasContent(R)) {
     const res = await ask({ title: 'Open this round?', body: 'This clears the round on screen. Saved ballots stay in History.',
       buttons: [{ label: 'Not now', value: false, kind: 'plain' }, { label: 'Open the round', value: true, kind: 'primary' }], cancelValue: false });
     if (!res || !res.value) return;
+    // The session or the list may have changed while the question was up (another page): the round must still be listed,
+    // with an owner now.
+    r = asgClient.listed(panelId);
+    if (!r || !asgClient.ownerFor(asgMeet())) return;
   }
   const kept = asgKeepRound();
   resetting = true; stopAll();
@@ -319,12 +325,10 @@ async function asgOpenRound(panelId) {
     : Object.assign(freshRound(R, fmt), L.assignedRoundFields(r, asgMeet(), asgClient.ownerFor(asgMeet())), { programId: null, aiConsent: null, started: true });
   // The organiser changed the round since it was kept (a new panel version, or other codes): it takes the server's fields again.
   // A ballot refused as changed is opened again in full (also at the same version), and its next submit goes as the next rev.
-  // Whenever the round took the server's fields (also a new one: its kept copy is gone), a ballot of it already on the
-  // device is marked opened again, so a 409 for a rev still out that comes later does not hold the next submit.
+  // The open is told to the outbox: a refusal as changed that came before this list's call no longer holds the ballot.
   const refused = asgClient.refusedChanged(asgMeet(), r.panelId);
-  const took = !(back && back.assigned) || refused || L.assignedRoundChanged(R, r);
-  if (back && back.assigned && took) R = L.refreshAssignedRound(R, r, asgMeet());
-  if (took) asgClient.reopened(asgMeet(), r.panelId);
+  if (back && back.assigned && (refused || L.assignedRoundChanged(R, r))) R = L.refreshAssignedRound(R, r, asgMeet());
+  asgClient.reopened(asgMeet(), r.panelId);
   delete drafts[key];
   store.set(ASG_DRAFTS, drafts);
   save();

@@ -230,10 +230,12 @@ test('page code: the check line and the first My rounds load', () => {
 test('page code: both apps reopen a round on a new version or other codes', () => {
   // assert.match(read('js/assigned.js'), /if \(R\.assigned && L\.assignedRoundChanged\(R, r\)\) R = L\.refreshAssignedRound\(R, r, asgMeet\(\)\);/); // CHANGED: a ballot refused as changed reopens in full too
   // assert.match(read('js/assigned.js'), /if \(R\.assigned && \(refused \|\| L\.assignedRoundChanged\(R, r\)\)\) R = L\.refreshAssignedRound\(R, r, asgMeet\(\)\);\n {2}if \(refused\) asgClient\.reopened\(asgMeet\(\), r\.panelId\);/); // CHANGED: every open that takes the server's fields marks the ballot opened again
-  assert.match(read('js/assigned.js'), /const took = !\(back && back\.assigned\) \|\| refused \|\| L\.assignedRoundChanged\(R, r\);\n {2}if \(back && back\.assigned && took\) R = L\.refreshAssignedRound\(R, r, asgMeet\(\)\);\n {2}if \(took\) asgClient\.reopened\(asgMeet\(\), r\.panelId\);/);
+  // assert.match(read('js/assigned.js'), /const took = !\(back && back\.assigned\) \|\| refused \|\| L\.assignedRoundChanged\(R, r\);\n {2}if \(back && back\.assigned && took\) R = L\.refreshAssignedRound\(R, r, asgMeet\(\)\);\n {2}if \(took\) asgClient\.reopened\(asgMeet\(\), r\.panelId\);/); // CHANGED: every open is told to the outbox (it counts only from a list newer than a refusal)
+  assert.match(read('js/assigned.js'), /if \(back && back\.assigned && \(refused \|\| L\.assignedRoundChanged\(R, r\)\)\) R = L\.refreshAssignedRound\(R, r, asgMeet\(\)\);\n {2}asgClient\.reopened\(asgMeet\(\), r\.panelId\);/);
   // assert.match(read('events/js/assigned.js'), /if \(assignedRoomChanged\(have, round\)\) env\.saveRoom\(refreshAssignedRoom\(have, round\)\);/); // CHANGED: a ballot refused as changed reopens in full too
   // assert.match(read('events/js/assigned.js'), /if \(refused \|\| assignedRoomChanged\(have, round\)\) env\.saveRoom\(refreshAssignedRoom\(have, round\)\);\n {6}if \(refused\) client\.reopened\(meetId, panelId\);/); // CHANGED: every open that takes the server's fields marks the ballot opened again
-  assert.match(read('events/js/assigned.js'), /if \(took\) \{ env\.saveRoom\(refreshAssignedRoom\(have, round\)\); client\.reopened\(meetId, panelId\); \}/);
+  // assert.match(read('events/js/assigned.js'), /if \(took\) \{ env\.saveRoom\(refreshAssignedRoom\(have, round\)\); client\.reopened\(meetId, panelId\); \}/); // CHANGED: every open is told to the outbox
+  assert.match(read('events/js/assigned.js'), /if \(refused \|\| assignedRoomChanged\(have, round\)\) env\.saveRoom\(refreshAssignedRoom\(have, round\)\);\n {6}client\.reopened\(meetId, panelId\);/);
   assert.match(read('events/js/assigned.js'), /env\.saveRoom\(room\);\n {4}client\.reopened\(meetId, panelId\);/);
 });
 
@@ -245,4 +247,16 @@ test('assignedCodesOk: both sides need a text code', () => {
   const js = read('js/assigned.js');
   assert.match(js, /if \(!r \|\| !fmt \|\| !L\.assignedCodesOk\(r\)\) return;/);
   assert.match(js, /: !L\.assignedCodesOk\(r\) \? `<span class="muted">\$\{escapeHtml\(ASG\.TEXT\.codesUnusable\)\}<\/span>`/);
+});
+
+// Why: the session or the list may change while "Open this round?" is up (another page), so the round must still be listed, with an owner, after the answer.
+test('page code: Open checks the round and its owner again after the question', () => {
+  assert.match(read('js/assigned.js'), /if \(!res \|\| !res\.value\) return;\n(?: {4}\/\/.*\n)* {4}r = asgClient\.listed\(panelId\);\n {4}if \(!r \|\| !asgClient\.ownerFor\(asgMeet\(\)\)\) return;/);
+});
+
+// Why: the outbox tells a refused version and codes from new ones only if each app passes the codes its ballot names.
+test('both apps pass the codes the ballot names to the outbox', () => {
+  const f = L.assignedRoundFields(parsed(), 'meet-0001', 'x');
+  assert.deepEqual(L.assignedOutboxRound(f.assigned).codes, ['AB12', 'CD34']);
+  assert.match(read('events/js/assigned.js'), /kind: a\.kind, codes: out\.payload\.codes \}, out\.payload\);/);
 });
