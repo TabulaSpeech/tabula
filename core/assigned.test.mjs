@@ -962,3 +962,11 @@ test('outcomes: 401 device_invalid names a dead device token', () => {
   assert.equal(A.checkInOutcome(401, { error: 'device_invalid' }), 'device');
   assert.equal(A.checkInOutcome(401, {}), 'signin');
 });
+
+// Why: Debate reaches core only through window.TabulaCore.assigned: every named export must be there too.
+test('TabulaCore.assigned holds every named export of core/assigned.js', async () => {
+  const names = Object.keys(A).filter((k) => k !== 'default').sort();
+  const reg = Object.keys(globalThis.TabulaCore.assigned).sort();
+  assert.deepEqual(names.filter((n) => !reg.includes(n)), [], 'exported but not in the registry');
+  assert.deepEqual(reg.filter((n) => !names.includes(n)), [], 'in the registry but not exported');
+});

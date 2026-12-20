@@ -176,7 +176,8 @@ test('backup and restore: assigned rooms are left out of the file, and the devic
 // These lines are the wiring in app.js and assigned.js.
 test('page code: the sweep runs at start and on each dropped ballot; saveRoom refuses a gone room', () => {
   const app = read('js/app.js');
-  assert.match(app, /\n {2}sweepAssigned\(store, env\.now\); \/\/ with the switch on or off/);
+  // assert.match(app, /\n {2}sweepAssigned\(store, env\.now\); \/\/ with the switch on or off/); // CHANGED: guarded, so a failure never stops the app
+  assert.match(app, /\/\/ With the switch on or off: assigned rooms the device must no longer keep go at every start[^\n]*\n[^\n]*\n {2}try \{ sweepAssigned\(store, env\.now\); \} catch \{\}/);
   assert.doesNotMatch(app.slice(0, app.indexOf('sweepAssigned(store, env.now);')), /if \(ASSIGNED_ROUNDS_ON\) \{\n {4}env\.assigned/, 'the sweep is not inside the switch');
   assert.match(app, /saveRoom: \(room\) => \(assignedGone\(store, env\.now, room\) \? false : store\.set\(ROOMS_KEY/);
   // assert.match(read('js/assigned.js'), /dropped: \(\) => \{ if \(sweepAssigned\(store, env\.now, outbox\)\) env\.refresh\(\); \},/); // CHANGED: the outbox is the shared client's

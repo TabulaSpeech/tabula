@@ -249,7 +249,9 @@ function boot(data) {
     },
   };
   resumeCurrent = () => env.reload();
-  sweepAssigned(store, env.now); // with the switch on or off: assigned rooms the device must no longer keep go at every start
+  // With the switch on or off: assigned rooms the device must no longer keep go at every start. A failure here never
+  // stops the app from starting (the next start sweeps again).
+  try { sweepAssigned(store, env.now); } catch {}
   if (!ASSIGNED_ROUNDS_ON) clearAssignedWorker(store);
   env.day = createDayStore({ store, now: env.now });
   env.congressToday = (now) => congressToday(congressIO(store).read(), now); // My day lists today's Congress chambers (S6 keeps them apart)

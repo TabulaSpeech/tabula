@@ -387,7 +387,9 @@ if (asgOn) {
     else if (a === 'close' && asgDlg) asgDlg.close(); // the dialog's onClose drops the link
   });
 }
-asgSweep(); // with the switch on or off: copies the device must no longer keep go at every page start (before any call)
+// With the switch on or off: copies the device must no longer keep go at every page start (before any call). A failure
+// here never stops the page (the next start sweeps again).
+try { asgSweep(); } catch {}
 if (asgOn) asgClient.start(); // each page start: every meet is registered again, after any push token change
 asgTakeLink(window.TabulaLinkBoot ? window.TabulaLinkBoot.take() : null);
 window.addEventListener('hashchange', () => asgTakeLink()); // a link opened while the page is open leaves the address too; leaving the link page drops the token

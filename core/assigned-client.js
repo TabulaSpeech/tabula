@@ -118,7 +118,7 @@ export function createAssignedClient(env) {
   const sessionRec = () => store.get(K.session, null) || {};
   const lastMark = () => sessionRec().mark;
   // The owner of what the device makes for a meet (a ballot, a draft, a round on screen). A meet reached by a link (this
-  // device holds its device token) is the device's: "device:<meet id>", the same whoever signs in or out. Any other
+  // device holds its device token) is that link's: "device:<meet id>:<link key>" (below), the same whoever signs in or out. Any other
   // meet is the signed-in account's: its session mark. Signed out, or an unknown session (no account_mark), a meet
   // with no device token has no owner here: nothing of it shows, is made or goes. Another owner's never shows, and is
   // never reused or sent.
@@ -182,7 +182,8 @@ export function createAssignedClient(env) {
     // is used again) said this account: the cookie may be another account's while the stored mark is still the old
     // one (a sign-in on another page of the site); the check moves the mark first. With no answer it waits.
     // A device ballot goes only with its own link's token (another link's ballots wait on the device until expiry).
-    canSend: (x) => (isDevice(x.owner) ? x.owner === ownerFor(x.meetId) : sessionOk && Boolean(x.owner) && x.owner === account()),
+    // liveMark: the mark this page's own last check saw; another page's new mark is not this page's check.
+    canSend: (x) => (isDevice(x.owner) ? x.owner === ownerFor(x.meetId) : sessionOk && liveMark === lastMark() && Boolean(x.owner) && x.owner === account()),
     refresh: (due) => (due.some((x) => !isDevice(x.owner)) ? recentCheck() : null),
     // Before a refusal of an account's ballot is taken for good: a fresh check that the session is still its owner's.
     // A check already out may have been sent before the refusal: it is waited for, then a new one runs.
@@ -196,6 +197,15 @@ export function createAssignedClient(env) {
     const all = devices();
     if (!(meetId in all)) return;
     delete all[meetId]; store.set(K.device, all);
+    // Its queued push calls and its registration mark go too: they would go with no token now.
+    const p = store.get(K.push, null);
+    if (p && typeof p === 'object' && !Array.isArray(p)) {
+      const queue = Array.isArray(p.queue) ? p.queue.filter((e) => !(e && e.kind === 'meet' && e.meetId === meetId)) : [];
+      const registered = p.registered && typeof p.registered === 'object' ? { ...p.registered } : {};
+      delete registered[meetId];
+      store.set(K.push, { ...p, queue, registered });
+    }
+    env.toast(TEXT.linkEnded, { kind: 'error' });
     worker(); tell();
   }
   // What the service worker reads before it shows a push. With the switch off the record (if push was ever used
@@ -211,6 +221,8 @@ export function createAssignedClient(env) {
   const pushQ = createPushQueue({
     store, key: K.push, fetch: net, pushToken: () => pushToken, deviceToken: token,
     refresh: () => recentCheck(), sessionMark: () => lastMark() || 'out', changed: () => worker(),
+    canSend: (e) => outbox.isMine(e.meetId) && ownedNow(e.meetId), // the owner rule again at send time
+    tokenDead: (meetId) => dropToken(meetId),
     setTimer: (fn, ms) => w.setTimeout(fn, ms), clearTimer: (id) => w.clearTimeout(id), lock: lock('push'), active,
   });
 
@@ -230,7 +242,7 @@ export function createAssignedClient(env) {
   // device holds a meet of this app's kind. Then the queue goes.
   let subscribing = null;
   function ensurePush() {
-    if (pushToken || !env.on) return Promise.resolve(pushToken);
+    if (pushToken || !active()) return Promise.resolve(pushToken);
     if (!subscribing) subscribing = (async () => {
       if (!mineOnly(allMeets()).length) return null;
       const reg = await swReg();
@@ -262,9 +274,9 @@ export function createAssignedClient(env) {
     if (!env.on && was === undefined && !allMeets().length && !hide.hiddenMeets().length) return false;
     const changed = changedFrom(profile);
     if (changed || was !== mark) store.set(K.session, { mark });
-    // A new mark that did not come from this page's own live check (the app's own profile call, maybe a late one): no
-    // live session counts until a check sees it, so no account ballot goes on an older check's word.
-    if (was !== mark && !fromCheck) { sessionOk = false; liveMark = null; checkedLast = -Infinity; }
+    // A new mark: no live session counts until a check sees it (a live check sets it again right after this call), so
+    // no account ballot goes on an older check's word (the app's own profile call may be a late one).
+    if (was !== mark) { sessionOk = false; liveMark = null; checkedLast = -Infinity; }
     worker();
     // First sight on this device, signed in to an account: its meets and the meet-free call, as after a sign-in.
     // A list the page could not load yet (no owner before this answer) loads now.
@@ -286,7 +298,7 @@ export function createAssignedClient(env) {
   // check of the last 5 seconds is used again), and before a refusal of an account's ballot is taken for good.
   // sessionOk comes only from here. No answer (offline, a server error): sessionOk is false and, while a ballot of
   // an account waits, the check runs again later (5 s, doubling up to 5 min).
-  let checking = null, checkedLast = -Infinity, noAnswer = false, retryMs = 0, retryTimer = null, owed = false, fromCheck = false;
+  let checking = null, checkedLast = -Infinity, noAnswer = false, retryMs = 0, retryTimer = null, owed = false;
   // A check of the last 5 seconds is used again; when that one had no answer, the next check is set for later.
   function recentCheck() {
     if (checking || env.now() - checkedLast >= 5000) return liveCheck();
@@ -314,13 +326,14 @@ export function createAssignedClient(env) {
       if (noAnswer) { sessionOk = false; liveMark = null; worker(); checkLater(); return; } // the last known state stays
       retryMs = 0;
       if (retryTimer != null) { w.clearTimeout(retryTimer); retryTimer = null; }
+      const profile = out.state === 'in' ? out.profile : null;
+      // The app's own path (or sessionSeen) first: a new mark there closes the gate; this check opens it after.
+      if (changedFrom(profile) && env.applyProfile) env.applyProfile(profile); else sessionSeen(profile);
       sessionOk = out.state === 'in';
       checkedAt = sessionOk ? env.now() : 0;
-      const profile = out.state === 'in' ? out.profile : null;
-      fromCheck = true;
-      try { if (changedFrom(profile) && env.applyProfile) env.applyProfile(profile); else sessionSeen(profile); } finally { fromCheck = false; }
       const was = liveMark;
       liveMark = lastMark() || null;
+      worker(); // the record holds this check's sessionOk
       if (env.on && sessionOk && was !== liveMark) outbox.flush(); // this account's waiting ballots may go now
     })().finally(() => {
       checking = null;
@@ -368,7 +381,7 @@ export function createAssignedClient(env) {
   // ---------- alerts ----------
   // "Turn on alerts" on My rounds: only on the person's tap is permission asked. Then every meet is registered (with
   // the meet-free call first when signed in).
-  const alertsOffer = () => env.on && canPush && !pushToken && permission() !== 'denied' && Boolean(meet()) && mineOnly(allMeets()).length > 0;
+  const alertsOffer = () => active() && canPush && !pushToken && permission() !== 'denied' && Boolean(meet()) && mineOnly(allMeets()).length > 0;
   async function turnOnAlerts() {
     if (!alertsOffer() || busy) return;
     // The ask starts at once, inside the tap (some browsers refuse an ask that comes after other waits).
@@ -395,6 +408,7 @@ export function createAssignedClient(env) {
     // it (a sign-in on another site page). Work moves only when that check saw an account and nothing changed since.
     if (checking) await checking;
     await liveCheck();
+    if (!active() || link !== l) { busy = false; tell(); return; } // stale since the check, or the link was dropped: no exchange
     const sentMark = lastMark(), sentGen = gen, sentAccount = sessionOk ? account() : null, hadToken = Boolean(token(l.meetId));
     const out = await l.exchange();
     busy = false;
@@ -573,9 +587,11 @@ export function createAssignedClient(env) {
     // compares the stored session mark.
     // Also the current meet, the meet record (a round deleted for good) and the outbox: the app sweeps again.
     w.addEventListener('storage', (e) => {
-      if (![K.hidden, K.session, K.meet, K.meets, K.outbox].includes(e.key)) return;
+      if (![K.hidden, K.session, K.meet, K.meets, K.outbox, K.device].includes(e.key)) return;
+      // Another page's new mark is not this page's check: the send gate closes until a check here sees it.
+      if (e.key === K.session) { sessionOk = false; liveMark = null; checkedLast = -Infinity; }
       // The meet record changes on every list (its keep time): the list stays; the app sweeps (a round gone for good).
-      if (e.key !== K.outbox && e.key !== K.meets) { rounds = null; roundsMeet = null; }
+      if (e.key !== K.outbox && e.key !== K.meets && e.key !== K.device) { rounds = null; roundsMeet = null; }
       if (e.key === K.session && env.on) liveCheck(); // another page saw a new session: this page checks it too
       env.hidden([]);
       tell();

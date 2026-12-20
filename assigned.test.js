@@ -103,7 +103,8 @@ test('page code: with the switch off, js/assigned.js sends nothing and adds no l
   // assert.match(js, /if \(asgOn\) \{[\s\S]*window\.addEventListener\('online', \(\) => \{ asgOutbox\.online\(\); asgPushQ\.flush\(\); \}\);\n {2}asgOutbox\.flush\(\);\n {2}asgPushStart\(\);[^\n]*\n\}/); // CHANGED: the client (core/assigned-client.js) holds the listeners and the start, behind env.on
   const client = read('core/assigned-client.js');
   // assert.match(js, /if \(asgOn\) \{[\s\S]*\n {2}asgClient\.start\(\);[^\n]*\n\}/); // CHANGED: the sweep runs first, then the start, still only with the switch on
-  assert.match(js, /\nasgSweep\(\);[^\n]*\nif \(asgOn\) asgClient\.start\(\);/);
+  // assert.match(js, /\nasgSweep\(\);[^\n]*\nif \(asgOn\) asgClient\.start\(\);/); // CHANGED: the sweep is guarded (a failure never stops the page)
+  assert.match(js, /\ntry \{ asgSweep\(\); \} catch \{\}\nif \(asgOn\) asgClient\.start\(\);/);
   // assert.match(client, /if \(env\.on && w\.addEventListener\) \{[\s\S]*w\.addEventListener\('online', \(\) => \{ outbox\.online\(\); pushQ\.flush\(\); \}\);/); // CHANGED: back online also checks the session first
   assert.match(client, /if \(env\.on && w\.addEventListener\) \{[\s\S]*w\.addEventListener\('online', \(\) => \{ liveCheck\(\); outbox\.online\(\); pushQ\.flush\(\); \}\);/);
   assert.match(client, /\n {2}if \(env\.on\) outbox\.flush\(\);\n/);
@@ -148,7 +149,8 @@ test('page code: round files refuse an assigned round, backups filter it, a drop
   assert.match(read('js/core.js'), /async function saveRoundFile\(strict\) \{\n {2}if \(R\.assigned\) \{ toast\(ASG_STAYS\); return; \}/);
   assert.match(read('js/decide.js'), /const kept = asgBackupParts\(all, await readAllDocs\(\)\);[^\n]*\n {4}backup = L\.buildBackup\(kept\.storage, kept\.docs, \{ includeKeys \}\);/);
   assert.match(read('js/assigned.js'), /dropped: \(\) => asgSweep\(\),/);
-  assert.match(read('js/assigned.js'), /\nasgSweep\(\); \/\/ with the switch on or off/);
+  // assert.match(read('js/assigned.js'), /\nasgSweep\(\); \/\/ with the switch on or off/); // CHANGED: guarded, so a failure never stops the page
+  assert.match(read('js/assigned.js'), /\/\/ With the switch on or off: copies the device must no longer keep go at every page start[^\n]*\n[^\n]*\ntry \{ asgSweep\(\); \} catch \{\}/);
 });
 
 // Why: push must be registered again on every sign-in and sign-out.

@@ -47,9 +47,11 @@ async function assignedNotice(data) {
   // A record of another version, a registration waiting, or signed in with no live session the page saw in the last 12
   // hours: the neutral line, no fetch.
   const fresh = st && st.sessionOk && typeof st.checkedAt === 'number' && Date.now() - st.checkedAt < ASSIGNED_SESSION_FRESH_MS;
-  if (!st || st.v !== 1 || st.pending || (st.signedIn && !fresh)) return neutral;
+  const device = st && st.devices && st.devices[meetId];
+  // A link meet's fetch sends no cookie: the session's freshness matters only for a meet with no device token here.
+  const withToken = typeof device === 'string' && device !== '';
+  if (!st || st.v !== 1 || st.pending || (st.signedIn && !fresh && !withToken)) return neutral;
   const headers = { accept: 'application/json', 'x-tabula': '1' };
-  const device = st.devices && st.devices[meetId];
   if (typeof device === 'string' && device) headers['x-tabula-device'] = device;
   try {
     // With the meet's device token: no cookie (the token is the only identity, as in the page's calls); else the session.

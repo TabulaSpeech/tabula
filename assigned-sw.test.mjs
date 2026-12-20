@@ -81,7 +81,8 @@ test('push: any answer but 200 with a text shows only the neutral line', async (
 
 // Why: while a registration waits for its answer, or when the page is signed in but saw no live session, the worker must not fetch at all and shows only the neutral line (a gated child never sees a parent's notice).
 test('push: no fetch, only the neutral line, while a registration waits or with no live session', async () => {
-  for (const st of [{ ...ok, pending: true }, { ...ok, sessionOk: false }, null]) {
+  // for (const st of [{ ...ok, pending: true }, { ...ok, sessionOk: false }, null]) { // CHANGED: no live session matters only for a meet with no device token here
+  for (const st of [{ ...ok, pending: true }, { ...ok, sessionOk: false, devices: {} }, null]) {
     // const { shown, fetched } = await push(st, { meet_id: MEET, notice_id: NOTICE }); // CHANGED: the server sends { m, n }
     const { shown, fetched } = await push(st, { m: MEET, n: NOTICE });
     assert.equal(fetched.length, 0);
@@ -245,8 +246,11 @@ test('the head link script, core and the worker agree on every sample link and m
 // Why: the worker must not fetch with a session the page last saw live long ago (the contract: no fetch without a valid session).
 // A record older than 12 hours gives only the neutral line.
 test('push: a live session older than 12 hours counts as none', async () => {
-  const stale = await push({ ...ok, checkedAt: Date.now() - 13 * 60 * 60 * 1000 }, { m: MEET, n: NOTICE });
+  // const stale = await push({ ...ok, checkedAt: Date.now() - 13 * 60 * 60 * 1000 }, { m: MEET, n: NOTICE }); // CHANGED: an account meet (no device token): only its fetch needs the session
+  const stale = await push({ ...ok, checkedAt: Date.now() - 13 * 60 * 60 * 1000, devices: {} }, { m: MEET, n: NOTICE });
   assert.deepEqual([stale.fetched.length, stale.shown.map((n) => n.body)], [0, ['Open the app for an update']]);
+  const link = await push({ ...ok, checkedAt: Date.now() - 13 * 60 * 60 * 1000 }, { m: MEET, n: NOTICE });
+  assert.deepEqual([link.fetched.length, link.fetched[0].init.credentials], [1, 'omit'], 'a link meet fetches with its token alone, stale session or not');
   const fresh = await push({ ...ok, checkedAt: Date.now() - 60 * 1000 }, { m: MEET, n: NOTICE });
   assert.equal(fresh.fetched.length, 1);
 });

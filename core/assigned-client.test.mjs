@@ -1502,3 +1502,92 @@ each('no answer from the check before the exchange: nothing moves', async (kind)
   client.startLink({ meetId: MEET, token: TOKEN }); await client.continueLink(); await settle();
   assert.equal(client.outbox.items()[it.id].owner, A.sessionMarkOf(P('A')));
 });
+
+// Why: another page's new mark is not this page's check: an account ballot of that mark must not go on this page's old check.
+each('another page\'s new mark closes this page\'s send gate', async (kind) => {
+  const { client, store, state, w } = rig(kind);
+  store.set(KEYS.meet, { meetId: MEET });
+  as(state, client, P('X')); await client.liveCheck();
+  const y = A.sessionMarkOf(P('Y'));
+  store.set(KEYS.outbox, { y1: { id: 'y1', meetId: MEET, panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2, rev: 1, payload: {}, status: 'waiting', tries: 0, nextAt: 0, owner: y } });
+  state.profile = { state: 'unknown' }; // this page's next check gets no answer
+  store.set(KEYS.session, { mark: y }); // another page wrote Y (no storage event here yet)
+  await client.outbox.online(); await settle();
+  assert.equal(w.calls.filter((c) => c.path.endsWith('/ballots')).length, 0, 'not on X\'s check');
+  w.fire('storage', { key: KEYS.session }); await settle(); await settle();
+  assert.equal(client.sessionOk(), false);
+  assert.equal(w.calls.filter((c) => c.path.endsWith('/ballots')).length, 0);
+});
+
+// Why: a page that went stale while its check before the exchange was out must not use up the one-time link.
+each('stale during the check before the exchange: no exchange', async (kind) => {
+  let alive = true;
+  const { client, state, w } = rig(kind, { live: () => alive });
+  const prof = state.profile;
+  Object.defineProperty(state, 'profile', { get: () => { alive = false; return prof; }, set: () => {}, configurable: true });
+  client.startLink({ meetId: MEET, token: TOKEN });
+  await client.continueLink(); await settle();
+  assert.equal(w.calls.filter((c) => c.path.endsWith('/device')).length, 0);
+});
+
+// Why: damaged outbox records must not stop a sweep or a send (Speech Events sweeps at every start).
+each('damaged outbox records are left out', async (kind) => {
+  const { client, store } = rig(kind);
+  store.set(KEYS.outbox, { a: null, b: 5, c: { id: 'c', meetId: MEET, panelId: 'p', status: 'waiting', rev: 1, payload: {} }, d: { id: 'x', meetId: MEET } });
+  assert.doesNotThrow(() => client.outbox.expire());
+  assert.deepEqual(Object.keys(client.outbox.items()), ['c']);
+});
+
+// Why: a tap on Submit after panel_changed, before the round is opened again, sends nothing.
+each('panel_changed: a tap with the old version sends nothing', async (kind) => {
+  const { client, store, w } = rig(kind, { server: { '/ballots': () => ({ status: 409, body: { error: 'panel_changed' } }) } });
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET });
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 1 }); await settle(); await settle();
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 1 }); await settle(); await settle();
+  assert.equal(w.calls.filter((c) => c.path.endsWith('/ballots')).length, 1);
+});
+
+// Why: a dead token's meet keeps no queued push call (it would go with no token), and the judge is told the link ended.
+each('a dead device token: its queued push calls go, and the judge is told', async (kind) => {
+  const { client, store, extra } = rig(kind, { server: { '/ballots': () => ({ status: 401, body: { error: 'device_invalid' } }) } });
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET });
+  store.set(KEYS.push, { queue: [{ id: 9, kind: 'meet', meetId: MEET }], last: '', registered: { [MEET]: 'x' }, n: 9 });
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 1 }); await settle(); await settle();
+  const p = store.get(KEYS.push, {});
+  assert.deepEqual([p.queue.length, MEET in p.registered], [0, false]);
+  assert.ok(extra.toasts.includes(A.TEXT.linkEnded));
+});
+
+// Why: a per-meet push call is checked again at send time; and a push call answered 401 device_invalid drops the token.
+each('push: a meet that lost its owner is not registered; device_invalid drops the token', async (kind) => {
+  const { client, store, w } = rig(kind, { server: { '/api/v1/meets/meet-0001/push': () => ({ status: 401, body: { error: 'device_invalid' } }) } });
+  store.set(KEYS.device, { [MEET]: DEVICE, [OTHER]: DEVICE }); store.set(KEYS.meet, { meetId: MEET });
+  client.outbox.setMeetMine(MEET, true); client.outbox.setMeetMine(OTHER, true);
+  await client.start(); await settle(); await settle(); await settle();
+  assert.deepEqual(Object.keys(store.get(KEYS.device, {})), [OTHER], 'the dead token went');
+  store.set(KEYS.device, {}); // OTHER loses its owner while a call is queued
+  client.pushQ.meets([OTHER]); await settle(); await settle();
+  const sentOther = w.calls.filter((c) => c.path === '/api/v1/meets/' + OTHER + '/push').length;
+  assert.equal(sentOther, 1, 'only the call made while it had an owner');
+});
+
+// Why: another page's change of the device tokens (a link, a dropped token) reaches this page at once.
+each('storage: a device-token change reaches the app', (kind) => {
+  const { w, extra } = rig(kind);
+  const n = extra.hidden.length;
+  w.fire('storage', { key: KEYS.device });
+  assert.equal(extra.hidden.length, n + 1);
+});
+
+// Why: a page that lost the right to write offers no alerts and subscribes to nothing.
+each('a stale page offers no alerts and does not subscribe', async (kind) => {
+  let alive = true;
+  const { client, store, w } = rig(kind, { live: () => alive });
+  w.sub = null; w.Notification.permission = 'granted';
+  await client.start(); await settle();
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET }); client.outbox.setMeetMine(MEET, true);
+  alive = false;
+  assert.equal(client.alertsOffer(), false);
+  client.pushQ.meets([MEET]); await client.meetsCall(); await client.start(); await settle();
+  assert.equal(w.sub, null);
+});

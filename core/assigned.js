@@ -16,9 +16,9 @@
 //   GET  notices/<notice id>       -> the text of a push (the service worker fetches it)
 // and outside one meet: GET /api/v1/meets -> { meets: [{ id, kinds }] } (every device token in one header), and
 // GET /api/v1/meets/push/key -> { key } (the public push key, no session).
-// Every call sends the signed-in session when there is one: the session cookie is same-site, so same-origin
-// credentials carry it. Some answers carry a text from the server (statement, refusals); the app shows that text and
-// writes none of it here.
+// A call with a device token sends no cookie (the token is its only identity); every other call, and GET /meets, sends
+// the signed-in session when there is one (the session cookie is same-site, so same-origin credentials carry it). Some
+// answers carry a text from the server (statement, refusals); the app shows that text and writes none of it here.
 //   POST ballots   { client_ballot_id, rev, panel_id, panel_version, schema_version, kind, payload } -> receipt
 // A judge with no account sends the device token in a header (never a cookie). The token and the link never go to a log.
 //
@@ -263,7 +263,8 @@ export function meetsRequest(deviceTokens) {
 export const meetIdsFrom = (status, body) => (status === 200 && body && Array.isArray(body.meets) ? body.meets.map((m) => m && (m.id || m.meet_id)).filter(meetIdOk) : null);
 // "Ask for a new link": only the token, in the body.
 export const renewRequest = (meetId, token) => ({ url: base(meetId) + 'links/renew', init: jsonInit('POST', { token }) });
-// The notice a push points to: the worker fetches it with the session and only that meet's device token.
+// The notice a push points to: the worker fetches it with only that meet's device token (no cookie) when it has one,
+// else with the session.
 // The notice fetch: the worker (assets/assigned-sw.js) builds the same request itself; this is the reference its tests use.
 export const noticeRequest = (meetId, noticeId, deviceToken) => ({ url: base(meetId) + 'notices/' + encodeURIComponent(noticeId), init: jsonInit('GET', null, deviceToken) });
 export const checkInRequest = (meetId, deviceToken) => ({ url: base(meetId) + 'check-in', init: jsonInit('POST', {}, deviceToken) });
@@ -454,7 +455,14 @@ export function retryDelay(tries, random = Math.random) {
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 export function createOutbox(o) {
-  const items = () => { const v = o.store.get(o.key, null); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; };
+  // Only plain ballot records (damaged storage may hold anything): one bad record never stops a sweep or a send.
+  const items = () => {
+    const v = o.store.get(o.key, null);
+    if (!v || typeof v !== 'object' || Array.isArray(v)) return {};
+    const out = {};
+    for (const k of Object.keys(v)) { const x = v[k]; if (x && typeof x === 'object' && !Array.isArray(x) && typeof x.meetId === 'string' && x.id === k) out[k] = x; }
+    return out;
+  };
   const put = (all) => o.store.set(o.key, all);
   let busy = false, again = false, timer = null;
   const changed = () => { if (o.changed) o.changed(); };
@@ -470,6 +478,8 @@ export function createOutbox(o) {
     let item = find(meetId, round.panelId, owner);
     // The server's last word on this round (moved, or final): nothing more goes, so the line stays what it said.
     if (sentForGood(item)) return item;
+    // Refused as changed by the organiser: nothing goes until the round is opened again (it then has the new version).
+    if (item && item.status === 'refused' && item.error === 'panel_changed' && item.panelVersion === round.panelVersion) return item;
     if (!item) {
       const ends = (meets()[meetId] || {}).ends; // a ballot sent after the last list load still ends 2 days after the meet
       item = { id: o.newId(), meetId, panelId: round.panelId, panelVersion: round.panelVersion, schemaVersion: SCHEMA_VERSION, rev: 1, payload, status: 'waiting', tries: 0, nextAt: 0, receipt: null, error: '',
@@ -753,7 +763,11 @@ export function createPushQueue(o) {
   async function send(e) {
     const token = o.pushToken(), sent = mark();
     const req = e.kind === 'retire' ? retireRequest(e.token) : e.kind === 'free' ? freePushRequest(token) : pushRequest(e.meetId, o.deviceToken(e.meetId), token);
-    try { const res = await o.fetch(req.url, req.init); return { status: res.status, mark: sent, token }; } catch { return { status: 0, mark: sent, token }; }
+    try {
+      const res = await o.fetch(req.url, req.init);
+      const body = res.status === 401 && typeof res.json === 'function' ? await res.json().catch(() => null) : null;
+      return { status: res.status, mark: sent, token, error: body && typeof body.error === 'string' ? body.error : '' };
+    } catch { return { status: 0, mark: sent, token }; }
   }
   // Any 4xx answer but 408 and 429 is final: the item goes, so it does not stop the items after it. 401 too: a call with
   // no usable session never works later, and a session change queues every call again.
@@ -777,8 +791,13 @@ export function createPushQueue(o) {
       if (o.refresh) await o.refresh();
       while (st().queue.length && ready() && (!o.active || o.active())) { // a page that went stale stops here
         const e = st().queue[0];
+        // o.canSend(item) (optional): a per-meet call is checked again at send time (the meet may have lost its owner
+        // since it was queued); one that may not go is dropped.
+        if (e.kind === 'meet' && o.canSend && !o.canSend(e)) { const v = st(); v.queue = v.queue.filter((x) => x.id !== e.id); put(v); continue; }
         inflight = e.id;
         const r = await send(e);
+        // 401 device_invalid on a per-meet call: the meet's device token is dead (o.tokenDead drops it).
+        if (e.kind === 'meet' && r.status === 401 && r.error === 'device_invalid' && o.tokenDead) o.tokenDead(e.meetId);
         inflight = 0;
         const ok = r.status >= 200 && r.status < 300;
         if (!ok && !final(r.status)) { tries++; break; }
