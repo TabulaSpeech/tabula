@@ -12,11 +12,19 @@ const OWN = ['core/assigned.js', 'core/assigned.test.mjs', 'logic/assigned.js', 
 // (location.host, hostname, tabula), so those do not match.
 const esc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const whole = (t, flags = 'i') => new RegExp('(?<![\\w$.-])' + esc(t) + '(?![\\w$-])', flags);
-const NEUTRAL = [whole('host'), whole('tab')];
+// 'Programs' only with a capital P (the lower-case word is a field name the server sends). Every other word the rule
+// names is on the private list, and is checked from there.
+const NEUTRAL = [whole('host'), whole('tab'), whole('Programs', '')];
 const hits = (text, words) => text.split('\n').flatMap((line, i) => words.filter((w) => w.test(line)).map((w) => (i + 1) + ': ' + w.source));
 const read = (f) => readFileSync(new URL(f, import.meta.url), 'utf8');
 const LIST = process.env.TABULA_LEAK_TERMS;
-const privateWords = () => readFileSync(LIST, 'utf8').split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#')).map((t) => whole(t));
+// The private list's own rule: case-insensitive, no letter, digit or _ next to either end, and plurals (s, es) match.
+const listWord = (t) => new RegExp('(?<![A-Za-z0-9_])' + esc(t) + '(?:s|es)?(?![A-Za-z0-9_])', 'i');
+const privateWords = () => readFileSync(LIST, 'utf8').split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#')).map(listWord);
+// The push block both service workers end with (the rest of each worker is not this feature's).
+const MARK = '// ---------- assigned rounds: a push is shown only after the notice is fetched ----------';
+const workerBlock = (f) => { const t = read(f); return t.slice(Math.max(0, t.indexOf(MARK))); };
+const WORKERS = ['sw.js', 'events/sw.js'];
 
 // Why: the matcher is the only guard on these files; if it missed a planted word, or flagged a name that only holds
 // the word, the tests below would either pass on a leak or fail for nothing.
@@ -25,11 +33,17 @@ test('the word matcher finds whole words only', () => {
   assert.equal(hits('a new tab', NEUTRAL).length, 1);
   assert.equal(hits('two words here', [whole('two words')]).length, 1);
   assert.deepEqual(hits('location.host; hostname; tabula; tabIndex; my-tab', NEUTRAL), []);
+  assert.equal(hits('Programs', NEUTRAL).length, 1);
+  assert.deepEqual(hits('p.programs', NEUTRAL), [], 'the lower-case field name is not the word');
+  assert.equal(hits('the hostess said', [listWord('hostess')]).length, 1);
+  assert.equal(hits('two items', [listWord('item')]).length, 1, 'a plural matches a list word');
+  assert.equal(hits('see a.item', [listWord('item')]).length, 1, 'a dot is not part of a list word');
 });
 
 // Why: these files are public. A neutral word from the list would say more than "assigned rounds" about the feature.
-test('the feature\'s own files hold neither neutral word', () => {
+test('the feature\'s own files hold none of the neutral words', () => {
   for (const f of OWN) assert.deepEqual(hits(read(f), NEUTRAL), [], f);
+  for (const f of WORKERS) assert.deepEqual(hits(workerBlock(f), NEUTRAL), [], f);
 });
 
 // Why: the private list holds words that must never be public; they are read only from that list, never written here.
@@ -37,4 +51,5 @@ test('the feature\'s own files hold no term from the private list (when TABULA_L
   const words = privateWords();
   assert.ok(words.length > 0, 'the private list is empty');
   for (const f of OWN) assert.deepEqual(hits(read(f), words), [], f);
+  for (const f of WORKERS) assert.deepEqual(hits(workerBlock(f), words), [], f);
 });

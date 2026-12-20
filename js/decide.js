@@ -399,11 +399,13 @@ $('#restore-file').addEventListener('change', async (e) => {
     store.replaceAll(STORE_PREFIX, entries);
   };
   const writeDocs = (docs) => docStore.tx('readwrite', (store2) => { store2.clear(); let last = null; for (const d of docs) last = store2.put(d); return last; });
+  // Assigned rounds (js/assigned.js): the open one is kept, the file's round is an ordinary round, their docs stay.
+  const parts = typeof asgRestoreParts === 'function' ? asgRestoreParts(b.storage, b.docs, oldDocs) : { storage: b.storage, docs: b.docs };
   try {
     // Docs first, in one all-or-nothing step.
-    await writeDocs(b.docs);
+    await writeDocs(parts.docs);
     // Then the saved data. Keys stay as they are unless the backup carries its own.
-    const entries = Object.assign({}, b.storage);
+    const entries = Object.assign({}, parts.storage);
     if (!hasKeys) for (const k of [KEYS, KEY, OAKEY]) if (oldStorage[k] != null) entries[k] = oldStorage[k];
     // The restored file was a backup: its time counts as the last backup (no reminder for what was just restored).
     if (entries[SETTINGS] != null) entries[SETTINGS] = L.stampRestoredBackup(entries[SETTINGS], b.exportedAt);

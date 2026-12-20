@@ -533,9 +533,9 @@ test('push queue: an answer removes the item that was sent, not a newer equal on
   assert.deepEqual(q.unregistered(['meet-0002']), ['meet-0002'], 'so the new session registers it again');
 });
 
-// Why: a final 4xx (here 410 for the retire call and 403 for one meet) must not stop the queue for ever: the item goes
-// and the items after it are sent; 401, 408, 429, 5xx and no answer still keep it and try again.
-test('push queue: a final 4xx drops the item; the items after it still go; 401 and 5xx keep it', async () => {
+// Why: a final 4xx (here 410 for the retire call, 403 for one meet, and 401 for a call with no usable session) must
+// not stop the queue for ever: the item goes and the items after it are sent; 408, 429, 5xx and no answer keep it.
+test('push queue: a final 4xx drops the item (401 too); the items after it still go; 5xx keeps it', async () => {
   let answers = { retire: 410, 'meet-0001': 204 };
   const { q, env, calls } = pushRig((url, n) => {
     const c = calls[n - 1];
@@ -551,7 +551,11 @@ test('push queue: a final 4xx drops the item; the items after it still go; 401 a
   assert.ok(calls.some((c) => c.url === '/api/v1/meets/meet-0002/push'), 'the meet after the refused one went');
   // assert.notEqual(q.state().registered['meet-0001'], 'out|P2', 'a refused meet is not registered with the new token'); // CHANGED: the mark holds the endpoint
   assert.notEqual(q.state().registered['meet-0001'], 'out|https://push.example/P2', 'a refused meet is not registered with the new token');
-  for (const code of [401, 408, 429, 503, 0]) {
+  // for (const code of [401, 408, 429, 503, 0]) { // CHANGED: 401 is final now (a call with no usable session never works later)
+  answers = { retire: 204, 'meet-0001': 401 };
+  q.meets(['meet-0001']); await settle(); await settle();
+  assert.equal(q.pending(), false, '401 drops the item');
+  for (const code of [408, 429, 503, 0]) {
     answers = { retire: 204, 'meet-0001': code };
     q.meets(['meet-0001']); await settle(); await settle();
     assert.equal(q.pending(), true, code + ' keeps the item');
@@ -610,6 +614,10 @@ test('closeMeetNotifications: all meet notifications, or one meet\'s; other noti
   tray = make();
   assert.equal(await A.closeMeetNotifications({ getNotifications: async () => tray }, ['meet-0002']), 1);
   assert.deepEqual(tray.map((x) => Boolean(x.closed)), [false, true, false]);
+  // The neutral line for a push with no valid meet id (tag 'meet') closes on a session change, not on one meet's gate.
+  tray = [{ tag: 'meet' }]; tray.forEach((x) => { x.close = () => { x.closed = true; }; });
+  assert.equal(await A.closeMeetNotifications({ getNotifications: async () => tray }, ['meet-0002']), 0);
+  assert.equal(await A.closeMeetNotifications({ getNotifications: async () => tray }), 1);
 });
 
 // Why: the worker decides from this record; it must hold only the four fields, with the device tokens as given.
@@ -619,7 +627,8 @@ test('writeWorkerState: writes the worker record with the four fields only', asy
   // assert.equal(await A.writeWorkerState({ pending: 1, signedIn: true, sessionOk: false, devices: { 'meet-0001': 'D' }, extra: 'x' }, idb), true); // CHANGED: the record is keyed by the app's scope
   assert.equal(await A.writeWorkerState({ pending: 1, signedIn: true, sessionOk: false, devices: { 'meet-0001': 'D' }, extra: 'x' }, '/events/', idb), true);
   // assert.deepEqual(put, { k: 'worker', v: { pending: true, signedIn: true, sessionOk: false, devices: { 'meet-0001': 'D' } } }); // CHANGED: key 'worker:<scope>'
-  assert.deepEqual(put, { k: 'worker:/events/', v: { pending: true, signedIn: true, sessionOk: false, devices: { 'meet-0001': 'D' } } });
+  // assert.deepEqual(put, { k: 'worker:/events/', v: { pending: true, signedIn: true, sessionOk: false, devices: { 'meet-0001': 'D' } } }); // CHANGED: the record has a version
+  assert.deepEqual(put, { k: 'worker:/events/', v: { v: 1, pending: true, signedIn: true, sessionOk: false, devices: { 'meet-0001': 'D' } } });
   // assert.equal(await A.writeWorkerState({}, null), false); // CHANGED: the scope comes second
   assert.equal(await A.writeWorkerState({}, '/', null), false);
   assert.equal(await A.writeWorkerState({}, '', idb), false, 'no scope, no record');
@@ -675,8 +684,72 @@ test('subscribePush: reuses a subscription; asks only when given ask; subscribes
 // name-and-teams hash, which two accounts could share.
 test('sessionMarkOf: account_mark when valid, else the fallback hash; out when signed out', () => {
   const fb = () => 'h1';
-  assert.equal(A.sessionMarkOf({ account_mark: 'm'.repeat(32), displayName: 'X' }, fb), 'in:a:' + 'm'.repeat(32));
+  // assert.equal(A.sessionMarkOf({ account_mark: 'm'.repeat(32), displayName: 'X' }, fb), 'in:a:' + 'm'.repeat(32)); // CHANGED: the device keeps a hash of the mark
+  assert.equal(A.sessionMarkOf({ account_mark: 'm'.repeat(32), displayName: 'X' }, fb), 'in:a:' + A.shortHash('m'.repeat(32)));
+  assert.notEqual(A.shortHash('m'.repeat(32)), A.shortHash('n'.repeat(32)));
+  assert.equal(A.sessionMarkOf({ account_mark: 'm'.repeat(32) }, fb).includes('m'.repeat(32)), false, 'the mark itself is not kept');
   assert.equal(A.sessionMarkOf({ account_mark: 'bad mark', displayName: 'X' }, fb), 'in:h1');
   assert.equal(A.sessionMarkOf({ displayName: 'X' }, fb), 'in:h1');
   assert.equal(A.sessionMarkOf(null, fb), 'out');
+});
+
+// Why: when the server begins to send account_mark, a device must not see a session change for the same account (it
+// would hide every meet once); a different account, or a sign-out, is still a change.
+test('sessionChanged: the first account_mark of the same account is no change; another account is', () => {
+  const fb = (p) => 'h-' + p.displayName;
+  const same = { displayName: 'A', account_mark: 'm'.repeat(32) };
+  assert.equal(A.sessionChanged('in:h-A', same, fb), false);
+  assert.equal(A.sessionChanged('in:h-B', same, fb), true);
+  assert.equal(A.sessionChanged('in:a:' + A.shortHash('n'.repeat(32)), same, fb), true);
+  assert.equal(A.sessionChanged('in:a:' + A.shortHash('m'.repeat(32)), same, fb), false);
+  assert.equal(A.sessionChanged('in:h-A', null, fb), true);
+  assert.equal(A.sessionChanged(undefined, same, fb), false);
+});
+
+// Why: on the gated routes the server answers 403 not_available; on my-rounds and accept that is a gated answer for the
+// meet (hide it), not a sign-in problem.
+test('roundsOutcome and acceptOutcome: 403 not_available is gated, with the server text', () => {
+  assert.deepEqual(A.roundsOutcome(403, { error: 'not_available', text: 'Placeholder gate text.' }), { state: 'gated', text: 'Placeholder gate text.' });
+  assert.deepEqual(A.roundsOutcome(401, {}), { state: 'error', reason: 'signin' });
+  assert.deepEqual(A.acceptOutcome(403, { error: 'not_available', text: 'Placeholder gate text.' }), { gated: true, text: 'Placeholder gate text.' });
+});
+
+// Why: an intent made while an equal item is out must still go after it, with its own send-time tokens (a link
+// exchange right after a start would else lose the call that carries the new device token).
+test('push queue: a new intent while an equal item is out is sent after it', async () => {
+  const store = { m: {}, get(k, d) { return k in this.m ? JSON.parse(this.m[k]) : d; }, set(k, v) { this.m[k] = JSON.stringify(v); } };
+  const env = { device: '' }, calls = [], waits = [];
+  const q = A.createPushQueue({ store, key: 'k.push', refresh: async () => {}, pushToken: () => sub('PT'), deviceToken: () => env.device, sessionMark: () => 'out',
+    setTimer: () => 0, clearTimer: () => {},
+    fetch: (url, init) => { calls.push(init.headers[A.DEVICE_HEADER] || ''); return new Promise((r) => waits.push(() => r({ status: 204 }))); } });
+  q.meets(['meet-0001']); await settle();
+  env.device = 'D'.repeat(20); q.meets(['meet-0001']); // the link exchange, while the first call is out
+  while (waits.length || q.pending()) { if (waits.length) waits.shift()(); await settle(); await settle(); }
+  assert.deepEqual(calls, ['', 'D'.repeat(20)]);
+});
+
+// Why: a retire the server refuses for good must not be sent again at every start.
+test('push queue: a refused retire is not queued again at the next start', async () => {
+  let retireAnswer = 410;
+  const { q, env, calls } = pushRig((url, n) => (calls[n - 1].body.retire ? retireAnswer : 204));
+  q.meets(['meet-0001']); await settle(); await settle();
+  env.push = '';
+  q.checkToken(['meet-0001']); await settle(); await settle();
+  q.checkToken(['meet-0001']); await settle(); await settle();
+  assert.equal(calls.filter((c) => c.body.retire).length, 1);
+});
+
+// Why: two open pages share one queue; with the lock, one page sends at a time, so the meet-free call stays first.
+test('push queue: flush runs inside the lock, and not on a stale page', async () => {
+  let locked = 0, active = true;
+  const store = { m: {}, get(k, d) { return k in this.m ? JSON.parse(this.m[k]) : d; }, set(k, v) { this.m[k] = JSON.stringify(v); } };
+  const calls = [];
+  const q = A.createPushQueue({ store, key: 'k.push', refresh: async () => {}, pushToken: () => sub('PT'), deviceToken: () => '', sessionMark: () => 'out',
+    setTimer: () => 0, clearTimer: () => {}, lock: async (fn) => { locked++; return fn(); }, active: () => active,
+    fetch: async (url) => { calls.push(url); return { status: 204 }; } });
+  q.changedSession([]); await settle(); await settle();
+  assert.deepEqual([locked, calls.length], [1, 1]);
+  active = false;
+  q.changedSession([]); await settle(); await settle();
+  assert.equal(calls.length, 1, 'a stale page sends nothing');
 });

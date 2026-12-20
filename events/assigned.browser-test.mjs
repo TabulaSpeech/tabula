@@ -385,3 +385,77 @@ test('Turn on alerts: no ask before the tap; one ask, a subscription with the se
   assert.equal(await page.locator('[data-asg-alerts]').count(), 0, 'the button goes once alerts are on');
   assert.deepEqual(errors, []);
 });
+
+// Why: a round that is hidden while it is on screen (a gated answer, or a session change seen while the room is open)
+// must leave the screen at once, not stay readable until the judge navigates away.
+test('a hidden room leaves the screen at once', async (t) => {
+  const { page, errors } = await fixture(t, { over: { ballots: () => ({ status: 403, body: { error: 'not_available', scope: 'device', text: 'Placeholder device text.' } }) } });
+  await openRanked(page);
+  await page.locator('[data-vact="asg-submit"]').click();
+  await page.waitForFunction(() => !/^#\/round\//.test(location.hash), null, { timeout: 5000 });
+  assert.equal(await page.getByText('Fictional comment 1.').count(), 0, 'the comments are not on screen');
+  assert.deepEqual(errors, []);
+});
+
+// Why: 403 not_available on my-rounds is a gated answer for the meet: its rooms are hidden and the server's text shows.
+test('gated my-rounds: the meet is hidden and the server text shows', async (t) => {
+  let gated = false;
+  const { page, errors } = await fixture(t, { over: { myrounds: () => (gated ? { status: 403, body: { error: 'not_available', text: 'Placeholder gate text.' } } : { status: 200, body: ROUNDS }) } });
+  await page.goto(ORIGIN + '/' + LINK);
+  await ready(page);
+  await accept(page);
+  await page.locator('.asg-row [data-asg-open]').first().waitFor();
+  gated = true;
+  await page.locator('[data-asg-reload]').click();
+  await page.locator('[data-asg-msg]', { hasText: 'Placeholder gate text.' }).waitFor();
+  assert.ok('meet-0001' in await page.evaluate(() => JSON.parse(localStorage.getItem('tabulaEvents.assignedHidden.v1') || '{}')));
+  assert.equal(await page.locator('.asg-row').count(), 0);
+  assert.deepEqual(errors, []);
+});
+
+// Why: a round must not open from a list loaded before it was hidden.
+test('a hidden round does not open from a list loaded before it was hidden', async (t) => {
+  const { page, errors } = await fixture(t);
+  await page.goto(ORIGIN + '/' + LINK);
+  await ready(page);
+  await accept(page);
+  await page.locator('[data-asg-open="panel-0001"]').waitFor();
+  await page.evaluate(() => localStorage.setItem('tabulaEvents.assignedHidden.v1', JSON.stringify({ 'meet-0001': { shown: [] } })));
+  await page.locator('[data-asg-open="panel-0001"]').click();
+  await page.waitForTimeout(300);
+  assert.equal(/^#\/round\//.test(await page.evaluate(() => location.hash)), false);
+  assert.equal(await page.evaluate(() => (JSON.parse(localStorage.getItem('tabulaEvents.rooms.v1')) || []).some((r) => r.assigned && r.assigned.panelId === 'panel-0001')), false, 'no room is made for it');
+  assert.deepEqual(errors, []);
+});
+
+// Why: with the switch off nothing watches the session, so no assigned room may stay readable then.
+test('switch off: an assigned room kept on the device cannot be opened', async (t) => {
+  const on = await fixture(t);
+  const id = await openRanked(on.page);
+  const rooms = await on.page.evaluate(() => localStorage.getItem('tabulaEvents.rooms.v1'));
+  const off = await fixture(t, { on: false });
+  await off.context.addInitScript((r) => { if (!localStorage.getItem('tabulaEvents.rooms.v1')) localStorage.setItem('tabulaEvents.rooms.v1', r); }, rooms);
+  await off.page.goto(ORIGIN + '/#/round/' + id + '/review');
+  await ready(off.page);
+  await off.page.waitForFunction(() => !/^#\/round\//.test(location.hash), null, { timeout: 5000 });
+  assert.notEqual(await roomOf(off.page, id), null, 'kept on the device');
+  assert.deepEqual(off.errors, []);
+});
+
+// Why: only a 401 means signed out (as Debate reads it); a 403 from the profile route must not count as a session change
+// that hides every meet.
+test('a 403 profile answer is not a session change', async (t) => {
+  let answer = { status: 200, body: { displayName: 'Fictional Judge', programs: [] } };
+  const { page, errors } = await fixture(t, { profile: () => answer });
+  await page.goto(ORIGIN + '/' + LINK);
+  await ready(page);
+  await accept(page);
+  await page.locator('.asg-row [data-asg-open]').first().waitFor();
+  const before = await page.evaluate(() => localStorage.getItem('tabulaEvents.assignedSession.v1'));
+  answer = { status: 403, body: {} };
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await page.waitForTimeout(400);
+  assert.equal(await page.evaluate(() => localStorage.getItem('tabulaEvents.assignedSession.v1')), before);
+  assert.equal('meet-0001' in await page.evaluate(() => JSON.parse(localStorage.getItem('tabulaEvents.assignedHidden.v1') || '{}')), false);
+  assert.deepEqual(errors, []);
+});

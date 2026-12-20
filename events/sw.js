@@ -102,7 +102,7 @@ async function assignedNotice(data) {
   if (!meetId || !noticeId) return { tag: 'meet', title: 'Tabula', body: ASSIGNED_NEUTRAL, meetId: '' };
   const neutral = { tag: 'meet-' + meetId, title: 'Tabula', body: ASSIGNED_NEUTRAL, meetId };
   const st = await assignedWorkerState();
-  if (!st || st.pending || (st.signedIn && !st.sessionOk)) return neutral;
+  if (!st || st.v !== 1 || st.pending || (st.signedIn && !st.sessionOk)) return neutral; // a record of another version: neutral
   const headers = { accept: 'application/json', 'x-tabula': '1' };
   const device = st.devices && st.devices[meetId];
   if (typeof device === 'string' && device) headers['x-tabula-device'] = device;
@@ -124,7 +124,10 @@ self.addEventListener('notificationclick', (event) => {
   const meetId = event.notification.data && typeof event.notification.data.meetId === 'string' && /^[A-Za-z0-9_-]{4,64}$/.test(event.notification.data.meetId) ? event.notification.data.meetId : '';
   const url = new URL('./' + (meetId ? '#/meet/' + meetId : ''), self.registration.scope).href;
   event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
-    const win = list.find((c) => c.url.startsWith(self.registration.scope) && typeof c.focus === 'function');
+    // Only a window on this app's own page (the scope itself, or its index.html), never a page of another app or a
+    // deeper path on the same origin.
+    const own = (u) => { const x = new URL(u); return x.origin + x.pathname === self.registration.scope || x.origin + x.pathname === self.registration.scope + 'index.html'; };
+    const win = list.find((c) => own(c.url) && typeof c.focus === 'function');
     if (!win) return self.clients.openWindow(url);
     return win.focus().then((w) => (w && typeof w.navigate === 'function' ? w.navigate(url) : w)).catch(() => self.clients.openWindow(url));
   }));

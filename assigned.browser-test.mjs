@@ -554,6 +554,105 @@ test('account_mark: a new mark with the same name and teams is a session change'
   await page.evaluate(() => { asgAccountChanged(L.parseProfile({ displayName: 'Same Name', programs: [], account_mark: 'a'.repeat(32) })); asgHide.show('meet-0001', ['x']); });
   await page.evaluate(() => { localStorage.setItem('tabula.assignedDevice.v1', JSON.stringify({ 'meet-0001': 'D'.repeat(40) })); asgAccountChanged(L.parseProfile({ displayName: 'Same Name', programs: [], account_mark: 'b'.repeat(32) })); });
   assert.equal(await page.evaluate(() => asgHide.isHidden('meet-0001', 'panel-0001')), true);
-  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('tabula.assignedSession.v1')).mark), 'in:a:' + 'b'.repeat(32));
+  // assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('tabula.assignedSession.v1')).mark), 'in:a:' + 'b'.repeat(32)); // CHANGED: the device keeps a hash of the mark, never the mark
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('tabula.assignedSession.v1')).mark), await page.evaluate(() => 'in:a:' + ASG.shortHash('b'.repeat(32))));
+  assert.equal(await page.evaluate(() => localStorage.getItem('tabula.assignedSession.v1').includes('b'.repeat(32))), false);
+  assert.deepEqual(errors, []);
+});
+
+// Why: a session change seen by another open page must also stop a rounds answer that is still out in this page from
+// showing the old session's rounds again.
+test('another page changes the session while My rounds loads: the late answer shows nothing', async (t) => {
+  const { page, errors } = await open(t);
+  await page.goto(server.url + '?flags=assignedRounds:on' + LINK);
+  await accept(page);
+  await page.locator('#asg-card .asg-row').first().waitFor();
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  let out = false;
+  await page.route(/\/my-rounds$/, async (route) => { out = true; await gate; await route.fulfill({ json: ROUNDS }); });
+  await page.evaluate(() => { asgLoad(); }); // not awaited: the call stays out
+  while (!out) await page.waitForTimeout(20);
+  const other = await page.context().newPage();
+  await other.goto(server.url + '/sw.js');
+  await other.evaluate(() => { localStorage.setItem('tabula.assignedSession.v1', JSON.stringify({ mark: 'in:other' })); localStorage.setItem('tabula.assignedHidden.v1', JSON.stringify({ 'meet-0001': { shown: [] } })); });
+  await page.waitForFunction(() => asgRounds === null);
+  release();
+  await page.waitForFunction(() => !asgBusy);
+  await page.waitForTimeout(200);
+  assert.equal(await page.evaluate(() => asgHide.isHidden('meet-0001', 'panel-0001')), true);
+  assert.equal(await page.locator('#asg-card .asg-row').count(), 0);
+  assert.deepEqual(errors, []);
+});
+
+// Why: the link token must go on every way out of the link page, also Esc, not only the Close button.
+test('link page: Esc drops the token', async (t) => {
+  const { page, calls, errors } = await open(t);
+  await page.goto(server.url + '?flags=assignedRounds:on' + LINK);
+  await page.locator('#asg-card [data-asg="continue"]').waitFor();
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => asgLink === null);
+  assert.equal(await page.evaluate(() => location.hash), '');
+  await page.evaluate(() => openAssignedSheet());
+  assert.equal(await page.locator('#asg-card [data-asg="continue"]').count(), 0);
+  assert.equal(calls.filter((c) => c.path.endsWith('/device')).length, 0);
+  assert.deepEqual(errors, []);
+});
+
+// Why: 403 not_available on my-rounds or accept is a gated answer for the meet: its cached content is hidden and the
+// server's text shows (not "your link has ended").
+test('gated my-rounds: the meet is hidden and the server text shows', async (t) => {
+  let gated = false;
+  const { page, errors } = await open(t, { over: { myrounds: () => (gated ? { status: 403, body: { error: 'not_available', text: 'Placeholder gate text.' } } : { status: 200, body: ROUNDS }) } });
+  await page.goto(server.url + '?flags=assignedRounds:on' + LINK);
+  await accept(page);
+  await page.locator('#asg-card .asg-row').first().waitFor();
+  gated = true;
+  await page.locator('#asg-card [data-asg="reload"]').click();
+  await page.locator('#asg-card', { hasText: 'Placeholder gate text.' }).waitFor();
+  assert.equal(await page.evaluate(() => asgHide.isHidden('meet-0001', 'panel-0001')), true);
+  assert.equal(await page.locator('#asg-card .asg-row').count(), 0);
+  assert.deepEqual(errors, []);
+});
+
+// Why: a restore replaces every round key and doc. The open assigned round must be kept (with its docs), and a file's
+// round with an assigned mark must come back as an ordinary round, never as a live assigned one.
+test('restore: the open assigned round and its docs are kept; the file\'s round loses the assigned mark', async (t) => {
+  const { page, errors } = await open(t);
+  await openAndFill(page, 'Kept through a restore.');
+  const out = await page.evaluate(() => {
+    const id = R.id;
+    const fileRound = { id: 'file-round', assigned: { meetId: 'meet-0001', panelId: 'panel-0009' }, meet_id: 'meet-0001', panel_id: 'panel-0009' };
+    const parts = asgRestoreParts({ [STORE]: JSON.stringify(fileRound) }, [{ id: 'doc-file', roundId: 'file-round' }], [{ id: 'doc-open', roundId: id }, { id: 'doc-other', roundId: 'gone' }]);
+    const r = JSON.parse(parts.storage[STORE]);
+    return { kept: JSON.stringify(JSON.parse(localStorage.getItem('tabula.assignedDrafts.v1'))).includes('Kept through a restore.'), marks: [r.assigned, r.meet_id, r.panel_id], docs: parts.docs.map((d) => d.id) };
+  });
+  assert.deepEqual(out, { kept: true, marks: [undefined, undefined, undefined], docs: ['doc-file', 'doc-open'] });
+  assert.deepEqual(errors, []);
+});
+
+// Why: a page back from the back-forward cache missed every storage event while frozen; it must check again and put
+// away a round that was hidden meanwhile.
+test('back from the back-forward cache: a round hidden meanwhile is put away', async (t) => {
+  const { page, errors } = await open(t);
+  await openAndFill(page, 'Hidden while frozen.');
+  await page.evaluate(() => localStorage.setItem('tabula.assignedHidden.v1', JSON.stringify({ 'meet-0001': { shown: [] } })));
+  await Promise.all([page.waitForEvent('load'), page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })))]);
+  await page.waitForFunction(() => typeof R !== 'undefined' && !R.assigned);
+  assert.equal(await page.evaluate(() => JSON.stringify(R).includes('Hidden while frozen.')), false);
+  assert.deepEqual(errors, []);
+});
+
+// Why: when the server begins to send account_mark, the same account must not look like a new session (every meet
+// would hide once); another account with a mark still is one.
+test('account_mark: the first mark of the same account hides nothing; another account does', async (t) => {
+  const { page, errors } = await open(t);
+  await page.goto(server.url + '?flags=assignedRounds:on');
+  await page.waitForFunction(() => typeof R !== 'undefined');
+  await page.evaluate(() => { localStorage.setItem('tabula.assignedDevice.v1', JSON.stringify({ 'meet-0001': 'D'.repeat(40) })); asgAccountChanged(L.parseProfile({ displayName: 'Same Name', programs: [] })); });
+  await page.evaluate(() => asgAccountChanged(L.parseProfile({ displayName: 'Same Name', programs: [], account_mark: 'a'.repeat(32) })));
+  assert.equal(await page.evaluate(() => asgHide.isHidden('meet-0001', 'panel-0001')), false, 'the same account');
+  await page.evaluate(() => asgAccountChanged(L.parseProfile({ displayName: 'Same Name', programs: [], account_mark: 'b'.repeat(32) })));
+  assert.equal(await page.evaluate(() => asgHide.isHidden('meet-0001', 'panel-0001')), true, 'another account');
   assert.deepEqual(errors, []);
 });

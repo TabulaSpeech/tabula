@@ -94,7 +94,8 @@ test('page code: with the switch off, js/assigned.js sends nothing and adds no l
   assert.match(js, /if \(asgOn\) \{\n {2}document\.addEventListener\('click'/);
   assert.match(js, /if \(asgOn\) \{[\s\S]*window\.addEventListener\('online', \(\) => \{ asgOutbox\.online\(\); asgPushQ\.flush\(\); \}\);\n {2}asgOutbox\.flush\(\);\n {2}asgPushStart\(\);[^\n]*\n\}/);
   assert.match(js, /asgCloseNotices\(null\);\n {2}if \(!asgOn\) return;\n {2}asgOutbox\.release\(\);/, 'a session change sends nothing with the switch off');
-  assert.match(js, /function asgWorker\(\) \{\n {2}if \(!asgOn\) return Promise\.resolve\(false\);/, 'no worker record with the switch off');
+  // assert.match(js, /function asgWorker\(\) \{\n {2}if \(!asgOn\) return Promise\.resolve\(false\);/, 'no worker record with the switch off'); // CHANGED: with the switch off an old record is emptied (only where push was used)
+  assert.match(js, /if \(!asgOn\) return store\.get\(ASG_PUSH, null\) == null \? Promise\.resolve\(false\) : ASG\.writeWorkerState\(\{\}, /, 'with the switch off: no record, or an emptied one');
   assert.equal((js.match(/asgOutbox\.flush\(/g) || []).length, 1, 'the only flush is inside the switch');
   assert.match(js, /history\.replaceState\(null, '', location\.pathname \+ location\.search \+ \(asgOn && link \? ASG\.meetHash\(link\.meetId\) : ''\)\);\n {2}if \(!asgOn \|\| !link\) return;/);
   assert.match(js, /function renderAssigned\(\) \{\n(?: {2}.*\n){6} {2}if \(!asgOn\) return;/);

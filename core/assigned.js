@@ -168,10 +168,23 @@ export async function subscribePush(o) {
     return pushTokenFrom(await pm.subscribe({ userVisibleOnly: true, applicationServerKey: key }));
   } catch { return null; }
 }
-// The signed-in state as a short mark: the server's account_mark (stable, opaque) when the profile has one, else a hash
-// of the name and teams from fallback(profile). 'out' when signed out.
+// The signed-in state as a short mark: a hash of the server's account_mark (stable, opaque) when the profile has one,
+// else a hash of the name and teams from fallback(profile). 'out' when signed out. The device keeps only the hash.
 export const accountMarkOk = (v) => typeof v === 'string' && /^[A-Za-z0-9_-]{16,128}$/.test(v);
-export const sessionMarkOf = (profile, fallback) => (!profile ? 'out' : accountMarkOk(profile.account_mark) ? 'in:a:' + profile.account_mark : 'in:' + fallback(profile));
+// 64 bits of FNV-1a (two 32-bit runs with different seeds), as hex. Not a secret: it only tells one mark from another.
+export function shortHash(text) {
+  const run = (seed) => { let h = seed; for (const c of String(text)) { h ^= c.codePointAt(0); h = Math.imul(h, 0x01000193) >>> 0; } return h.toString(16).padStart(8, '0'); };
+  return run(0x811c9dc5) + run(0x9e3779b9);
+}
+export const sessionMarkOf = (profile, fallback) => (!profile ? 'out' : accountMarkOk(profile.account_mark) ? 'in:a:' + shortHash(profile.account_mark) : 'in:' + fallback(profile));
+// True when the signed-in state changed from the stored mark (was) to this profile. The first account_mark for an
+// account whose name-and-teams mark is the stored one is the same session (the server began to send the mark), not a
+// change. was undefined (first sight on this device) is no change.
+export function sessionChanged(was, profile, fallback) {
+  const mark = sessionMarkOf(profile, fallback);
+  if (was === undefined || was === mark) return false;
+  return !(profile && mark.startsWith('in:a:') && !String(was).startsWith('in:a:') && was === 'in:' + fallback(profile));
+}
 // GET /api/v1/meets: the client sends every device token it holds (one header, comma-separated); every other call for
 // one meet carries only that meet's token.
 export const meetsRequest = (deviceTokens) => ({ url: '/api/v1/meets', init: jsonInit('GET', null, (deviceTokens || []).filter(tokenOk).join(', ')) });
@@ -236,6 +249,7 @@ export function acceptOutcome(status, body) {
   if (status >= 200 && status < 300) return 'ok';
   if (status === 409) return 'changed';
   if (status === 403 && body && body.error === 'cannot_accept' && serverText(body)) return { text: serverText(body) };
+  if (status === 403 && body && body.error === 'not_available') return { gated: true, text: serverText(body) }; // a gated answer for the meet
   if (status === 401) return 'signin';
   return status === 0 ? 'offline' : 'failed';
 }
@@ -249,12 +263,13 @@ export function statementFrom(raw) {
 
 // What the answer to GET my-rounds means. accepted: the statement version this device accepted for the meet ('' for
 // none). -> { state: 'rounds', rounds, recordingAllowed, meetEnds } | { state: 'accept', statement }
-//    | { state: 'error', reason: 'schema' | 'bad' | 'signin' | 'offline' }.
+//    | { state: 'gated', text } (403 not_available: the app hides the meet) | { state: 'error', reason: 'schema' | 'bad' | 'signin' | 'offline' }.
 // A statement the device has not accepted shows the accept screen first, even with rounds in the answer.
 export function roundsOutcome(status, body, { accepted = '', fallback } = {}) {
   const statement = statementFrom(body && body.statement);
   if (status === 403 && body && body.error === 'statement_required') return statement ? { state: 'accept', statement } : { state: 'error', reason: 'bad' };
   if (status === 0) return { state: 'error', reason: 'offline' };
+  if (status === 403 && body && body.error === 'not_available') return { state: 'gated', text: serverText(body) };
   if (status === 401 || status === 403) return { state: 'error', reason: 'signin' };
   if (status !== 200) return { state: 'error', reason: 'bad' };
   if (!statement) {
@@ -322,7 +337,8 @@ export function roundStatus(round, item, now) {
 //
 // o: { store: { get(key, fallback), set(key, value) }, key, meetsKey, fetch, now(), deviceToken(meetId), online(), dropped(item),
 //      stopped(item), gated(meetId) (the three optional),
-//      setTimer(fn, ms), clearTimer(id), random(), newId(), changed(), lock(fn) (optional: runs fn alone, returns its promise) }
+//      setTimer(fn, ms), clearTimer(id), random(), newId(), changed(), lock(fn) (optional: runs fn alone, returns its promise),
+//      active() (optional: false on a stale page, which then sends nothing) }
 // An item: { id, meetId, panelId, panelVersion, schemaVersion, rev, payload, status, tries, nextAt, receipt, error }
 //   status: 'waiting' (to send) | 'sending' | 'sent' (a receipt for this rev) | 'moved' | 'final' | 'held' | 'refused'
 export const RETRY_MS = Object.freeze({ first: 2000, max: 5 * 60 * 1000 });
@@ -471,6 +487,7 @@ export function createOutbox(o) {
   // force: send now, not at the backoff time (the first pass only).
   async function flush({ now: force = false } = {}) {
     if (busy) { again = true; return; }
+    if (o.active && !o.active()) return; // a stale page (it lost the right to write) sends nothing
     busy = true;
     try {
       await lock(async () => {
@@ -517,12 +534,14 @@ export function createOutbox(o) {
 // { kind: 'meet', meetId }, and { kind: 'retire', token } (the old push token's endpoint after a change; the only item that
 // stores a value; it stays first and no newer call replaces it). A newer meet-free call replaces every older item
 // except the retire item. o: { store, key, fetch, refresh(), pushToken(), deviceToken(meetId), sessionMark(),
-// changed(pending) (optional), setTimer, clearTimer, now }
+// changed(pending) (optional), lock(fn) (optional, one page at a time), active() (optional, false on a stale page),
+// setTimer, clearTimer, now }
 export function createPushQueue(o) {
   const st = () => { const v = o.store.get(o.key, null); return v && typeof v === 'object' && Array.isArray(v.queue) ? v : { queue: [], last: '', registered: {}, n: 0 }; };
   const put = (v) => { o.store.set(o.key, v); if (o.changed) o.changed(v.queue.length > 0); };
-  let busy = false, again = false, timer = null, tries = 0;
-  const has = (q, e) => q.some((x) => x.kind === e.kind && (e.kind !== 'meet' || x.meetId === e.meetId));
+  let busy = false, again = false, timer = null, tries = 0, inflight = 0;
+  // An item already out (inflight) does not count: a new intent after it goes too, with the tokens of its own send time.
+  const has = (q, e) => q.some((x) => x.id !== inflight && x.kind === e.kind && (e.kind !== 'meet' || x.meetId === e.meetId));
   // Each item has its own id, so an answer removes the item that was sent, never a newer equal one.
   const nextId = (v) => { v.n = (Number(v.n) || 0) + 1; return v.n; };
   function add(e) {
@@ -553,36 +572,43 @@ export function createPushQueue(o) {
     const req = e.kind === 'retire' ? retireRequest(e.token) : e.kind === 'free' ? freePushRequest(token) : pushRequest(e.meetId, o.deviceToken(e.meetId), token);
     try { const res = await o.fetch(req.url, req.init); return { status: res.status, mark: sent, token }; } catch { return { status: 0, mark: sent, token }; }
   }
-  // A 4xx answer other than 401, 408 and 429 is final: the item goes, so it does not stop the items after it.
-  const final = (s) => s >= 400 && s < 500 && s !== 401 && s !== 408 && s !== 429;
+  // Any 4xx answer but 408 and 429 is final: the item goes, so it does not stop the items after it. 401 too: a call with
+  // no usable session never works later, and a session change queues every call again.
+  const final = (s) => s >= 400 && s < 500 && s !== 408 && s !== 429;
+  const ready = () => Boolean(o.pushToken()) || (st().queue[0] || {}).kind === 'retire';
   async function flush() {
     if (busy) { again = true; return; }
-    const ready = () => Boolean(o.pushToken()) || (st().queue[0] || {}).kind === 'retire';
-    if (!ready()) return; // no push token on this device: nothing to bind (the queue waits)
+    if (!ready() || (o.active && !o.active())) return; // no push token here (the queue waits), or the page is stale
     busy = true;
-    try {
-      do {
-        again = false;
-        if (o.refresh) await o.refresh();
-        while (st().queue.length && ready()) {
-          const e = st().queue[0];
-          const r = await send(e);
-          const ok = r.status >= 200 && r.status < 300;
-          if (!ok && !final(r.status)) { tries++; break; }
-          tries = 0;
-          const v = st();
-          v.queue = v.queue.filter((x) => x.id !== e.id);
-          if (ok && e.kind === 'meet') v.registered[e.meetId] = r.mark;
-          if (ok && e.kind !== 'retire' && r.token) v.last = pushEndpoint(r.token);
-          if (ok && e.kind === 'retire' && v.last === e.token) v.last = pushEndpoint(o.pushToken());
-          put(v);
-        }
-      } while (again);
-    } finally {
+    // One page sends at a time (o.lock, as the outbox does), so the meet-free call stays first across open pages.
+    const lock = o.lock || ((fn) => fn());
+    try { await lock(run); } finally {
       busy = false;
       if (timer != null) { o.clearTimer(timer); timer = null; }
       if (st().queue.length && tries) timer = o.setTimer(() => { timer = null; flush(); }, retryDelay(tries));
     }
+  }
+  async function run() {
+    do {
+      again = false;
+      if (o.refresh) await o.refresh();
+      while (st().queue.length && ready()) {
+        const e = st().queue[0];
+        inflight = e.id;
+        const r = await send(e);
+        inflight = 0;
+        const ok = r.status >= 200 && r.status < 300;
+        if (!ok && !final(r.status)) { tries++; break; }
+        tries = 0;
+        const v = st();
+        v.queue = v.queue.filter((x) => x.id !== e.id);
+        if (ok && e.kind === 'meet') v.registered[e.meetId] = r.mark;
+        if (ok && e.kind !== 'retire' && r.token) v.last = pushEndpoint(r.token);
+        // A retire that went (or was refused for good) is done: the old token is not retired again at each start.
+        if (e.kind === 'retire' && v.last === e.token) v.last = pushEndpoint(o.pushToken());
+        put(v);
+      }
+    } while (again && (!o.active || o.active()));
   }
   return Object.freeze({ state: st, add, changedSession, meets, unregistered, checkToken, flush, pending: () => st().queue.length > 0 });
 }
@@ -619,7 +645,7 @@ export function writeWorkerState(state, scope, idb = globalThis.indexedDB) {
       open.onsuccess = () => {
         try {
           const tx = open.result.transaction('kv', 'readwrite');
-          tx.objectStore('kv').put({ pending: Boolean(state.pending), signedIn: Boolean(state.signedIn), sessionOk: Boolean(state.sessionOk), devices: { ...(state.devices || {}) } }, workerKey(scope));
+          tx.objectStore('kv').put({ v: 1, pending: Boolean(state.pending), signedIn: Boolean(state.signedIn), sessionOk: Boolean(state.sessionOk), devices: { ...(state.devices || {}) } }, workerKey(scope));
           tx.oncomplete = () => resolve(true); tx.onerror = () => resolve(false);
         } catch { resolve(false); }
       };
@@ -634,7 +660,8 @@ export async function closeMeetNotifications(reg, meetIds = null) {
   let n = 0;
   for (const x of await reg.getNotifications()) {
     const tag = String(x.tag || '');
-    if (tag.startsWith('meet-') && (!meetIds || meetIds.includes(tag.slice(5)))) { x.close(); n++; }
+    // 'meet' alone: the neutral line for a push with no valid meet id; it closes on a session change.
+    if ((tag.startsWith('meet-') && (!meetIds || meetIds.includes(tag.slice(5)))) || (tag === 'meet' && !meetIds)) { x.close(); n++; }
   }
   return n;
 }
@@ -653,5 +680,5 @@ export function itemLine(item) {
 }
 
 (globalThis.TabulaCore = globalThis.TabulaCore || {}).assigned = Object.freeze({ SCHEMA_VERSION, schemaOk, API_BASE, DEVICE_HEADER, meetIdOk, tokenOk, TEXT,
-  STATUS_LABEL, receiptText, linkFromHash, hashHasLink, deviceRequest, roundsRequest, acceptRequest, pushRequest, checkInRequest, serverText, deviceOutcome, acceptOutcome, checkInOutcome, freePushRequest, pushTokenFrom, pushEndpoint, pushKeyRequest, pushKeyFrom, subscribePush, accountMarkOk, sessionMarkOf, retireRequest, meetsRequest, meetIdsFrom, renewRequest, noticeRequest, meetHash, linkUrl, pastedLink, TRY_AGAIN, createLinkPage, createPushQueue, createHideState, writeWorkerState, workerKey, closeMeetNotifications, ballotRequest, deviceTokenFrom, pointsRule, statementFrom, roundsOutcome, parseRounds, KEEP_AFTER_MEET_MS,
+  STATUS_LABEL, receiptText, linkFromHash, hashHasLink, deviceRequest, roundsRequest, acceptRequest, pushRequest, checkInRequest, serverText, deviceOutcome, acceptOutcome, checkInOutcome, freePushRequest, shortHash, sessionChanged, pushTokenFrom, pushEndpoint, pushKeyRequest, pushKeyFrom, subscribePush, accountMarkOk, sessionMarkOf, retireRequest, meetsRequest, meetIdsFrom, renewRequest, noticeRequest, meetHash, linkUrl, pastedLink, TRY_AGAIN, createLinkPage, createPushQueue, createHideState, writeWorkerState, workerKey, closeMeetNotifications, ballotRequest, deviceTokenFrom, pointsRule, statementFrom, roundsOutcome, parseRounds, KEEP_AFTER_MEET_MS,
   roundStatus, RETRY_MS, retryDelay, createOutbox, itemLine });

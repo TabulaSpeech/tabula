@@ -10,7 +10,7 @@ import { ballotComment } from './comments.js';
 import { ASSIGNED_DEVICE_KEY, ASSIGNED_OUTBOX_KEY, ASSIGNED_MEET_KEY, ASSIGNED_ACCEPTED_KEY, ASSIGNED_MEETS_KEY, ASSIGNED_PUSH_KEY, ASSIGNED_HIDDEN_KEY, ASSIGNED_SESSION_KEY, ROOMS_KEY } from './store.js';
 import { ranksProblems, noShows } from './ballot.js';
 import { createOutbox, roundsRequest, acceptRequest, checkInRequest, acceptOutcome, checkInOutcome, roundsOutcome, linkFromHash, hashHasLink, meetIdOk, tokenOk, itemLine, TEXT,
-  createLinkPage, createPushQueue, createHideState, meetsRequest, meetIdsFrom, meetHash, pastedLink, TRY_AGAIN, writeWorkerState, closeMeetNotifications, subscribePush, sessionMarkOf } from '../../core/assigned.js';
+  createLinkPage, createPushQueue, createHideState, meetsRequest, meetIdsFrom, meetHash, pastedLink, TRY_AGAIN, writeWorkerState, closeMeetNotifications, subscribePush, sessionMarkOf, sessionChanged } from '../../core/assigned.js';
 
 // The keys live in store.js: never in a backup file, and a restore keeps the device's own (settings.js).
 // The service-worker scope of this app (the same as offline.js registers): the key of the worker's record.
@@ -108,13 +108,21 @@ export function sweepAssigned(store, now, outbox = quietOutbox(store, now)) {
   return list.length - keep.length;
 }
 
+// With the switch off: if a page with the switch on ever registered push here, the worker's record is emptied, so no
+// device token stays in it. A device that never used the feature gets no record.
+export function clearAssignedWorker(store) {
+  if (store.get(ASSIGNED_PUSH_KEY, null) == null) return Promise.resolve(false);
+  return writeWorkerState({}, WORKER_SCOPE);
+}
+
 // Hidden rounds (core/assigned.js createHideState): app.js leaves them out of env.rooms(), with the switch on or off,
 // so a hidden room cannot be opened or read until a later call shows it again.
 export const hideState = (store) => createHideState({ store, key: ASSIGNED_HIDDEN_KEY });
 export const roomHidden = (hide, room) => Boolean(room && room.assigned && hide.isHidden(room.assigned.meetId, room.assigned.panelId));
 // The signed-in state as a hash of the profile's name and teams (GET /api/v1/me/profile; it has no account id).
 // The server's account_mark when the profile has one; else a hash of the name and teams (core/assigned.js sessionMarkOf).
-const markOf = (profile) => sessionMarkOf(profile, (p) => hashOf(JSON.stringify([p.displayName || '', (Array.isArray(p.programs) ? p.programs : []).map((x) => x && x.id)])));
+const fallbackMark = (p) => hashOf(JSON.stringify([p.displayName || '', (Array.isArray(p.programs) ? p.programs : []).map((x) => x && x.id)]));
+const markOf = (profile) => sessionMarkOf(profile, fallbackMark);
 
 // The page part. env: the app env (store, now, ui, data, rooms, saveRoom, go, refresh).
 export function createAssigned(env) {
@@ -127,6 +135,7 @@ export function createAssigned(env) {
   const tell = () => listeners.forEach((fn) => fn());
   const net = (url, init) => fetch(url, { ...init, signal: AbortSignal.timeout(15000) });
   const hide = hideState(store);
+  const live = () => (env.live ? env.live() : true); // false once this page lost the writer
   // signedIn: the last known state (kept, also offline); sessionOk: this page saw a live session (a 200 profile
   // answer). gen counts session changes: an answer to a call sent before a change is not shown.
   let pushToken = null, canPush = false, sessionOk = false, gen = 0; // pushToken: core/assigned.js pushTokenFrom
@@ -155,6 +164,7 @@ export function createAssigned(env) {
     gated: (meetId) => hideMeets([meetId]), // 403 not_available for a ballot is a gated answer for its meet
     // One page sends at a time. The writer lock already keeps one page in charge; this keeps the rule in one place.
     lock: (fn) => (navigator.locks ? navigator.locks.request('tabula-events-assigned-outbox', fn) : fn()),
+    active: () => live(), // a page that lost the writer sends nothing more
   });
   let rounds = null, statement = null, message = '', note = '', busy = false;
   let link = null, linkMsg = ''; // the link page: the token lives only in link, in memory
@@ -165,7 +175,8 @@ export function createAssigned(env) {
   }
   async function profile() {
     const r = await getJson({ url: '/api/v1/me/profile', init: { credentials: 'same-origin', cache: 'no-store', headers: { accept: 'application/json' } } });
-    return r.status === 200 && r.body && typeof r.body === 'object' ? { state: 'in', profile: r.body } : r.status === 401 || r.status === 403 ? { state: 'out' } : { state: 'unknown' };
+    // As Debate reads it (logic/account.js profileOutcome): only a 401 is signed out; anything else unclear is unknown.
+    return r.status === 200 && r.body && typeof r.body === 'object' ? { state: 'in', profile: r.body } : r.status === 401 ? { state: 'out' } : { state: 'unknown' };
   }
   // What the service worker reads before it shows a push (events/sw.js).
   const worker = () => writeWorkerState({ pending: pushQ.pending(), signedIn: signedInNow(), sessionOk, devices: devices() }, WORKER_SCOPE);
@@ -173,7 +184,8 @@ export function createAssigned(env) {
   // the push token and each meet's own device token as they are at send time.
   const pushQ = createPushQueue({ store, key: ASSIGNED_PUSH_KEY, fetch: net, pushToken: () => pushToken, deviceToken: token,
     refresh: async () => { await checkSession(); }, sessionMark: () => (store.get(ASSIGNED_SESSION_KEY, null) || {}).mark || 'out',
-    changed: () => worker(), setTimer: (fn, ms) => setTimeout(fn, ms), clearTimer: (id) => clearTimeout(id) });
+    changed: () => worker(), setTimer: (fn, ms) => setTimeout(fn, ms), clearTimer: (id) => clearTimeout(id),
+    lock: (fn) => (navigator.locks ? navigator.locks.request('tabula-events-assigned-push', fn) : fn()), active: live });
 
   // ---------- the session ----------
   // A change of the signed-in state (sign-in, sign-out, another account), seen at start, when the page shows again, and
@@ -188,9 +200,9 @@ export function createAssigned(env) {
       sessionOk = p.state === 'in';
       const mark = markOf(p.profile || null);
       const was = lastMark();
-      store.set(ASSIGNED_SESSION_KEY, { mark });
+      if (was !== mark) store.set(ASSIGNED_SESSION_KEY, { mark });
       worker();
-      if (was === undefined || was === mark) return;
+      if (!sessionChanged(was, p.profile || null, fallbackMark)) return; // also: the first account_mark of the same account
       gen++;
       hideMeets(allMeets());
       closeNotices(null);
@@ -215,8 +227,10 @@ export function createAssigned(env) {
   const alertsOffer = () => canPush && !pushToken && permission() !== 'denied' && Boolean(meet());
   async function turnOnAlerts() {
     if (!alertsOffer() || busy) return;
-    const t = await subscribePush({ reg: await swReg(), fetch: net, permission, ask: () => Notification.requestPermission() });
-    if (t) { pushToken = t; pushQ.checkToken(allMeets()); pushQ.meets(allMeets()); note = 'Alerts are on for this device.'; }
+    // The ask starts at once, inside the tap (some browsers refuse an ask that comes after other waits).
+    const asked = permission() === 'default' ? Notification.requestPermission() : null;
+    const t = await subscribePush({ reg: await swReg(), fetch: net, permission, ask: asked ? () => asked : null });
+    if (t) { pushToken = t; pushQ.checkToken(allMeets()); if (sessionOk) pushQ.changedSession(allMeets()); else pushQ.meets(allMeets()); note = 'Alerts are on for this device.'; }
     else message = permission() === 'denied' ? 'Alerts are blocked for this site in the browser settings.' : 'Could not turn on alerts. Try again later.';
     tell();
   }
@@ -276,10 +290,10 @@ export function createAssigned(env) {
     const meetId = meet();
     if (!meetId || busy || link) return;
     busy = true; message = ''; note = ''; tell();
-    const sent = gen;
+    const sent = gen, sentMark = lastMark();
     const r = await getJson(roundsRequest(meetId, token(meetId)));
     busy = false;
-    if (sent !== gen) { tell(); return; } // the session changed while the call was out: its answer is not shown
+    if (sent !== gen || sentMark !== lastMark()) { tell(); return; } // the session changed while the call was out: its answer is not shown
     const accepted = (store.get(ACCEPTED_KEY, null) || {})[meetId] || '';
     const out = roundsOutcome(r.status, r.body, { accepted, fallback: { min: 1, max: 100, step: 1 } });
     statement = out.state === 'accept' ? out.statement : null;
@@ -290,7 +304,8 @@ export function createAssigned(env) {
       outbox.setMeetEnd(meetId, out.meetEnds);
       outbox.prune(meetId, rounds.filter((x) => x.state === 'locked').map((x) => x.panelId));
       outbox.expire();
-    } else if (out.state === 'error') message = out.reason === 'schema' ? TEXT.schema : out.reason === 'signin' ? TEXT.signin : 'Could not load your rounds. Check your connection and try again.';
+    } else if (out.state === 'gated') { hideMeets([meetId]); rounds = null; message = out.text || TEXT.refused; } // a gated answer
+    else if (out.state === 'error') message = out.reason === 'schema' ? TEXT.schema : out.reason === 'signin' ? TEXT.signin : 'Could not load your rounds. Check your connection and try again.';
     tell();
   }
   // The judge accepts the server's statement for this meet: the app posts back its version, then loads the rounds.
@@ -303,7 +318,8 @@ export function createAssigned(env) {
     const out = acceptOutcome(r.status, r.body);
     if (out === 'ok') { store.set(ACCEPTED_KEY, { ...(store.get(ACCEPTED_KEY, null) || {}), [meetId]: st.version }); statement = null; pushQ.meets([meetId]); await load(); return; }
     if (out === 'changed') { statement = null; await load(); return; } // the statement changed: load the new one
-    message = out.text || (out === 'offline' ? 'Could not reach the server. Check your connection and try again.' : out === 'signin' ? TEXT.signin : TEXT.notAccepted);
+    if (out.gated) hideMeets([meetId]); // a gated answer for this meet
+    message = out.text || (out.gated ? TEXT.refused : out === 'offline' ? 'Could not reach the server. Check your connection and try again.' : out === 'signin' ? TEXT.signin : TEXT.notAccepted);
     tell();
   }
   // Self check-in for the meet. A refusal shows the server's own text (and is a gated answer for the meet).
@@ -323,7 +339,7 @@ export function createAssigned(env) {
   // in the list the server just returned, so it is shown.
   function open(panelId) {
     const round = (rounds || []).find((x) => x.panelId === panelId);
-    if (!round) return null;
+    if (!round || hide.isHidden(meet(), panelId)) return null; // hidden since the list came: it cannot be opened
     const have = (store.get(ROOMS_KEY, []) || []).find((x) => x && x.assigned && x.assigned.meetId === meet() && x.assigned.panelId === panelId);
     if (have) return have.id;
     const opts = assignedRoomOpts(round, env.data, meet(), env.now());

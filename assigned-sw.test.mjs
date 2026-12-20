@@ -122,3 +122,42 @@ test('notificationclick: focuses an open window of the app and goes to the meet;
     assert.deepEqual(open ? [went, opened] : [went, opened], open ? [['https://app.example/events/#/meet/meet-0001'], []] : [[], ['https://app.example/events/#/meet/meet-0001']]);
   }
 });
+
+// Why: the Debate worker's scope is the origin root; a tap must not take over a window of another app or page on the
+// same origin (the Speech Events app, a help page).
+test('notificationclick: at the root scope, a window of another page is never used', async () => {
+  const listeners = {}, opened = [], went = [];
+  const other = { url: 'https://app.example/events/#/', focus: async () => other, navigate: async (u) => { went.push(u); return other; } };
+  const help = { url: 'https://app.example/learn/', focus: async () => help, navigate: async (u) => { went.push(u); return help; } };
+  const ctx = { URL, indexedDB: memIdb(), fetch: async () => ({ status: 500 }),
+    self: { location: new URL('https://app.example/sw.js'), addEventListener: (t, f) => { listeners[t] = f; },
+      registration: { scope: 'https://app.example/', showNotification: async () => {} },
+      clients: { matchAll: async () => [other, help], openWindow: async (u) => { opened.push(u); } } } };
+  vm.createContext(ctx);
+  vm.runInContext(block('sw.js'), ctx);
+  let until = null;
+  listeners.notificationclick({ notification: { data: { meetId: MEET }, close: () => {} }, waitUntil: (p) => { until = p; } });
+  await until;
+  assert.deepEqual([went, opened], [[], ['https://app.example/#/meet/meet-0001']]);
+});
+
+// Why: the worker repeats a few names from core/assigned.js (it cannot import it); they must stay the same, and a
+// record of another version must not be trusted.
+test('the worker uses core\'s device header, and shows only the neutral line for a record of another version', async () => {
+  const src = block('sw.js');
+  assert.ok(src.includes("headers['" + A.DEVICE_HEADER + "']"), 'the same device header');
+  const idb = memIdb();
+  await A.writeWorkerState(ok, '/', idb);
+  const rec = idb.kv.get(A.workerKey('/'));
+  rec.v = 2;
+  const listeners = {}, shown = [], fetched = [];
+  const ctx = { URL, indexedDB: idb, fetch: async (u) => { fetched.push(u); return { status: 200, json: async () => ({ text: 'x' }) }; },
+    self: { location: new URL('https://app.example/sw.js'), addEventListener: (t, f) => { listeners[t] = f; },
+      registration: { scope: 'https://app.example/', showNotification: async (title, o) => shown.push(o.body) }, clients: {} } };
+  vm.createContext(ctx);
+  vm.runInContext(src, ctx);
+  let until = null;
+  listeners.push({ data: { json: () => ({ meet_id: MEET, notice_id: NOTICE }) }, waitUntil: (p) => { until = p; } });
+  await until;
+  assert.deepEqual([fetched, shown], [[], ['Open the app for an update']]);
+});

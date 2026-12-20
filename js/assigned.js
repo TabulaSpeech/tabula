@@ -11,6 +11,9 @@
 // scope, so a part can use what any part declares; code that runs at load only uses parts that load before it.
 'use strict';
 
+// asgReady turns true at the end of this file. The hooks other parts call (applyProfile, startNewRound, backups) do
+// nothing before that, so a missing core module never breaks sign-in or backups. var: no temporal dead zone.
+var asgReady = false; // eslint-disable-line no-var
 const ASG = window.TabulaCore.assigned;
 const asgOn = flagOn('assignedRounds');
 // All tabula.* keys: a backup file (logic/files.js) holds only policyJudge.* keys, and a restore never touches these.
@@ -49,7 +52,8 @@ const asgAllMeets = () => [...new Set([asgMeet(), ...Object.keys(asgDevices()),
 // The signed-in state: the server's account_mark when the profile has one, else a hash of the account's name and teams.
 // 'out' when signed out.
 const asgLastMark = () => (store.get(ASG_SESSION, null) || {}).mark || 'out';
-const asgSessionMark = (profile) => ASG.sessionMarkOf(profile, (p) => L.hashText(JSON.stringify([p.displayName, (p.programs || []).map((x) => x.id)])));
+const asgFallbackMark = (p) => L.hashText(JSON.stringify([p.displayName, (p.programs || []).map((x) => x.id)]));
+const asgSessionMark = (profile) => ASG.sessionMarkOf(profile, asgFallbackMark);
 const asgHide = ASG.createHideState({ store, key: ASG_HIDDEN });
 
 // The outbox is made with the switch on or off: with it off it never sends (no flush, no listener), and only the
@@ -77,11 +81,14 @@ const asgPushQ = ASG.createPushQueue({
   store, key: ASG_PUSH, fetch: asgFetch, pushToken: () => asgPushToken, deviceToken: asgToken,
   refresh: () => asgLiveCheck(),
   sessionMark: asgLastMark, changed: () => asgWorker(),
+  lock: (fn) => (navigator.locks ? navigator.locks.request('tabula-assigned-push', fn) : fn()),
   setTimer: (fn, ms) => setTimeout(fn, ms), clearTimer: (id) => clearTimeout(id),
 });
 // What the service worker reads before it shows a push (sw.js): a waiting registration, the session, the device tokens.
 function asgWorker() {
-  if (!asgOn) return Promise.resolve(false);
+  // Switch off: if a page with the switch on ever registered push here, the record is emptied, so no old device token
+  // stays in it. A device that never used the feature gets no record.
+  if (!asgOn) return store.get(ASG_PUSH, null) == null ? Promise.resolve(false) : ASG.writeWorkerState({}, new URL('./', location.href).pathname);
   return ASG.writeWorkerState({ pending: asgPushQ.pending(), signedIn: Boolean(acctProfile), sessionOk: asgSessionOk, devices: asgDevices() },
     new URL('./', location.href).pathname); // the scope of sw.js (assets/sw-register.js): each app has its own record
 }
@@ -96,7 +103,7 @@ function asgLiveCheck() {
     try { const res = await asgFetch(req.url, req.init); out = L.profileOutcome(res.status, res.status === 200 ? await res.json().catch(() => null) : null); }
     catch { out = { state: 'unknown' }; }
     asgSessionOk = out.state === 'in';
-    if (out.state !== 'unknown' && asgSessionMark(out.state === 'in' ? out.profile : null) !== asgLastMark() && typeof applyProfile === 'function') applyProfile(out.state === 'in' ? out.profile : null);
+    if (out.state !== 'unknown' && ASG.sessionChanged(asgLastMark(), out.state === 'in' ? out.profile : null, asgFallbackMark) && typeof applyProfile === 'function') applyProfile(out.state === 'in' ? out.profile : null);
     else asgWorker();
   })().finally(() => { asgChecking = null; });
   return asgChecking;
@@ -120,10 +127,12 @@ function asgSweep() {
     if (round && round.id) docStore.clearRound(round.id);
   }
   if (changed) store.set(ASG_DRAFTS, drafts);
+  let tokensGone = false;
   for (const meetId of asgOutbox.meetsOver()) {
-    for (const key of [ASG_DEVICE, ASG_ACCEPTED]) { const all = store.get(key, null) || {}; if (meetId in all) { delete all[meetId]; store.set(key, all); } }
+    for (const key of [ASG_DEVICE, ASG_ACCEPTED]) { const all = store.get(key, null) || {}; if (meetId in all) { delete all[meetId]; store.set(key, all); tokensGone = tokensGone || key === ASG_DEVICE; } }
     if (asgMeet() === meetId) store.del(ASG_MEET);
   }
+  if (tokensGone || !asgOn) asgWorker(); // the worker's record drops old device tokens too
   if (resetting || !R.assigned) return;
   const hidden = asgHide.isHidden(R.assigned.meetId, R.assigned.panelId);
   if (!gone(R.assigned) && !hidden) return;
@@ -138,10 +147,27 @@ function asgSweep() {
 // A backup holds no assigned round: the open round's key is left out when it is assigned, and so are the docs of the
 // open assigned round and of every kept one. js/decide.js downloadBackup calls this. -> { storage, docs }
 function asgBackupParts(storage, docs) {
+  if (!asgReady) return { storage, docs };
   const out = { ...storage };
   const ids = new Set(Object.values(store.get(ASG_DRAFTS, null) || {}).map((r) => r && r.id).filter(Boolean));
   try { const r = JSON.parse(out[STORE] || 'null'); if (r && r.assigned) { delete out[STORE]; ids.add(r.id); } } catch {}
   return { storage: out, docs: (docs || []).filter((d) => !ids.has(d.roundId)) };
+}
+
+// A restore replaces every policyJudge.* key and every doc. Before it: the open assigned round is kept (tabula.* keys,
+// which a restore never touches), the file's round loses any assigned mark (as when a .tab file opens: it is an
+// ordinary round then), and the docs of every kept assigned round stay. js/decide.js calls this. -> { storage, docs }
+function asgRestoreParts(storage, docs, oldDocs) {
+  if (!asgReady) return { storage, docs };
+  asgKeepRound();
+  const out = { ...storage };
+  try {
+    const r = JSON.parse(out[STORE] || 'null');
+    if (r && (r.assigned || r.meet_id || r.panel_id)) out[STORE] = JSON.stringify({ ...r, assigned: undefined, meet_id: undefined, panel_id: undefined });
+  } catch {}
+  const ids = new Set(Object.values(store.get(ASG_DRAFTS, null) || {}).map((r) => r && r.id).filter(Boolean));
+  const have = new Set((docs || []).map((d) => d.id));
+  return { storage: out, docs: [...(docs || []), ...(oldDocs || []).filter((d) => ids.has(d.roundId) && !have.has(d.id))] };
 }
 
 // ---------- hide and show ----------
@@ -247,11 +273,12 @@ async function asgLoad() {
   const meetId = asgMeet();
   if (!meetId || asgBusy) return;
   asgBusy = true; asgMsg = ''; asgNote = ''; if (asgDlg) drawAssignedSheet();
-  const req = ASG.roundsRequest(meetId, asgToken(meetId)), sent = asgGen;
+  const req = ASG.roundsRequest(meetId, asgToken(meetId)), sent = asgGen, sentMark = asgLastMark();
   let status = 0, body = null;
   try { const res = await asgFetch(req.url, req.init); status = res.status; body = await res.json().catch(() => null); } catch { status = 0; }
   asgBusy = false;
-  if (sent !== asgGen) { if (asgDlg) drawAssignedSheet(); return; } // the session changed while the call was out
+  // The session changed while the call was out (here, or in another open page): its answer is not shown.
+  if (sent !== asgGen || sentMark !== asgLastMark()) { if (asgDlg) drawAssignedSheet(); return; }
   const accepted = (store.get(ASG_ACCEPTED, null) || {})[meetId] || '';
   const out = ASG.roundsOutcome(status, body, { accepted, fallback: { ...L.DEFAULT_PTS_RANGE, step: 0.1 } });
   asgStatement = out.state === 'accept' ? out.statement : null;
@@ -262,7 +289,8 @@ async function asgLoad() {
     asgOutbox.setMeetEnd(meetId, out.meetEnds);
     asgOutbox.prune(meetId, out.rounds.filter((r) => r.state === 'locked').map((r) => r.panelId));
     asgOutbox.expire();
-  } else if (out.state === 'error') asgMsg = out.reason === 'schema' ? ASG.TEXT.schema : out.reason === 'signin' ? ASG.TEXT.signin : 'Could not load your rounds. Check your connection and try again.';
+  } else if (out.state === 'gated') { asgHideMeets([meetId]); asgRounds = null; asgMsg = out.text || ASG.TEXT.refused; } // a gated answer
+  else if (out.state === 'error') asgMsg = out.reason === 'schema' ? ASG.TEXT.schema : out.reason === 'signin' ? ASG.TEXT.signin : 'Could not load your rounds. Check your connection and try again.';
   if (asgDlg) drawAssignedSheet();
 }
 
@@ -291,7 +319,7 @@ async function asgAccept() {
   const out = ASG.acceptOutcome(status, body);
   if (out === 'ok') { store.set(ASG_ACCEPTED, { ...(store.get(ASG_ACCEPTED, null) || {}), [meetId]: st.version }); asgStatement = null; asgPushQ.meets([meetId]); asgLoad(); }
   else if (out === 'changed') { asgStatement = null; asgLoad(); } // the statement changed: load the new one
-  else { asgMsg = out.text || (out === 'offline' ? 'Could not reach the server. Check your connection and try again.' : out === 'signin' ? ASG.TEXT.signin : ASG.TEXT.notAccepted); drawAssignedSheet(); }
+  else { if (out.gated) asgHideMeets([meetId]); asgMsg = out.text || (out.gated ? ASG.TEXT.refused : out === 'offline' ? 'Could not reach the server. Check your connection and try again.' : out === 'signin' ? ASG.TEXT.signin : ASG.TEXT.notAccepted); drawAssignedSheet(); }
 }
 
 // Self check-in for the meet. A refusal shows the server's own text.
@@ -318,11 +346,12 @@ async function asgCheckIn() {
 // With the switch off, the hide still happens (on purpose): on a shared device another account's assigned round must
 // not stay readable because the switch was turned off later. Nothing is sent.
 function asgAccountChanged(profile) {
+  if (!asgReady) return;
   const mark = asgSessionMark(profile);
   const was = (store.get(ASG_SESSION, null) || {}).mark;
-  store.set(ASG_SESSION, { mark });
+  if (was !== mark) store.set(ASG_SESSION, { mark });
   asgWorker();
-  if (was === undefined || was === mark) return; // first sight on this device, or no change
+  if (!ASG.sessionChanged(was, profile, asgFallbackMark)) return; // first sight on this device, no change, or the first account_mark of the same account
   asgGen++;
   asgHideMeets(asgAllMeets());
   asgCloseNotices(null);
@@ -396,7 +425,8 @@ function openAssignedSheet() {
     wrap.id = 'asg-sheet'; wrap.className = 'overlay ask'; wrap.hidden = true;
     wrap.innerHTML = '<div class="overlay-card ask-card asg-card" id="asg-card" role="dialog" aria-modal="true" aria-labelledby="asg-title"></div>';
     document.body.append(wrap);
-    asgDlg = modalDialog(wrap, document.getElementById('asg-card'), { name: 'assigned', rank: 85 });
+    // Any close (the buttons, Esc, the dim layer) drops a link token and leaves the meet address.
+    asgDlg = modalDialog(wrap, document.getElementById('asg-card'), { name: 'assigned', rank: 85, onClose: () => { asgDropLink(); asgLinkMsg = ''; asgClearMeetHash(); } });
   }
   drawAssignedSheet();
   if (!wrap.hidden) return;
@@ -407,7 +437,7 @@ function openAssignedSheet() {
 // Keeps the open assigned round on the device (all of it: flow, ballot, notes; its docs stay too), so opening another
 // round or starting a new one never loses it. Returns true when it kept one. js/core.js startNewRound calls this too.
 function asgKeepRound() {
-  if (!R.assigned) return false;
+  if (!asgReady || !R.assigned) return false;
   const drafts = store.get(ASG_DRAFTS, null) || {};
   drafts[R.assigned.panelId] = { ...R, run: null, prepRun: null };
   return store.set(ASG_DRAFTS, drafts) !== false;
@@ -493,12 +523,15 @@ const asgPermission = () => (typeof Notification === 'undefined' ? 'denied' : No
 const asgAlertsOffer = () => asgCanPush && !asgPushToken && asgPermission() !== 'denied' && Boolean(asgMeet());
 async function asgTurnOnAlerts() {
   if (!asgAlertsOffer() || asgBusy) return;
-  const t = await ASG.subscribePush({ reg: await asgSwReg(), fetch: asgFetch, permission: asgPermission, ask: () => Notification.requestPermission() });
-  if (t) { asgPushToken = t; asgPushQ.checkToken(asgAllMeets()); asgPushQ.meets(asgAllMeets()); asgNote = 'Alerts are on for this device.'; asgMsg = ''; }
+  // The ask starts at once, inside the tap (some browsers refuse an ask that comes after other waits).
+  const asked = asgPermission() === 'default' ? Notification.requestPermission() : null;
+  const t = await ASG.subscribePush({ reg: await asgSwReg(), fetch: asgFetch, permission: asgPermission, ask: asked ? () => asked : null });
+  if (t) { asgPushToken = t; asgPushQ.checkToken(asgAllMeets()); if (acctProfile) asgPushQ.changedSession(asgAllMeets()); else asgPushQ.meets(asgAllMeets()); asgNote = 'Alerts are on for this device.'; asgMsg = ''; }
   else asgMsg = asgPermission() === 'denied' ? 'Alerts are blocked for this site in the browser settings.' : 'Could not turn on alerts. Try again later.';
   if (asgDlg) drawAssignedSheet();
 }
 
+asgReady = true; // every const above is set: the hooks may run now
 if (asgOn) {
   document.addEventListener('click', (e) => {
     const t = e.target && e.target.closest ? e.target : null;
@@ -523,10 +556,19 @@ if (asgOn) {
   asgOutbox.flush();
   asgPushStart(); // each page start: every meet is registered again, after any push token change
 }
-window.addEventListener('pagehide', () => { if (asgLink) asgDropLink(); }); // the token never outlives the page (nor a back-forward restore)
+window.addEventListener('pagehide', () => { if (asgLink) asgDropLink(); });
+// Back from the back-forward cache: storage events did not reach the frozen page, so it checks again.
+window.addEventListener('pageshow', (e) => {
+  if (!e.persisted) return;
+  asgGen++; asgRounds = null;
+  asgSweep();
+  if (asgOn) asgLiveCheck();
+  if (asgDlg) drawAssignedSheet();
+}); // the token never outlives the page (nor a back-forward restore)
 // Another open page saw a session change or a gated answer: this page puts the hidden round away too and forgets its list.
 window.addEventListener('storage', (e) => {
-  if (e.key !== ASG_HIDDEN) return;
+  if (e.key !== ASG_HIDDEN && e.key !== ASG_SESSION) return;
+  if (e.key === ASG_SESSION) asgGen++; // a session change in another page: answers to calls out now are not shown
   asgRounds = null;
   asgSweep();
   if (asgDlg) drawAssignedSheet();
