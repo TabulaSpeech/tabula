@@ -178,7 +178,8 @@ test('page code: the sweep runs at start and on each dropped ballot; saveRoom re
   assert.doesNotMatch(app.slice(0, app.indexOf('sweepAssigned(store, env.now);')), /if \(ASSIGNED_ROUNDS_ON\) \{\n {4}env\.assigned/, 'the sweep is not inside the switch');
   assert.match(app, /saveRoom: \(room\) => \(assignedGone\(store, env\.now, room\) \? false : store\.set\(ROOMS_KEY/);
   // assert.match(read('js/assigned.js'), /dropped: \(\) => \{ if \(sweepAssigned\(store, env\.now, outbox\)\) env\.refresh\(\); \},/); // CHANGED: the outbox is the shared client's
-  assert.match(read('js/assigned.js'), /dropped: \(\) => \{ if \(sweepAssigned\(store, env\.now, client\.outbox\)\) env\.refresh\(\); \},/);
+  // assert.match(read('js/assigned.js'), /dropped: \(\) => \{ if \(sweepAssigned\(store, env\.now, client\.outbox\)\) env\.refresh\(\); \},/); // CHANGED: the worker's record follows a dropped ballot
+  assert.match(read('js/assigned.js'), /dropped: \(\) => \{ if \(sweepAssigned\(store, env\.now, client\.outbox\)\) env\.refresh\(\); client\.worker\(\); \},/);
 });
 
 // Why: before boot() takes the link (the page may wait for the writer lock or a recovery), leaving the page or the
@@ -194,6 +195,17 @@ test('page code: a link token waiting for boot is dropped on pagehide and on any
 test('page code: the session mark goes through sessionMarkOf', () => {
   const src = readFileSync(new URL('./js/assigned.js', import.meta.url), 'utf8');
   // assert.match(src, /const markOf = \(profile\) => sessionMarkOf\(profile, /); // CHANGED: the shared client makes the mark
-  assert.match(src, /createAssignedClient\(\{[\s\S]*fallbackMark, keptMeets,/);
-  assert.match(readFileSync(new URL('../core/assigned-client.js', import.meta.url), 'utf8'), /const mark = sessionMarkOf\(profile, env\.fallbackMark\);/);
+  // assert.match(src, /createAssignedClient\(\{[\s\S]*fallbackMark, keptMeets,/); // CHANGED: the profile read and the mark are the client's own
+  assert.match(src, /createAssignedClient\(\{[\s\S]*keptMeets, \/\/ the profile read and the session mark are the client's own/);
+  assert.doesNotMatch(src, /fallbackMark|readProfile/, 'no app copy of the profile read or the mark');
+  // assert.match(readFileSync(new URL('../core/assigned-client.js', import.meta.url), 'utf8'), /const mark = sessionMarkOf\(profile, env\.fallbackMark\);/); // CHANGED: the client's default mark
+  assert.match(readFileSync(new URL('../core/assigned-client.js', import.meta.url), 'utf8'), /const mark = sessionMarkOf\(profile, markOf\);/);
+});
+
+// Why: Speech Events backs up every key it does not list as device-only; a key the shared client uses that is missing
+// from that list would put a device token or the outbox into a backup file.
+test('every storage key the shared client uses is device-only (never in a backup)', async () => {
+  const { KEYS } = await import('./js/assigned.js');
+  const { DEVICE_ONLY_KEYS } = await import('./js/store.js');
+  for (const k of Object.values(KEYS)) assert.ok(DEVICE_ONLY_KEYS.includes(k), k);
 });

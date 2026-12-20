@@ -23,7 +23,8 @@ function assignedWorkerState() {
 }
 async function assignedNotice(data) {
   const id = (v, re) => (typeof v === 'string' && re.test(v) ? v : null);
-  const meetId = id(data && data.meet_id, /^[A-Za-z0-9_-]{4,64}$/), noticeId = id(data && data.notice_id, /^[A-Za-z0-9_-]{16,128}$/);
+  // The server's push data: { m: meet id, n: notice id }.
+  const meetId = id(data && data.m, /^[A-Za-z0-9_-]{4,64}$/), noticeId = id(data && data.n, /^[A-Za-z0-9_-]{16,128}$/);
   if (!meetId || !noticeId) return { tag: 'meet', title: 'Tabula', body: ASSIGNED_NEUTRAL, meetId: '' };
   const neutral = { tag: 'meet-' + meetId, title: 'Tabula', body: ASSIGNED_NEUTRAL, meetId };
   const st = await assignedWorkerState();
@@ -32,7 +33,7 @@ async function assignedNotice(data) {
   const device = st.devices && st.devices[meetId];
   if (typeof device === 'string' && device) headers['x-tabula-device'] = device;
   try {
-    const res = await fetch('/api/v1/meets/' + meetId + '/notices/' + noticeId, { credentials: 'same-origin', cache: 'no-store', referrerPolicy: 'no-referrer', headers });
+    const res = await fetch('/api/v1/meets/' + meetId + '/notices/' + noticeId, { method: 'GET', headers, credentials: 'same-origin', cache: 'no-store', referrerPolicy: 'no-referrer' });
     if (res.status !== 200) return neutral;
     const body = await res.json();
     const text = body && typeof body.text === 'string' ? body.text.trim().slice(0, 500) : '';

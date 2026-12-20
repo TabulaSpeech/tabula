@@ -60,7 +60,8 @@ test('the push block is the same in sw.js and events/sw.js (one file both import
 // Why: a push carries only ids; meet data may show only when the notice fetch, made with the session and only this
 // meet's device token, returns it.
 test('push: fetches the notice with the session and only this meet\'s device token, then shows what it returns', async () => {
-  const { shown, fetched } = await push(ok, { meet_id: MEET, notice_id: NOTICE });
+  // const { shown, fetched } = await push(ok, { meet_id: MEET, notice_id: NOTICE }); // CHANGED: the server sends { m, n }
+  const { shown, fetched } = await push(ok, { m: MEET, n: NOTICE });
   assert.equal(fetched.length, 1);
   assert.equal(fetched[0].url, '/api/v1/meets/meet-0001/notices/' + NOTICE);
   assert.equal(fetched[0].url, A.noticeRequest(MEET, NOTICE, DEVICE).url, 'the same URL as core/assigned.js builds');
@@ -72,7 +73,8 @@ test('push: fetches the notice with the session and only this meet\'s device tok
 // Why: a gated or late push (deleted, another row's, no acceptance) gets 403 not_available: only the neutral line.
 test('push: any answer but 200 with a text shows only the neutral line', async () => {
   for (const a of [{ status: 403, body: { error: 'not_available' } }, { status: 200, body: {} }, { status: 500, body: null }]) {
-    const { shown } = await push(ok, { meet_id: MEET, notice_id: NOTICE }, () => a);
+    // const { shown } = await push(ok, { meet_id: MEET, notice_id: NOTICE }, () => a); // CHANGED: the server sends { m, n }
+    const { shown } = await push(ok, { m: MEET, n: NOTICE }, () => a);
     assert.deepEqual(bodies(shown), [{ title: 'Tabula', body: 'Open the app for an update', tag: 'meet-meet-0001' }]);
   }
 });
@@ -81,7 +83,8 @@ test('push: any answer but 200 with a text shows only the neutral line', async (
 // must not fetch at all and shows only the neutral line (a gated child never sees a parent's notice).
 test('push: no fetch, only the neutral line, while a registration waits or with no live session', async () => {
   for (const st of [{ ...ok, pending: true }, { ...ok, sessionOk: false }, null]) {
-    const { shown, fetched } = await push(st, { meet_id: MEET, notice_id: NOTICE });
+    // const { shown, fetched } = await push(st, { meet_id: MEET, notice_id: NOTICE }); // CHANGED: the server sends { m, n }
+    const { shown, fetched } = await push(st, { m: MEET, n: NOTICE });
     assert.equal(fetched.length, 0);
     assert.deepEqual(shown.map((n) => n.body), ['Open the app for an update']);
   }
@@ -90,7 +93,8 @@ test('push: no fetch, only the neutral line, while a registration waits or with 
 // Why: a push with no valid ids carries nothing to fetch; it shows only the neutral line (a browser needs a shown
 // notification for each push, and the line tells nothing).
 test('push: no valid meet id or notice id fetches nothing and shows only the neutral line', async () => {
-  for (const d of [null, { meet_id: MEET }, { meet_id: 'x', notice_id: NOTICE }]) {
+  // for (const d of [null, { meet_id: MEET }, { meet_id: 'x', notice_id: NOTICE }]) { // CHANGED: the server sends { m, n }
+  for (const d of [null, { m: MEET }, { m: 'x', n: NOTICE }]) {
     const { shown, fetched } = await push(ok, d);
     // assert.deepEqual([shown, fetched], [[], []]); // CHANGED: the neutral line shows instead of nothing
     assert.deepEqual(fetched, []);
@@ -101,10 +105,12 @@ test('push: no valid meet id or notice id fetches nothing and shows only the neu
 // Why: the two apps share one origin; each worker must read only its own app's record, written by the page with the
 // same key (a drift between core/assigned.js and the worker copies would lose the record).
 test('push: each worker reads only the record its own app wrote (round trip through writeWorkerState)', async () => {
-  const mine = await push(ok, { meet_id: MEET, notice_id: NOTICE }, undefined, { file: 'events/sw.js', scope: '/events/', page: '/events/' });
+  // const mine = await push(ok, { meet_id: MEET, notice_id: NOTICE }, undefined, { file: 'events/sw.js', scope: '/events/', page: '/events/' }); // CHANGED: the server sends { m, n }
+  const mine = await push(ok, { m: MEET, n: NOTICE }, undefined, { file: 'events/sw.js', scope: '/events/', page: '/events/' });
   assert.equal(mine.fetched.length, 1);
   assert.equal(mine.fetched[0].init.headers['x-tabula-device'], DEVICE);
-  const other = await push(ok, { meet_id: MEET, notice_id: NOTICE }, undefined, { file: 'events/sw.js', scope: '/events/', page: '/' });
+  // const other = await push(ok, { meet_id: MEET, notice_id: NOTICE }, undefined, { file: 'events/sw.js', scope: '/events/', page: '/' }); // CHANGED: the server sends { m, n }
+  const other = await push(ok, { m: MEET, n: NOTICE }, undefined, { file: 'events/sw.js', scope: '/events/', page: '/' });
   assert.equal(other.fetched.length, 0, 'the other app\'s record is not read');
   assert.deepEqual(other.shown.map((n) => n.body), ['Open the app for an update']);
 });
@@ -162,7 +168,19 @@ test('the worker uses core\'s device header, and shows only the neutral line for
   vm.createContext(ctx);
   vm.runInContext(src, ctx);
   let until = null;
-  listeners.push({ data: { json: () => ({ meet_id: MEET, notice_id: NOTICE }) }, waitUntil: (p) => { until = p; } });
+  // listeners.push({ data: { json: () => ({ meet_id: MEET, notice_id: NOTICE }) }, waitUntil: (p) => { until = p; } }); // CHANGED: the server sends { m, n }
+  listeners.push({ data: { json: () => ({ m: MEET, n: NOTICE }) }, waitUntil: (p) => { until = p; } });
   await until;
   assert.deepEqual([fetched, shown], [[], ['Open the app for an update']]);
+});
+
+// Why: the worker cannot import core/assigned.js, so it repeats the notice request and the notification tag; both must
+// stay exactly what core builds and closes (a drift would send other headers, or leave a notice in the tray).
+test('the worker\'s notice request and tag are core\'s own', async () => {
+  const { shown, fetched } = await push(ok, { m: MEET, n: NOTICE });
+  const want = A.noticeRequest(MEET, NOTICE, DEVICE);
+  assert.equal(fetched[0].url, want.url);
+  assert.deepEqual(JSON.parse(JSON.stringify(fetched[0].init)), JSON.parse(JSON.stringify(want.init)));
+  const tray = shown.map((n) => ({ tag: n.tag, close() { this.closed = true; } }));
+  assert.equal(await A.closeMeetNotifications({ getNotifications: async () => tray }, [MEET]), 1);
 });

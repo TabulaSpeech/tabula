@@ -179,7 +179,15 @@ export function shortHash(text) {
   const run = (seed) => { let h = seed; for (const c of String(text)) { h ^= c.codePointAt(0); h = Math.imul(h, 0x01000193) >>> 0; } return h.toString(16).padStart(8, '0'); };
   return run(0x811c9dc5) + run(0x9e3779b9);
 }
-export const sessionMarkOf = (profile, fallback) => (!profile ? 'out' : accountMarkOk(profile.account_mark) ? 'in:a:' + shortHash(profile.account_mark) : 'in:' + fallback(profile));
+// A profile a device cached may carry account_mark_hash (cacheableProfile) in place of the mark: the same session mark.
+export const sessionMarkOf = (profile, fallback) => (!profile ? 'out' : accountMarkOk(profile.account_mark) ? 'in:a:' + shortHash(profile.account_mark)
+  : typeof profile.account_mark_hash === 'string' && /^[0-9a-f]{16}$/.test(profile.account_mark_hash) ? 'in:a:' + profile.account_mark_hash : 'in:' + fallback(profile));
+// A profile as a device may store it: account_mark (stable, opaque) is replaced by its hash, so it never sits on disk.
+export function cacheableProfile(profile) {
+  if (!profile || typeof profile !== 'object' || !accountMarkOk(profile.account_mark)) return profile;
+  const { account_mark: mark, ...rest } = profile;
+  return { ...rest, account_mark_hash: shortHash(mark) };
+}
 // True when the signed-in state changed from the stored mark (was) to this profile. The first account_mark for an
 // account whose name-and-teams mark is the stored one is the same session (the server began to send the mark), not a
 // change. was undefined (first sight on this device) is no change.
@@ -190,7 +198,9 @@ export function sessionChanged(was, profile, fallback) {
 }
 // GET /api/v1/meets: the client sends every device token it holds (one header, comma-separated); every other call for
 // one meet carries only that meet's token.
-export const meetsRequest = (deviceTokens) => ({ url: '/api/v1/meets', init: jsonInit('GET', null, (deviceTokens || []).filter(tokenOk).join(', ')) });
+// At most MEETS_TOKENS_MAX tokens, comma-separated with no space; the caller puts the current meet's token first.
+export const MEETS_TOKENS_MAX = 20;
+export const meetsRequest = (deviceTokens) => ({ url: '/api/v1/meets', init: jsonInit('GET', null, [...new Set((deviceTokens || []).filter(tokenOk))].slice(0, MEETS_TOKENS_MAX).join(',')) });
 // The answer to GET /api/v1/meets: the meet ids it lists (a meet left out is gated or unknown).
 export const meetIdsFrom = (status, body) => (status === 200 && body && Array.isArray(body.meets) ? body.meets.map((m) => m && (m.id || m.meet_id)).filter(meetIdOk) : null);
 // "Ask for a new link": only the token, in the body.
@@ -283,6 +293,8 @@ export function roundsOutcome(status, body, { accepted = '', fallback } = {}) {
   if (statement.version !== accepted) return { state: 'accept', statement };
   const out = parseRounds(body, { fallback });
   if (!out.ok) return { state: 'error', reason: out.reason };
+  // Rounds came, but this copy could read none of them (a newer schema): not a gated answer, the app is too old.
+  if (!out.rounds.length && body.rounds.length) return { state: 'error', reason: 'schema' };
   return { state: 'rounds', rounds: out.rounds, recordingAllowed: out.recordingAllowed, meetEnds: out.meetEnds };
 }
 
@@ -685,5 +697,5 @@ export function itemLine(item) {
 }
 
 (globalThis.TabulaCore = globalThis.TabulaCore || {}).assigned = Object.freeze({ SCHEMA_VERSION, schemaOk, KINDS, API_BASE, DEVICE_HEADER, meetIdOk, tokenOk, TEXT,
-  STATUS_LABEL, receiptText, linkFromHash, hashHasLink, deviceRequest, roundsRequest, acceptRequest, pushRequest, checkInRequest, serverText, deviceOutcome, acceptOutcome, checkInOutcome, freePushRequest, shortHash, sessionChanged, pushTokenFrom, pushEndpoint, pushKeyRequest, pushKeyFrom, subscribePush, accountMarkOk, sessionMarkOf, retireRequest, meetsRequest, meetIdsFrom, renewRequest, noticeRequest, meetHash, linkUrl, pastedLink, TRY_AGAIN, createLinkPage, createPushQueue, createHideState, writeWorkerState, workerKey, closeMeetNotifications, ballotRequest, deviceTokenFrom, pointsRule, statementFrom, roundsOutcome, parseRounds, KEEP_AFTER_MEET_MS,
+  STATUS_LABEL, receiptText, linkFromHash, hashHasLink, deviceRequest, roundsRequest, acceptRequest, pushRequest, checkInRequest, serverText, deviceOutcome, acceptOutcome, checkInOutcome, freePushRequest, shortHash, sessionChanged, cacheableProfile, MEETS_TOKENS_MAX, pushTokenFrom, pushEndpoint, pushKeyRequest, pushKeyFrom, subscribePush, accountMarkOk, sessionMarkOf, retireRequest, meetsRequest, meetIdsFrom, renewRequest, noticeRequest, meetHash, linkUrl, pastedLink, TRY_AGAIN, createLinkPage, createPushQueue, createHideState, writeWorkerState, workerKey, closeMeetNotifications, ballotRequest, deviceTokenFrom, pointsRule, statementFrom, roundsOutcome, parseRounds, KEEP_AFTER_MEET_MS,
   roundStatus, RETRY_MS, retryDelay, createOutbox, itemLine });

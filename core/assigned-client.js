@@ -12,8 +12,8 @@
 //   lockPrefix: the Web Lock name prefix ('tabula-assigned', 'tabula-events-assigned')
 //   workerScope: the path of the app's service-worker scope (the worker record's key)
 //   pointsFallback: { min, max, step } when a round sends no points rule
-//   readProfile(fetch): -> { state: 'in' | 'out' | 'unknown', profile } (one light live check; only 401 is 'out')
-//   fallbackMark(profile): a hash of the name and teams (when the profile has no account_mark)
+//   readProfile(fetch) (optional): -> { state: 'in' | 'out' | 'unknown', profile }; the default is readProfile below
+//   fallbackMark(profile) (optional): the mark when the profile has no account_mark; the default is fallbackMark below
 //   applyProfile(profile) (optional): the app's own path for a new signed-in state (Debate: js/account.js); it must
 //       call client.sessionSeen(profile). Without it the client calls sessionSeen itself.
 //   keptMeets(): the meet ids of the rounds the app keeps on the device
@@ -27,10 +27,33 @@
 //       document, crypto, setTimeout, clearTimeout, AbortSignal }; the real window by default)
 import { meetIdOk, tokenOk, TEXT, TRY_AGAIN, roundsRequest, acceptRequest, checkInRequest, acceptOutcome, checkInOutcome, roundsOutcome,
   createOutbox, createPushQueue, createHideState, createLinkPage, meetsRequest, meetIdsFrom, meetHash, pastedLink, writeWorkerState,
-  closeMeetNotifications, subscribePush, sessionMarkOf, sessionChanged } from './assigned.js';
+  closeMeetNotifications, subscribePush, sessionMarkOf, sessionChanged, shortHash } from './assigned.js';
+
+// The one profile route both apps read (GET /api/v1/me/profile, same origin): only a 401 is signed out; any other
+// answer but a 200 with an object is unknown. -> { state, profile }
+export async function readProfile(fetch) {
+  const res = await fetch('/api/v1/me/profile', { credentials: 'same-origin', cache: 'no-store', headers: { accept: 'application/json' } });
+  const body = res.status === 200 ? await res.json().catch(() => null) : null;
+  return res.status === 200 && body && typeof body === 'object' && !Array.isArray(body) ? { state: 'in', profile: body } : res.status === 401 ? { state: 'out' } : { state: 'unknown' };
+}
+// The mark when the profile has no account_mark: a hash of its name and team ids (the same in both apps).
+export const fallbackMark = (p) => shortHash(JSON.stringify([String((p && p.displayName) || ''), (Array.isArray(p && p.programs) ? p.programs : []).map((x) => x && x.id)]));
+// For each meet that ended 2 days ago (outbox.meetsOver), the client's own keys forget it: its device token, its
+// statement answer, and the current meet when it is that one. -> true when a device token went.
+export function dropEndedMeets(store, keys, outbox) {
+  let tokensGone = false;
+  for (const meetId of outbox.meetsOver()) {
+    for (const key of [keys.device, keys.accepted]) { const all = store.get(key, null) || {}; if (meetId in all) { delete all[meetId]; store.set(key, all); tokensGone = tokensGone || key === keys.device; } }
+    const m = store.get(keys.meet, null);
+    if (m && m.meetId === meetId) store.del(keys.meet);
+  }
+  return tokensGone;
+}
 
 export function createAssignedClient(env) {
   const w = env.win || globalThis;
+  const markOf = env.fallbackMark || fallbackMark;
+  const read = env.readProfile || readProfile;
   const store = env.store, K = env.keys;
   const live = () => (env.live ? env.live() : true);
   const net = (url, init) => w.fetch(url, { ...init, signal: w.AbortSignal && w.AbortSignal.timeout ? w.AbortSignal.timeout(15000) : undefined });
@@ -38,7 +61,7 @@ export function createAssignedClient(env) {
   const devices = () => store.get(K.device, null) || {};
   const token = (meetId) => { const all = devices(); return tokenOk(all[meetId]) ? all[meetId] : ''; };
   // Every meet this device holds something for: the current one, those with a device token, those of kept rounds.
-  const allMeets = () => [...new Set([meet(), ...Object.keys(devices()), ...(env.keptMeets() || [])].filter(meetIdOk))];
+  const allMeets = () => [...new Set([meet(), ...Object.keys(devices()), ...(env.keptMeets() || []), ...Object.values(store.get(K.outbox, null) || {}).map((x) => x && x.meetId)].filter(meetIdOk))];
   const lastMark = () => (store.get(K.session, null) || {}).mark;
   const signedIn = () => String(lastMark() || '').startsWith('in:');
   const listeners = new Set();
@@ -102,11 +125,13 @@ export function createAssignedClient(env) {
   // meet (after a sign-in also every meet GET /meets lists with the new session). A profile edit is not a change, nor
   // is the first account_mark of the same account. With the switch off the hide still happens, and nothing is sent.
   function sessionSeen(profile) {
-    const mark = sessionMarkOf(profile, env.fallbackMark);
+    const mark = sessionMarkOf(profile, markOf);
     const was = lastMark();
+    // With the switch off, a device that holds nothing of the feature keeps no mark either.
+    if (!env.on && was === undefined && !allMeets().length && !hide.hiddenMeets().length) return false;
     if (was !== mark) store.set(K.session, { mark });
     worker();
-    if (!sessionChanged(was, profile, env.fallbackMark)) return false;
+    if (!sessionChanged(was, profile, markOf)) return false;
     hideMeets(allMeets());
     closeNotices(null);
     if (!env.on) return true;
@@ -122,11 +147,11 @@ export function createAssignedClient(env) {
     if (checking) return checking;
     checking = (async () => {
       let out;
-      try { out = await env.readProfile(net); } catch { out = { state: 'unknown' }; }
+      try { out = await read(net); } catch { out = { state: 'unknown' }; }
       if (out.state === 'unknown') { sessionOk = false; worker(); return; } // offline: the last known state stays
       sessionOk = out.state === 'in';
       const profile = out.state === 'in' ? out.profile : null;
-      if (sessionChanged(lastMark(), profile, env.fallbackMark) && env.applyProfile) env.applyProfile(profile);
+      if (sessionChanged(lastMark(), profile, markOf) && env.applyProfile) env.applyProfile(profile);
       else sessionSeen(profile);
     })().finally(() => { checking = null; });
     return checking;
@@ -139,7 +164,8 @@ export function createAssignedClient(env) {
   }
   async function meetsCall({ hideMissing = true } = {}) {
     if (!env.on) return null;
-    const r = await getJson(meetsRequest(Object.values(devices())));
+    const all = devices(), cur = meet();
+    const r = await getJson(meetsRequest([cur && all[cur], ...Object.values(all)])); // the current meet's token first
     const ids = meetIdsFrom(r.status, r.body);
     if (!ids) return null;
     pushQ.meets(pushQ.unregistered(ids));
@@ -290,13 +316,19 @@ export function createAssignedClient(env) {
     pushQ.checkToken(allMeets());
     pushQ.meets(allMeets());
     await liveCheck();
+    if (allMeets().length) await meetsCall(); // a meet the device holds that GET /meets leaves out is gated: hidden
   }
   if (env.on && w.addEventListener) {
+    // The session is checked again each time the page shows (at most once in 5 seconds): a sign-out and another
+    // sign-in in another page is seen at once.
     let shownAt = env.now();
-    if (w.document) w.document.addEventListener('visibilitychange', () => { if (w.document.visibilityState === 'visible' && env.now() - shownAt >= 60000) { shownAt = env.now(); liveCheck(); } });
+    if (w.document) w.document.addEventListener('visibilitychange', () => { if (w.document.visibilityState === 'visible' && env.now() - shownAt >= 5000) { shownAt = env.now(); liveCheck(); } });
     w.addEventListener('online', () => { outbox.online(); pushQ.flush(); });
-    // Another open page saw a session change or a gated answer: this page forgets its list (and the app puts away a
-    // hidden round). An answer to a call out now is not shown: load compares the stored session mark.
+  }
+  if (w.addEventListener) {
+    // With the switch on or off (these send nothing). Another open page saw a session change or a gated answer: this
+    // page forgets its list and the app puts away a hidden round. An answer to a call out now is not shown: load
+    // compares the stored session mark.
     w.addEventListener('storage', (e) => {
       if (e.key !== K.hidden && e.key !== K.session) return;
       rounds = null;
@@ -308,7 +340,7 @@ export function createAssignedClient(env) {
       if (!e.persisted) return;
       gen++; rounds = null;
       if (env.resumed) env.resumed();
-      liveCheck();
+      if (env.on) liveCheck();
       tell();
     });
   }
@@ -330,4 +362,4 @@ export function createAssignedClient(env) {
   });
 }
 
-(globalThis.TabulaCore = globalThis.TabulaCore || {})['assigned-client'] = Object.freeze({ createAssignedClient });
+(globalThis.TabulaCore = globalThis.TabulaCore || {})['assigned-client'] = Object.freeze({ createAssignedClient, readProfile, fallbackMark, dropEndedMeets });

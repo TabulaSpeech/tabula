@@ -460,3 +460,18 @@ test('a 403 profile answer is not a session change', async (t) => {
   assert.equal('meet-0001' in await page.evaluate(() => JSON.parse(localStorage.getItem('tabulaEvents.assignedHidden.v1') || '{}')), false);
   assert.deepEqual(errors, []);
 });
+
+// Why: a tapped notification opens #/meet/<meet id>; My rounds must list that meet's rounds when the device holds it,
+// not the meet that was current before.
+test('#/meet/<id> lists that meet when the device holds it', async (t) => {
+  const { page, context, errors } = await fixture(t);
+  await context.addInitScript(() => { if (!localStorage.getItem('tabulaEvents.assignedDevice.v1')) { localStorage.setItem('tabulaEvents.assignedDevice.v1', JSON.stringify({ 'meet-0001': 'D'.repeat(40), 'meet-0002': 'E'.repeat(40) })); localStorage.setItem('tabulaEvents.assignedMeet.v1', JSON.stringify({ meetId: 'meet-0001' })); } });
+  await page.goto(ORIGIN + '/#/meet/meet-0002');
+  await ready(page);
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('tabulaEvents.assignedMeet.v1')).meetId === 'meet-0002');
+  await page.goto(ORIGIN + '/#/meet/meet-9999');
+  await page.reload(); await ready(page);
+  await page.waitForTimeout(300);
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('tabulaEvents.assignedMeet.v1')).meetId), 'meet-0002', 'a meet the device does not hold changes nothing');
+  assert.deepEqual(errors, []);
+});

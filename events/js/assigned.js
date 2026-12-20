@@ -11,7 +11,7 @@ import { ballotComment } from './comments.js';
 import { ASSIGNED_DEVICE_KEY, ASSIGNED_OUTBOX_KEY, ASSIGNED_MEET_KEY, ASSIGNED_ACCEPTED_KEY, ASSIGNED_MEETS_KEY, ASSIGNED_PUSH_KEY, ASSIGNED_HIDDEN_KEY, ASSIGNED_SESSION_KEY, ROOMS_KEY } from './store.js';
 import { ranksProblems, noShows } from './ballot.js';
 import { createOutbox, linkFromHash, hashHasLink, itemLine, createHideState, meetHash, writeWorkerState } from '../../core/assigned.js';
-import { createAssignedClient } from '../../core/assigned-client.js';
+import { createAssignedClient, dropEndedMeets } from '../../core/assigned-client.js';
 
 // The keys live in store.js: never in a backup file, and a restore keeps the device's own (settings.js).
 // The service-worker scope of this app (the same as offline.js registers): the key of the worker's record.
@@ -21,7 +21,7 @@ export const OUTBOX_KEY = ASSIGNED_OUTBOX_KEY;
 export const DEVICE_KEY = ASSIGNED_DEVICE_KEY; // { [meetId]: device token } of a judge with no account
 export const ACCEPTED_KEY = ASSIGNED_ACCEPTED_KEY;
 // The client's storage keys (core/assigned-client.js).
-const KEYS = Object.freeze({ meet: ASSIGNED_MEET_KEY, outbox: ASSIGNED_OUTBOX_KEY, device: ASSIGNED_DEVICE_KEY, accepted: ASSIGNED_ACCEPTED_KEY,
+export const KEYS = Object.freeze({ meet: ASSIGNED_MEET_KEY, outbox: ASSIGNED_OUTBOX_KEY, device: ASSIGNED_DEVICE_KEY, accepted: ASSIGNED_ACCEPTED_KEY,
   meets: ASSIGNED_MEETS_KEY, push: ASSIGNED_PUSH_KEY, hidden: ASSIGNED_HIDDEN_KEY, session: ASSIGNED_SESSION_KEY });
 // The fixed reminder above the comments on an assigned round.
 export const CODES_NOTE = 'Use entry codes, not names.';
@@ -80,8 +80,6 @@ export function submitLineHtml(item, esc) {
   return `<div class="review-submit-line asg-submit-line"><p role="status" data-asg-line>${esc(itemLine(item))}</p><button class="b primary" type="button" data-vact="asg-submit" data-key="asg-submit">${label}</button></div>`;
 }
 
-// A short hash of a text (FNV-1a), so the device keeps no account id.
-const hashOf = (text) => { let h = 0x811c9dc5; for (const c of String(text)) { h ^= c.codePointAt(0); h = Math.imul(h, 0x01000193) >>> 0; } return h.toString(16); };
 
 // ---------- local copies end ----------
 // The outbox as the sweep reads it: it never sends (no flush runs on it). The page part makes its own, which sends.
@@ -104,11 +102,8 @@ export function sweepAssigned(store, now, outbox = quietOutbox(store, now)) {
   const list = Array.isArray(all) ? all : [];
   const keep = list.filter((r) => !assignedGone(store, now, r, outbox));
   if (keep.length !== list.length) store.set(ROOMS_KEY, keep);
-  for (const meetId of outbox.meetsOver()) {
-    for (const key of [DEVICE_KEY, ACCEPTED_KEY]) { const m = store.get(key, null) || {}; if (meetId in m) { delete m[meetId]; store.set(key, m); } }
-    const m = store.get(MEET_KEY, null);
-    if (m && m.meetId === meetId) store.del(MEET_KEY);
-  }
+  // The client's own keys forget an ended meet (core); the worker's record drops its token at the next write (start).
+  dropEndedMeets(store, KEYS, outbox);
   return list.length - keep.length;
 }
 
@@ -123,8 +118,6 @@ export function clearAssignedWorker(store) {
 // so a hidden room cannot be opened or read until a later call shows it again.
 export const hideState = (store) => createHideState({ store, key: ASSIGNED_HIDDEN_KEY });
 export const roomHidden = (hide, room) => Boolean(room && room.assigned && hide.isHidden(room.assigned.meetId, room.assigned.panelId));
-// The signed-in state when the profile has no account_mark: a hash of its name and teams (core/assigned.js sessionMarkOf).
-const fallbackMark = (p) => hashOf(JSON.stringify([p.displayName || '', (Array.isArray(p.programs) ? p.programs : []).map((x) => x && x.id)]));
 
 // The page part: the shared client (core/assigned-client.js, the same in both apps) with this app's adapter, and what
 // is this app's own: opening a round as a room, and submitting a room's ballot. env: the app env (store, now, ui, data,
@@ -135,15 +128,9 @@ export function createAssigned(env) {
   const client = createAssignedClient({
     store, keys: KEYS, on: true, kind: 'speech', lockPrefix: 'tabula-events-assigned', now: env.now, workerScope: WORKER_SCOPE,
     pointsFallback: { min: 1, max: 100, step: 1 },
-    // As Debate reads it (logic/account.js profileOutcome): only a 401 is signed out; anything else unclear is unknown.
-    readProfile: async (fetch) => {
-      const res = await fetch('/api/v1/me/profile', { credentials: 'same-origin', cache: 'no-store', headers: { accept: 'application/json' } });
-      const body = res.status === 200 ? await res.json().catch(() => null) : null;
-      return res.status === 200 && body && typeof body === 'object' ? { state: 'in', profile: body } : res.status === 401 ? { state: 'out' } : { state: 'unknown' };
-    },
-    fallbackMark, keptMeets,
+    keptMeets, // the profile read and the session mark are the client's own (core/assigned-client.js)
     hidden: () => env.refresh(), // a hidden room on screen leaves it (app.js env.refresh)
-    dropped: () => { if (sweepAssigned(store, env.now, client.outbox)) env.refresh(); }, // its room goes
+    dropped: () => { if (sweepAssigned(store, env.now, client.outbox)) env.refresh(); client.worker(); }, // its room goes; the worker's record follows
     resumed: () => env.refresh(),
     toast: (text, o) => env.ui.toast(text, { ...o, key: 'assigned' }),
     live: () => (env.live ? env.live() : true), // false once this page lost the writer

@@ -397,16 +397,21 @@ $('#round-open').addEventListener('change', async (e) => {
   catch (err) { toast('Could not open it: ' + (err.message || err)); return; }
   // A round with docs but no names yet still counts as work worth keeping.
   const oldDocs = await docStore.list(R.id).catch(() => []);
+  // An assigned round is never saved to a file: it is kept on the device (js/assigned.js asgKeepRound), docs and all.
+  const keepAssigned = Boolean(R.assigned);
   if (!L.isRoundEmpty(R) || oldDocs.length) {
     const ok = await ask({
       title: 'Open ' + file.name + '?',
-      body: 'It replaces the round on screen. Tabula downloads the current round first, so you keep a copy.',
+      body: keepAssigned ? 'It replaces the round on screen. The assigned round stays on this device, in My rounds.' : 'It replaces the round on screen. Tabula downloads the current round first, so you keep a copy.',
       buttons: [{ label: 'Cancel', value: false, kind: 'plain' }, { label: 'Open round', value: true, kind: 'primary' }], cancelValue: false,
     });
     if (!ok) return;
-    try { await saveRoundFile(true); }
-    catch { toast('The current round could not be saved first, so nothing was changed.'); return; }
+    if (!keepAssigned) {
+      try { await saveRoundFile(true); }
+      catch { toast('The current round could not be saved first, so nothing was changed.'); return; }
+    }
   }
+  if (keepAssigned && !(typeof asgKeepRound === 'function' && asgKeepRound())) { toast('The assigned round could not be kept, so nothing was changed.'); return; }
   // 1. Store the new round's docs. If that fails, take them out again and change nothing.
   try { for (const d of opened.docs) await docStore.put(d); }
   catch {
@@ -422,7 +427,7 @@ $('#round-open').addEventListener('change', async (e) => {
   L.atomicFlow.migrate(R);
   fitPrepToFormat(); // the file's round keeps its own format (none = an old policy round; unknown ones were refused)
   save();
-  docStore.clearRound(oldId).finally(() => location.reload());
+  (keepAssigned ? Promise.resolve() : docStore.clearRound(oldId)).finally(() => location.reload()); // a kept round keeps its docs
 });
 // Clears the round and starts a new one in fmt (the same format when not given), then reloads the page.
 function startNewRound(fmt) {

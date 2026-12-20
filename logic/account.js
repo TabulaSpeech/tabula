@@ -23,7 +23,9 @@
       .filter((p) => p && typeof p.id === 'string' && PROGRAM_ID.test(p.id) && typeof p.name === 'string' && p.name.trim())
       .map((p) => ({ id: p.id, name: p.name.trim(), role: str(p.role), practiceSend: p.practiceSend === true }));
     // account_mark: the server's stable, opaque mark of the account (assigned rounds use it to see a session change).
-    const mark = typeof j.account_mark === 'string' && /^[A-Za-z0-9_-]{16,128}$/.test(j.account_mark) ? { account_mark: j.account_mark } : {};
+    // A cached profile holds only the mark's hash (account_mark_hash; js/account.js stores it so), never the mark.
+    const mark = typeof j.account_mark === 'string' && /^[A-Za-z0-9_-]{16,128}$/.test(j.account_mark) ? { account_mark: j.account_mark }
+      : typeof j.account_mark_hash === 'string' && /^[0-9a-f]{16}$/.test(j.account_mark_hash) ? { account_mark_hash: j.account_mark_hash } : {};
     return { displayName: str(j.displayName), paradigm: str(j.paradigm), programs, ...mark };
   }
 

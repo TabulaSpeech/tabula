@@ -262,10 +262,7 @@ function boot(data) {
     screens.meet = createAssignedScreen(env);
     const nav = $('#nav-myday');
     if (nav && !$('#nav-meet')) nav.insertAdjacentHTML('afterend', '<a class="b quiet" id="nav-meet" href="#/meet">My rounds</a>');
-    const showNav = () => {}; // the link shows with the switch on: My rounds also holds the paste-link field
-    showNav();
     if (pendingLink) { const link = pendingLink; pendingLink = null; env.assigned.startLink(link); } // the link page: nothing is sent before Continue
-    env.assigned.onChange(showNav);
   }
   screens.start = { scope: 'setup', show: (cardId) => screens.setup.show(null, { cardId }), run: (a) => screens.setup.run(a) }; // #/start/<cardId>: setup filled from the card
   // The room workspace's stages are the shipped screens, made once here (only app.js makes screens).

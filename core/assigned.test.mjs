@@ -502,7 +502,10 @@ test('push queue: unregistered() lists only meets not registered with this sessi
   assert.deepEqual(q.unregistered(['meet-0001', 'meet-0002']), ['meet-0002']);
   env.mark = 'in:other';
   assert.deepEqual(q.unregistered(['meet-0001']), ['meet-0001'], 'a new session registers again');
-  assert.equal(A.meetsRequest(['D'.repeat(20), 'E'.repeat(20)]).init.headers[A.DEVICE_HEADER], 'D'.repeat(20) + ', ' + 'E'.repeat(20));
+  // assert.equal(A.meetsRequest(['D'.repeat(20), 'E'.repeat(20)]).init.headers[A.DEVICE_HEADER], 'D'.repeat(20) + ', ' + 'E'.repeat(20)); // CHANGED: the server takes a plain comma list
+  assert.equal(A.meetsRequest(['D'.repeat(20), 'E'.repeat(20)]).init.headers[A.DEVICE_HEADER], 'D'.repeat(20) + ',' + 'E'.repeat(20));
+  const many = Array.from({ length: 25 }, (_, i) => 'T' + String(i).padStart(2, '0') + 'x'.repeat(17));
+  assert.deepEqual(A.meetsRequest([many[3], ...many]).init.headers[A.DEVICE_HEADER].split(','), [many[3], ...many.filter((t) => t !== many[3])].slice(0, 20), 'at most 20, the first one first, no repeats');
   assert.deepEqual(A.meetIdsFrom(200, { meets: [{ id: 'meet-0001' }, { id: 'bad id' }] }), ['meet-0001']);
 });
 
@@ -770,4 +773,24 @@ test('outbox: every ballot carries the kind; 422 wrong_kind keeps the draft and 
   await o.online(); await settle();
   assert.equal(calls.length, 1, 'not retried');
   assert.deepEqual(A.KINDS, ['debate', 'speech']);
+});
+
+// Why: rounds that came in a schema this copy cannot read are not a gated answer; hiding would put an open round away
+// in the middle of judging because the app is old. The judge is told to update instead.
+test('roundsOutcome: rounds this copy cannot read are a schema error, not an empty list', () => {
+  const body = { schema_version: 2, statement: { version: 'v', text: 't' }, rounds: [{ schema_version: 99, panel_id: 'panel-0001', panel_version: 1, event: { id: 'x' }, rules: {}, state: 'open' }] };
+  assert.deepEqual(A.roundsOutcome(200, body, { accepted: 'v' }), { state: 'error', reason: 'schema' });
+  assert.equal(A.roundsOutcome(200, { ...body, rounds: [] }, { accepted: 'v' }).state, 'rounds', 'a list the server sent empty is still an empty list');
+});
+
+// Why: the device must never keep the server's account_mark on disk, only its hash; a profile cached that way must still
+// give the same session mark as the live one.
+test('cacheableProfile: the mark becomes its hash, and the session mark stays the same', () => {
+  const fb = () => 'h';
+  const live = { displayName: 'X', account_mark: 'm'.repeat(32) };
+  const cached = A.cacheableProfile(live);
+  assert.equal(JSON.stringify(cached).includes('m'.repeat(32)), false);
+  assert.equal(A.sessionMarkOf(cached, fb), A.sessionMarkOf(live, fb));
+  assert.deepEqual(A.cacheableProfile({ displayName: 'Y' }), { displayName: 'Y' });
+  assert.equal(A.sessionMarkOf({ account_mark_hash: 'not a hash' }, fb), 'in:h');
 });

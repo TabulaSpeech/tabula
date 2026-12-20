@@ -31,21 +31,23 @@ const ASG_KEYS = Object.freeze({
   session: 'tabula.assignedSession.v1', // { mark }: the signed-in state this device last saw (a hash)
 });
 const ASG_DRAFTS = 'tabula.assignedDrafts.v1'; // { [panelId]: the whole round }: an assigned round while another is open
+const ASG_STAYS = 'An assigned round stays on this device. It is not saved to a file.'; // js/core.js saveRoundFile
 const ASG_CODES = 'Use entry codes, not names.'; // the fixed reminder above the RFD and the comments
 let asgDlg = null;
 
 // The shared client with Debate's adapter.
-const asgClient = window.TabulaCore['assigned-client'].createAssignedClient({
+const ASG_CLIENT = window.TabulaCore['assigned-client'];
+const asgClient = ASG_CLIENT.createAssignedClient({
   store, keys: ASG_KEYS, on: asgOn, kind: 'debate', lockPrefix: 'tabula-assigned', now: () => Date.now(),
   workerScope: new URL('./', location.href).pathname, // the scope of sw.js (assets/sw-register.js)
   pointsFallback: { ...L.DEFAULT_PTS_RANGE, step: 0.1 },
+  // The shared profile read (core), with Debate's own parser on the answer (logic/account.js parseProfile).
   readProfile: async (fetch) => {
-    const req = L.profileGet();
-    const res = await fetch(req.url, req.init);
-    return L.profileOutcome(res.status, res.status === 200 ? await res.json().catch(() => null) : null);
+    const out = await ASG_CLIENT.readProfile(fetch);
+    if (out.state !== 'in') return out;
+    const profile = L.parseProfile(out.profile);
+    return profile ? { state: 'in', profile } : { state: 'unknown' };
   },
-  // The signed-in state: a hash of the server's account_mark when the profile has one, else of the name and teams.
-  fallbackMark: (p) => L.hashText(JSON.stringify([p.displayName, (p.programs || []).map((x) => x.id)])),
   // A new signed-in state goes through js/account.js applyProfile, as any fresh answer does (it calls asgAccountChanged).
   applyProfile: (profile) => (typeof applyProfile === 'function' ? applyProfile(profile) : asgClient.sessionSeen(profile)),
   keptMeets: () => [...Object.values(store.get(ASG_DRAFTS, null) || {}).map((r) => r && r.assigned && r.assigned.meetId), R.assigned && R.assigned.meetId],
@@ -83,11 +85,7 @@ function asgSweep() {
     if (round && round.id) docStore.clearRound(round.id);
   }
   if (changed) store.set(ASG_DRAFTS, drafts);
-  let tokensGone = false;
-  for (const meetId of asgOutbox.meetsOver()) {
-    for (const key of [ASG_KEYS.device, ASG_KEYS.accepted]) { const all = store.get(key, null) || {}; if (meetId in all) { delete all[meetId]; store.set(key, all); tokensGone = tokensGone || key === ASG_KEYS.device; } }
-    if (asgMeet() === meetId) store.del(ASG_KEYS.meet);
-  }
+  const tokensGone = ASG_CLIENT.dropEndedMeets(store, ASG_KEYS, asgOutbox);
   if (tokensGone || !asgOn) asgClient.worker(); // the worker's record drops old device tokens too
   if (resetting || !R.assigned) return;
   const hidden = asgHide.isHidden(R.assigned.meetId, R.assigned.panelId);
@@ -111,7 +109,7 @@ function asgBackupParts(storage, docs) {
 }
 
 // A restore replaces every policyJudge.* key and every doc. Before it: the open assigned round is kept (tabula.* keys,
-// which a restore never touches), the file's round loses any assigned mark (as when a .tab file opens: it is an
+// which a restore never touches), the file's round loses any assigned mark (as when a round file opens: it is an
 // ordinary round then), and the docs of every kept assigned round stay. js/decide.js calls this. -> { storage, docs }
 function asgRestoreParts(storage, docs, oldDocs) {
   if (!asgReady) return { storage, docs };

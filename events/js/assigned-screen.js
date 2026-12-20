@@ -60,7 +60,7 @@ export function createAssignedScreen(env) {
         : '<p class="muted">The organiser has not assigned you a round yet.</p>';
     const note = part.note();
     box.innerHTML = (msg ? `<p class="warn" role="alert" data-asg-msg>${esc(msg)}</p>` : '') + (note ? `<p class="muted" role="status" data-asg-note>${esc(note)}</p>` : '') + list
-      + `<div class="row mt-3"><button class="b" type="button" data-asg-checkin${part.busy() ? ' disabled' : ''}>Check in</button><button class="b" type="button" data-asg-reload>Check again</button>`
+      + `<div class="row mt-3"><button class="b" type="button" data-asg-checkin${part.busy() ? ' disabled' : ''}>Check in</button><button class="b" type="button" data-asg-reload${part.busy() ? ' disabled' : ''}>Check again</button>`
       + (part.alertsOffer() ? '<button class="b" type="button" data-asg-alerts>Turn on alerts</button>' : '') + '</div>' + pasteHtml();
     if (typed) $('#asg-paste').value = typed; // a redraw keeps what the judge pasted until they use it
   }
@@ -82,7 +82,9 @@ export function createAssignedScreen(env) {
   }
   return {
     scope: 'meet',
-    show() {
+    // #/meet/<meet id> (a tapped notification): that meet's rounds, when the device holds it.
+    show(meetId) {
+      if (meetId && !part.link()) part.useMeet(meetId);
       env.el.innerHTML = `<div class="screen-head"><a class="b quiet back" href="#/">${icon('chevron-left')}My day</a><h1 id="screen-title" tabindex="-1">My rounds</h1></div>
         <div id="asg-body"></div>`;
       env.el.addEventListener('click', onClick);

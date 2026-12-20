@@ -22,6 +22,7 @@ const FETCHERS = {
   'events/js/ai-key.js': 'the judge\'s own AI key: only the AI provider hosts (another host), never a file of this site',
   'events/js/page-ai.js': 'passes the browser fetch to ai-key.js: only the AI provider hosts (another host)',
   'core/assigned.js': 'assigned rounds: only /api/v1/meets/ (the server API, never cached), through the fetch the app passes in',
+  'assets/assigned-sw.js': 'assigned rounds, in the worker: only the notice route /api/v1/meets/<id>/notices/<id> (the server API, never cached)',
   'core/assigned-client.js': 'assigned rounds: only /api/v1/meets/ and the profile (the server API, never cached), and only while ASSIGNED_ROUNDS_ON is true',
   'events/js/assigned.js': 'assigned rounds: only /api/v1/meets/ (the server API, never cached); made only while ASSIGNED_ROUNDS_ON is true',
   'events/js/settings-screen.js': 'reads version.json (the release id) past the cache; never cached on purpose, and offline it falls back to the worker cache name',
@@ -56,7 +57,8 @@ test('the crawl reads each import form and stops on one it cannot read', () => {
 test('the cache list holds only core/, events/ and the needed assets/ files, and each one exists', async () => {
   const files = await pageFiles();
   for (const p of files) {
-    assert.ok(/^(core|events)\//.test(p) || p === 'assets/theme-boot.js' || p === 'assets/demo-boot.js' || /^assets\/fonts\/[^/]+\.woff2$/.test(p), p + ' is outside core/, events/ and the needed assets/');
+    // assert.ok(/^(core|events)\//.test(p) || p === 'assets/theme-boot.js' || p === 'assets/demo-boot.js' || /^assets\/fonts\/[^/]+\.woff2$/.test(p), p + ' is outside core/, events/ and the needed assets/'); // CHANGED: the worker's own import (assigned rounds) is in the release too
+    assert.ok(/^(core|events)\//.test(p) || p === 'assets/theme-boot.js' || p === 'assets/demo-boot.js' || p === 'assets/assigned-sw.js' || /^assets\/fonts\/[^/]+\.woff2$/.test(p), p + ' is outside core/, events/ and the needed assets/');
     assert.doesNotMatch(p, /\.test\.|^events\/(prototype|fixtures|sw\.js|sw-files\.js|build-sw)|(^|\/)api\//, p + ' must not be cached');
     assert.ok(existsSync(new URL(p, ROOT)), p + ' exists');
   }
@@ -168,4 +170,14 @@ test('the page registers events/sw.js with the events/ scope, past the HTTP cach
   assert.equal(await registerOffline({}), null);
   const warn = console.warn; console.warn = () => {};
   try { assert.equal(await registerOffline({ serviceWorker: { register: async () => { throw new Error('blocked'); } } }), null); } finally { console.warn = warn; }
+});
+
+// Why: the worker's own import (assets/assigned-sw.js) must be in the release, so a change to it is a new release that
+// every device installs; outside the list, an old copy could stay on an installed home-screen app.
+test('the release lists every file the worker imports', () => {
+  const worker = read('events/sw.js');
+  const imports = [...worker.matchAll(/importScripts\('([^']+)'\)/g)].map((m) => m[1]).filter((f) => f !== 'sw-files.js');
+  assert.ok(imports.includes('../assets/assigned-sw.js'));
+  const listed = read('events/sw-files.js');
+  for (const f of imports) assert.ok(listed.includes(JSON.stringify(f)), f + ' is not in sw-files.js');
 });

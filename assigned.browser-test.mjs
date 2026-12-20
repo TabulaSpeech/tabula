@@ -657,3 +657,66 @@ test('account_mark: the first mark of the same account hides nothing; another ac
   assert.equal(await page.evaluate(() => asgHide.isHidden('meet-0001', 'panel-0001')), true, 'another account');
   assert.deepEqual(errors, []);
 });
+
+// Why: an assigned round is never saved to a file; Save round file must say so (not break), and opening a round file
+// over it must keep it on the device with its docs, not drop it.
+test('round files: Save says the assigned round stays; opening a file keeps the assigned round', async (t) => {
+  const { page, errors } = await open(t);
+  await openAndFill(page, 'Kept when a file opens.');
+  await page.evaluate(() => saveRoundFile(false));
+  await page.getByText('An assigned round stays on this device. It is not saved to a file.').first().waitFor();
+  const file = { name: 'other.tab', mimeType: 'application/json', buffer: Buffer.from(await page.evaluate(() => JSON.stringify(L.buildRoundFile(freshRound(), [])))) };
+  await page.locator('#round-open').setInputFiles(file);
+  await page.locator('#ask-btns button', { hasText: 'Open round' }).waitFor();
+  await page.getByText('The assigned round stays on this device, in My rounds.').waitFor(); // not the promise of a download
+  await Promise.all([page.waitForEvent('load'), page.locator('#ask-btns button', { hasText: 'Open round' }).click()]);
+  await page.waitForFunction(() => typeof R !== 'undefined' && !R.assigned);
+  assert.equal(await page.evaluate(() => JSON.stringify(JSON.parse(localStorage.getItem('tabula.assignedDrafts.v1')) || {}).includes('Kept when a file opens.')), true);
+  assert.deepEqual(errors, []);
+});
+
+// Why: with the switch off, a session change seen in one open page must still put away the assigned round in another
+// open page (a shared device); nothing is sent.
+test('switch off: another open page hides the meet, and this page puts its round away', async (t) => {
+  const { page, calls, errors } = await open(t);
+  await openAndFill(page, 'Seen with the switch off.');
+  await page.goto(server.url); // the same round, now with the switch off
+  await page.waitForFunction(() => typeof R !== 'undefined' && R.assigned);
+  const before = calls.length;
+  const other = await page.context().newPage();
+  await other.goto(server.url + '/sw.js');
+  await Promise.all([page.waitForEvent('load'), other.evaluate(() => localStorage.setItem('tabula.assignedHidden.v1', JSON.stringify({ 'meet-0001': { shown: [] } })))]);
+  await page.waitForFunction(() => typeof R !== 'undefined' && !R.assigned);
+  assert.equal(await page.evaluate(() => JSON.stringify(R).includes('Seen with the switch off.')), false);
+  assert.equal(calls.length, before, 'nothing is sent with the switch off');
+  assert.deepEqual(errors, []);
+});
+
+// Why: the device must never keep the server's account_mark on disk; the cached profile holds only its hash.
+test('the cached profile keeps only a hash of account_mark', async (t) => {
+  const { page, errors } = await open(t);
+  await page.goto(server.url + '?flags=assignedRounds:on');
+  await page.waitForFunction(() => typeof R !== 'undefined');
+  await page.evaluate(() => applyProfile(L.parseProfile({ displayName: 'Fictional Judge', paradigm: '', programs: [], account_mark: 'q'.repeat(32) })));
+  const cached = await page.evaluate(() => localStorage.getItem('tabula.profile.v1'));
+  assert.equal(cached.includes('q'.repeat(32)), false);
+  assert.match(cached, /"account_mark_hash":"[0-9a-f]{16}"/);
+  assert.deepEqual(errors, []);
+});
+
+// Why: after a reload the cached profile (with only the mark's hash) must give the same session mark as the live
+// profile, or every page start would count as a session change and hide every meet.
+test('account_mark: a reload with the cached profile is not a session change', async (t) => {
+  const { page, errors } = await open(t);
+  await page.goto(server.url + '?flags=assignedRounds:on');
+  await page.waitForFunction(() => typeof R !== 'undefined');
+  await page.evaluate(() => { localStorage.setItem('tabula.assignedDevice.v1', JSON.stringify({ 'meet-0001': 'D'.repeat(40) })); applyProfile(L.parseProfile({ displayName: 'Fictional Judge', paradigm: '', programs: [], account_mark: 'r'.repeat(32) })); });
+  await page.reload();
+  await page.waitForFunction(() => typeof R !== 'undefined' && asgReady);
+  await page.waitForTimeout(300);
+  assert.equal(await page.evaluate(() => asgHide.isHidden('meet-0001', 'panel-0001')), false);
+  // The cached profile itself, as js/account.js reads it at start, gives the same mark (whatever the load order).
+  await page.evaluate(() => asgAccountChanged(L.cachedProfile(JSON.parse(localStorage.getItem('tabula.profile.v1')))));
+  assert.equal(await page.evaluate(() => asgHide.isHidden('meet-0001', 'panel-0001')), false, 'the cached profile is the same session');
+  assert.deepEqual(errors, []);
+});

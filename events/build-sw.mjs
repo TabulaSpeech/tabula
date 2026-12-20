@@ -6,6 +6,7 @@
 //   - every JS module reached from there: each static import (import ... from '...', import '...', export ... from);
 //   - every CSS file: each url(...) and @import;
 //   - the event data: events/js/data.js's own loader (loadEventData), run with a reader that notes each file it asks for;
+//   - every file the worker loads with importScripts (assets/assigned-sw.js), so a change to it is a new release;
 //   - every workspace module in the round-type router's registry (events/js/workspaces.js WORKSPACES), and what each
 //     one imports. Today workspaces.js also imports them statically, so the main crawl finds them too; this seed keeps
 //     them cached once a workspace loads on demand (EXPERIENCE.md §9).
@@ -48,7 +49,10 @@ export const jsRefs = (src, path) => {
 export async function pageFiles() {
   const seen = new Set();
   const registry = new URL('js/workspaces.js', EVENTS);
-  const todo = [new URL('index.html', EVENTS), ...Object.values(WORKSPACES).map((p) => resolve(p, registry)), new URL('kit/index.html', EVENTS)];
+  // Every file the worker itself loads with importScripts (but its own file list), so a change to one of them changes
+  // the release too (assets/assigned-sw.js: assigned rounds).
+  const workerImports = [...read(new URL('sw.js', EVENTS)).matchAll(/importScripts\('([^']+)'\)/g)].map((m) => m[1]).filter((f) => f !== 'sw-files.js').map((f) => resolve(f, new URL('sw.js', EVENTS)));
+  const todo = [new URL('index.html', EVENTS), ...Object.values(WORKSPACES).map((p) => resolve(p, registry)), new URL('kit/index.html', EVENTS), ...workerImports];
   while (todo.length) {
     const u = todo.pop();
     const path = u.href.slice(ROOT.href.length);

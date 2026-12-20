@@ -180,7 +180,8 @@ each('switch off: a session change hides and sends nothing; no listener', async 
   assert.deepEqual(w.calls, []);
   assert.equal(store.get(KEYS.push, null), null, 'nothing is queued either');
   assert.equal(client.isHidden(MEET, 'panel-0001'), true);
-  assert.deepEqual(Object.keys(w.listeners), ['pagehide'], 'only the pagehide that drops a link token');
+  // assert.deepEqual(Object.keys(w.listeners), ['pagehide'], 'only the pagehide that drops a link token'); // CHANGED: another page's hide and a back-forward restore are watched with the switch off too (they send nothing)
+  assert.deepEqual(Object.keys(w.listeners).sort(), ['pagehide', 'pageshow', 'storage'], 'no online listener: nothing is sent');
   client.startLink({ meetId: MEET, token: TOKEN });
   assert.equal(client.link(), null, 'no link page with the switch off');
 });
@@ -281,4 +282,68 @@ each('back from the back-forward cache: a late answer is not shown', async (kind
   release(); await loading;
   assert.equal(client.isHidden(MEET, 'panel-0001'), true);
   assert.equal(client.rounds(), null);
+});
+
+// Why: with the switch off another open page's hide must still put away a hidden round here (a shared device), and a
+// back-forward restore must check again; neither sends anything.
+each('switch off: another page\'s hide reaches the app; nothing is sent', async (kind) => {
+  const { client, w, extra, store } = rig(kind, { on: false });
+  store.set(KEYS.hidden, { [MEET]: { shown: [] } }); w.fire('storage', { key: KEYS.hidden });
+  w.fire('pageshow', { persisted: true });
+  await settle();
+  assert.ok(extra.hidden.length >= 1);
+  assert.deepEqual(w.calls, []);
+  assert.equal(client.isHidden(MEET, 'x'), true);
+});
+
+// Why: with the switch off, a device that holds nothing of the feature must keep no session mark either.
+each('switch off: no mark is kept on a device that holds nothing', (kind) => {
+  const { client, store } = rig(kind, { on: false });
+  client.sessionSeen({ displayName: 'A' });
+  assert.equal(store.get(KEYS.session, null), null);
+});
+
+// Why: a meet the device holds that GET /meets leaves out is gated; at each start it must be hidden, not only on a tap.
+each('at start, a held meet GET /meets leaves out is hidden', async (kind) => {
+  const { client, store } = rig(kind, { server: { '/api/v1/meets': () => ({ status: 200, body: { meets: [{ id: MEET }] } }) } });
+  store.set(KEYS.device, { [MEET]: DEVICE, [OTHER]: DEVICE });
+  await client.start(); await settle();
+  assert.equal(client.isHidden(OTHER, 'panel-0001'), true);
+  assert.equal(client.isHidden(MEET, 'panel-0001'), false);
+});
+
+// Why: a meet that only a ballot in the outbox belongs to is still held; a session change must hide it too.
+each('a meet held only by an outbox ballot is hidden on a session change', (kind) => {
+  const { client, store } = rig(kind, { on: false });
+  store.set(KEYS.outbox, { 'cb-1': { id: 'cb-1', meetId: OTHER, panelId: 'panel-0001', status: 'held' } });
+  client.sessionSeen({ displayName: 'A' });
+  client.sessionSeen({ displayName: 'B' });
+  assert.equal(client.isHidden(OTHER, 'panel-0001'), true);
+});
+
+// Why: a sign-out and another sign-in in another page within a minute must be seen when this page shows again.
+each('the session is checked again each time the page shows (5 s apart at most)', async (kind) => {
+  let now = 1_000_000;
+  const store = memStore();
+  const fw = fakeWindow(() => ({ status: 401 }));
+  const docL = {};
+  fw.document = { visibilityState: 'visible', addEventListener: (t, f) => { docL[t] = f; } };
+  let reads = 0;
+  createAssignedClient({ store, keys: KEYS, on: true, now: () => now, win: fw, workerScope: '/', pointsFallback: { min: 1, max: 10, step: 1 }, kind,
+    readProfile: async () => { reads++; return { state: 'out' }; }, keptMeets: () => [], hidden: () => {}, dropped: () => {}, toast: () => {} });
+  now += 6000; docL.visibilitychange(); await settle();
+  now += 1000; docL.visibilitychange(); await settle();
+  assert.equal(reads, 1, 'once after 6 s, not again 1 s later');
+});
+
+// Why: GET /meets takes at most 20 device tokens; the current meet's must be among them, so it goes first.
+each('GET /meets sends the current meet\'s token first', async (kind) => {
+  const { client, store, w } = rig(kind);
+  const devices = {};
+  for (let i = 0; i < 25; i++) devices['meet-' + String(i).padStart(4, '0')] = 'T' + String(i).padStart(2, '0') + 'x'.repeat(17);
+  store.set(KEYS.device, devices); store.set(KEYS.meet, { meetId: 'meet-0024' });
+  await client.meetsCall({ hideMissing: false });
+  const sent = w.calls.find((c) => c.path === '/api/v1/meets').headers[A.DEVICE_HEADER].split(',');
+  assert.equal(sent.length, 20);
+  assert.equal(sent[0], devices['meet-0024']);
 });
