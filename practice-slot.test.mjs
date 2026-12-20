@@ -50,7 +50,7 @@ function load({ on = false, host = on ? TEST_HOST : PROD_HOST, profile = PROFILE
     fetch: async (url, init) => { calls.push({ url, init, body: JSON.parse(init.body) }); const r = replies.shift() || { status: 500, body: null }; return { status: r.status, json: async () => r.body }; },
   };
   const src = SRC
-    + '\nglobalThis.T = { get on() { return PRACTICE_SLOT_ON; }, get slot() { return slot; }, slotBallotCount, renderPracticeSlot, openSlotSheet, slotOpenRound, slotSend, slotNotNow, slotToggleTheme, slotPickTheme, slotBallot, slotSheetHtml };';
+    + '\nglobalThis.T = { get on() { return PRACTICE_SLOT_ON; }, get slot() { return slot; }, slotBallotCount, renderPracticeSlot, openSlotSheet, slotOpenRound, slotSend, slotNotNow, slotToggleTheme, slotPickTheme, slotBallot, slotSheetHtml, slotCodeFrom };';
   vm.runInNewContext(src, ctx);
   const card = () => doc.ids['slot-card'].innerHTML;
   return { T: ctx.T, ctx, doc, calls, dlg, card };
@@ -424,4 +424,63 @@ test('per-team switch: a later profile without the switch removes the button, an
 test('per-team switch: the page starts from the cached profile with the switch off', () => {
   const acct = readFileSync(new URL('./js/account.js', import.meta.url), 'utf8');
   assert.match(acct, /let acctProfile = L\.cachedProfile\(store\.get\(PROFILE_CACHE, null\)\);/);
+});
+
+// Why: a judge who pastes a whole line or a link must get the 8-character code out of it, not a cut value or a wasted try.
+test('the round code box takes a pasted line and finds the one code in it', () => {
+  const { T } = load({ on: true });
+  const cases = [
+    ['KQXWMRTZ', 'KQXWMRTZ'],
+    ['Round code: KQXWMRTZ', 'KQXWMRTZ'],
+    ['https://example.test/r/KQXWMRTZ', 'KQXWMRTZ'],
+    ['https://example.test/open?code=KQXWMRTZ&from=round', 'KQXWMRTZ'],
+    ['  KQXWMRTZ \n', 'KQXWMRTZ'],
+    ['kqxwmrtz', 'KQXWMRTZ'],
+    ['Round code: kqxw-mrtz', 'KQXWMRTZ'],
+    ['KQXW MRTZ', 'KQXWMRTZ'],
+    ['KQXWMRTZ, again: KQXWMRTZ', 'KQXWMRTZ'], // the same code twice is one code
+    ['Codes: KQXWMRTZ and HJ7P4WXN', ''],
+    ['KQXW MRTZ HJ7P', ''], // two ways to join: no guess
+    ['Round code: none yet', ''],
+    ['ROUNDCODE', ''],
+    ['ABCD1234', ''], // 1 and I are not code characters
+    ['KQXW--MRTZ', ''],
+    ['ABC', ''],
+    ['', ''],
+  ];
+  for (const [text, want] of cases) assert.equal(T.slotCodeFrom(text), want, JSON.stringify(text));
+  assert.match(SRC, /data-slot-code maxlength="2000"/, 'the box no longer cuts a pasted line or a long link');
+});
+
+// Why: the open call must send only the found code, and two codes or none must keep the old message and send nothing.
+test('open sends the code found in a pasted line; two codes or none send nothing', async () => {
+  const one = load({ on: true, replies: [{ status: 200, body: ROUND }] });
+  one.T.openSlotSheet(); one.T.slot.code = 'Round code: https://example.test/r/kqxw-mrtz\n'; await one.T.slotOpenRound();
+  assert.equal(one.calls.length, 1); assert.deepEqual(one.calls[0].body, { programId: 'prog_north', code: 'KQXWMRTZ' });
+  assert.equal(one.T.slot.code, 'KQXWMRTZ');
+  for (const text of ['KQXWMRTZ HJ7P4WXN', 'Round code: none yet']) {
+    const { T, calls, card } = load({ on: true });
+    T.openSlotSheet(); T.slot.code = text; await T.slotOpenRound();
+    assert.equal(calls.length, 0, text); assert.match(card(), /The round code has 8 characters\./);
+  }
+});
+
+// Why: a pasted line shows the judge the code that will be used, in the box itself; with no single code it stays as typed.
+test('pasting a line into the box replaces it with the code', () => {
+  const { T, doc } = load({ on: true });
+  T.openSlotSheet();
+  const box = { value: 'Round code: KQXWMRTZ', closest: (s) => s === '#slot-card' ? {} : null, matches: (s) => s === '[data-slot-code]' };
+  for (const fn of doc.listeners.input) fn({ target: box });
+  assert.equal(box.value, 'KQXWMRTZ'); assert.equal(T.slot.code, 'KQXWMRTZ');
+  const two = { ...box, value: 'KQXWMRTZ HJ7P4WXN' };
+  for (const fn of doc.listeners.input) fn({ target: two });
+  assert.equal(two.value, 'KQXWMRTZ HJ7P4WXN', 'two codes: left as typed');
+});
+
+// Why: 8 characters that are not all code characters must reach the server as before, not get a false "has 8 characters".
+test('an 8-character entry with a non-code character is sent as typed and gets the server message', async () => {
+  const { T, calls, card } = load({ on: true, replies: [{ status: 404, body: { error: 'no_such_round' } }] });
+  T.openSlotSheet(); T.slot.code = ' KQXW0RTZ '; await T.slotOpenRound();
+  assert.equal(calls.length, 1); assert.deepEqual(calls[0].body, { programId: 'prog_north', code: 'KQXW0RTZ' });
+  assert.match(card(), /No round has that code/); assert.doesNotMatch(card(), /The round code has 8 characters/);
 });
