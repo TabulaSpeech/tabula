@@ -4,8 +4,9 @@
 // clock and timers, so Node tests can run every rule here with fakes.
 //
 // The server answers under /api/v1/meets/<meet id>/:
-//   POST device    { link_token }  -> { device_token, same_account }   (a one-time link, exchanged once; same_account: true
-//                                     when the link's judge row is the signed-in account's own)
+//   POST device    { link_token }  -> { device_token, same_account, row_mark }   (a one-time link, exchanged once;
+//                                     same_account: true when the link's judge row is the signed-in account's own;
+//                                     row_mark: an opaque mark of the judge row, the same for every link of that row)
 //   GET  my-rounds                 -> { schema_version, statement: { version, text }, recording_allowed, meet_ends, rounds: [...] }
 //                                     or 403 { error: 'statement_required', statement } until the judge accepts
 //   POST accept    { version }     -> 2xx when the judge accepts the statement (once per meet and statement version)
@@ -58,6 +59,17 @@ export const TEXT = Object.freeze({
   pasteLabel: 'Paste a link to a meet', pasteUse: 'Use this link', noMeet: 'Open the link the organiser sent you, or paste it here.',
   loading: 'Loading your rounds…', none: 'The organiser has not assigned you a round yet.',
   checkIn: 'Check in', checkAgain: 'Check again', alerts: 'Turn on alerts', accept: 'Accept', notNow: 'Not now', next: 'Continue', close: 'Close',
+  // The shared client's own lines (core/assigned-client.js), the same in both apps.
+  notAvailable: 'This meet is not available on this device now.', // a gated answer that came with no text of its own
+  offline: 'Could not reach the server. Check your connection and try again.', noServer: 'Could not reach the server.',
+  loadFailed: 'Could not load your rounds. Check your connection and try again.',
+  checkedIn: 'You are checked in.', checkInFailed: 'Could not check in. Try again.',
+  alertsOn: 'Alerts are on for this device.', alertsBlocked: 'Alerts are blocked for this site in the browser settings.',
+  alertsFailed: 'Could not turn on alerts. Try again later.', linked: 'You are signed in to this meet on this device.',
+  linkDead: 'This link does not work any more.', renewSent: 'Thank you. If a new link can be sent, it will come by email.',
+  copied: 'Copied. Open the home-screen app and paste the link there.',
+  copyBlocked: 'This browser blocked copying. Open the link again in the home-screen app.',
+  notLink: 'That is not a link to a meet. Paste the whole link.',
 });
 // The ballot's kind marker: which app's payload shape it carries (the server refuses a mismatch with 422 wrong_kind).
 export const KINDS = Object.freeze(['debate', 'speech']);
@@ -272,7 +284,8 @@ export const serverText = (body) => (body && typeof body.text === 'string' && bo
 // judge row is the signed-in account's own); only then does the account's work for the meet move to the device.
 export function deviceOutcome(status, body) {
   const token = deviceTokenFrom(status, body);
-  if (token) return { token, sameAccount: body.same_account === true };
+  // rowMark: the server's opaque mark of the link's judge row (the same for every link of that row), when it sends one.
+  if (token) return { token, sameAccount: body.same_account === true, rowMark: typeof body.row_mark === 'string' && /^[A-Za-z0-9_-]{8,128}$/.test(body.row_mark) ? body.row_mark : null };
   const text = status === 403 && body && body.error !== 'link_invalid' ? serverText(body) : '';
   if (text) return { text };
   // No answer, a server error or too many calls: the link may still work, so the line says the server was not reached.
@@ -312,7 +325,7 @@ export function statementFrom(raw) {
 // A statement the device has not accepted shows the accept screen first, even with rounds in the answer.
 // kind: this app's kind. Rounds of the other kind are left out (the other app lists them), after the gated and schema
 // rules: a list that holds only the other app's rounds is neither gated nor an error ({ state: 'rounds', rounds: [],
-// others: n }). A round with no kind (an older server) is kept.
+// others: n }). A round with no known kind is not readable here (never this app's by a guess).
 export function roundsOutcome(status, body, { accepted = '', fallback, kind = null } = {}) {
   const statement = statementFrom(body && body.statement);
   if (status === 403 && body && body.error === 'statement_required') return statement ? { state: 'accept', statement } : { state: 'error', reason: 'bad' };
@@ -404,7 +417,7 @@ export function roundStatus(round, item, now) {
 // also keeps the newest rev of a client_ballot_id and answers an older one with the stored receipt.
 //
 // o: { store: { get(key, fallback), set(key, value) }, key, meetsKey, kind ('debate' | 'speech', sent with each ballot), fetch, now(),
-//      deviceToken(meetId, item) (the token a ballot goes with: '' for none), online(), dropped(item),
+//      deviceToken(meetId, item) (the token a ballot goes with: '' for none), online(), dropped(items) (once per batch),
 //      stopped(item), gated(meetId) (the three optional),
 //      setTimer(fn, ms), clearTimer(id), random(), newId(), changed(), lock(fn) (optional: runs fn alone, returns its promise),
 //      active() (optional: false when nothing may be sent: the switch off, or a stale page),
@@ -471,7 +484,7 @@ export function createOutbox(o) {
   // The meets that ended more than 2 days ago: the app deletes everything it keeps for them (token, statement answer).
   const meetsOver = () => Object.keys(meets()).filter((id) => meetOver(meets()[id]));
 
-  // Delete ballots the device no longer needs, and note each round as gone. o.dropped(item) lets the app delete its
+  // Delete ballots the device no longer needs, and note each round as gone. o.dropped(items) lets the app delete its
   // own copies of that round at once.
   function drop(keep) {
     const all = items(); const gone = [];
@@ -481,7 +494,7 @@ export function createOutbox(o) {
       const m = meets();
       for (const x of gone) { const e = m[x.meetId] || {}; m[x.meetId] = { ...e, gone: [...new Set([...(e.gone || []), x.panelId])] }; }
       putMeets(m);
-      if (o.dropped) gone.forEach((x) => o.dropped(x));
+      if (o.dropped) o.dropped(gone); // once for the batch: the app sweeps its copies once
       changed();
     }
     return gone.length;
@@ -564,7 +577,7 @@ export function createOutbox(o) {
       return;
     } else if (status === 403 && body && body.error === 'not_available') {
       // The row is refused (scope "row"): the outbox stops for good and the draft is never readable
-      // again. The ballot is deleted at once; o.dropped(item) deletes the app's copies; o.stopped(item) shows the text.
+      // again. The ballot is deleted at once; o.dropped(items) deletes the app's copies; o.stopped(item) shows the text.
       put(all);
       const text = serverText(body);
       drop((x) => x.id !== snap.id);
@@ -575,9 +588,10 @@ export function createOutbox(o) {
       const tries = cur.tries + 1;
       all[snap.id] = { ...cur, status: 'waiting', tries, nextAt: newer ? 0 : o.now() + retryDelay(tries, o.random) };
     } else {
-      // Any other answer is a refusal of this rev: kept on the device, not sent again as it is. 422 wrong_kind too (the
-      // error names it, and itemLine says so).
-      all[snap.id] = newer ? { ...cur, status: 'waiting', nextAt: 0 } : { ...cur, status: 'refused', error: status === 401 ? 'signin' : str(body && body.error, 60) || 'refused' };
+      // Any other answer is a refusal of this rev: kept on the device, not sent again as it is. 422 wrong_kind is final
+      // for the ballot, also when the judge fixed it while this send was out (a fix cannot change its kind).
+      const wrongKind = status === 422 && body && body.error === 'wrong_kind';
+      all[snap.id] = newer && !wrongKind ? { ...cur, status: 'waiting', nextAt: 0 } : { ...cur, status: 'refused', error: status === 401 ? 'signin' : str(body && body.error, 60) || 'refused' };
     }
     put(all);
   }
@@ -617,6 +631,7 @@ export function createOutbox(o) {
             // Just before each send but the first of the first pass (its check ran above): the session check again (the
             // client reuses a check of the last few seconds), then the item again, as it is now.
             if (o.refresh && (pass > 1 || i > 0)) { try { await o.refresh([x]); } catch {} }
+            if (o.active && !o.active()) return; // the page went stale during the flush: nothing more goes from it
             const fresh = items();
             if (!fresh[x.id] || fresh[x.id].status !== 'waiting' || !ok(fresh[x.id])) continue; // checked again just before
             fresh[x.id] = { ...fresh[x.id], status: 'sending' }; put(fresh); changed();
@@ -625,6 +640,8 @@ export function createOutbox(o) {
           }
         } while (again);
       });
+    } catch {
+      // A lock or a check that failed: nothing more goes in this flush; the next one tries again.
     } finally {
       busy = false;
       // A submit that came after the last pass looked (while the lock was let go) goes now, not at the next timer.
@@ -648,15 +665,19 @@ export function createOutbox(o) {
   const isMine = (meetId) => (meets()[meetId] || {}).mine === true;
   // The meet's list was loaded now: the start of the 30-day keep when the server sends no end.
   function setMeetSeen(meetId) { const m = meets(); m[meetId] = { ...(m[meetId] || {}), seen: o.now() }; putMeets(m); }
+  // The judge row of the device token now held for the meet (row_mark from the link exchange), or null when the server
+  // sent none. It is set at every exchange, so a new token never keeps the row of an old one.
+  function setMeetRow(meetId, row) { const m = meets(); m[meetId] = { ...(m[meetId] || {}), row: row || null }; putMeets(m); }
+  const meetRow = (meetId) => (meets()[meetId] || {}).row || null;
   // The owner of items changes: a link for a meet the account reached first moves the account's items of that meet
-  // to the device (meetId; with none, every meet of that owner). from -> to.
+  // to the device (that meet only). from -> to.
   function reown(from, to, meetId) {
     const all = items(); let n = 0;
-    for (const x of Object.values(all)) if (x.owner === from && (meetId === undefined || x.meetId === meetId)) { all[x.id] = { ...x, owner: to }; n++; }
+    for (const x of Object.values(all)) if (x.owner === from && x.meetId === meetId) { all[x.id] = { ...x, owner: to }; n++; }
     if (n) { put(all); changed(); flush(); }
     return n;
   }
-  return Object.freeze({ items, find, submit, prune, setMeetEnd, setMeetMine, setMeetSeen, reown, isMine, expire, pruneMeets, isGone, meetsOver, release, flush, online, schedule });
+  return Object.freeze({ items, find, submit, prune, setMeetEnd, setMeetMine, setMeetSeen, setMeetRow, meetRow, reown, isMine, expire, pruneMeets, isGone, meetsOver, release, flush, online, schedule });
 }
 
 // ---------- push registration queue ----------
@@ -716,7 +737,7 @@ export function createPushQueue(o) {
     busy = true;
     // One page sends at a time (o.lock, as the outbox does), so the meet-free call stays first across open pages.
     const lock = o.lock || ((fn) => fn());
-    try { await lock(run); } finally {
+    try { await lock(run); } catch { /* a lock or a check that failed: the next flush tries again */ } finally {
       busy = false;
       if (timer != null) { o.clearTimer(timer); timer = null; }
       if (st().queue.length && tries) timer = o.setTimer(() => { timer = null; flush(); }, retryDelay(tries));
@@ -726,7 +747,7 @@ export function createPushQueue(o) {
     do {
       again = false;
       if (o.refresh) await o.refresh();
-      while (st().queue.length && ready()) {
+      while (st().queue.length && ready() && (!o.active || o.active())) { // a page that went stale stops here
         const e = st().queue[0];
         inflight = e.id;
         const r = await send(e);
@@ -748,7 +769,8 @@ export function createPushQueue(o) {
 }
 
 // ---------- hide and show ----------
-// On a session change the app hides every cached round, draft and name of every meet; on a gated answer for one meet
+// On a session change the app hides every cached round, draft and name of every meet with no device token on the device
+// (a link meet is the device's and stays); on a gated answer for one meet
 // (it is missing from GET /meets, my-rounds is empty, or 403 not_available), that meet's. Hidden content comes back
 // only when a later call for that meet returns it, and only what that call returned (its panel ids): any other
 // cached round of the meet stays hidden. A hidden draft cannot be opened. o: { store, key }

@@ -826,7 +826,8 @@ test('a link judge who signs in keeps their own round', async (t) => {
   await page.waitForTimeout(300);
   assert.equal(await page.evaluate(() => Boolean(R.assigned) && asgHide.isHidden('meet-0001', 'panel-0001') === false), true, 'still open, not hidden');
   assert.equal(await page.evaluate(() => JSON.stringify(R).includes('My own words, before sign-in.')), true, 'their own round came back');
-  assert.equal(await page.evaluate(() => R.assigned.owner), 'device:meet-0001');
+  // assert.equal(await page.evaluate(() => R.assigned.owner), 'device:meet-0001'); // CHANGED: a link meet's owner is its link's own (meet and token)
+  assert.equal(await page.evaluate(() => R.assigned.owner === asgClient.ownerFor('meet-0001') && R.assigned.owner.startsWith('device:meet-0001:')), true);
   assert.deepEqual(errors, []);
 });
 
@@ -881,5 +882,17 @@ test('a long gap: the open round of a meet that ended long ago goes, and is not 
   assert.equal(await page.evaluate(() => localStorage.getItem('tabula.assignedDrafts.v1') || '{}'), '{}', 'not kept as a hidden round');
   assert.equal(await page.evaluate(() => 'meet-0001' in JSON.parse(localStorage.getItem('tabula.assignedMeets.v1') || '{}')), false, 'the record went too');
   assert.deepEqual(calls, []);
+  assert.deepEqual(errors, []);
+});
+
+// Why: a notice tapped while a link page is open drops the link and still opens the tapped meet (not a dead address).
+test('a tapped notice while a link page is open opens that meet', async (t) => {
+  const { page, errors } = await open(t);
+  await page.addInitScript(() => localStorage.setItem('tabula.assignedDevice.v1', JSON.stringify({ 'meet-0002': 'D'.repeat(40) })));
+  await page.goto(server.url + '?flags=assignedRounds:on' + LINK);
+  await page.locator('#asg-card [data-asg="continue"]').waitFor();
+  await page.evaluate(() => { location.hash = '#/meet/meet-0002'; });
+  await page.waitForFunction(() => asgLink === null && !location.hash.includes('meet-0002'));
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('tabula.assignedMeet.v1')).meetId), 'meet-0002');
   assert.deepEqual(errors, []);
 });

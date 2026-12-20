@@ -279,7 +279,8 @@ test('outbox: a ballot goes on lock + receipt, or 2 days after the meet; the app
   const store = { m: {}, get(k, d) { return k in this.m ? JSON.parse(this.m[k]) : d; }, set(k, v) { this.m[k] = JSON.stringify(v); } };
   let ids = 0, online = false;
   const o = A.createOutbox({ store, key: 'k', fetch: async () => ({ status: 200, json: async () => ({}) }), now: () => now, deviceToken: () => '', online: () => online, random: () => 0.5,
-    setTimer: () => 0, clearTimer: () => {}, newId: () => 'cb-000' + (++ids), dropped: (x) => dropped.push(x.panelId) });
+    // setTimer: () => 0, clearTimer: () => {}, newId: () => 'cb-000' + (++ids), dropped: (x) => dropped.push(x.panelId) }); // CHANGED: dropped hears the batch once
+    setTimer: () => 0, clearTimer: () => {}, newId: () => 'cb-000' + (++ids), dropped: (xs) => dropped.push(...xs.map((x) => x.panelId)) });
   o.submit(MEET, ROUND, BALLOT); await settle();
   assert.equal(o.prune(MEET, ['panel-0001']), 0, 'no receipt yet: it stays, so it can still be sent');
   online = true; await o.online();
@@ -331,9 +332,13 @@ test('roundsOutcome: no statement, or one too long, is an error, never the round
 // The app must show that text (placeholders here), and a 200 with no rounds and no statement must show no rounds.
 test('server texts: device message, cannot_accept, and an empty round list', () => {
   // assert.deepEqual(A.deviceOutcome(200, { device_token: 'b'.repeat(40) }), { token: 'b'.repeat(40) }); // CHANGED: it also says whether the link is the account's own
-  assert.deepEqual(A.deviceOutcome(200, { device_token: 'b'.repeat(40) }), { token: 'b'.repeat(40), sameAccount: false });
-  assert.deepEqual(A.deviceOutcome(200, { device_token: 'b'.repeat(40), same_account: true }), { token: 'b'.repeat(40), sameAccount: true });
+  // assert.deepEqual(A.deviceOutcome(200, { device_token: 'b'.repeat(40) }), { token: 'b'.repeat(40), sameAccount: false }); // CHANGED: with the judge row's mark (none here)
+  assert.deepEqual(A.deviceOutcome(200, { device_token: 'b'.repeat(40) }), { token: 'b'.repeat(40), sameAccount: false, rowMark: null });
+  // assert.deepEqual(A.deviceOutcome(200, { device_token: 'b'.repeat(40), same_account: true }), { token: 'b'.repeat(40), sameAccount: true }); // CHANGED: with the judge row's mark (none here)
+  assert.deepEqual(A.deviceOutcome(200, { device_token: 'b'.repeat(40), same_account: true }), { token: 'b'.repeat(40), sameAccount: true, rowMark: null });
   assert.equal(A.deviceOutcome(200, { device_token: 'b'.repeat(40), same_account: 'yes' }).sameAccount, false, 'only true counts');
+  assert.equal(A.deviceOutcome(200, { device_token: 'b'.repeat(40), row_mark: 'row-mark-0001' }).rowMark, 'row-mark-0001');
+  assert.equal(A.deviceOutcome(200, { device_token: 'b'.repeat(40), row_mark: 'bad mark!' }).rowMark, null, 'a malformed mark is none');
   assert.deepEqual(A.deviceOutcome(403, { error: 'device_refused', text: 'Placeholder device message.' }), { text: 'Placeholder device message.' });
   assert.deepEqual(A.deviceOutcome(404, { error: 'link_invalid' }), { invalid: true, offline: false, renewable: true });
   assert.deepEqual(A.deviceOutcome(0, null), { invalid: true, offline: true, renewable: false });
@@ -385,7 +390,8 @@ test('outbox: not_available with scope row deletes the ballot at once and shows 
   const calls = [];
   const o = A.createOutbox({ store, key: 'k', meetsKey: 'k.meets', fetch: async (u, i) => { calls.push(JSON.parse(i.body)); return { status: 403, json: async () => ({ error: 'not_available', scope: 'row', text: 'Placeholder row text.' }) }; },
     now: () => 0, deviceToken: () => '', online: () => true, random: () => 0.5, setTimer: () => 0, clearTimer: () => {}, newId: () => 'cb-0001',
-    dropped: (x) => dropped.push(x.panelId), stopped: (x) => stopped.push(x.errorText) });
+    // dropped: (x) => dropped.push(x.panelId), stopped: (x) => stopped.push(x.errorText) }); // CHANGED: dropped hears the batch once
+    dropped: (xs) => dropped.push(...xs.map((x) => x.panelId)), stopped: (x) => stopped.push(x.errorText) });
   o.submit(MEET, ROUND, BALLOT); await settle(); await settle();
   assert.deepEqual(o.items(), {});
   assert.deepEqual(dropped, ['panel-0001']);
@@ -421,7 +427,8 @@ test('createLinkPage: nothing sent before Continue; token dropped on any answer;
   assert.equal(sent.length, 0, 'opening the page sends nothing');
   assert.equal(ok.copyText('https://app.example/x?y=1#old'), 'https://app.example/x?y=1#/meet/meet-0001/link/' + token);
   // assert.deepEqual(await ok.exchange(), { token: 'D'.repeat(40) }); // CHANGED: with sameAccount
-  assert.deepEqual(await ok.exchange(), { token: 'D'.repeat(40), sameAccount: false });
+  // assert.deepEqual(await ok.exchange(), { token: 'D'.repeat(40), sameAccount: false }); // CHANGED: with the judge row's mark (none here)
+  assert.deepEqual(await ok.exchange(), { token: 'D'.repeat(40), sameAccount: false, rowMark: null });
   assert.equal(ok.has(), false);
   const gated = A.createLinkPage({ meetId: MEET, token, fetch: fetcher([{ status: 403, body: { error: 'device_gated', text: 'Placeholder device message.' } }]) });
   assert.deepEqual(await gated.exchange(), { text: 'Placeholder device message.' });
@@ -919,4 +926,16 @@ test('sentForGood: moved, final and wrong_kind; not waiting, sent or other refus
   assert.deepEqual(['moved', 'final'].map((status) => A.sentForGood({ status })), [true, true]);
   assert.equal(A.sentForGood({ status: 'refused', error: 'wrong_kind' }), true);
   assert.deepEqual([{ status: 'refused', error: 'signin' }, { status: 'waiting' }, { status: 'sent' }, null].map(A.sentForGood), [false, false, false, false]);
+});
+
+// Why: the app sweeps its copies once per batch of dropped ballots, not once per ballot.
+test('outbox: dropped hears a batch once', async () => {
+  const calls = [];
+  const store = { m: new Map(), get(k, d) { return this.m.has(k) ? JSON.parse(this.m.get(k)) : d; }, set(k, v) { this.m.set(k, JSON.stringify(v)); return true; } };
+  let ids = 0, now = 1000;
+  const o = A.createOutbox({ store, key: 'k', meetsKey: 'k.meets', fetch: async () => ({ status: 500 }), now: () => now, deviceToken: () => '', online: () => false, setTimer: () => 0, clearTimer: () => {}, newId: () => 'cb-' + (++ids), dropped: (xs) => calls.push(xs.length) });
+  o.setMeetEnd(MEET, 1000);
+  o.submit(MEET, ROUND, BALLOT); o.submit(MEET, { ...ROUND, panelId: 'panel-0002' }, BALLOT);
+  now = 1000 + A.KEEP_AFTER_MEET_MS; o.expire();
+  assert.deepEqual(calls, [2]);
 });

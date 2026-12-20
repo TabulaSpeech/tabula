@@ -35,7 +35,7 @@
       aff: side('aff'), neg: side('neg'),
       ptsRange: { min: Math.floor(p.min), max: Math.ceil(p.max) },
       assigned: {
-        meetId, panelId: round.panelId, panelVersion: round.panelVersion, schemaVersion: round.schemaVersion, owner, kind: round.kind || 'debate',
+        meetId, panelId: round.panelId, panelVersion: round.panelVersion, schemaVersion: round.schemaVersion, owner, kind: round.kind,
         label: str(round.label, 80), event: str(round.event && round.event.name, 80),
         rules: { points: { ...p }, lowPointWin: raw.low_point_win === true, ties: raw.ties === true }, recordingAllowed: round.recordingAllowed === true,
       },
@@ -43,7 +43,7 @@
   }
 
   // The round as core/assigned.js outbox wants it.
-  const assignedOutboxRound = (a) => ({ panelId: a.panelId, panelVersion: a.panelVersion, schemaVersion: a.schemaVersion, kind: a.kind || 'debate' });
+  const assignedOutboxRound = (a) => ({ panelId: a.panelId, panelVersion: a.panelVersion, schemaVersion: a.schemaVersion, kind: a.kind });
 
   // The ballot that leaves the device for an assigned round -> { payload } or { err }. Checks the round's own rules:
   // the points range and step, the low-point win (refused unless the round allows it), and ties in the ranks (refused

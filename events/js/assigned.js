@@ -11,7 +11,7 @@ import { ballotComment } from './comments.js';
 import { ASSIGNED_DEVICE_KEY, ASSIGNED_OUTBOX_KEY, ASSIGNED_MEET_KEY, ASSIGNED_ACCEPTED_KEY, ASSIGNED_MEETS_KEY, ASSIGNED_PUSH_KEY, ASSIGNED_HIDDEN_KEY, ASSIGNED_SESSION_KEY, ASSIGNED_LISTED_KEY, ROOMS_KEY } from './store.js';
 import { ranksProblems, noShows } from './ballot.js';
 import { createOutbox, linkFromHash, hashHasLink, itemLine, meetHash, sentForGood, TEXT } from '../../core/assigned.js';
-import { createAssignedClient, dropEndedMeets, turnOffPush } from '../../core/assigned-client.js';
+import { createAssignedClient, dropEndedMeets, turnOffPush, pushOffOnce } from '../../core/assigned-client.js';
 
 // The keys live in store.js: never in a backup file, and a restore keeps the device's own (settings.js).
 // The service-worker scope of this app (the same as offline.js registers): the key of the worker's record.
@@ -42,7 +42,7 @@ export function assignedRoomOpts(round, data, meetId, now, owner) {
   const profile = data.profiles.get(DEFAULT_PROFILE);
   if (!event || !profile) return null;
   return { event, profile, entries: speakingOrder(round), round: str(round.label), now,
-    assigned: { meetId, panelId: round.panelId, panelVersion: round.panelVersion, schemaVersion: round.schemaVersion, owner, kind: round.kind || 'speech',
+    assigned: { meetId, panelId: round.panelId, panelVersion: round.panelVersion, schemaVersion: round.schemaVersion, owner, kind: round.kind,
       label: str(round.label), room: str(round.source && round.source.room, 40), rules: JSON.parse(JSON.stringify(round.rules)), recordingAllowed: round.recordingAllowed === true } };
 }
 // A new room from those options: the normal room, marked assigned.
@@ -113,9 +113,7 @@ export function sweepAssigned(store, now, outbox = quietOutbox(store, now)) {
 // the worker's record holds no device token, and the subscription ends. A device that never used the feature gets no
 // record. The same as Debate's client does with the switch off.
 export function clearAssignedWorker(store, nav = globalThis.navigator) {
-  if (store.get(ASSIGNED_PUSH_KEY, null) == null) return Promise.resolve(false);
-  // Once done, the queue key goes, so later starts do not turn it off again.
-  return turnOffPush(WORKER_SCOPE, nav).then(() => { store.del(ASSIGNED_PUSH_KEY); return true; });
+  return pushOffOnce(store, ASSIGNED_PUSH_KEY, WORKER_SCOPE, nav); // the shared rule (core/assigned-client.js)
 }
 
 // Clear this device (settings-screen.js): before, how many ballots for the organiser have not been sent (the judge is
@@ -183,11 +181,11 @@ export function createAssigned(env) {
 }
 
 // Rooms owned by from are owned by to now: a link for a meet the account reached first moves the account's rooms of
-// that meet to the device (meetId; with none, every meet of that owner). -> how many moved.
+// that meet to the device (that meet only). -> how many moved.
 export function reownRooms(store, from, to, meetId) {
   const list = store.get(ROOMS_KEY, []) || [];
   let n = 0;
-  const next = list.map((r) => (r && r.assigned && r.assigned.owner === from && (meetId === undefined || r.assigned.meetId === meetId) ? (n++, { ...r, assigned: { ...r.assigned, owner: to } }) : r));
+  const next = list.map((r) => (r && r.assigned && r.assigned.owner === from && r.assigned.meetId === meetId ? (n++, { ...r, assigned: { ...r.assigned, owner: to } }) : r));
   if (n) store.set(ROOMS_KEY, next);
   return n;
 }

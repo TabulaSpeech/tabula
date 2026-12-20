@@ -42,6 +42,7 @@ import { SCHOOL_ACCOUNT_ON } from './account-flags.js';
 import { ASSIGNED_ROUNDS_ON } from './assigned-flags.js';
 import { createAssigned, takeLink, takeEarlyLink, sweepAssigned, assignedGone, clearAssignedWorker } from './assigned.js';
 import { createAssignedScreen } from './assigned-screen.js';
+import { TEXT as ASSIGNED_TEXT } from '../../core/assigned.js';
 import { createHistoryScreen } from './history-screen.js';
 import { createSettingsScreen } from './settings-screen.js';
 import { createSeasonScreen } from '../season/season-screen.js';
@@ -265,7 +266,7 @@ function boot(data) {
     env.assigned = createAssigned(env);
     screens.meet = createAssignedScreen(env);
     const nav = $('#nav-myday');
-    if (nav && !$('#nav-meet')) nav.insertAdjacentHTML('afterend', '<a class="b quiet" id="nav-meet" href="#/meet">My rounds</a>');
+    if (nav && !$('#nav-meet')) nav.insertAdjacentHTML('afterend', `<a class="b quiet" id="nav-meet" href="#/meet">${ASSIGNED_TEXT.myRounds}</a>`);
     if (pendingLink) { const link = pendingLink; pendingLink = null; env.assigned.startLink(link); } // the link page: nothing is sent before Continue
   }
   screens.start = { scope: 'setup', show: (cardId) => screens.setup.show(null, { cardId }), run: (a) => screens.setup.run(a) }; // #/start/<cardId>: setup filled from the card

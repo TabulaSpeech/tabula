@@ -255,7 +255,8 @@ test('reownRooms: one meet of one owner moves; nothing else', async () => {
   store.set(ROOMS_KEY, [r('a', 'meet-0001', 'in:a1:x'), r('b', 'meet-0002', 'in:a1:x'), r('c', 'meet-0001', 'in:a1:y'), { id: 'p' }]);
   assert.equal(reownRooms(store, 'in:a1:x', 'device:meet-0001', 'meet-0001'), 1);
   assert.deepEqual(store.get(ROOMS_KEY, []).map((x) => x.assigned && x.assigned.owner), ['device:meet-0001', 'in:a1:x', 'in:a1:y', undefined]);
-  assert.equal(reownRooms(store, 'in:a1:x', 'in:a1:z'), 1, 'no meet: every meet of that owner');
+  // assert.equal(reownRooms(store, 'in:a1:x', 'in:a1:z'), 1, 'no meet: every meet of that owner'); // CHANGED: always one meet (the every-meet path is gone)
+  assert.equal(reownRooms(store, 'in:a1:x', 'in:a1:z'), 0, 'no meet named: nothing moves');
 });
 
 // Why: with the switch off where push was used, Speech Events must end the push subscription too (as Debate does), or the worker keeps showing notices for a feature that is off.
@@ -308,7 +309,7 @@ test('both apps draw the link page, the list and the submit button with core TEX
   const { TEXT } = await import('../core/assigned.js');
   const keys = ['myRounds', 'submit', 'fix', 'linkIntro', 'useHere', 'copyLink', 'askNew', 'pasteLabel', 'pasteUse', 'noMeet', 'loading', 'none', 'checkIn', 'checkAgain', 'alerts', 'accept'];
   const code = (src) => src.split('\n').map((l) => l.replace(/(^|\s)\/\/ .*$/, '')).join('\n'); // the code, not its comments
-  const files = { debate: code(readFileSync(new URL('../js/assigned.js', import.meta.url), 'utf8')), screen: code(read('js/assigned-screen.js')), events: code(read('js/assigned.js')) };
+  const files = { debate: code(readFileSync(new URL('../js/assigned.js', import.meta.url), 'utf8')), screen: code(read('js/assigned-screen.js')), events: code(read('js/assigned.js')), app: code(read('js/app.js')) };
   for (const k of keys) {
     assert.ok(TEXT[k], k);
     // A copy: the words as a whole string or as a whole element text (a longer sentence may name them).

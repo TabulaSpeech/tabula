@@ -11,7 +11,8 @@ const read = (f) => fs.readFileSync(path.join(__dirname, f), 'utf8');
 const LD = L.getFormat('ld');
 const POLICY = L.getFormat('policy-hs');
 const rules = (o = {}) => ({ points: { min: 25, max: 30, step: 0.5 }, lowPointWin: false, ties: false, ...o });
-const parsed = (o = {}) => ({ panelId: 'panel-0001', panelVersion: 2, schemaVersion: 2, label: 'Round 3', start: null, end: null,
+// CHANGED: the parsed round carries its kind, as every listed round does (the app no longer guesses it).
+const parsed = (o = {}) => ({ panelId: 'panel-0001', panelVersion: 2, schemaVersion: 2, kind: 'debate', label: 'Round 3', start: null, end: null,
   event: { id: 'ld', name: 'Lincoln-Douglas' }, rules: { points: { min: 25, max: 30, step: 0.5 }, source: { points: { min: 25, max: 30, step: 0.5 }, low_point_win: 'yes' } }, recordingAllowed: false, state: 'open',
   source: { room: 'B-114', sides: { aff: { code: 'AB12', speakers: ['Avery Bell'] }, neg: { code: 'CD34', speakers: ['Casey Diaz'] } } }, ...o });
 const round = (ballot, r = rules(), fmt = LD) => ({ ...L.formatFields(fmt), assigned: { meetId: 'meet-0001', panelId: 'panel-0001', panelVersion: 2, schemaVersion: 2, rules: r, recordingAllowed: false }, ballot });
@@ -115,9 +116,11 @@ test('page code: with the switch off, js/assigned.js sends nothing and adds no l
   // assert.match(client, /if \(!env\.on\) return store\.get\(K\.push, null\) == null \? Promise\.resolve\(false\) : writeWorkerState\(\{\}, env\.workerScope\);/, 'with the switch off: no record, or an emptied one'); // CHANGED: the emptied record is also pending, so the worker fetches nothing
   // assert.match(client, /if \(!env\.on\) return store\.get\(K\.push, null\) == null \? Promise\.resolve\(false\) : clearWorker\(env\.workerScope\);/, 'with the switch off: no record, or an emptied one'); // CHANGED: and push is turned off here (offPush)
   // assert.match(client, /if \(!env\.on\) return store\.get\(K\.push, null\) == null \? Promise\.resolve\(false\) : offPush\(\);/, 'with the switch off: no record, or an emptied one'); // CHANGED: once done, the queue key goes
-  assert.match(client, /if \(!env\.on\) return store\.get\(K\.push, null\) == null \? Promise\.resolve\(false\) : offPush\(\)\.then\(\(\) => \{ store\.del\(K\.push\); return true; \}\);/, 'with the switch off: no record, or an emptied one');
+  // assert.match(client, /if \(!env\.on\) return store\.get\(K\.push, null\) == null \? Promise\.resolve\(false\) : offPush\(\)\.then\(\(\) => \{ store\.del\(K\.push\); return true; \}\);/, 'with the switch off: no record, or an emptied one'); // CHANGED: one shared helper, pushOffOnce
+  assert.match(client, /if \(!env\.on\) return pushOffOnce\(store, K\.push, env\.workerScope, w\.navigator\);/, 'with the switch off: no record, or an emptied one');
+  assert.match(client, /export function pushOffOnce\(store, pushKey, scope, nav = globalThis\.navigator\) \{\n {2}if \(store\.get\(pushKey, null\) == null\) return Promise\.resolve\(false\);\n {2}return turnOffPush\(scope, nav\)\.then\(\(\) => \{ store\.del\(pushKey\); return true; \}\);/);
   // assert.match(client, /async function offPush\(\) \{\n {4}await clearWorker\(env\.workerScope\);/); // CHANGED: one shared routine (turnOffPush), also for Speech Events
-  assert.match(client, /const offPush = \(\) => turnOffPush\(env\.workerScope, w\.navigator\);/);
+  // assert.match(client, /const offPush = \(\) => turnOffPush\(env\.workerScope, w\.navigator\);/); // CHANGED: pushOffOnce (above) calls turnOffPush
   assert.match(client, /export async function turnOffPush\(scope, nav = globalThis\.navigator\) \{\n {2}await clearWorker\(scope\);/);
   // assert.equal((js.match(/asgOutbox\.flush\(/g) || []).length, 1, 'the only flush is inside the switch'); // CHANGED: the flush is the client's
   assert.equal((js.match(/\.flush\(/g) || []).length, 0, 'the page itself never flushes');
@@ -152,4 +155,11 @@ test('page code: round files refuse an assigned round, backups filter it, a drop
 // ApplyProfile is the one place that changes the signed-in state, so the hook must be there.
 test('page code: the sign-in state change calls the push registration', () => {
   assert.match(read('js/account.js'), /function applyProfile\(next\) \{[\s\S]*?acctProfile = next;\n.*\n {2}if \(typeof asgAccountChanged === 'function'\) asgAccountChanged\(next\);/);
+});
+
+// Why: the link must leave the address before any request goes out: link-boot.js runs right after the demo sandbox.
+// The sandbox stays the first script (it must swap storage before any code reads it); it sends nothing and reads no link.
+test('link-boot.js runs right after the demo sandbox in both apps, before any font or other script', () => {
+  assert.match(read('index.html'), /<head>\n<meta charset="utf-8">\n<script src="assets\/demo-boot\.js"><\/script>\n<script src="assets\/link-boot\.js"><\/script>\n/);
+  assert.match(read('events/index.html'), /<head>\n<meta charset="utf-8">\n<script src="\.\.\/assets\/demo-boot\.js"><\/script>\n<script src="\.\.\/assets\/link-boot\.js"><\/script>\n/);
 });

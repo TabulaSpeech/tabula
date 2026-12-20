@@ -63,10 +63,10 @@ const asgClient = ASG_CLIENT.createAssignedClient({
   reown: (from, to, meetId) => asgReown(from, to, meetId),
 });
 // Kept rounds (and the open one) owned by from are owned by to now: a link for a meet the account reached first moves
-// the account's copies of that meet to the device (meetId; with none, every meet of that owner). -> how many moved.
+// the account's copies of that meet to the device (that meet only). -> how many moved.
 function asgReown(from, to, meetId) {
   const drafts = store.get(ASG_DRAFTS, null) || {};
-  const ofIt = (a) => Boolean(a && a.owner === from && (meetId === undefined || a.meetId === meetId));
+  const ofIt = (a) => Boolean(a && a.owner === from && a.meetId === meetId);
   let n = 0;
   for (const [key, round] of Object.entries(drafts)) {
     if (!round || !ofIt(round.assigned)) continue;
@@ -177,7 +177,8 @@ function asgTakeLink(early) {
   }
   if (!ASG.hashHasLink(location.hash)) {
     const link = asgClient.link();
-    if (link && location.hash !== ASG.meetHash(link.meetId)) asgClient.dropLink();
+    // Leaving the link page drops the token; a new meet address (a tapped notice) then opens as it would with no link.
+    if (link && location.hash !== ASG.meetHash(link.meetId)) { asgClient.dropLink(); asgOpenMeetHash(); }
     else if (!link) asgOpenMeetHash();
     return;
   }

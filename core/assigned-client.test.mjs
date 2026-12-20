@@ -86,6 +86,8 @@ function rig(kind, { on = true, server = {}, profile = { state: 'out' }, live } 
   return { client, store, w, state, extra };
 }
 // A signed-in profile as the server sends it: with its account_mark (fictional), so the session has an owner.
+// A link meet's owner: its link's own (a hash of the device token, or the judge row's mark when the server sends one).
+const DEV = (meetId = MEET, t = DEVICE) => 'device:' + meetId + ':t' + A.shortHash(t);
 const P = (name, more = {}) => ({ displayName: name, account_mark: ('acct-mark-' + name).padEnd(24, 'x'), ...more });
 const each = (name, fn) => { for (const kind of Object.keys(ADAPTERS)) test(name + ' [' + kind + ']', () => fn(kind)); };
 // The account the fake server is signed in to now, seen by the page too: an account's ballot goes only after the
@@ -501,7 +503,8 @@ each('a signed-in answer without account_mark is an unknown session', async (kin
   // assert.equal(client.isHidden(MEET, 'p'), false); // CHANGED: a change hides, as any change does
   assert.equal(client.itemOf(MEET, 'panel-0001'), null, 'A\'s ballot does not show');
   assert.equal(client.submit(MEET, { panelId: 'panel-0002', panelVersion: 1, schemaVersion: 2 }, { v: '?' }), null, 'nothing is made under an unknown session');
-  assert.equal(client.ownerFor(OTHER), 'device:' + OTHER, 'a device meet keeps its owner');
+  // assert.equal(client.ownerFor(OTHER), 'device:' + OTHER, 'a device meet keeps its owner'); // CHANGED: a link meet's owner is its link's own (meet and token)
+  assert.equal(client.ownerFor(OTHER), DEV(OTHER), 'a device meet keeps its owner');
   await client.outbox.online(); await settle(); await settle();
   assert.equal(sent(), before, 'nothing of an account goes');
   // assert.equal(client.sessionSeen(P('C')), true, 'another name is a change'); // CHANGED: see the line below
@@ -544,7 +547,8 @@ each('a link judge who signs in keeps their own ballot (device-owned)', async (k
   const sent = w.calls.filter((c) => c.path.endsWith('/ballots')).map((c) => c.body.client_ballot_id + '@' + c.body.rev);
   assert.equal(new Set(sent.map((x) => x.split('@')[0])).size, 1, 'one ballot id for the panel');
   assert.ok(sent.at(-1).endsWith('@2'), 'the fix is the next rev');
-  assert.equal(client.ownerFor(MEET), 'device:' + MEET);
+  // assert.equal(client.ownerFor(MEET), 'device:' + MEET); // CHANGED: a link meet's owner is its link's own (meet and token)
+  assert.equal(client.ownerFor(MEET), DEV(MEET));
 });
 
 // Why: the same account with its account_mark is one owner across sessions.
@@ -702,7 +706,8 @@ each('a link for a meet the account reached first: its ballot moves to the devic
   client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 1 }); await settle(); await settle();
   client.startLink({ meetId: MEET, token: TOKEN }); await client.continueLink(); await settle();
   assert.deepEqual(client.itemOf(MEET, 'panel-0001').payload, { v: 1 }, 'still there under the device');
-  assert.equal(client.itemOf(MEET, 'panel-0001').owner, 'device:' + MEET);
+  // assert.equal(client.itemOf(MEET, 'panel-0001').owner, 'device:' + MEET); // CHANGED: a link meet's owner is its link's own (meet and token)
+  assert.equal(client.itemOf(MEET, 'panel-0001').owner, DEV(MEET));
   assert.ok(Number.isFinite(store.get(KEYS.meets, {})[MEET].seen), 'the keep time starts at the exchange');
   client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 2 }); await settle(); await settle();
   assert.equal(new Set(w.calls.filter((c) => c.path.endsWith('/ballots')).map((c) => c.body.client_ballot_id)).size, 1);
@@ -798,10 +803,13 @@ each('visible: device rooms stay after a session change; other accounts and hidd
   const a = A.sessionMarkOf(P('A'));
   // A session change hides every meet until a later list shows its rounds again; here the list is played by show().
   const shown = () => { client.hide.show(MEET, ['panel-0001']); client.hide.show(OTHER, ['panel-0001']); };
-  assert.equal(client.visible(MEET, 'panel-0001', 'device:' + MEET), true, 'a link room, signed in');
+  // assert.equal(client.visible(MEET, 'panel-0001', 'device:' + MEET), true, 'a link room, signed in'); // CHANGED: a link meet's owner is its link's own (meet and token)
+  assert.equal(client.visible(MEET, 'panel-0001', DEV(MEET)), true, 'a link room, signed in');
   as(state, client, null); shown();
-  assert.equal(client.visible(MEET, 'panel-0001', 'device:' + MEET), true, 'a link room, signed out');
-  assert.equal(client.visible(MEET, 'panel-0001', 'device:' + OTHER), false, 'the device mark of a different meet');
+  // assert.equal(client.visible(MEET, 'panel-0001', 'device:' + MEET), true, 'a link room, signed out'); // CHANGED: a link meet's owner is its link's own (meet and token)
+  assert.equal(client.visible(MEET, 'panel-0001', DEV(MEET)), true, 'a link room, signed out');
+  // assert.equal(client.visible(MEET, 'panel-0001', 'device:' + OTHER), false, 'the device mark of a different meet'); // CHANGED: a link meet's owner is its link's own (meet and token)
+  assert.equal(client.visible(MEET, 'panel-0001', DEV(OTHER)), false, 'the device mark of a different meet');
   assert.equal(client.visible(OTHER, 'panel-0001', a), false, 'signed out: no account room');
   assert.equal(client.visible(OTHER, 'panel-0001', null), false, 'no owner: never shown');
   as(state, client, P('B')); shown();
@@ -809,10 +817,12 @@ each('visible: device rooms stay after a session change; other accounts and hidd
   as(state, client, P('A')); shown();
   assert.equal(client.visible(OTHER, 'panel-0001', a), true, 'the same account');
   client.hideMeets([MEET]);
-  assert.equal(client.visible(MEET, 'panel-0001', 'device:' + MEET), false, 'a hidden meet');
+  // assert.equal(client.visible(MEET, 'panel-0001', 'device:' + MEET), false, 'a hidden meet'); // CHANGED: a link meet's owner is its link's own (meet and token)
+  assert.equal(client.visible(MEET, 'panel-0001', DEV(MEET)), false, 'a hidden meet');
   store.set(KEYS.device, {});
   client.hide.show(MEET, ['panel-0001']);
-  assert.equal(client.visible(MEET, 'panel-0001', 'device:' + MEET), false, 'a device room whose token is gone');
+  // assert.equal(client.visible(MEET, 'panel-0001', 'device:' + MEET), false, 'a device room whose token is gone'); // CHANGED: a link meet's owner is its link's own (meet and token)
+  assert.equal(client.visible(MEET, 'panel-0001', DEV(MEET)), false, 'a device room whose token is gone');
 });
 
 // Why: an account's ballot must go with the session alone, never with the device token another judge's link left for the same meet (the server could file it under that judge).
@@ -922,7 +932,8 @@ each('push: no subscription before a meet of this kind; then it subscribes and r
 // The outbox and the push queue share one gate with the switch.
 each('switch off: a waiting ballot is never sent', async (kind) => {
   const { client, store, w } = rig(kind, { on: false });
-  store.set(KEYS.outbox, { x: { id: 'x', meetId: MEET, panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2, rev: 1, payload: {}, status: 'waiting', tries: 0, nextAt: 0, owner: 'device:' + MEET } });
+  // store.set(KEYS.outbox, { x: { id: 'x', meetId: MEET, panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2, rev: 1, payload: {}, status: 'waiting', tries: 0, nextAt: 0, owner: 'device:' + MEET } }); // CHANGED: a link meet's owner is its link's own (meet and token)
+  store.set(KEYS.outbox, { x: { id: 'x', meetId: MEET, panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2, rev: 1, payload: {}, status: 'waiting', tries: 0, nextAt: 0, owner: DEV(MEET) } });
   store.set(KEYS.device, { [MEET]: DEVICE });
   await client.outbox.flush(); await client.outbox.online(); client.outbox.release(); await settle(); await settle();
   assert.deepEqual(w.calls, []);
@@ -1143,4 +1154,187 @@ each('a session change keeps a link meet as it is', (kind) => {
   client.sessionSeen(P('A'));
   client.sessionSeen(P('B'));
   assert.deepEqual([client.isHidden(MEET, 'panel-0001'), client.isHidden(OTHER, 'panel-0001')], [false, true]);
+});
+
+// Why: a session check answer that comes after another page stored a new session is the old session's: it must not win.
+each('a late session check answer after another page\'s sign-in is dropped', async (kind) => {
+  const { client, store, state, w } = rig(kind, { server: { '/ballots': () => ({ status: 200, body: { state: 'submitted' } }) } });
+  store.set(KEYS.meet, { meetId: MEET });
+  as(state, client, P('A'));
+  let answer; state.profile = undefined;
+  Object.defineProperty(state, 'profile', { get: () => new Promise((r) => { answer = r; }), set: () => {}, configurable: true });
+  const going = client.liveCheck(); await settle();
+  store.set(KEYS.session, { mark: A.sessionMarkOf(P('B')) }); // another page signed in to B
+  answer({ state: 'in', profile: P('A') }); await going;
+  assert.equal(store.get(KEYS.session, null).mark, A.sessionMarkOf(P('B')), 'B\'s mark stays');
+  assert.equal(client.sessionOk(), false, 'nothing counts as checked');
+});
+
+// Why: same_account speaks of the session the exchange went with; a sign-in on another page meanwhile moves nothing.
+each('a session change during the link exchange moves nothing', async (kind) => {
+  let release;
+  const { client, store, state } = rig(kind, { server: { '/device': () => new Promise((r) => { release = () => r({ status: 200, body: { device_token: DEVICE, same_account: true } }); }) } });
+  store.set(KEYS.meet, { meetId: MEET });
+  as(state, client, P('A'));
+  await client.start(); await settle();
+  const itA = client.submit(MEET, { panelId: 'panel-0002', panelVersion: 1, schemaVersion: 2 }, { v: 'A' }); await settle();
+  client.startLink({ meetId: MEET, token: TOKEN });
+  const going = client.continueLink(); await settle();
+  as(state, client, P('B'));
+  const it = client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 'B' }); await settle();
+  release(); await going; await settle();
+  assert.equal(client.outbox.items()[it.id].owner, A.sessionMarkOf(P('B')), 'B\'s ballot stays B\'s');
+  assert.equal(client.outbox.items()[itA.id].owner, A.sessionMarkOf(P('A')), 'A\'s stays A\'s too: the session changed');
+});
+
+// Why: a hidden meet's statement must leave the screen, and nothing may be sent for a meet with no owner.
+each('a hide clears the statement; accept and check-in need an owner', async (kind) => {
+  const { client, store, w } = rig(kind);
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET });
+  await client.load(); await settle();
+  assert.ok(client.statement());
+  store.set(KEYS.device, {}); // no owner now (signed out, no token)
+  const n = w.calls.length;
+  await client.accept(); await client.checkIn();
+  assert.equal(w.calls.length, n);
+  store.set(KEYS.device, { [MEET]: DEVICE });
+  client.hideMeets([MEET]);
+  assert.equal(client.statement(), null);
+});
+
+// Why: a check-in answer to a call sent before a session change must not hide a meet or show a line under the new one.
+each('a late check-in answer after a session change shows nothing', async (kind) => {
+  let release;
+  const { client, store, state } = rig(kind, { server: { '/check-in': () => new Promise((r) => { release = () => r({ status: 403, body: { error: 'not_available' } }); }) } });
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET });
+  const going = client.checkIn(); await settle();
+  as(state, client, P('B'));
+  release(); await going;
+  assert.deepEqual([client.isHidden(MEET, 'panel-0001'), client.message()], [false, '']);
+});
+
+// Why: a gated answer that came with no text of its own must say the meet is not available, not that a ballot was refused.
+each('a gated answer with no text shows the not-available line', async (kind) => {
+  const { client, store } = rig(kind, { server: { '/check-in': () => ({ status: 403, body: { error: 'not_available' } }) } });
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET });
+  await client.checkIn();
+  assert.equal(client.message(), A.TEXT.notAvailable);
+});
+
+// Why: a page that goes stale in the middle of a flush must stop before its next send (another page writes now).
+each('a page that goes stale during a flush sends nothing more', async (kind) => {
+  let alive = true, mode = 'down';
+  const { client, store, w } = rig(kind, { live: () => alive, server: { '/ballots': () => { if (mode === 'down') return { status: 503 }; alive = false; return { status: 200, body: { state: 'submitted' } }; } } });
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET });
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 1 }); await settle();
+  client.submit(MEET, { panelId: 'panel-0002', panelVersion: 1, schemaVersion: 2 }, { v: 2 }); await settle();
+  mode = 'up';
+  const before = w.calls.filter((c) => c.path.endsWith('/ballots')).length;
+  await client.outbox.online(); await settle();
+  assert.equal(w.calls.filter((c) => c.path.endsWith('/ballots')).length, before + 1);
+});
+
+// Why: a push queue that goes stale mid-run must stop before its next call too.
+test('push queue: a page that goes stale during a run sends nothing more', async () => {
+  let alive = true; const sent = [];
+  const store = memStore();
+  const q = A.createPushQueue({ store, key: 'q', fetch: async (u) => { sent.push(u); alive = false; return { status: 204 }; }, refresh: async () => {}, pushToken: () => ({ endpoint: 'https://push.example/x' }),
+    deviceToken: () => DEVICE, sessionMark: () => 'in:x', setTimer: () => 0, clearTimer: () => {}, active: () => alive });
+  q.meets([MEET, OTHER]); await settle(); await settle();
+  assert.equal(sent.length, 1);
+});
+
+// Why: a push record with no queue (an older or damaged one) must not stop the start sweep.
+test('dropEndedMeets: a push record with no queue does not throw, and is rewritten only on a change', async () => {
+  const { dropEndedMeets } = await import('./assigned-client.js');
+  const store = memStore();
+  store.set(KEYS.push, { last: '', registered: {} });
+  let writes = 0; const set = store.set.bind(store); store.set = (k, v) => { if (k === KEYS.push) writes++; return set(k, v); };
+  dropEndedMeets(store, KEYS, { meetsOver: () => [MEET], pruneMeets: () => 0 });
+  assert.equal(writes, 0, 'nothing of the meet there: not rewritten');
+});
+
+// Why: a first view signed in calls GET /meets once, not again at the end of the start.
+each('a first view signed in makes one GET /meets', async (kind) => {
+  const { client, store, w } = rig(kind, { profile: { state: 'in', profile: P('A') } });
+  store.set(KEYS.device, { [MEET]: DEVICE });
+  await client.start(); await settle(); await settle();
+  assert.equal(w.calls.filter((c) => c.path === '/api/v1/meets').length, 1);
+});
+
+// Why: 422 wrong_kind is final for the ballot even when the judge fixed it while the send was out.
+each('wrong_kind is final also for a ballot fixed during the send', async (kind) => {
+  let fix = null;
+  const { client, store, state, w } = rig(kind, { server: { '/ballots': () => { if (fix) { fix(); fix = null; } return { status: 422, body: { error: 'wrong_kind' } }; } } });
+  store.set(KEYS.meet, { meetId: MEET });
+  as(state, client, P('A'));
+  fix = () => client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 2 });
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 1 }); await settle(); await settle(); await settle();
+  assert.equal(w.calls.filter((c) => c.path.endsWith('/ballots')).length, 1);
+  assert.equal(A.sentForGood(client.itemOf(MEET, 'panel-0001')), true);
+});
+
+// Why: another page's meet-record write (a list's keep time) must not blank this page's list; its new session is checked.
+each('storage: a meet-record write keeps the list; a session write checks the session', async (kind) => {
+  const { client, store, w, state } = rig(kind);
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET }); store.set(KEYS.accepted, { [MEET]: 'test-1' });
+  state.accepted = true;
+  await client.load(); await settle();
+  w.fire('storage', { key: KEYS.meets });
+  assert.ok(client.rounds(), 'the list stays');
+  let reads = 0; const prof = state.profile; Object.defineProperty(state, 'profile', { get: () => { reads++; return prof; }, set: () => {}, configurable: true });
+  w.fire('storage', { key: KEYS.session }); await settle();
+  assert.equal(reads, 1);
+});
+
+// Why: a second judge's link for the same meet on a shared device must never take the first link's work or send it.
+each('another judge\'s link for the same meet: the first link\'s ballot is neither shown nor sent', async (kind) => {
+  const tokens = [DEVICE, 'C'.repeat(40)];
+  const { client, store, w } = rig(kind, { server: { '/device': () => ({ status: 200, body: { device_token: tokens.shift() } }), '/ballots': () => ({ status: 503 }) } });
+  await client.start(); await settle();
+  client.startLink({ meetId: MEET, token: TOKEN }); await client.continueLink(); await settle();
+  const it = client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { rfd: 'B private' }); await settle(); await settle();
+  client.startLink({ meetId: MEET, token: 'K'.repeat(40) }); await client.continueLink(); await settle(); // judge C's link
+  assert.equal(client.itemOf(MEET, 'panel-0001'), null, 'C sees no ballot of B');
+  const sentBefore = w.calls.filter((c) => c.path.endsWith('/ballots')).length;
+  await client.outbox.online(); await settle(); await settle();
+  const after = w.calls.filter((c) => c.path.endsWith('/ballots')).slice(sentBefore);
+  assert.equal(after.some((c) => c.body.client_ballot_id === it.id), false, 'B\'s ballot never goes with C\'s token');
+  assert.equal(client.outbox.items()[it.id].status, 'waiting', 'it waits on the device');
+});
+
+// Why: with the judge row's mark from the server, the same judge's new link recovers their own work.
+each('a re-link of the same judge row (row_mark) recovers the ballot', async (kind) => {
+  const tokens = [DEVICE, 'C'.repeat(40)];
+  const { client, w } = rig(kind, { server: { '/device': () => ({ status: 200, body: { device_token: tokens.shift(), row_mark: 'row-mark-0001' } }) } });
+  await client.start(); await settle();
+  client.startLink({ meetId: MEET, token: TOKEN }); await client.continueLink(); await settle();
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 1 }); await settle(); await settle();
+  client.startLink({ meetId: MEET, token: 'K'.repeat(40) }); await client.continueLink(); await settle();
+  assert.deepEqual(client.itemOf(MEET, 'panel-0001').payload, { v: 1 }, 'the same row: the same owner');
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 2 }); await settle(); await settle();
+  assert.equal(new Set(w.calls.filter((c) => c.path.endsWith('/ballots')).map((c) => c.body.client_ballot_id)).size, 1);
+  assert.equal(w.calls.filter((c) => c.path.endsWith('/ballots')).at(-1).headers[A.DEVICE_HEADER], 'C'.repeat(40), 'it goes with the new token');
+});
+
+// Why: a new link with no row mark must not keep the row of the token it replaced (else it would take that row's work).
+each('a new token without row_mark does not keep the old row', async (kind) => {
+  const answers = [{ device_token: DEVICE, row_mark: 'row-mark-0001' }, { device_token: 'C'.repeat(40) }];
+  const { client } = rig(kind, { server: { '/device': () => ({ status: 200, body: answers.shift() }) } });
+  await client.start(); await settle();
+  client.startLink({ meetId: MEET, token: TOKEN }); await client.continueLink(); await settle();
+  const first = client.ownerFor(MEET);
+  client.startLink({ meetId: MEET, token: 'K'.repeat(40) }); await client.continueLink(); await settle();
+  assert.notEqual(client.ownerFor(MEET), first);
+  assert.equal(client.ownerFor(MEET), DEV(MEET, 'C'.repeat(40)));
+});
+
+// Why: a page that went stale while the link exchange was out must store nothing (the page that writes now decides).
+each('a stale page stores nothing from a link exchange', async (kind) => {
+  let alive = true, release;
+  const { client, store } = rig(kind, { live: () => alive, server: { '/device': () => new Promise((r) => { release = () => r({ status: 200, body: { device_token: DEVICE } }); }) } });
+  client.startLink({ meetId: MEET, token: TOKEN });
+  const going = client.continueLink(); await settle();
+  alive = false; release(); await going;
+  assert.equal(store.get(KEYS.device, null), null);
 });
