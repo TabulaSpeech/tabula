@@ -42,6 +42,22 @@
     };
   }
 
+  // A kept round the organiser changed since it was opened (a new panel version): the round takes the server's fields
+  // again (round name, room, sides with their codes and names, points range, rules). If the aff or neg code changed, the
+  // winner, the points and the speaker ranks go (they were for other teams); the RFD and the comments stay. changed: the
+  // line "Check it before you send." shows until the next submit.
+  function refreshAssignedRound(kept, round, meetId) {
+    const fresh = assignedRoundFields(round, meetId, kept.assigned.owner);
+    const codesChanged = (kept.aff && kept.aff.team) !== fresh.aff.team || (kept.neg && kept.neg.team) !== fresh.neg.team;
+    const b = kept.ballot || {};
+    return Object.assign({}, kept, {
+      roundName: fresh.roundName, room: fresh.room, meet_id: fresh.meet_id, panel_id: fresh.panel_id,
+      aff: Object.assign({}, kept.aff, fresh.aff), neg: Object.assign({}, kept.neg, fresh.neg), ptsRange: fresh.ptsRange,
+      assigned: Object.assign({}, fresh.assigned, { changed: true }),
+      ballot: codesChanged ? Object.assign({}, b, { winner: '', pts: {}, ranks: {} }) : b,
+    });
+  }
+
   // The round as core/assigned.js outbox wants it.
   const assignedOutboxRound = (a) => ({ panelId: a.panelId, panelVersion: a.panelVersion, schemaVersion: a.schemaVersion, kind: a.kind });
 
@@ -78,10 +94,11 @@
     }
     const rfd = String(b.rfd || '').trim();
     if (!rfd) return { err: 'Write a reason for decision first.' };
-    return { payload: { winner: b.winner, low_point_win: lowPointWin, points, ranks: out, rfd, comments: { aff: String(b.affFb || ''), neg: String(b.negFb || '') } } };
+    // The codes the judge saw: the server refuses a ballot for other teams (409 panel_changed).
+    return { payload: { aff_code: str(round.aff && round.aff.team, 40), neg_code: str(round.neg && round.neg.team, 40), winner: b.winner, low_point_win: lowPointWin, points, ranks: out, rfd, comments: { aff: String(b.affFb || ''), neg: String(b.negFb || '') } } };
   }
 
-  const api = { assignedFormat, assignedRoundFields, assignedOutboxRound, assignedPayload };
+  const api = { assignedFormat, assignedRoundFields, refreshAssignedRound, assignedOutboxRound, assignedPayload };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else (root.PolicyLogicParts = root.PolicyLogicParts || {}).assigned = api;
 })(typeof window !== 'undefined' ? window : globalThis);

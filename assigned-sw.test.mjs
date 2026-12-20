@@ -254,3 +254,11 @@ test('push: a live session older than 12 hours counts as none', async () => {
   const fresh = await push({ ...ok, checkedAt: Date.now() - 60 * 1000 }, { m: MEET, n: NOTICE });
   assert.equal(fresh.fetched.length, 1);
 });
+
+// Why: when the page last saw no session, an account meet's notice must not be fetched with whatever cookie the browser holds now.
+test('push: signed out on the record and no token for the meet: the neutral line, no fetch', async () => {
+  const out = await push({ ...ok, signedIn: false, sessionOk: false, checkedAt: 0, devices: {} }, { m: MEET, n: NOTICE });
+  assert.deepEqual([out.fetched.length, out.shown.map((n) => n.body)], [0, ['Open the app for an update']]);
+  const link = await push({ ...ok, signedIn: false, sessionOk: false, checkedAt: 0 }, { m: MEET, n: NOTICE });
+  assert.equal(link.fetched.length, 1, 'a link meet still fetches, with its token alone');
+});

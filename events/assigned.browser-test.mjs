@@ -285,7 +285,9 @@ test('session change while My rounds loads: the late answer does not show the hi
   let release;
   const gate = new Promise((r) => { release = r; });
   await page.route(/\/my-rounds$/, async (route) => { await gate; await route.fulfill({ json: ROUNDS }); });
-  await page.locator('[data-asg-reload]').click();
+  // Check again runs a session check first (it sees A), then asks for My rounds: the session changes while that call is out.
+  // await page.locator('[data-asg-reload]').click(); // CHANGED: waits for the My rounds call before the session changes
+  await Promise.all([page.waitForRequest(/\/my-rounds$/), page.locator('[data-asg-reload]').click()]);
   who = 'Account B';
   await page.evaluate(() => window.dispatchEvent(new Event('online'))); // back online: the session check sees B
   await page.waitForFunction(() => 'meet-0001' in JSON.parse(localStorage.getItem('tabulaEvents.assignedHidden.v1') || '{}'));
@@ -558,5 +560,22 @@ test('opening a round again takes the panel version the list shows now', async (
   await page.locator('[data-asg-open="panel-0001"]').click();
   await page.waitForFunction(() => /^#\/round\//.test(location.hash));
   assert.equal((await roomOf(page, id)).assigned.panelVersion, 2);
+  assert.deepEqual(errors, []);
+});
+
+// Why: reopening a room whose speaking order changed must keep the work only for codes still present and show the check line until the next submit.
+test('a changed speaking order: kept codes keep their work, a gone code goes, the check line shows', async (t) => {
+  const { page, errors } = await fixture(t);
+  const id = await openRanked(page);
+  const next = { ...ROUNDS, rounds: ROUNDS.rounds.map((r) => (r.panel_id === 'panel-0001' ? { ...r, panel_version: 2, speakers: [{ code: 'C40', order: 1 }, { code: 'B07', order: 2 }] } : r)) };
+  await page.route(/\/my-rounds$/, (route) => route.fulfill({ json: next }));
+  await page.goto(ORIGIN + '/#/meet'); await ready(page);
+  await page.locator('[data-asg-open="panel-0001"]').click();
+  await page.waitForFunction(() => /^#\/round\//.test(location.hash));
+  const r = await roomOf(page, id);
+  assert.deepEqual(r.entries.map((e) => [e.code, e.notes]), [['C40', ''], ['B07', 'Fictional comment 2.']]);
+  assert.equal(r.assigned.changed, true);
+  await page.evaluate((rid) => { location.hash = '#/round/' + rid + '/review'; }, id);
+  await page.locator('[data-asg-line]', { hasText: 'The organiser changed this round. Check it before you send.' }).waitFor();
   assert.deepEqual(errors, []);
 });

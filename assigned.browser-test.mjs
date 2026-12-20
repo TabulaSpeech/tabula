@@ -914,3 +914,25 @@ test('the open round, changed by the organiser, opens again with the new panel v
   assert.deepEqual(await page.evaluate(() => [R.assigned.panelVersion, R.ballot.rfd]), [2, 'Kept words.']);
   assert.deepEqual(errors, []);
 });
+
+// Why: reopening a round whose neg team changed must clear the winner and points, keep the RFD, show the check line until the next submit, and send the new codes.
+test('a changed team: winner and points clear, the RFD stays, the check line shows until the submit', async (t) => {
+  const { page, calls, errors } = await open(t);
+  await openAndFill(page, 'Kept words.');
+  const next = { ...ROUNDS, rounds: ROUNDS.rounds.map((r) => (r.panel_id === 'panel-0001' ? { ...r, panel_version: 2, sides: { aff: { code: 'AB12' }, neg: { code: 'XY99' } } } : r)) };
+  await page.route(/\/my-rounds$/, (route) => route.fulfill({ json: next }));
+  await page.locator('#asg-pill').click();
+  const btn = page.locator('#asg-card [data-asg-open="panel-0001"]');
+  await btn.waitFor();
+  await Promise.all([page.waitForEvent('load'), btn.click()]);
+  await page.waitForFunction(() => typeof R !== 'undefined' && R.assigned && document.getElementById('asg-line'));
+  assert.deepEqual(await page.evaluate(() => [R.neg.team, R.ballot.winner, R.ballot.pts, R.ballot.rfd]), ['XY99', '', {}, 'Kept words.']);
+  assert.equal(await page.locator('#asg-line').textContent(), 'The organiser changed this round. Check it before you send.');
+  await page.evaluate(() => { R.ballot = { ...R.ballot, winner: 'neg', pts: { Aff: 27, Neg: 28 } }; save(); showTab('ballot'); });
+  await page.locator('#asg-submit').click();
+  await page.locator('#asg-line', { hasText: /^Received at \d\d:\d\d\.$/ }).waitFor();
+  const sent = calls.filter((c) => c.path.endsWith('/ballots'));
+  assert.deepEqual([sent.at(-1).body.panel_version, sent.at(-1).body.payload.aff_code, sent.at(-1).body.payload.neg_code], [2, 'AB12', 'XY99']);
+  assert.equal(await page.evaluate(() => R.assigned.changed), false);
+  assert.deepEqual(errors, []);
+});

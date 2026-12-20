@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { ASSIGNED_ROUNDS_ON } from './js/assigned-flags.js';
 import { parseRoute, SCREENS } from './js/routes.js';
-import { speakingOrder, assignedPayload, takeLink, submitLineHtml, sweepAssigned, assignedGone, DEVICE_KEY, ACCEPTED_KEY, MEET_KEY, CODES_NOTE } from './js/assigned.js';
+import { speakingOrder, assignedPayload, refreshAssignedRoom, takeLink, submitLineHtml, sweepAssigned, assignedGone, DEVICE_KEY, ACCEPTED_KEY, MEET_KEY, CODES_NOTE } from './js/assigned.js';
 import { historyRows, exportTable } from './js/history.js';
 import { speechSeasonRounds } from './season/season.js';
 import { ROOMS_KEY, ASSIGNED_MEETS_KEY } from './js/store.js';
@@ -51,12 +51,29 @@ test('speakingOrder: codes in the order the round gives', () => {
   assert.deepEqual(speakingOrder({ source: {} }), []);
 });
 
+// Why: a kept room the organiser changed must follow the new speaking order, and keep the judge's work only for codes still in the round.
+test('refreshAssignedRoom: codes still present keep rank and comments; a gone code goes; a new code is empty', () => {
+  const kept = { ...room([entry('A12', '2', { comment: 'Kept A.' }), entry('B07', '1')]), round: 'Round 2', current: 'eB07' };
+  kept.assigned.owner = 'device:meet-0001:r1';
+  const round = { panelId: 'panel-0001', panelVersion: 2, schemaVersion: 2, kind: 'speech', label: 'Round 2B', rules: rules({ ties: true }), recordingAllowed: false,
+    source: { room: 'D-15', speakers: [{ code: 'C33', order: 1 }, { code: 'a12', order: 2 }] } };
+  const r = refreshAssignedRoom(kept, round);
+  assert.deepEqual(r.entries.map((e) => [e.code, e.order, e.rank == null ? null : e.rank]), [['C33', 1, null], ['A12', 2, '2']]);
+  assert.equal(r.entries[1].comment, 'Kept A.');
+  assert.equal(r.entries[0].notes, '', 'a new code starts empty');
+  assert.equal(r.current, r.entries[0].id, 'the entry on screen went: the first one shows');
+  assert.deepEqual([r.round, r.assigned.room, r.assigned.panelVersion, r.assigned.rules.ties, r.assigned.owner, r.assigned.changed], ['Round 2B', 'D-15', 2, true, 'device:meet-0001:r1', true]);
+  assert.match(submitLineHtml(null, escapeHtml, true), /The organiser changed this round\. Check it before you send\./);
+  assert.doesNotMatch(submitLineHtml(null, escapeHtml, false), /Check it before you send/);
+});
+
 // Why: the app submits the ballot by entry code.
 // The payload must carry each code's rank and comment, and a board with a tie or a missing rank must be stopped on the
 // device (the board never allows ties, even when the round does).
 test('assignedPayload: ranks and comments by code; a tie is refused', () => {
   const ok = assignedPayload(room([entry('A12', '2'), entry('B07', '1', { comment: 'Strong open.' })]));
-  assert.deepEqual(ok.payload, { ranks: { A12: 2, B07: 1 }, ratings: {}, no_show: [], comments: { A12: 'Notes for A12.', B07: 'Strong open.' }, reason: 'Clear arc.' });
+  // assert.deepEqual(ok.payload, { ranks: { A12: 2, B07: 1 }, ratings: {}, no_show: [], comments: { A12: 'Notes for A12.', B07: 'Strong open.' }, reason: 'Clear arc.' }); // CHANGED: the ballot names the codes it judged, in speaking order
+  assert.deepEqual(ok.payload, { codes: ['A12', 'B07'], ranks: { A12: 2, B07: 1 }, ratings: {}, no_show: [], comments: { A12: 'Notes for A12.', B07: 'Strong open.' }, reason: 'Clear arc.' });
   assert.match(assignedPayload(room([entry('A12', '1'), entry('B07', '1')])).err, /More than one speaker has rank 1/);
   assert.match(assignedPayload(room([entry('A12', '1'), entry('B07', '1')], rules({ ties: true }))).err, /More than one speaker has rank 1/);
   assert.match(assignedPayload(room([entry('A12', '1', { rating: 101 }), entry('B07', '2')])).err, /Use 70 to 100 in steps of 1/);

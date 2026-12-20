@@ -53,7 +53,7 @@ const ADAPTERS = {
 };
 
 // A client with a fake window and server. server: { path: (call) => answer } overrides; profile: the profile answer.
-function rig(kind, { on = true, server = {}, profile = { state: 'out' }, live } = {}) {
+function rig(kind, { on = true, server = {}, profile = { state: 'out' }, live, more = {} } = {}) {
   const store = memStore();
   const state = { accepted: false, profile, now: 1_000_000 }; // now: the clock (tests may move it)
   // The server always sends each round's kind: a my-rounds answer whose rounds leave it out gets this app's kind here.
@@ -84,6 +84,7 @@ function rig(kind, { on = true, server = {}, profile = { state: 'out' }, live } 
     hidden: (ids) => extra.hidden.push(ids), dropped: () => { extra.dropped++; }, toast: (t) => extra.toasts.push(t), linked: (m) => extra.linked.push(m),
     ...own,
     ...(live ? { live } : {}), // a page that may still write, or not
+    ...more, // a test's own app hooks
   });
   extra.client = client;
   return { client, store, w, state, extra };
@@ -1590,4 +1591,104 @@ each('a stale page offers no alerts and does not subscribe', async (kind) => {
   assert.equal(client.alertsOffer(), false);
   client.pushQ.meets([MEET]); await client.meetsCall(); await client.start(); await settle();
   assert.equal(w.sub, null);
+});
+
+// Why: a dead device token answered on accept or check-in must leave the device too, as it does on the list.
+each('401 device_invalid on accept or check-in drops the token', async (kind) => {
+  for (const p of ['/accept', '/check-in']) {
+    const { client, store } = rig(kind, { server: { [p]: () => ({ status: 401, body: { error: 'device_invalid' } }) } });
+    store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET });
+    await client.load(); // the statement comes
+    if (p === '/accept') await client.accept(); else await client.checkIn();
+    assert.deepEqual(store.get(KEYS.device, {}), {}, p);
+  }
+});
+
+// Why: a GET /meets answer that left a meet out must not hide it when the meet's token changed while the call was out (a link exchange).
+each('a GET /meets answer from before a link exchange does not hide the new link meet', async (kind) => {
+  for (const exchanged of [false, true]) {
+    let release; const gate = new Promise((r) => { release = r; });
+    const { client, store } = rig(kind, { server: { '/api/v1/meets': () => gate.then(() => ({ status: 200, body: { meets: [] } })) } });
+    store.set(KEYS.device, { [MEET]: 'E'.repeat(40) }); store.set(KEYS.meet, { meetId: MEET });
+    const call = client.meetsCall(); await settle();
+    if (exchanged) store.set(KEYS.device, { [MEET]: DEVICE }); // the exchange stored a new token meanwhile
+    release(); await call;
+    assert.equal(client.isHidden(MEET, 'panel-0001'), !exchanged, exchanged ? 'the new token is not judged by the old answer' : 'the same token: the meet is gated');
+  }
+});
+
+// Why: a damaged list record in storage (not an array) must not stop the client.
+each('a listed record that is not a list is ignored', async (kind) => {
+  const { client, store, state } = rig(kind);
+  store.set(KEYS.listed, { [MEET]: true }); store.set(KEYS.meet, { meetId: MEET });
+  as(state, client, P('A'));
+  await assert.doesNotReject(client.meetsCall());
+  await assert.doesNotReject(client.liveCheck());
+});
+
+// Why: a page that may no longer write must not put a ballot in the outbox.
+each('a stale page makes no ballot', async (kind) => {
+  let alive = true;
+  const { client, store } = rig(kind, { live: () => alive });
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET });
+  alive = false;
+  assert.equal(client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 1 }), null);
+  assert.equal(store.get(KEYS.outbox, null), null);
+});
+
+// Why: a ballot of a link must never go with the session cookie in place of its device token.
+each('a link ballot whose token is gone waits and is not sent', async (kind) => {
+  const { client, store, w, state } = rig(kind);
+  as(state, client, P('A')); await client.liveCheck(); await settle();
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET });
+  w.navigator.onLine = false;
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 1 }); await settle();
+  store.set(KEYS.device, {});
+  w.navigator.onLine = true; w.fire('online'); await settle(); await settle();
+  assert.equal(w.calls.filter((c) => c.path.endsWith('/ballots')).length, 0);
+  assert.equal(Object.values(store.get(KEYS.outbox, {}))[0].status, 'waiting');
+});
+
+// Why: Check again, accept and check-in are the judge's own taps: each checks the session first, so another page's sign-out counts before the call.
+each('Check again, accept and check-in check the session before their call', async (kind) => {
+  for (const tap of ['checkAgain', 'accept', 'checkIn']) {
+    const { client, store, state, w } = rig(kind);
+    store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET });
+    as(state, client, P('A')); await client.load(); // the statement comes
+    state.now += 6000;
+    const at = []; const prof = state.profile;
+    Object.defineProperty(state, 'profile', { get: () => { at.push(w.calls.length); return prof; }, set: () => {}, configurable: true });
+    const n = w.calls.length;
+    await client[tap]();
+    assert.deepEqual([at[0], w.calls.length > n], [n, true], tap + ': the check comes before the call');
+  }
+});
+
+// Why: an account ballot may go only under the account the check saw, also when the app's own profile path failed or skipped the new mark.
+test('the session check takes the new mark itself when the app\'s profile path does not', async () => {
+  for (const applyProfile of [() => {}, () => { throw new Error('app failed'); }]) {
+    const { client, store, state } = rig('debate', { more: { applyProfile } });
+    as(state, client, P('A')); await client.liveCheck();
+    state.profile = { state: 'in', profile: P('B') };
+    state.now += 6000;
+    await client.liveCheck();
+    assert.equal(store.get(KEYS.session, null).mark, A.MARK_ACCOUNT + A.shortHash(P('B').account_mark));
+    assert.equal(client.sessionOk(), true);
+  }
+});
+
+// Why: a page that went stale while the browser asked about alerts must not keep the subscription or queue registrations.
+each('a page that goes stale during Turn on alerts queues nothing', async (kind) => {
+  let alive = true, grant;
+  const { client, store, w } = rig(kind, { live: () => alive });
+  w.sub = null;
+  await client.start(); await settle();
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET });
+  client.outbox.setMeetMine(MEET, true);
+  w.Notification.requestPermission = () => new Promise((r) => { grant = () => { w.Notification.permission = 'granted'; r('granted'); }; });
+  const going = client.turnOnAlerts(); await settle();
+  alive = false; grant(); await going; await settle();
+  assert.equal(w.calls.filter((c) => c.path.endsWith('/push')).length, 0);
+  assert.equal((store.get(KEYS.push, null) || { queue: [] }).queue.length, 0);
+  assert.notEqual(client.note(), A.TEXT.alertsOn, 'no "alerts on" from a stale page');
 });

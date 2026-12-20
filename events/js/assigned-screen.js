@@ -69,7 +69,7 @@ export function createAssignedScreen(env) {
     const b = ev.target.closest('[data-asg-open], [data-asg-reload], [data-asg-accept], [data-asg-checkin], [data-asg-continue], [data-asg-renew], [data-asg-copy], [data-asg-paste], [data-asg-done], [data-asg-alerts]');
     if (!b) return;
     const d = b.dataset;
-    if (d.asgReload !== undefined) { part.load(); part.meetsCall(); return; }
+    if (d.asgReload !== undefined) { part.checkAgain(); return; }
     if (d.asgAccept !== undefined) { part.accept(); return; }
     if (d.asgCheckin !== undefined) { part.checkIn(); return; }
     if (d.asgContinue !== undefined) { part.continueLink(); return; }

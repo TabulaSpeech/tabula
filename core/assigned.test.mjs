@@ -970,3 +970,16 @@ test('TabulaCore.assigned holds every named export of core/assigned.js', async (
   assert.deepEqual(names.filter((n) => !reg.includes(n)), [], 'exported but not in the registry');
   assert.deepEqual(reg.filter((n) => !names.includes(n)), [], 'in the registry but not exported');
 });
+
+// Why: a page that may no longer write must not add to the shared push queue (the page that writes now owns it).
+test('push queue: a stale page queues nothing', async () => {
+  const store = { m: {}, get(k, d) { return k in this.m ? JSON.parse(this.m[k]) : d; }, set(k, v) { this.m[k] = JSON.stringify(v); } };
+  let alive = false;
+  const q = A.createPushQueue({ store, key: 'k.push', refresh: async () => {}, pushToken: () => null, deviceToken: () => '', sessionMark: () => 'out',
+    setTimer: () => 0, clearTimer: () => {}, fetch: async () => ({ status: 204 }), active: () => alive });
+  q.changedSession(['meet-0001']);
+  assert.equal(store.get('k.push', null), null);
+  alive = true;
+  q.changedSession(['meet-0001']);
+  assert.ok(store.get('k.push', null).queue.length > 0, 'a live page queues');
+});

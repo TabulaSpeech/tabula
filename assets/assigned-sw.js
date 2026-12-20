@@ -4,10 +4,10 @@
 // A push carries only a meet id and an opaque notice id. The worker fetches that notice with that meet's device token only
 // (no cookie) when the device holds one, else with the session (same-origin credentials), and shows only what the
 // server returns. Otherwise it shows one fixed neutral line: when
-// the page has a registration waiting for its answer, when the page is signed in but saw no live session, or when the
-// fetch gives anything else, or the push has no valid ids. One notification tag per meet. The page writes what the
-// worker needs (record 'worker:<scope path>' in IndexedDB 'tabula-assigned', one per app: { pending, signedIn,
-// sessionOk, devices }) and closes shown notifications itself. A tap opens the meet in an open window, or a new one.
+// the page has a registration waiting for its answer, when a meet with no device token here has no live session the
+// page saw in the last 12 hours, or when the fetch gives anything else, or the push has no valid ids. One notification
+// tag per meet. The page writes what the worker needs (record 'worker:<scope path>' in IndexedDB 'tabula-assigned', one
+// per app: { v: 1, pending, signedIn, sessionOk, checkedAt, devices }) and closes shown notifications itself. A tap opens the meet in an open window, or a new one.
 const ASSIGNED_NEUTRAL = 'Open the app for an update';
 // Every push shows a notification: the record read and the notice fetch each get at most this long, then the neutral
 // line shows (a push that shows nothing can cost the subscription on some browsers).
@@ -50,7 +50,9 @@ async function assignedNotice(data) {
   const device = st && st.devices && st.devices[meetId];
   // A link meet's fetch sends no cookie: the session's freshness matters only for a meet with no device token here.
   const withToken = typeof device === 'string' && device !== '';
-  if (!st || st.v !== 1 || st.pending || (st.signedIn && !fresh && !withToken)) return neutral;
+  // An account meet's fetch goes with the cookie: only after a live session the page saw in the last 12 hours (also when
+  // the page last saw signed out: the cookie may be another person's now).
+  if (!st || st.v !== 1 || st.pending || (!withToken && !fresh)) return neutral;
   const headers = { accept: 'application/json', 'x-tabula': '1' };
   if (typeof device === 'string' && device) headers['x-tabula-device'] = device;
   try {

@@ -15,7 +15,7 @@ const rules = (o = {}) => ({ points: { min: 25, max: 30, step: 0.5 }, lowPointWi
 const parsed = (o = {}) => ({ panelId: 'panel-0001', panelVersion: 2, schemaVersion: 2, kind: 'debate', label: 'Round 3', start: null, end: null,
   event: { id: 'ld', name: 'Lincoln-Douglas' }, rules: { points: { min: 25, max: 30, step: 0.5 }, source: { points: { min: 25, max: 30, step: 0.5 }, low_point_win: 'yes' } }, recordingAllowed: false, state: 'open',
   source: { room: 'B-114', sides: { aff: { code: 'AB12', speakers: ['Avery Bell'] }, neg: { code: 'CD34', speakers: ['Casey Diaz'] } } }, ...o });
-const round = (ballot, r = rules(), fmt = LD) => ({ ...L.formatFields(fmt), assigned: { meetId: 'meet-0001', panelId: 'panel-0001', panelVersion: 2, schemaVersion: 2, rules: r, recordingAllowed: false }, ballot });
+const round = (ballot, r = rules(), fmt = LD) => ({ ...L.formatFields(fmt), aff: { team: 'AB12', d1: '', d2: '' }, neg: { team: 'CD34', d1: '', d2: '' }, assigned: { meetId: 'meet-0001', panelId: 'panel-0001', panelVersion: 2, schemaVersion: 2, rules: r, recordingAllowed: false }, ballot });
 
 // Why: the switch must be off until the owner turns it on.
 // If it shipped on, judges would see "My rounds" and the app would call a server that is not ready.
@@ -48,13 +48,28 @@ test('assignedRoundFields: codes, room and range from the round, and the round i
 // plain reason, not sent.
 test('assignedPayload: range, step and low-point win follow the round rules', () => {
   const ok = { winner: 'aff', pts: { Aff: 28.5, Neg: 28 }, rfd: 'Aff won the framework.', affFb: 'Good.', negFb: '' };
-  assert.deepEqual(L.assignedPayload(round(ok), LD).payload, { winner: 'aff', low_point_win: false, points: { Aff: 28.5, Neg: 28 }, ranks: {}, rfd: 'Aff won the framework.', comments: { aff: 'Good.', neg: '' } });
+  // assert.deepEqual(L.assignedPayload(round(ok), LD).payload, { winner: 'aff', low_point_win: false, points: { Aff: 28.5, Neg: 28 }, ranks: {}, rfd: 'Aff won the framework.', comments: { aff: 'Good.', neg: '' } }); // CHANGED: the ballot names the codes it judged
+  assert.deepEqual(L.assignedPayload(round(ok), LD).payload, { aff_code: 'AB12', neg_code: 'CD34', winner: 'aff', low_point_win: false, points: { Aff: 28.5, Neg: 28 }, ranks: {}, rfd: 'Aff won the framework.', comments: { aff: 'Good.', neg: '' } });
   assert.match(L.assignedPayload(round({ ...ok, pts: { Aff: 28.3, Neg: 28 } }), LD).err, /steps of 0.5/);
   assert.match(L.assignedPayload(round({ ...ok, pts: { Aff: 31, Neg: 28 } }), LD).err, /Use 25 to 30/);
   const low = { ...ok, pts: { Aff: 27, Neg: 28 } };
   assert.match(L.assignedPayload(round(low), LD).err, /does not allow a low-point win/);
   assert.equal(L.assignedPayload(round(low, rules({ lowPointWin: true })), LD).payload.low_point_win, true);
   assert.match(L.assignedPayload(round({ ...ok, rfd: ' ' }), LD).err, /reason for decision/);
+});
+
+// Why: a kept round the organiser changed must take the new teams and rules, and points given to the old teams must not go with the new codes.
+test('refreshAssignedRound: new codes clear the winner and the points; the RFD and comments stay', () => {
+  const kept = { ...L.assignedRoundFields(parsed(), 'meet-0001', 'device:meet-0001:r1'), ballot: { winner: 'aff', pts: { Aff: 28, Neg: 27 }, ranks: { Aff: 1 }, rfd: 'Kept RFD.', affFb: 'Kept aff.', negFb: 'Kept neg.' } };
+  const changed = parsed({ panelVersion: 3, label: 'Round 3B', rules: { points: { min: 20, max: 30, step: 1 }, source: { ties: true } },
+    source: { room: 'C-9', sides: { aff: { code: 'AB12', speakers: ['Avery Bell'] }, neg: { code: 'XY99', speakers: ['Riley Fox'] } } } });
+  const r = L.refreshAssignedRound(kept, changed, 'meet-0001');
+  assert.deepEqual([r.neg.team, r.neg.d1, r.room, r.roundName, r.ptsRange], ['XY99', 'Riley Fox', 'C-9', 'Round 3B', { min: 20, max: 30 }]);
+  assert.deepEqual([r.assigned.panelVersion, r.assigned.owner, r.assigned.rules.ties, r.assigned.changed], [3, 'device:meet-0001:r1', true, true]);
+  assert.deepEqual([r.ballot.winner, r.ballot.pts, r.ballot.ranks], ['', {}, {}], 'nothing given to the old teams');
+  assert.deepEqual([r.ballot.rfd, r.ballot.affFb, r.ballot.negFb], ['Kept RFD.', 'Kept aff.', 'Kept neg.']);
+  const same = L.refreshAssignedRound(kept, parsed({ panelVersion: 3, source: { room: 'C-9', sides: { aff: { code: 'AB12' }, neg: { code: 'CD34' } } } }), 'meet-0001');
+  assert.deepEqual([same.ballot.winner, same.ballot.pts, same.room], ['aff', { Aff: 28, Neg: 27 }, 'C-9'], 'same codes: the ballot stays');
 });
 
 // Why: in policy the app submits the ranks too. Tied ranks must be refused unless the round allows ties.
@@ -164,4 +179,10 @@ test('page code: the sign-in state change calls the push registration', () => {
 test('link-boot.js runs right after the demo sandbox in both apps, before any font or other script', () => {
   assert.match(read('index.html'), /<head>\n<meta charset="utf-8">\n<script src="assets\/demo-boot\.js"><\/script>\n<script src="assets\/link-boot\.js"><\/script>\n/);
   assert.match(read('events/index.html'), /<head>\n<meta charset="utf-8">\n<script src="\.\.\/assets\/demo-boot\.js"><\/script>\n<script src="\.\.\/assets\/link-boot\.js"><\/script>\n/);
+});
+
+// Why: Check again is the judge's own tap, so in both apps it must go through the client's checkAgain (a session check first).
+test('Check again: both apps call the client checkAgain', () => {
+  assert.match(read('js/assigned.js'), /else if \(a === 'reload'\) asgClient\.checkAgain\(\);/);
+  assert.match(read('events/js/assigned-screen.js'), /if \(d\.asgReload !== undefined\) \{ part\.checkAgain\(\); return; \}/);
 });

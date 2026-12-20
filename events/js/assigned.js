@@ -6,7 +6,7 @@
 // link page, the list, the session, push, hide and show) is core/assigned-client.js, the same in both apps.
 // On an assigned round the page has no AI (app.js gives the round a gate with nothing on) and no practice path.
 // The builders at the top are pure (Node tests call them); createAssigned does the storage and the network.
-import { createRoom, roomEvent, present, DEFAULT_PROFILE } from './room.js';
+import { createRoom, roomEvent, present, makeEntry, newId, normCode, DEFAULT_PROFILE } from './room.js';
 import { ballotComment } from './comments.js';
 import { ASSIGNED_DEVICE_KEY, ASSIGNED_OUTBOX_KEY, ASSIGNED_MEET_KEY, ASSIGNED_ACCEPTED_KEY, ASSIGNED_MEETS_KEY, ASSIGNED_PUSH_KEY, ASSIGNED_HIDDEN_KEY, ASSIGNED_SESSION_KEY, ASSIGNED_LISTED_KEY, ROOMS_KEY } from './store.js';
 import { ranksProblems, noShows } from './ballot.js';
@@ -52,6 +52,27 @@ export function assignedRoom(opts) {
   return Object.assign(room, { assigned: opts.assigned, meet_id: opts.assigned.meetId, panel_id: opts.assigned.panelId });
 }
 
+// A kept room the organiser changed since it was made (a new panel version): the room takes the server's fields again
+// (speaking order, room, rules, label). An entry whose code is still in the round keeps what the judge gave it (rank,
+// rating, comments, notes); an entry whose code left the round goes; a new code gets a new empty entry. changed: the
+// line "Check it before you send." shows until the next submit.
+export function refreshAssignedRoom(room, round) {
+  const a = room.assigned;
+  const had = new Map(room.entries.map((e) => [e.code, e]));
+  const seen = new Set();
+  const entries = [];
+  for (const { code } of speakingOrder(round)) {
+    const c = normCode(code);
+    if (!c || seen.has(c)) continue;
+    seen.add(c);
+    entries.push(had.get(c) || makeEntry(c, '', newId('e')));
+  }
+  const list = entries.map((e, i) => ({ ...e, order: i + 1 }));
+  return { ...room, round: str(round.label), entries: list, current: list.some((e) => e.id === room.current) ? room.current : (list[0] ? list[0].id : null),
+    assigned: { ...a, panelVersion: round.panelVersion, schemaVersion: round.schemaVersion, kind: round.kind, label: str(round.label),
+      room: str(round.source && round.source.room, 40), rules: JSON.parse(JSON.stringify(round.rules)), recordingAllowed: round.recordingAllowed === true, changed: true } };
+}
+
 // The ballot that leaves the device for an assigned round -> { payload } or { err }: each code with its rank (and
 // rating, when the event rates), the no-shows, each comment and the reason for rank. The board's own check
 // (ballot.js ranksProblems) comes first, and it never allows tied ranks, so a round that allows ties still gets each
@@ -72,14 +93,15 @@ export function assignedPayload(room) {
     }
   }
   for (const e of room.entries) comments[e.code] = ballotComment(e);
-  return { payload: { ranks, ratings, no_show: noShows(room).map((e) => e.code), comments, reason: String(room.reasonForRank || '') } };
+  // codes: the codes the judge saw, in speaking order (the server refuses a ballot for other entries: 409 panel_changed).
+  return { payload: { codes: room.entries.map((e) => e.code), ranks, ratings, no_show: noShows(room).map((e) => e.code), comments, reason: String(room.reasonForRank || '') } };
 }
 
 // The Review screen's finish line for an assigned round (HTML). line: itemLine of its ballot on the device.
-export function submitLineHtml(item, esc) {
+export function submitLineHtml(item, esc, changed = false) {
   const label = item && item.receipt ? TEXT.fix : TEXT.submit;
   const done = sentForGood(item); // the server's last word: nothing more goes
-  return `<div class="review-submit-line asg-submit-line"><p role="status" data-asg-line>${esc(itemLine(item))}</p><button class="b primary" type="button" data-vact="asg-submit" data-key="asg-submit"${done ? ' disabled' : ''}>${label}</button></div>`;
+  return `<div class="review-submit-line asg-submit-line"><p role="status" data-asg-line>${esc(changed ? TEXT.roundChanged : itemLine(item))}</p><button class="b primary" type="button" data-vact="asg-submit" data-key="asg-submit"${done ? ' disabled' : ''}>${label}</button></div>`;
 }
 
 
@@ -157,7 +179,8 @@ export function createAssigned(env) {
     const by = client.ownerFor(meetId); // the device's for a meet reached by a link, else this account's
     const have = (store.get(ROOMS_KEY, []) || []).find((x) => x && x.assigned && x.assigned.meetId === meetId && x.assigned.panelId === panelId && x.assigned.owner === by);
     if (have) { // this account's own room only; with the panel version as the server lists it now
-      if (have.assigned.panelVersion !== round.panelVersion) env.saveRoom({ ...have, assigned: { ...have.assigned, panelVersion: round.panelVersion } });
+      // The organiser changed the round since the room was made: it takes the server's fields again.
+      if (have.assigned.panelVersion !== round.panelVersion) env.saveRoom(refreshAssignedRoom(have, round));
       return have.id;
     }
     const opts = assignedRoomOpts(round, env.data, meetId, env.now(), by);
@@ -172,6 +195,7 @@ export function createAssigned(env) {
     const a = room.assigned;
     if (!client.visible(a.meetId, a.panelId, a.owner)) { env.ui.toast(TEXT.notOpenHere, { kind: 'error', key: 'assigned' }); return false; } // hidden, or another account's
     client.submit(a.meetId, { panelId: a.panelId, panelVersion: a.panelVersion, schemaVersion: a.schemaVersion, kind: a.kind }, out.payload);
+    if (a.changed) env.saveRoom({ ...room, assigned: { ...a, changed: false } }); // the judge checked it and sent it
     return true;
   }
   // Room-based names, so the client's own submit(meetId, round, payload) and itemOf(meetId, panelId) stay as they are.

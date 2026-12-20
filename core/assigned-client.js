@@ -112,7 +112,7 @@ export function createAssignedClient(env) {
   const devices = () => store.get(K.device, null) || {};
   const token = (meetId) => { const all = devices(); return tokenOk(all[meetId]) ? all[meetId] : ''; };
   // Every meet this device holds something for: the current one, those with a device token, those of kept rounds.
-  const listedMeets = () => (K.listed ? store.get(K.listed, null) || [] : []);
+  const listedMeets = () => { const v = K.listed ? store.get(K.listed, null) : null; return Array.isArray(v) ? v.filter(meetIdOk) : []; };
   const allMeets = () => [...new Set([meet(), ...Object.keys(devices()), ...(env.keptMeets() || []), ...listedMeets(),
     ...Object.values(store.get(K.outbox, null) || {}).map((x) => x && x.meetId)].filter(meetIdOk))];
   const sessionRec = () => store.get(K.session, null) || {};
@@ -248,7 +248,9 @@ export function createAssignedClient(env) {
       const reg = await swReg();
       canPush = Boolean(reg && reg.pushManager);
       if (!canPush) return null;
-      pushToken = await subscribePush({ reg, fetch: net, permission, ask: null });
+      const t = await subscribePush({ reg, fetch: net, permission, ask: null });
+      if (!active()) return null; // the page went stale while it waited: it keeps and queues nothing
+      pushToken = t;
       // Also with no token now: an endpoint the browser dropped is retired.
       pushQ.checkToken(mineOnly(allMeets()), { signedIn: signedIn() });
       if (pushToken) pushQ.flush();
@@ -328,7 +330,9 @@ export function createAssignedClient(env) {
       if (retryTimer != null) { w.clearTimeout(retryTimer); retryTimer = null; }
       const profile = out.state === 'in' ? out.profile : null;
       // The app's own path (or sessionSeen) first: a new mark there closes the gate; this check opens it after.
-      if (changedFrom(profile) && env.applyProfile) env.applyProfile(profile); else sessionSeen(profile);
+      if (changedFrom(profile) && env.applyProfile) { try { env.applyProfile(profile); } catch { /* the line below takes the mark */ } } else sessionSeen(profile);
+      // The app's own path must have taken the new mark; if it did not (it failed, or skipped it), take it here.
+      if (lastMark() !== sessionMarkOf(profile)) sessionSeen(profile);
       sessionOk = out.state === 'in';
       checkedAt = sessionOk ? env.now() : 0;
       const was = liveMark;
@@ -373,7 +377,8 @@ export function createAssignedClient(env) {
     if (K.listed && account() && answeredSignedIn) store.set(K.listed, ids);
     pushMeets(pushQ.unregistered(ids));
     // Hidden as gated: a meet left out whose token was sent; when signed in, also a held meet with no token here.
-    const asked = (m) => sentTokens.includes(all[m]) || (answeredSignedIn && !all[m]);
+    // A meet whose token changed while the call was out (a link exchange) is not judged by this answer.
+    const asked = (m) => devices()[m] === all[m] && (sentTokens.includes(all[m]) || (answeredSignedIn && !all[m]));
     if (hideMissing) hideMeets(allMeets().filter((m) => !ids.includes(m) && asked(m)));
     return ids;
   }
@@ -387,6 +392,7 @@ export function createAssignedClient(env) {
     // The ask starts at once, inside the tap (some browsers refuse an ask that comes after other waits).
     const asked = permission() === 'default' ? w.Notification.requestPermission() : null;
     const t = await subscribePush({ reg: await swReg(), fetch: net, permission, ask: asked ? () => asked : null });
+    if (!active()) return; // the page went stale while it waited
     if (t) {
       pushToken = t; pushQ.checkToken(mineOnly(allMeets()), { signedIn: signedIn() });
       if (sessionOk) pushQ.changedSession(mineOnly(allMeets())); else pushMeets(allMeets());
@@ -501,8 +507,16 @@ export function createAssignedClient(env) {
     else if (out.state === 'error') message = out.reason === 'schema' ? TEXT.schema : out.reason === 'signin' ? TEXT.signin : TEXT.loadFailed;
     tell();
   }
+  // The judge's own Check again: a fresh session check first (another site page may have changed the session), then
+  // the list and the meets call.
+  async function checkAgain() {
+    if (!active()) return;
+    await recentCheck();
+    await Promise.all([load(), meetsCall()]);
+  }
   // The judge accepts the server's statement for this meet: the app posts back its version, then loads the rounds.
   async function accept() {
+    if (active()) await recentCheck();
     const meetId = meet(), st = statement;
     if (!active() || !meetId || !st || busy || !ownerFor(meetId)) return; // no owner: nothing is sent
     busy = true; message = ''; tell();
@@ -521,6 +535,7 @@ export function createAssignedClient(env) {
   }
   // Self check-in for the meet. A refusal shows the server's own text (and is a gated answer for the meet).
   async function checkIn() {
+    if (active()) await recentCheck();
     const meetId = meet();
     if (!active() || !meetId || busy || !ownerFor(meetId)) return; // no owner: nothing is sent
     busy = true; message = ''; tell();
@@ -619,12 +634,12 @@ export function createAssignedClient(env) {
 
   return Object.freeze({
     on: Boolean(env.on), meet, allMeets, token, outbox, hide, pushQ, start, worker, sessionSeen, liveCheck, meetsCall, hideMeets,
-    load, accept, checkIn, listed, useMeet, alertsOffer, turnOnAlerts, reset,
+    load, checkAgain, accept, checkIn, listed, useMeet, alertsOffer, turnOnAlerts, reset,
     startLink, dropLink, continueLink, renewLink, copyLink, usePasted, clearLinkMsg: () => { linkMsg = ''; tell(); },
     // A ballot to the outbox: round { panelId, panelVersion, schemaVersion, kind }, payload the app's own fields. It is
     // this account's (owner); another account's ballot for the same round is never shown or reused.
     // No owner (signed out or an unknown session, and no device token for the meet): nothing is made or found.
-    submit: (meetId, round, payload) => { const by = ownerFor(meetId); return env.on && by ? outbox.submit(meetId, round, payload, by) : null; },
+    submit: (meetId, round, payload) => { const by = ownerFor(meetId); return active() && by ? outbox.submit(meetId, round, payload, by) : null; },
     itemOf: (meetId, panelId) => { const by = ownerFor(meetId); return by ? outbox.find(meetId, panelId, by) : null; },
     ownerFor, visible,
     isHidden: (meetId, panelId) => hide.isHidden(meetId, panelId),

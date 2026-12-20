@@ -315,8 +315,8 @@ async function asgOpenRound(panelId) {
   const back = drafts[key];
   R = back && back.assigned ? Object.assign(freshRound(back, fmt), back, { programId: null, aiConsent: null, run: null, prepRun: null })
     : Object.assign(freshRound(R, fmt), L.assignedRoundFields(r, asgMeet(), asgClient.ownerFor(asgMeet())), { programId: null, aiConsent: null, started: true });
-  // The panel version as the server lists it now (the organiser may have changed the round since it was opened).
-  if (R.assigned) R.assigned = { ...R.assigned, panelVersion: r.panelVersion };
+  // The organiser changed the round since it was kept (a new panel version): it takes the server's fields again.
+  if (R.assigned && R.assigned.panelVersion !== r.panelVersion) R = L.refreshAssignedRound(R, r, asgMeet());
   delete drafts[key];
   store.set(ASG_DRAFTS, drafts);
   save();
@@ -331,6 +331,7 @@ function asgSubmit() {
   const out = L.assignedPayload(R, FMT());
   if (out.err) { toast(out.err, { kind: 'error', key: 'assigned' }); return; }
   asgClient.submit(R.assigned.meetId, L.assignedOutboxRound(R.assigned), out.payload);
+  if (R.assigned.changed) { R.assigned = { ...R.assigned, changed: false }; save(); } // the judge checked it and sent it
   renderAssigned();
 }
 
@@ -360,7 +361,7 @@ function renderAssigned() {
     bar.before(btn); btn.after(line);
   }
   const item = asgClient.itemOf(R.assigned.meetId, R.assigned.panelId);
-  line.textContent = ASG.itemLine(item);
+  line.textContent = R.assigned.changed ? ASG.TEXT.roundChanged : ASG.itemLine(item);
   btn.textContent = item && item.receipt ? ASG.TEXT.fix : ASG.TEXT.submit;
   btn.disabled = ASG.sentForGood(item); // the server's last word: nothing more goes
 }
@@ -376,7 +377,7 @@ if (asgOn) {
     const open = t.closest('[data-asg-open]'), act = t.closest('[data-asg]');
     const a = act && act.dataset.asg;
     if (open) asgOpenRound(open.dataset.asgOpen);
-    else if (a === 'reload') { asgClient.load(); asgClient.meetsCall(); }
+    else if (a === 'reload') asgClient.checkAgain();
     else if (a === 'accept') asgClient.accept();
     else if (a === 'checkin') asgClient.checkIn();
     else if (a === 'continue') asgClient.continueLink();

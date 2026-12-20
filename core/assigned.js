@@ -4,8 +4,10 @@
 // clock and timers, so Node tests can run every rule here with fakes.
 //
 // The server answers under /api/v1/meets/<meet id>/:
-//   POST device    { link_token }  -> { device_token, same_account, row_mark }   (a one-time link, exchanged once;
-//                                     same_account: true when the link's judge row is the signed-in account's own;
+//   POST device    { link_token }  -> { device_token, same_account, account_mark, row_mark }   (a one-time link,
+//                                     exchanged once; same_account: true when the link's judge row is the signed-in
+//                                     account's own, with that account's account_mark echoed (work moves only when
+//                                     it is the page's own live account);
 //                                     row_mark: an opaque mark of the judge row, the same for every link of that row)
 //   GET  my-rounds                 -> { schema_version, statement: { version, text }, recording_allowed, meet_ends, rounds: [...] }
 //                                     or 403 { error: 'statement_required', statement } until the judge accepts
@@ -14,17 +16,21 @@
 //   POST check-in  {}              -> 2xx when the judge checks in
 //   POST links/renew { token }     -> 2xx: "Ask for a new link" (a link that no longer works)
 //   GET  notices/<notice id>       -> the text of a push (the service worker fetches it)
-// and outside one meet: GET /api/v1/meets -> { meets: [{ id, kinds }] } (every device token in one header), and
+// and outside one meet: GET /api/v1/meets -> { meets: [{ id, kinds }], signed_in } (every device token in one header;
+// signed_in: the answer used a session, so a missing account meet is gated), and
 // GET /api/v1/meets/push/key -> { key } (the public push key, no session).
 // A call with a device token sends no cookie (the token is its only identity); every other call, and GET /meets, sends
 // the signed-in session when there is one (the session cookie is same-site, so same-origin credentials carry it). Some
 // answers carry a text from the server (statement, refusals); the app shows that text and writes none of it here.
 //   POST ballots   { client_ballot_id, rev, panel_id, panel_version, schema_version, kind, payload } -> receipt
+//                  (the payload names the codes the judge saw: 409 panel_changed when they or the version are not the
+//                  panel's now; 401 device_invalid: the device token is dead and leaves the device)
 // A judge with no account sends the device token in a header (never a cookie). The token and the link never go to a log.
 //
 // The switch for each app is off by default (Debate: logic/flags.js assignedRounds; Speech Events:
-// events/js/assigned-flags.js ASSIGNED_ROUNDS_ON). While it is off, nothing is sent and no UI shows; only the local
-// clean-up runs (expiry, hiding on a session change in Debate, push off where it was used).
+// events/js/assigned-flags.js ASSIGNED_ROUNDS_ON). While it is off, nothing is sent and no My rounds, link page or
+// Submit to organiser shows; only the local clean-up runs (expiry, hiding on a session change in Debate, push off
+// where it was used). An assigned round already on the device keeps its own rules (the codes reminder, no History).
 
 // The ballot schema this copy writes. It reads this version and the one before it (N and N-1), so a server that is one
 // release ahead or behind still works.
@@ -71,6 +77,7 @@ export const TEXT = Object.freeze({
   copyBlocked: 'This browser blocked copying. Open the link again in the home-screen app.',
   notLink: 'That is not a link to a meet. Paste the whole link.',
   panelChanged: 'The organiser changed this round. Open it again from My rounds.', // 409 panel_changed
+  roundChanged: 'The organiser changed this round. Check it before you send.', // reopened after a change, until the next submit
   linkEnded: 'Your link for this meet has ended. Ask the organiser for a new link.', // 401 device_invalid: the token is dropped
   open: 'Open', openNow: 'Open now', round: 'Round', // a list row (where the round is held stays in each app's own words)
   notOpenHere: 'This round is not open on this device now. Open it again from My rounds.',
@@ -572,7 +579,10 @@ export function createOutbox(o) {
     try {
       // o.deviceToken(meetId, item): the client gives the meet's token only to a ballot of the device (an account's goes
       // with the session alone, never with another judge's token for the same meet).
-      const req = ballotRequest(snap, o.deviceToken(snap.meetId, snap), snap.kind || o.kind);
+      const token = o.deviceToken(snap.meetId, snap);
+      // A device ballot never goes without its token (it would go with the cookie): it waits.
+      if (typeof snap.owner === 'string' && snap.owner.startsWith('device:') && !token) throw new Error('no token');
+      const req = ballotRequest(snap, token, snap.kind || o.kind);
       const res = await o.fetch(req.url, req.init);
       status = res.status;
       body = await res.json().catch(() => null);
@@ -737,6 +747,7 @@ export function createPushQueue(o) {
   // Each item has its own id, so an answer removes the item that was sent, never a newer equal one.
   const nextId = (v) => { v.n = (Number(v.n) || 0) + 1; return v.n; };
   function add(e) {
+    if (o.active && !o.active()) return; // a page that may no longer write queues nothing
     const v = st();
     if (e.kind === 'retire') {
       if (!v.queue.some((x) => x.kind === 'retire')) v.queue.unshift({ id: nextId(v), kind: 'retire', token: e.token });
