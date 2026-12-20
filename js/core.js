@@ -411,7 +411,6 @@ $('#round-open').addEventListener('change', async (e) => {
       catch { toast('The current round could not be saved first, so nothing was changed.'); return; }
     }
   }
-  if (keepAssigned && !(typeof asgKeepRound === 'function' && asgKeepRound())) { toast('The assigned round could not be kept, so nothing was changed.'); return; }
   // 1. Store the new round's docs. If that fails, take them out again and change nothing.
   try { for (const d of opened.docs) await docStore.put(d); }
   catch {
@@ -419,8 +418,16 @@ $('#round-open').addEventListener('change', async (e) => {
     toast('The docs in this file could not be stored in this browser, so nothing was changed.');
     return;
   }
-  // 2. Only now stop the clocks, replace the round, then drop the old round's docs.
-  stopAll(); resetting = true;
+  // 2. Only now stop the clocks, then keep an open assigned round (after the clocks stop, so it keeps its time). If it
+  // cannot be kept (storage full), the new docs go again and nothing else changes.
+  stopAll();
+  if (keepAssigned && !(typeof asgKeepRound === 'function' && asgKeepRound())) {
+    for (const d of opened.docs) await docStore.del(d.id).catch(() => {});
+    toast('The assigned round could not be kept, so nothing else was changed. Its clock is paused.');
+    return;
+  }
+  // 3. Replace the round, then drop the old round's docs.
+  resetting = true;
   CQ.clear(); await clipStore.clear().catch(() => {}); // the old round's waiting audio is deleted now
   const oldId = R.id;
   R = Object.assign(freshRound(), opened.round, { tab: 'flow', started: true, run: null, prepRun: null, programId: null, assigned: undefined, meet_id: undefined, panel_id: undefined, aiConsent: null }); // a saved file never brings a clock back, another judge's school or assigned round (js/assigned.js), nor a yes to use a round
@@ -435,7 +442,7 @@ function startNewRound(fmt) {
   // changes: its unsent ballot is never thrown away.
   stopAll(); // the clocks stop first, so a kept round keeps its time
   const kept = asgKeepRound();
-  if (R.assigned && !kept) { toast('The assigned round could not be kept, so nothing was changed.'); return; }
+  if (R.assigned && !kept) { toast('The assigned round could not be kept, so nothing else was changed. Its clock is paused.'); return; }
   resetting = true;
   CQ.clear(); clipStore.clear().catch(() => {}); // the old round's waiting audio is deleted now
   const oldId = R.id;

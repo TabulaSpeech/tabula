@@ -20,13 +20,14 @@
 // and outside one meet: GET /api/v1/meets -> { meets: [{ id, kinds }], signed_in } (every device token in one header;
 // signed_in: the answer used a session, so a missing account meet is gated), and
 // GET /api/v1/meets/push/key -> { key } (the public push key, no session).
-// A call with a device token sends no cookie (the token is its only identity); every other call, and GET /meets, sends
-// the signed-in session when there is one (the session cookie is same-site, so same-origin credentials carry it). Some
+// Every call sends the signed-in session when there is one (the session cookie is same-site, so same-origin credentials
+// carry it), also a call with a device token: the token decides the judge row, the session only the server's gate. Some
 // answers carry a text from the server (statement, refusals); the app shows that text and writes none of it here.
 //   POST ballots   { client_ballot_id, rev, panel_id, panel_version, schema_version, kind, payload } -> receipt
 //                  (the payload names the round's codes as the server sent them: 409 panel_changed when they or the
 //                  version are not the panel's now; 401 device_invalid: the device token is dead and leaves the device)
-// A judge with no account sends the device token in a header (never a cookie). The token and the link never go to a log.
+// A judge reached by a link sends the device token in a header (never in a cookie). The token and the link never go to a
+// log.
 //
 // The switch for each app is off by default (Debate: logic/flags.js assignedRounds; Speech Events:
 // events/js/assigned-flags.js ASSIGNED_ROUNDS_ON). While it is off, nothing is sent and no My rounds, link page or
@@ -159,13 +160,14 @@ export function createLinkPage(o) {
 }
 
 // ---------- requests: { url, init } ----------
-// A call with a device token sends no cookie (credentials 'omit'): the device token is its only identity, so a link
-// judge's call never goes with another account's session on a shared device. Every other call carries the session.
+// Every call carries the session (credentials 'same-origin'), also one with a device token: the device token alone
+// decides the judge row ("the device header wins"), and the server uses the session only for its gate (a device signed
+// in to a gated account is refused on every call).
 function jsonInit(method, body, deviceToken) {
   const headers = { accept: 'application/json', 'x-tabula': '1' };
   if (body) headers['content-type'] = 'application/json';
   if (deviceToken) headers[DEVICE_HEADER] = deviceToken;
-  return { method, headers, credentials: deviceToken ? 'omit' : 'same-origin', cache: 'no-store', referrerPolicy: 'no-referrer', ...(body ? { body: JSON.stringify(body) } : {}) };
+  return { method, headers, credentials: 'same-origin', cache: 'no-store', referrerPolicy: 'no-referrer', ...(body ? { body: JSON.stringify(body) } : {}) };
 }
 const base = (meetId) => API_BASE + encodeURIComponent(meetId) + '/';
 export const deviceRequest = (meetId, token) => ({ url: base(meetId) + 'device', init: jsonInit('POST', { link_token: token }) });
@@ -273,8 +275,7 @@ export function meetsRequest(deviceTokens) {
 export const meetIdsFrom = (status, body) => (status === 200 && body && Array.isArray(body.meets) ? body.meets.map((m) => m && (m.id || m.meet_id)).filter(meetIdOk) : null);
 // "Ask for a new link": only the token, in the body.
 export const renewRequest = (meetId, token) => ({ url: base(meetId) + 'links/renew', init: jsonInit('POST', { token }) });
-// The notice a push points to: the worker fetches it with only that meet's device token (no cookie) when it has one,
-// else with the session.
+// The notice a push points to: the worker fetches it with the session, and that meet's device token when it has one.
 // The notice fetch: the worker (assets/assigned-sw.js) builds the same request itself; this is the reference its tests use.
 export const noticeRequest = (meetId, noticeId, deviceToken) => ({ url: base(meetId) + 'notices/' + encodeURIComponent(noticeId), init: jsonInit('GET', null, deviceToken) });
 export const checkInRequest = (meetId, deviceToken) => ({ url: base(meetId) + 'check-in', init: jsonInit('POST', {}, deviceToken) });
@@ -748,7 +749,9 @@ export function createOutbox(o) {
   const issued = {};
   function nextSeq(meetId) {
     const m = meets(), e = m[meetId] || {};
-    const n = Math.max(Number.isInteger(e.seq) && e.seq > 0 ? e.seq : 0, issued[meetId] || 0) + 1;
+    // The meet's refusals are a floor as well (a reload after failed writes never starts below a stored refusal).
+    const refused = Object.values(items()).filter((x) => x.meetId === meetId && Number.isInteger(x.refusedSeq)).map((x) => x.refusedSeq);
+    const n = Math.max(Number.isInteger(e.seq) && e.seq > 0 ? e.seq : 0, issued[meetId] || 0, ...refused) + 1;
     issued[meetId] = n;
     m[meetId] = { ...e, seq: n, seen: Number.isFinite(e.seen) ? e.seen : o.now() }; putMeets(m);
     return n;
@@ -789,6 +792,13 @@ export function createPushQueue(o) {
       if (!v.queue.some((x) => x.kind === 'retire')) v.queue.unshift({ id: nextId(v), kind: 'retire', token: e.token });
     } else if (e.kind === 'free') {
       v.queue = v.queue.filter((x) => x.kind === 'retire').concat([{ id: nextId(v), kind: 'free' }]);
+    } else if (e.kind === 'other') {
+      // The meet-free call for another app's subscription on this site (its own endpoint), with this page's session.
+      // It goes near the front (after a retire), so it does not wait for this app's own push token.
+      if (!v.queue.some((x) => x.kind === 'other' && pushEndpoint(x.token) === pushEndpoint(e.token))) {
+        const at = v.queue.findIndex((x) => x.kind !== 'retire' && x.kind !== 'other');
+        v.queue.splice(at < 0 ? v.queue.length : at, 0, { id: nextId(v), kind: 'other', token: e.token });
+      }
     } else if (!has(v.queue, e)) v.queue.push({ id: nextId(v), kind: 'meet', meetId: e.meetId });
     put(v);
   }
@@ -808,8 +818,8 @@ export function createPushQueue(o) {
   }
   // -> { status (0: no answer), mark (the session and push token the call went with) }
   async function send(e) {
-    const token = o.pushToken(), sent = mark();
-    const req = e.kind === 'retire' ? retireRequest(e.token) : e.kind === 'free' ? freePushRequest(token) : pushRequest(e.meetId, o.deviceToken(e.meetId), token);
+    const token = e.kind === 'other' ? e.token : o.pushToken(), sent = mark();
+    const req = e.kind === 'retire' ? retireRequest(e.token) : e.kind === 'free' || e.kind === 'other' ? freePushRequest(token) : pushRequest(e.meetId, o.deviceToken(e.meetId), token);
     try {
       const res = await o.fetch(req.url, req.init);
       const body = res.status === 401 && typeof res.json === 'function' ? await res.json().catch(() => null) : null;
@@ -819,7 +829,7 @@ export function createPushQueue(o) {
   // Any 4xx answer but 408 and 429 is final: the item goes, so it does not stop the items after it. 401 too: a call with
   // no usable session never works later, and a session change queues every call again.
   const final = (s) => s >= 400 && s < 500 && s !== 408 && s !== 429;
-  const ready = () => Boolean(o.pushToken()) || (st().queue[0] || {}).kind === 'retire';
+  const ready = () => Boolean(o.pushToken()) || ['retire', 'other'].includes((st().queue[0] || {}).kind);
   async function flush() {
     if (busy) { again = true; return; }
     if (!ready() || (o.active && !o.active())) return; // no push token here (the queue waits), or the page is stale
@@ -852,7 +862,7 @@ export function createPushQueue(o) {
         const v = st();
         v.queue = v.queue.filter((x) => x.id !== e.id);
         if (ok && e.kind === 'meet') v.registered[e.meetId] = r.mark;
-        if (ok && e.kind !== 'retire' && r.token) v.last = pushEndpoint(r.token);
+        if (ok && e.kind !== 'retire' && e.kind !== 'other' && r.token) v.last = pushEndpoint(r.token);
         // A retire that went (or was refused for good) is done: the old token is not retired again at each start.
         if (e.kind === 'retire' && v.last === e.token) v.last = pushEndpoint(o.pushToken());
         put(v);

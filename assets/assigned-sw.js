@@ -1,11 +1,11 @@
 // Tabula Debate and Tabula Speech Events: assigned rounds in the service worker. One classic file, loaded with
 // importScripts by both workers (sw.js and events/sw.js), so the two can never drift apart.
 // ---------- assigned rounds: a push is shown only after the notice is fetched ----------
-// A push carries only a meet id and an opaque notice id. The worker fetches that notice with that meet's device token only
-// (no cookie) when the device holds one, else with the session (same-origin credentials), and shows only what the
-// server returns. Otherwise it shows one fixed neutral line: when
-// the page has a registration waiting for its answer, when a meet with no device token here has no live session the
-// page saw in the last 12 hours, or when the fetch gives anything else, or the push has no valid ids. One notification
+// A push carries only a meet id and an opaque notice id. The worker fetches that notice with the session (same-origin
+// credentials) and that meet's device token when the device holds one, and shows only what the server returns.
+// Otherwise it shows one fixed neutral line: when the page has a registration waiting for its answer, when the page is
+// signed in (or the meet has no device token here) with no live session the page saw in the last 12 hours, or when the
+// fetch gives anything else, or the push has no valid ids. One notification
 // tag per meet. The page writes what the worker needs (record 'worker:<scope path>' in IndexedDB 'tabula-assigned', one
 // per app: { v: 1, pending, signedIn, sessionOk, checkedAt, devices }) and closes shown notifications itself. A tap opens the meet in an open window, or a new one.
 const ASSIGNED_NEUTRAL = 'Open the app for an update';
@@ -48,17 +48,16 @@ async function assignedNotice(data) {
   // hours: the neutral line, no fetch.
   const fresh = st && st.sessionOk && typeof st.checkedAt === 'number' && Date.now() - st.checkedAt < ASSIGNED_SESSION_FRESH_MS;
   const device = st && st.devices && st.devices[meetId];
-  // A link meet's fetch sends no cookie: the session's freshness matters only for a meet with no device token here.
   const withToken = typeof device === 'string' && device !== '';
-  // An account meet's fetch goes with the cookie: only after a live session the page saw in the last 12 hours (also when
-  // the page last saw signed out: the cookie may be another person's now).
-  if (!st || st.v !== 1 || st.pending || (!withToken && !fresh)) return neutral;
+  // Every fetch goes with the cookie (the server's gate runs on it). Signed in with no live session the page saw in the
+  // last 12 hours: no fetch, also for a link meet. A meet with no device token here needs that live session also when the
+  // page last saw signed out (the cookie may be another person's now).
+  if (!st || st.v !== 1 || st.pending || (!fresh && (st.signedIn || !withToken))) return neutral;
   const headers = { accept: 'application/json', 'x-tabula': '1' };
   if (typeof device === 'string' && device) headers['x-tabula-device'] = device;
   try {
-    // With the meet's device token: no cookie (the token is the only identity, as in the page's calls); else the session.
-    const credentials = headers['x-tabula-device'] ? 'omit' : 'same-origin';
-    const res = await assignedWithin(fetch('/api/v1/meets/' + meetId + '/notices/' + noticeId, { method: 'GET', headers, credentials, cache: 'no-store', referrerPolicy: 'no-referrer' }), null);
+    // With the session always, and the meet's device token when the device holds one (the token decides the row).
+    const res = await assignedWithin(fetch('/api/v1/meets/' + meetId + '/notices/' + noticeId, { method: 'GET', headers, credentials: 'same-origin', cache: 'no-store', referrerPolicy: 'no-referrer' }), null);
     if (!res || res.status !== 200) return neutral;
     const body = await assignedWithin(res.json(), null);
     const text = body && typeof body.text === 'string' ? body.text.trim().slice(0, 500) : '';

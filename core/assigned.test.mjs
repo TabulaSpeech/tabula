@@ -356,14 +356,15 @@ test('server texts: device message, cannot_accept, and an empty round list', () 
   assert.equal(A.serverText({ text: 'x'.repeat(2001) }), '', 'a text too long is not shown');
 });
 
-// Why: a call with a device token carries no cookie (the token is its only identity); other calls carry the session.
-// CHANGED: the name said 'every meets call carries the session'; a device-token call now sends credentials 'omit'.
-test('requests: device-token calls send no cookie, the rest carry the session; push and check-in routes', () => {
+// Why: every meets call carries the session, also one with a device token (the token decides the row, the session the server's gate).
+// CHANGED: the name said 'device-token calls send no cookie'; a device-token call sends the session again (owner decision).
+test('requests: every meets call carries the session, also with a device token; push and check-in routes', () => {
   const reqs = [A.deviceRequest('meet-0001', 'L'.repeat(32)), A.roundsRequest('meet-0001', 'tok'), A.acceptRequest('meet-0001', 'test-1', 'tok'),
     A.ballotRequest({ meetId: 'meet-0001', id: 'cb-0001', rev: 1, panelId: 'p-0001', panelVersion: 1, schemaVersion: 2, payload: {} }, 'tok'),
     A.pushRequest('meet-0001', 'tok'), A.checkInRequest('meet-0001', 'tok')];
   // for (const r of reqs) assert.equal(r.init.credentials, 'same-origin', r.url); // CHANGED: with a device token, no cookie
-  assert.deepEqual(reqs.map((r) => r.init.credentials), ['same-origin', 'omit', 'omit', 'omit', 'omit', 'omit']);
+  // assert.deepEqual(reqs.map((r) => r.init.credentials), ['same-origin', 'omit', 'omit', 'omit', 'omit', 'omit']); // CHANGED: the session with every call
+  assert.deepEqual(reqs.map((r) => r.init.credentials), ['same-origin', 'same-origin', 'same-origin', 'same-origin', 'same-origin', 'same-origin']);
   assert.deepEqual([A.roundsRequest('meet-0001', '').init.credentials, A.meetsRequest(['tok-tok-tok-tok-tok-tok']).init.credentials], ['same-origin', 'same-origin'], 'no token: the session; GET /meets: the session too');
   assert.deepEqual([reqs[4].url, reqs[4].init.method], ['/api/v1/meets/meet-0001/push', 'POST']);
   assert.deepEqual([reqs[5].url, reqs[5].init.method], ['/api/v1/meets/meet-0001/check-in', 'POST']);
@@ -1104,4 +1105,14 @@ test('outbox: the count still goes up on this page when its write fails', () => 
   const store = { get: (k, d) => (saved.has(k) ? JSON.parse(saved.get(k)) : d), set: (k, v) => { if (k === 'k.meets') return false; saved.set(k, JSON.stringify(v)); return true; } };
   const outbox = A.createOutbox({ store, key: 'k.outbox', meetsKey: 'k.meets', fetch: async () => ({ status: 200, json: async () => ({}) }), now: () => 1, deviceToken: () => '', online: () => false, random: () => 0.5, setTimer: () => 0, clearTimer: () => {}, newId: () => 'x' });
   assert.deepEqual([outbox.nextSeq(MEET), outbox.nextSeq(MEET), outbox.nextSeq(MEET)], [1, 2, 3]);
+});
+
+// Why: after a reload with failed meet-record writes, the count must not start below a refusal stored in the outbox, or that ballot would wait for many list loads.
+test('outbox: the count never starts below a stored refusal of the meet', async () => {
+  const r = rig(() => ({ status: 409, body: { error: 'panel_changed' } }));
+  r.outbox.submit(MEET, { ...ROUND, codes: ['A12'], listSeq: null }, BALLOT); await settle(); await settle();
+  const refusedSeq = Object.values(r.outbox.items())[0].refusedSeq;
+  r.saved.delete('k.meets'); // the meet record was lost (failed writes), the outbox kept
+  const again = A.createOutbox({ store: { get: (k, d) => (r.saved.has(k) ? JSON.parse(r.saved.get(k)) : d), set: (k, v) => { r.saved.set(k, JSON.stringify(v)); return true; } }, key: 'k.outbox', meetsKey: 'k.meets', fetch: async () => ({ status: 200, json: async () => ({}) }), now: () => 1, deviceToken: () => '', online: () => false, random: () => 0.5, setTimer: () => 0, clearTimer: () => {}, newId: () => 'x' });
+  assert.equal(again.nextSeq(MEET), refusedSeq + 1);
 });

@@ -218,8 +218,6 @@ export function createAssignedClient(env) {
     if (!env.on) return pushOffOnce(store, K.push, env.workerScope, w.navigator);
     return writeWorkerState({ pending: pushQ.pending(), signedIn: signedIn(), sessionOk, checkedAt, devices: devices() }, env.workerScope);
   }
-  // With the switch off where push was used: the record holds no token and is pending, and the subscription is ended
-  // here (no request to the server), so no notice comes for a feature that is off.
   // Push registration: intents in a durable queue, sent with the refreshed session, the push token and each meet's own
   // device token as they are at send time.
   const pushQ = createPushQueue({
@@ -240,7 +238,7 @@ export function createAssignedClient(env) {
     const mine = mineOnly(meetIds);
     if (!mine.length) return;
     pushQ.meets(mine);
-    if (!pushToken) ensurePush();
+    if (!pushToken || adopted) ensurePush();
   }
   // A meet-free call waits with no push token in memory (no meet of this app's kind here, so none was taken): the
   // device's existing subscription is read (no subscribe, no ask), so the call can go. With none, nothing is sent.
@@ -251,17 +249,37 @@ export function createAssignedClient(env) {
       const sub = reg && reg.pushManager ? await reg.pushManager.getSubscription() : null;
       const t = sub ? pushTokenFrom(sub) : null;
       if (!t || pushToken || !active()) return;
-      pushToken = t;
+      pushToken = t; adopted = true;
       pushQ.checkToken(mineOnly(allMeets()), { signedIn: signedIn() });
       pushQ.flush();
     } catch { /* no push here: the call waits */ }
   }
   // The device's push subscription, or a new one when the person already allowed alerts (never an ask): only when the
   // device holds a meet of this app's kind. Then the queue goes.
-  let subscribing = null;
+  // On a seen session change: the meet-free call for every other service-worker registration on this site too (the other
+  // app's subscription is its own), with this page's session. Only subscriptions that exist: no subscribe, no ask.
+  async function freeForOthers() {
+    const sw = w.navigator && w.navigator.serviceWorker;
+    if (!active() || !sw || typeof sw.getRegistrations !== 'function') return;
+    try {
+      const own = await swReg();
+      const ownSub = own && own.pushManager ? await own.pushManager.getSubscription() : null;
+      const ownEnd = ownSub && ownSub.endpoint;
+      let n = 0;
+      for (const reg of await sw.getRegistrations()) {
+        if (reg === own || !reg || !reg.pushManager) continue;
+        const t = pushTokenFrom(await reg.pushManager.getSubscription());
+        if (t && t.endpoint !== ownEnd && active()) { pushQ.add({ kind: 'other', token: t }); n++; }
+      }
+      if (n) pushQ.flush();
+    } catch { /* no registrations to reach: nothing more goes */ }
+  }
+  // adopted: the push token came from the existing subscription with no key check (adoptSubscription); the first meet
+  // of this app's kind still runs the full check (a subscription made with an old server key is replaced then).
+  let subscribing = null, adopted = false;
   const DAY_MS = 24 * 60 * 60 * 1000; // every held meet is registered again at least this often
   function ensurePush() {
-    if (pushToken || !active()) return Promise.resolve(pushToken);
+    if ((pushToken && !adopted) || !active()) return Promise.resolve(pushToken);
     if (!subscribing) subscribing = (async () => {
       if (!mineOnly(allMeets()).length) return null;
       const reg = await swReg();
@@ -269,7 +287,8 @@ export function createAssignedClient(env) {
       if (!canPush) return null;
       const t = await subscribePush({ reg, fetch: net, permission, ask: null });
       if (!active()) return null; // the page went stale while it waited: it keeps and queues nothing
-      pushToken = t;
+      if (!t && adopted) return pushToken; // no better token: the adopted one stays
+      pushToken = t; adopted = false;
       // Also with no token now: an endpoint the browser dropped is retired.
       pushQ.checkToken(mineOnly(allMeets()), { signedIn: signedIn() });
       if (pushToken) pushQ.flush();
@@ -301,7 +320,7 @@ export function createAssignedClient(env) {
     worker();
     // First sight on this device, signed in to an account: its meets and the meet-free call, as after a sign-in.
     // A list the page could not load yet (no owner before this answer) loads now.
-    if (was === undefined && env.on && account()) { pushQ.changedSession(mineOnly(allMeets())); adoptSubscription(); meetsCall({ hideMissing: false }); if (meet() && !rounds && !statement) load(); }
+    if (was === undefined && env.on && account()) { pushQ.changedSession(mineOnly(allMeets())); adoptSubscription(); freeForOthers(); meetsCall({ hideMissing: false }); if (meet() && !rounds && !statement) load(); }
     if (!changed) return false;
     // Only meets with no device token here hide: a link meet is the device's, the same whoever signs in or out.
     const held = allMeets().filter((m) => !token(m));
@@ -312,6 +331,7 @@ export function createAssignedClient(env) {
     outbox.release(); // held ballots go again with the new session
     pushQ.changedSession(mineOnly(Object.keys(devices())));
     adoptSubscription();
+    freeForOthers();
     if (profile) meetsCall({ hideMissing: false });
     return true;
   }
@@ -407,7 +427,7 @@ export function createAssignedClient(env) {
   // ---------- alerts ----------
   // "Turn on alerts" on My rounds: only on the person's tap is permission asked. Then every meet is registered (with
   // the meet-free call first when signed in).
-  const alertsOffer = () => active() && canPush && !pushToken && permission() !== 'denied' && Boolean(meet()) && mineOnly(allMeets()).length > 0;
+  const alertsOffer = () => active() && canPush && (!pushToken || adopted) && permission() !== 'denied' && Boolean(meet()) && mineOnly(allMeets()).length > 0;
   async function turnOnAlerts() {
     if (!alertsOffer() || busy) return;
     // The ask starts at once, inside the tap (some browsers refuse an ask that comes after other waits).
@@ -435,10 +455,10 @@ export function createAssignedClient(env) {
     // it (a sign-in on another site page). Work moves only when that check saw an account and nothing changed since.
     if (checking) await checking;
     await liveCheck();
-    if (!active() || link !== l) { busy = false; tell(); return; } // stale since the check, or the link was dropped: no exchange
+    if (!active() || link !== l) { idle(); tell(); return; } // stale since the check, or the link was dropped: no exchange
     const sentMark = lastMark(), sentGen = gen, sentAccount = sessionOk ? account() : null, hadToken = Boolean(token(l.meetId));
     const out = await l.exchange();
-    busy = false;
+    idle();
     if (!out) { tell(); return; }
     if (!live()) { link = null; tell(); return; } // a page that lost the right to write stores nothing
     if (out.token) {
@@ -474,7 +494,7 @@ export function createAssignedClient(env) {
     if (!link || !link.canRenew() || busy || !active()) return;
     busy = true; tell();
     const out = await link.renew();
-    busy = false; link = null;
+    idle(); link = null;
     linkMsg = out === 'offline' ? TEXT.noServer + ' ' + TRY_AGAIN : TEXT.renewSent;
     tell();
   }
@@ -500,9 +520,17 @@ export function createAssignedClient(env) {
     await loadOnce();
     while (loadAgain) { loadAgain = false; await loadOnce(); }
   }
+  // A load asked for while another call is out (accept, check-in, the link page) runs once that call ends.
+  let pendingLoad = false;
+  function idle() {
+    busy = false;
+    if (pendingLoad) Promise.resolve().then(() => { if (pendingLoad && !busy) { pendingLoad = false; load(); } });
+  }
   async function loadOnce() {
     const meetId = meet();
-    if (!active() || !meetId || busy || link) return;
+    if (!active() || !meetId || link) return;
+    if (busy) { pendingLoad = true; return; }
+    pendingLoad = false;
     // No owner for this meet now (signed out or an unknown session, and no device token): no call, nothing to open.
     if (!ownerFor(meetId)) { rounds = null; roundsMeet = null; message = TEXT.signin; tell(); return; }
     busy = true; loading = true; message = ''; note = ''; tell();
@@ -570,7 +598,7 @@ export function createAssignedClient(env) {
     busy = true; message = ''; tell();
     const sent = gen, sentMark = lastMark();
     const r = await getJson(acceptRequest(meetId, st.version, token(meetId)));
-    busy = false;
+    idle();
     // The session or the meet changed while the call was out, or the page lost the right to write: not shown.
     if (sent !== gen || sentMark !== lastMark() || meet() !== meetId || !live()) { statement = null; tell(); return; }
     const out = acceptOutcome(r.status, r.body);
@@ -589,7 +617,7 @@ export function createAssignedClient(env) {
     busy = true; message = ''; tell();
     const sent = gen, sentMark = lastMark();
     const r = await getJson(checkInRequest(meetId, token(meetId)));
-    busy = false;
+    idle();
     // The session or the meet changed while the call was out, or the page lost the right to write: not shown.
     if (sent !== gen || sentMark !== lastMark() || meet() !== meetId || !live()) { tell(); return; }
     const out = checkInOutcome(r.status, r.body);
@@ -619,6 +647,14 @@ export function createAssignedClient(env) {
   // The push token as the device has it now (a change retires the old one first), then each meet not yet registered with
   // this session and that token (every held meet at least once a day); and the session as
   // it is now. The session is checked again when the page shows (at least 5 seconds apart).
+  // A meet already registered with this session and push token is not sent again; but every held meet is registered
+  // again at least once a day, in case the server dropped a binding (at each start, and when the page shows again).
+  function dailyDue() { const fullAt = pushQ.state().fullAt; return !Number.isFinite(fullAt) || !(env.now() - fullAt < DAY_MS && env.now() >= fullAt); }
+  function registerHeld() {
+    const daily = dailyDue(); // none yet: due now
+    pushMeets(daily ? allMeets() : pushQ.unregistered(allMeets()));
+    if (daily) pushQ.stamp('fullAt', env.now());
+  }
   async function start() {
     if (!env.on) { worker(); return; }
     const calls = meetsCalls; // from the top: a first view signed in may make its call during the waits below
@@ -627,12 +663,7 @@ export function createAssignedClient(env) {
     // The device's subscription only once it holds a meet of this app's kind (ensurePush). The app never asks by itself.
     await ensurePush();
     await adoptSubscription(); // a meet-free call left waiting (no meet of this kind here) goes with the existing subscription
-    // A meet already registered with this session and push token is not sent again; but every held meet is registered
-    // again at least once a day, in case the server dropped a binding.
-    const fullAt = pushQ.state().fullAt; // none yet: due now
-    const daily = !Number.isFinite(fullAt) || !(env.now() - fullAt < DAY_MS && env.now() >= fullAt);
-    pushMeets(daily ? allMeets() : pushQ.unregistered(allMeets()));
-    if (daily) pushQ.stamp('fullAt', env.now());
+    registerHeld();
     await liveCheck();
     // A meet the device holds that GET /meets leaves out is gated: hidden. Not twice: a first view signed in made one.
     if (allMeets().length && meetsCalls === calls) await meetsCall();
@@ -641,7 +672,7 @@ export function createAssignedClient(env) {
     // The session is checked again each time the page shows (at least 5 seconds apart): a sign-out and another
     // sign-in in another page is seen at once.
     let shownAt = env.now();
-    if (w.document) w.document.addEventListener('visibilitychange', () => { if (w.document.visibilityState === 'visible' && env.now() - shownAt >= 5000) { shownAt = env.now(); liveCheck(); } });
+    if (w.document) w.document.addEventListener('visibilitychange', () => { if (w.document.visibilityState === 'visible' && env.now() - shownAt >= 5000) { shownAt = env.now(); liveCheck(); if (dailyDue()) registerHeld(); } });
     // A tapped notice in a window the worker could not move: the worker asks this page to open the meet itself.
     const sw = w.navigator && w.navigator.serviceWorker;
     if (sw && typeof sw.addEventListener === 'function') sw.addEventListener('message', (e) => {

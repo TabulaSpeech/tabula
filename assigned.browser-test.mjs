@@ -997,7 +997,8 @@ test('storage full: Open another round and New round leave the open assigned rou
   const other = page.locator('#asg-card [data-asg-open="panel-0002"]:not([disabled])');
   await other.waitFor();
   await other.click();
-  await page.getByText('The assigned round could not be kept, so nothing was changed.').first().waitFor();
+  // await page.getByText('The assigned round could not be kept, so nothing was changed.').first().waitFor(); // CHANGED: the line says the clock is paused
+  await page.getByText('The assigned round could not be kept, so nothing else was changed. Its clock is paused.').first().waitFor();
   assert.deepEqual(await page.evaluate(() => [R.assigned.panelId, R.ballot.rfd]), ['panel-0001', 'Unsent words.']);
   await page.evaluate(() => startNewRound());
   assert.deepEqual(await page.evaluate(() => [R.assigned && R.assigned.panelId, R.ballot.rfd]), ['panel-0001', 'Unsent words.']);

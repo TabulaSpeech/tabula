@@ -37,6 +37,7 @@ function fakeWindow(route) {
     },
   };
   w.fire = (t, e) => listeners[t] && listeners[t](e || {});
+  w.fireDoc = (t, e) => docListeners[t] && docListeners[t](e || {});
   return w;
 }
 function memStore() {
@@ -1872,4 +1873,84 @@ each('a start with no meet of this kind and nothing waiting sends no push call',
   store.set(KEYS.push, { queue: [], last: 'https://push.example/old', registered: {}, n: 0, fullAt: 1 });
   await client.start(); await settle(); await settle();
   assert.equal(w.calls.filter((c) => c.path.endsWith('/push')).length, 0);
+});
+
+// Why: a notice tapped for another meet while a list call is out must still load that meet's list (the old answer is dropped).
+each('a switched meet during a list call loads after it', async (kind) => {
+  let release;
+  const { client, store, state, w } = rig(kind, { server: { '/my-rounds': (call) => (call.path.includes(MEET) && release === undefined ? new Promise((r) => { release = () => r({ status: 200, body: ROUNDS }); }) : { status: 200, body: ROUNDS }) } });
+  store.set(KEYS.device, { [MEET]: DEVICE, [OTHER]: DEVICE }); store.set(KEYS.accepted, { [MEET]: STATEMENT.version, [OTHER]: STATEMENT.version }); state.accepted = true;
+  store.set(KEYS.meet, { meetId: MEET });
+  const first = client.loadChecked(); await settle();
+  client.useMeet(OTHER); const second = client.loadChecked(); // what both apps do for a tapped notice
+  release(); await first; await second; await settle(); await settle();
+  assert.ok(w.calls.some((c) => c.path === '/api/v1/meets/' + OTHER + '/my-rounds'));
+  assert.ok(client.rounds() && client.listSeq() != null, 'the new meet\'s list is on screen');
+});
+
+// Why: a load asked for while an accept is out, when the accept loads nothing after it, must still run once the accept ends.
+each('a load asked for during an accept runs after it', async (kind) => {
+  let release;
+  const { client, store, w } = rig(kind, { server: { '/accept': () => new Promise((r) => { release = () => r({ status: 500 }); }) } });
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET });
+  await client.load(); await settle();
+  const n = w.calls.filter((c) => c.path.endsWith('/my-rounds')).length;
+  const accepting = client.accept(); await settle();
+  client.load(); // asked for while the accept is out
+  release(); await accepting; await settle(); await settle(); await settle();
+  assert.equal(w.calls.filter((c) => c.path.endsWith('/my-rounds')).length, n + 1);
+});
+
+// Why: a subscription taken up only for a meet-free call must still get the server-key check once a meet of this kind is held, so an old-key subscription is replaced.
+each('an adopted subscription gets the key check when a meet of this kind comes', async (kind) => {
+  const { client, store, state, w } = rig(kind);
+  w.Notification.permission = 'granted';
+  let unsubscribed = 0;
+  w.sub = { endpoint: 'https://push.example/oldkey', keys: { p256dh: 'p', auth: 'a' }, options: { applicationServerKey: new Uint8Array([9, 9, 9]).buffer }, unsubscribe: async () => { unsubscribed++; return true; } };
+  await client.start(); await settle();
+  as(state, client, P('A')); await settle(); await settle(); await settle();
+  assert.ok(w.calls.some((c) => c.path === '/api/v1/meets/push'), 'the meet-free call went with the adopted subscription');
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET }); client.outbox.setMeetMine(MEET, true);
+  store.set(KEYS.accepted, { [MEET]: STATEMENT.version }); state.accepted = true;
+  await client.load(); await settle(); await settle(); await settle();
+  assert.equal(unsubscribed, 1, 'the old-key subscription is replaced');
+  assert.ok(w.calls.some((c) => c.path === '/api/v1/meets/' + MEET + '/push' && JSON.stringify(c.body || {}).includes('push.example/new')));
+});
+
+// Why: a page resumed from memory for days must also register every held meet once a day, not only a reload.
+each('the daily registration also runs when the page shows again', async (kind) => {
+  const { client, store, state, w } = rig(kind);
+  store.set(KEYS.device, { [MEET]: DEVICE }); client.outbox.setMeetMine(MEET, true);
+  await client.start(); await settle(); await settle();
+  const meetCalls = () => w.calls.filter((c) => c.path === '/api/v1/meets/' + MEET + '/push').length;
+  const first = meetCalls();
+  state.now += 25 * 60 * 60 * 1000;
+  w.fireDoc('visibilitychange'); await settle(); await settle(); await settle();
+  assert.equal(meetCalls(), first + 1);
+});
+
+// Why: a session change seen in one app must also send the meet-free call for the other app's subscription on this site (its own endpoint), with this page's session; nothing is subscribed or asked.
+each('a session change sends the meet-free call for the other app\'s subscription too', async (kind) => {
+  const { client, state, w } = rig(kind);
+  let made = 0;
+  const otherSub = { endpoint: 'https://push.example/other-app', keys: { p256dh: 'p2', auth: 'a2' } };
+  const other = { pushManager: { getSubscription: async () => otherSub, subscribe: async () => { made++; return otherSub; } } };
+  w.navigator.serviceWorker.getRegistrations = async () => [w.reg, other];
+  await client.start(); await settle();
+  as(state, client, P('A')); await settle(); await settle(); await settle(); await settle();
+  const free = w.calls.filter((c) => c.path === '/api/v1/meets/push');
+  assert.ok(free.some((c) => c.body && c.body.push_token && c.body.push_token.endpoint === otherSub.endpoint), 'the other app\'s endpoint got the call');
+  assert.equal(made, 0, 'no subscribe');
+  assert.notEqual(client.pushQ.state().last, otherSub.endpoint, 'this app\'s own token record is not the other app\'s');
+});
+
+// Why: the other app's meet-free call must go even when this app has no subscription of its own (its own call waits for a token).
+each('the other app\'s meet-free call goes when this app has no subscription', async (kind) => {
+  const { client, state, w } = rig(kind);
+  w.sub = null;
+  const otherSub = { endpoint: 'https://push.example/other-app', keys: { p256dh: 'p2', auth: 'a2' } };
+  w.navigator.serviceWorker.getRegistrations = async () => [w.reg, { pushManager: { getSubscription: async () => otherSub } }];
+  await client.start(); await settle();
+  as(state, client, P('A')); await settle(); await settle(); await settle(); await settle();
+  assert.ok(w.calls.some((c) => c.path === '/api/v1/meets/push' && c.body && c.body.push_token && c.body.push_token.endpoint === otherSub.endpoint));
 });

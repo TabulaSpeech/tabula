@@ -33,6 +33,7 @@ const ASG_KEYS = Object.freeze({
   session: 'tabula.assignedSession.v1', // { mark }: the signed-in state this device last saw (a hash of account_mark)
   listed: 'tabula.assignedListed.v1', // the meets GET /meets lists for the signed-in account
 });
+const ASG_LOST = 'tabula.assignedLost.v1'; // ids of hidden assigned rounds that could not be kept: their docs stay out of backups
 const ASG_DRAFTS = 'tabula.assignedDrafts.v1'; // { [meet|panel|owner]: the whole round }: an assigned round while another is open
 // A kept round's key: its meet, its panel and its owner (the account it was opened under), so another account's copy of
 // the same panel is never the one that opens.
@@ -121,8 +122,9 @@ function asgSweep() {
   const oldId = R.id;
   R = freshRound(R);
   save();
-  // A hidden round always leaves the screen. Its docs stay when it was hidden (also when it could not be kept: storage
-  // full); only a round that is gone for good loses them.
+  // A hidden round always leaves the screen. Its docs stay when it was hidden; only a round that is gone for good loses
+  // them. A hidden round that could not be kept (storage full) is noted, so its docs never go into a backup.
+  if (hidden && !kept) { const lost = store.get(ASG_LOST, null); store.set(ASG_LOST, [...new Set([...(Array.isArray(lost) ? lost : []), oldId])]); }
   (hidden ? Promise.resolve() : docStore.clearRound(oldId)).finally(() => location.reload());
 }
 
@@ -136,10 +138,13 @@ function asgBackupParts(storage, docs) {
     const ids = new Set();
     try { const r = JSON.parse(out[STORE] || 'null'); if (r && r.assigned) { delete out[STORE]; ids.add(r.id); } } catch {}
     try { Object.values(JSON.parse(localStorage.getItem('tabula.assignedDrafts.v1') || '{}') || {}).forEach((r) => { if (r && r.id) ids.add(r.id); }); } catch {}
+    try { const lost = JSON.parse(localStorage.getItem('tabula.assignedLost.v1') || '[]'); if (Array.isArray(lost)) lost.forEach((id) => ids.add(id)); } catch {}
     return { storage: out, docs: (docs || []).filter((d) => !ids.has(d.roundId)) };
   }
   const out = { ...storage };
   const ids = new Set(Object.values(store.get(ASG_DRAFTS, null) || {}).map((r) => r && r.id).filter(Boolean));
+  const lost = store.get(ASG_LOST, null);
+  if (Array.isArray(lost)) lost.forEach((id) => ids.add(id));
   try { const r = JSON.parse(out[STORE] || 'null'); if (r && r.assigned) { delete out[STORE]; ids.add(r.id); } } catch {}
   return { storage: out, docs: (docs || []).filter((d) => !ids.has(d.roundId)) };
 }
@@ -290,7 +295,7 @@ function openAssignedSheet() {
   }
   drawAssignedSheet();
   // Already open: a tapped notice may have switched the meet (its list is not loaded yet).
-  if (!wrap.hidden) { if (!asgClient.link() && !asgClient.rounds() && !asgClient.busy()) asgClient.loadChecked(); return; }
+  if (!wrap.hidden) { if (!asgClient.link()) asgClient.loadChecked(); return; } // a load already out runs once more after it
   asgDlg.open(document.querySelector('#asg-card [data-asg="close"]'));
   if (!asgClient.link()) asgClient.loadChecked(); // a session check first
 }
@@ -323,7 +328,7 @@ async function asgOpenRound(panelId) {
   stopAll(); // the clocks stop first, so a kept round keeps its time
   const kept = asgKeepRound();
   // An open assigned round that cannot be kept (storage full) is never thrown away: nothing changes.
-  if (R.assigned && !kept) { toast('The assigned round could not be kept, so nothing was changed.'); return; }
+  if (R.assigned && !kept) { toast('The assigned round could not be kept, so nothing else was changed. Its clock is paused.'); return; }
   resetting = true;
   CQ.clear(); clipStore.clear().catch(() => {});
   const oldId = R.id;

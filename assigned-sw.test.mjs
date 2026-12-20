@@ -65,7 +65,8 @@ test('push: fetches the notice with the session and only this meet\'s device tok
   assert.equal(fetched[0].url, '/api/v1/meets/meet-0001/notices/' + NOTICE);
   assert.equal(fetched[0].url, A.noticeRequest(MEET, NOTICE, DEVICE).url, 'the same URL as core/assigned.js builds');
   // assert.equal(fetched[0].init.credentials, 'same-origin'); // CHANGED: with the meet's device token, no cookie
-  assert.equal(fetched[0].init.credentials, 'omit');
+  // assert.equal(fetched[0].init.credentials, 'omit'); // CHANGED: the session again with the token (the server's gate runs on it)
+  assert.equal(fetched[0].init.credentials, 'same-origin');
   assert.equal(fetched[0].init.headers['x-tabula-device'], DEVICE, 'only the token of this meet');
   assert.deepEqual(bodies(shown), [{ title: 'Placeholder title', body: 'Placeholder notice.', tag: 'meet-meet-0001' }]);
 });
@@ -250,7 +251,8 @@ test('push: a live session older than 12 hours counts as none', async () => {
   const stale = await push({ ...ok, checkedAt: Date.now() - 13 * 60 * 60 * 1000, devices: {} }, { m: MEET, n: NOTICE });
   assert.deepEqual([stale.fetched.length, stale.shown.map((n) => n.body)], [0, ['Open the app for an update']]);
   const link = await push({ ...ok, checkedAt: Date.now() - 13 * 60 * 60 * 1000 }, { m: MEET, n: NOTICE });
-  assert.deepEqual([link.fetched.length, link.fetched[0].init.credentials], [1, 'omit'], 'a link meet fetches with its token alone, stale session or not');
+  // assert.deepEqual([link.fetched.length, link.fetched[0].init.credentials], [1, 'omit'], 'a link meet fetches with its token alone, stale session or not'); // CHANGED: signed in with no live session: no fetch, also for a link meet
+  assert.deepEqual([link.fetched.length, link.shown.map((n) => n.body)], [0, ['Open the app for an update']], 'signed in with an old session: no fetch, also for a link meet');
   const fresh = await push({ ...ok, checkedAt: Date.now() - 60 * 1000 }, { m: MEET, n: NOTICE });
   assert.equal(fresh.fetched.length, 1);
 });
@@ -261,4 +263,12 @@ test('push: signed out on the record and no token for the meet: the neutral line
   assert.deepEqual([out.fetched.length, out.shown.map((n) => n.body)], [0, ['Open the app for an update']]);
   const link = await push({ ...ok, signedIn: false, sessionOk: false, checkedAt: 0 }, { m: MEET, n: NOTICE });
   assert.equal(link.fetched.length, 1, 'a link meet still fetches, with its token alone');
+});
+
+// Why: a link meet's notice goes with the session too, so the server's gate runs: a gated signed-in device gets only the neutral line, an adult device the notice.
+test('push: a link meet\'s notice with the session: gated signed-in device neutral, adult device the notice', async () => {
+  const gated = await push(ok, { m: MEET, n: NOTICE }, () => ({ status: 403, body: { error: 'not_available' } }));
+  assert.deepEqual([gated.fetched.length, gated.fetched[0].init.credentials, gated.fetched[0].init.headers['x-tabula-device'], gated.shown.map((n) => n.body)], [1, 'same-origin', DEVICE, ['Open the app for an update']]);
+  const adult = await push(ok, { m: MEET, n: NOTICE });
+  assert.deepEqual([adult.fetched[0].init.credentials, adult.shown.map((n) => n.body)], ['same-origin', ['Placeholder notice.']]);
 });

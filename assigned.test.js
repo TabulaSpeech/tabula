@@ -281,7 +281,9 @@ test('page code: Open is off while a load is out', () => {
 // Why: starting a new round must never throw away an assigned round that could not be kept (storage full): its unsent ballot would be lost.
 test('page code: a new round changes nothing when the assigned round cannot be kept', () => {
   // assert.match(read('js/core.js'), /function startNewRound\(fmt\) \{\n(?: {2}\/\/.*\n)* {2}const kept = asgKeepRound\(\);\n {2}if \(R\.assigned && !kept\) \{ toast\('The assigned round could not be kept, so nothing was changed\.'\); return; \}\n {2}resetting = true; stopAll\(\);/); // CHANGED: the clocks stop before the keep (the kept round keeps its time)
-  assert.match(read('js/core.js'), /function startNewRound\(fmt\) \{\n(?: {2}\/\/.*\n)* {2}stopAll\(\);.*\n {2}const kept = asgKeepRound\(\);\n {2}if \(R\.assigned && !kept\) \{ toast\('The assigned round could not be kept, so nothing was changed\.'\); return; \}\n {2}resetting = true;/);
+  // assert.match(read('js/core.js'), /function startNewRound\(fmt\) \{\n(?: {2}\/\/.*\n)* {2}stopAll\(\);.*\n {2}const kept = asgKeepRound\(\);\n {2}if \(R\.assigned && !kept\) \{ toast\('The assigned round could not be kept, so nothing was changed\.'\); return; \}\n {2}resetting = true;/); // CHANGED: the line says the clock is paused (the clocks stop before the keep)
+  assert.match(read('js/core.js'), /function startNewRound\(fmt\) \{\n(?: {2}\/\/.*\n)* {2}stopAll\(\);.*\n {2}const kept = asgKeepRound\(\);\n {2}if \(R\.assigned && !kept\) \{ toast\('The assigned round could not be kept, so nothing else was changed\. Its clock is paused\.'\); return; \}\n {2}resetting = true;/);
+  assert.match(read('js/core.js'), /\n {2}stopAll\(\);\n {2}if \(keepAssigned && !\(typeof asgKeepRound === 'function' && asgKeepRound\(\)\)\) \{\n {4}for \(const d of opened\.docs\) await docStore\.del\(d\.id\)/, 'a round file stops the clocks before the keep too, and takes its new docs out again when the keep fails');
 });
 
 // Why: a restore must stop, with the old data kept, when the open assigned round cannot be kept; a tapped notice must load its meet also while My rounds is open.
@@ -289,11 +291,20 @@ test('page code: restore stops when the assigned round cannot be kept; an open s
   const js = read('js/assigned.js');
   assert.match(js, /if \(R\.assigned && !asgKeepRound\(\)\) throw new Error\('The assigned round could not be kept, so nothing was changed\.'\);/);
   assert.match(read('js/decide.js'), /let parts;\n {2}try \{\n(?: {4}\/\/.*\n)* {4}parts = typeof asgRestoreParts === 'function'/);
-  assert.match(js, /if \(!wrap\.hidden\) \{ if \(!asgClient\.link\(\) && !asgClient\.rounds\(\) && !asgClient\.busy\(\)\) asgClient\.loadChecked\(\); return; \}/);
+  // assert.match(js, /if \(!wrap\.hidden\) \{ if \(!asgClient\.link\(\) && !asgClient\.rounds\(\) && !asgClient\.busy\(\)\) asgClient\.loadChecked\(\); return; \}/); // CHANGED: always a load (one already out runs once more after it)
+  assert.match(js, /if \(!wrap\.hidden\) \{ if \(!asgClient\.link\(\)\) asgClient\.loadChecked\(\); return; \}/);
   assert.match(js, /\(hidden \? Promise\.resolve\(\) : docStore\.clearRound\(oldId\)\)/);
 });
 
 // Why: opening a kept round must not delete its kept copy until the round on screen is saved, or a failed save would lose it.
 test('page code: the kept copy goes only after the round on screen is saved', () => {
   assert.match(read('js/assigned.js'), /if \(save\(\)\) \{ delete drafts\[key\]; store\.set\(ASG_DRAFTS, drafts\); \}/);
+});
+
+// Why: the docs of a hidden assigned round that could not be kept (storage full) must never go into a backup.
+test('page code: the docs of a hidden round that could not be kept stay out of backups', () => {
+  const js = read('js/assigned.js');
+  assert.match(js, /if \(hidden && !kept\) \{ const lost = store\.get\(ASG_LOST, null\); store\.set\(ASG_LOST,/);
+  assert.match(js, /const lost = store\.get\(ASG_LOST, null\);\n {2}if \(Array\.isArray\(lost\)\) lost\.forEach\(\(id\) => ids\.add\(id\)\);/);
+  assert.match(js, /localStorage\.getItem\('tabula\.assignedLost\.v1'\)/);
 });
