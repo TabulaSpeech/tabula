@@ -55,7 +55,7 @@ const ADAPTERS = {
 // A client with a fake window and server. server: { path: (call) => answer } overrides; profile: the profile answer.
 function rig(kind, { on = true, server = {}, profile = { state: 'out' } } = {}) {
   const store = memStore();
-  const state = { accepted: false, profile };
+  const state = { accepted: false, profile, now: 1_000_000 }; // now: the clock (tests may move it)
   const route = (path, call) => {
     for (const [p, f] of Object.entries(server)) if (path.endsWith(p)) return f(call);
     if (path === '/api/v1/meets') return { status: 200, body: { meets: [{ id: MEET }] } };
@@ -71,14 +71,17 @@ function rig(kind, { on = true, server = {}, profile = { state: 'out' } } = {}) 
   const extra = { applied: [], hidden: [], dropped: 0, toasts: [], linked: [] };
   const own = ADAPTERS[kind](store, extra);
   const client = createAssignedClient({
-    store, keys: KEYS, on, now: () => 1_000_000, win: w, workerScope: '/', pointsFallback: { min: 1, max: 10, step: 1 },
-    readProfile: async () => state.profile, fallbackMark: (p) => 'h-' + p.displayName,
+    store, keys: KEYS, on, now: () => state.now, win: w, workerScope: '/', pointsFallback: { min: 1, max: 10, step: 1 },
+    // readProfile: async () => state.profile, fallbackMark: (p) => 'h-' + p.displayName, // CHANGED: no name-and-teams mark any more (account_mark is required)
+    readProfile: async () => state.profile,
     hidden: (ids) => extra.hidden.push(ids), dropped: () => { extra.dropped++; }, toast: (t) => extra.toasts.push(t), linked: (m) => extra.linked.push(m),
     ...own,
   });
   extra.client = client;
   return { client, store, w, state, extra };
 }
+// A signed-in profile as the server sends it: with its account_mark (fictional), so the session has an owner.
+const P = (name, more = {}) => ({ displayName: name, account_mark: ('acct-mark-' + name).padEnd(24, 'x'), ...more });
 const each = (name, fn) => { for (const kind of Object.keys(ADAPTERS)) test(name + ' [' + kind + ']', () => fn(kind)); };
 // The account the fake server is signed in to now, seen by the page too: an account's ballot goes only after the
 // page's own live check saw that account.
@@ -100,7 +103,8 @@ each('link page: nothing before Continue; the exchange keeps only the device tok
   assert.deepEqual(extra.linked, [MEET]);
   assert.ok(client.statement(), 'the statement comes first');
   await settle(); await settle();
-  assert.ok(w.calls.some((c) => c.path === '/api/v1/meets/meet-0001/push'), 'push is registered for the meet (its kind not known yet)');
+  // assert.ok(w.calls.some((c) => c.path === '/api/v1/meets/meet-0001/push'), 'push is registered for the meet (its kind not known yet)'); // CHANGED: push waits until the server says the meet's kind
+  assert.equal(w.calls.some((c) => c.path === '/api/v1/meets/meet-0001/push'), false, 'no push before the meet\'s kind is known');
 });
 
 // Why: after link_invalid the page keeps the token for exactly one "Ask for a new link" call, then drops it.
@@ -152,9 +156,9 @@ each('a session change hides every meet; a late rounds answer is not shown', asy
   store.set(KEYS.device, { [MEET]: DEVICE, [OTHER]: DEVICE }); store.set(KEYS.meet, { meetId: MEET }); store.set(KEYS.accepted, { [MEET]: 'test-1' });
   client.outbox.setMeetMine(MEET, true); // an earlier list showed this app's rounds there
   await client.start(); await settle();
-  client.sessionSeen({ displayName: 'A' });
+  client.sessionSeen(P('A'));
   const loading = client.load(); await settle();
-  client.sessionSeen({ displayName: 'B' }); // the session changes while the call is out
+  client.sessionSeen(P('B')); // the session changes while the call is out
   release(); await loading; await settle();
   assert.equal(client.isHidden(MEET, 'panel-0001'), true, 'the late answer showed nothing');
   assert.equal(client.isHidden(OTHER, 'panel-0009'), true);
@@ -181,8 +185,8 @@ each('a session change seen by another page stops a late answer here', async (ki
 each('switch off: a session change hides and sends nothing; no listener', async (kind) => {
   const { client, store, w } = rig(kind, { on: false });
   store.set(KEYS.device, { [MEET]: DEVICE });
-  client.sessionSeen({ displayName: 'A' });
-  client.sessionSeen({ displayName: 'B' });
+  client.sessionSeen(P('A'));
+  client.sessionSeen(P('B'));
   await client.start(); await client.load(); await client.meetsCall(); await settle();
   assert.deepEqual(w.calls, []);
   assert.equal(store.get(KEYS.push, null), null, 'nothing is queued either');
@@ -196,13 +200,13 @@ each('switch off: a session change hides and sends nothing; no listener', async 
 // Why: the worker fetches a notice only when the page saw a live session; offline, the last known state stays and no
 // live session is claimed. A new signed-in state goes through the app's own profile path when it has one.
 each('live check: sessionOk only from a live answer; a change goes through the app\'s profile path', async (kind) => {
-  const { client, state, extra } = rig(kind, { profile: { state: 'in', profile: { displayName: 'A' } } });
+  const { client, state, extra } = rig(kind, { profile: { state: 'in', profile: P('A') } });
   await client.liveCheck();
   assert.equal(client.sessionOk(), true);
   state.profile = { state: 'unknown' };
   await client.liveCheck();
   assert.equal(client.sessionOk(), false);
-  state.profile = { state: 'in', profile: { displayName: 'B' } };
+  state.profile = { state: 'in', profile: P('B') };
   await client.liveCheck();
   assert.equal(extra.applied.length, kind === 'debate' ? 1 : 0);
   assert.equal(client.isHidden(MEET, 'x'), false, 'no meet held, nothing to hide');
@@ -308,7 +312,7 @@ each('switch off: another page\'s hide reaches the app; nothing is sent', async 
 // Why: with the switch off, a device that holds nothing of the feature must keep no session mark either.
 each('switch off: no mark is kept on a device that holds nothing', (kind) => {
   const { client, store } = rig(kind, { on: false });
-  client.sessionSeen({ displayName: 'A' });
+  client.sessionSeen(P('A'));
   assert.equal(store.get(KEYS.session, null), null);
 });
 
@@ -325,8 +329,8 @@ each('at start, a held meet GET /meets leaves out is hidden', async (kind) => {
 each('a meet held only by an outbox ballot is hidden on a session change', (kind) => {
   const { client, store } = rig(kind, { on: false });
   store.set(KEYS.outbox, { 'cb-1': { id: 'cb-1', meetId: OTHER, panelId: 'panel-0001', status: 'held' } });
-  client.sessionSeen({ displayName: 'A' });
-  client.sessionSeen({ displayName: 'B' });
+  client.sessionSeen(P('A'));
+  client.sessionSeen(P('B'));
   assert.equal(client.isHidden(OTHER, 'panel-0001'), true);
 });
 
@@ -398,14 +402,15 @@ each('owner: another account never sees or reuses a ballot for the same panel', 
   const { client, store, w, state } = rig(kind);
   // store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET }); // CHANGED: a meet reached by a link is the device's (next test); this one is the account's only
   store.set(KEYS.meet, { meetId: MEET });
-  // client.sessionSeen({ displayName: 'A' }); // CHANGED: the fake server is signed in to the same account
-  as(state, client, { displayName: 'A' });
+  // client.sessionSeen(P('A')); // CHANGED: the fake server is signed in to the same account
+  as(state, client, P('A'));
   client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { rfd: 'A private RFD' }); await settle();
   assert.deepEqual(client.itemOf(MEET, 'panel-0001').payload, { rfd: 'A private RFD' });
-  // client.sessionSeen({ displayName: 'B' }); // CHANGED: the fake server is signed in to the same account
-  as(state, client, { displayName: 'B' });
+  // client.sessionSeen(P('B')); // CHANGED: the fake server is signed in to the same account
+  as(state, client, P('B'));
   assert.equal(client.itemOf(MEET, 'panel-0001'), null, 'B sees no ballot of A');
-  assert.equal(client.visible(MEET, 'panel-0001', 'in:' + A.shortHash(JSON.stringify(['A', []]))), false);
+  // assert.equal(client.visible(MEET, 'panel-0001', 'in:' + A.shortHash(JSON.stringify(['A', []]))), false); // CHANGED: A's mark is made from its account_mark
+  assert.equal(client.visible(MEET, 'panel-0001', A.sessionMarkOf(P('A'))), false);
   client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { rfd: 'B own' }); await settle(); await settle();
   const ids = w.calls.filter((c) => c.path.endsWith('/ballots')).map((c) => c.body.client_ballot_id);
   assert.equal(new Set(ids).size, 2, 'B\'s ballot has its own id');
@@ -439,12 +444,12 @@ each('another page\'s meet record or outbox change reaches the app', (kind) => {
 // Why: a signed-in judge with no link reaches a meet through the account; GET /meets keeps those meets, so a tapped
 // notice for one opens it; they go with the account on a session change.
 each('the account\'s meets from GET /meets are held; they go on a session change', async (kind) => {
-  const { client, store } = rig(kind, { profile: { state: 'in', profile: { displayName: 'A' } }, server: { '/api/v1/meets': () => ({ status: 200, body: { meets: [{ id: OTHER }] } }) } });
+  const { client, store } = rig(kind, { profile: { state: 'in', profile: P('A') }, server: { '/api/v1/meets': () => ({ status: 200, body: { meets: [{ id: OTHER }] } }) } });
   await client.liveCheck();
   await client.meetsCall({ hideMissing: false });
   assert.deepEqual(store.get(KEYS.listed, null), [OTHER]);
   assert.equal(client.useMeet(OTHER), true);
-  client.sessionSeen({ displayName: 'B' });
+  client.sessionSeen(P('B'));
   assert.equal(store.get(KEYS.listed, null), null);
 });
 
@@ -460,17 +465,34 @@ each('a meet whose token was not sent is not hidden by GET /meets', async (kind)
   assert.equal(client.isHidden('meet-0021', 'p'), false, 'not sent: not hidden');
 });
 
-// Why: a profile answer that leaves account_mark out (but has the same name and teams) is the same session; hiding every
-// meet for it would wipe the judge's screen for nothing.
-each('a profile answer without the mark but the same name and teams is not a session change', (kind) => {
-  const { client, store } = rig(kind);
-  store.set(KEYS.device, { [MEET]: DEVICE });
-  client.sessionSeen({ displayName: 'A', account_mark: 'm'.repeat(32) });
+// Why: account_mark is required: a signed-in answer without it is an unknown session (a change), under which no
+// account's item shows or goes; a device's items are not affected.
+// CHANGED: was 'a profile answer without the mark but the same name and teams is not a session change' (the
+// name-and-teams mark is gone).
+each('a signed-in answer without account_mark is an unknown session', async (kind) => {
+  const { client, store, state, w } = rig(kind);
+  store.set(KEYS.device, { [OTHER]: DEVICE }); store.set(KEYS.meet, { meetId: MEET });
+  // client.sessionSeen({ displayName: 'A', account_mark: 'm'.repeat(32) }); // CHANGED: the account's own fixture
+  as(state, client, P('A'));
   const mark = store.get(KEYS.session, null).mark;
-  assert.equal(client.sessionSeen({ displayName: 'A' }), false);
-  assert.equal(store.get(KEYS.session, null).mark, mark, 'the stored mark stays');
-  assert.equal(client.isHidden(MEET, 'p'), false);
-  assert.equal(client.sessionSeen({ displayName: 'C' }), true, 'another name is a change');
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 'A' }); await settle(); await settle();
+  const sent = () => w.calls.filter((c) => c.path.endsWith('/ballots')).length;
+  const before = sent();
+  // assert.equal(client.sessionSeen(P('A')), false); // CHANGED: no account_mark is an unknown session: a change
+  state.profile = { state: 'in', profile: { displayName: 'A' } };
+  assert.equal(client.sessionSeen({ displayName: 'A' }), true);
+  // assert.equal(store.get(KEYS.session, null).mark, mark, 'the stored mark stays'); // CHANGED: the stored mark is the unknown one
+  assert.equal(store.get(KEYS.session, null).mark, A.MARK_UNKNOWN);
+  // assert.equal(client.isHidden(MEET, 'p'), false); // CHANGED: a change hides, as any change does
+  assert.equal(client.itemOf(MEET, 'panel-0001'), null, 'A\'s ballot does not show');
+  assert.equal(client.submit(MEET, { panelId: 'panel-0002', panelVersion: 1, schemaVersion: 2 }, { v: '?' }), null, 'nothing is made under an unknown session');
+  assert.equal(client.ownerFor(OTHER), 'device:' + OTHER, 'a device meet keeps its owner');
+  await client.outbox.online(); await settle(); await settle();
+  assert.equal(sent(), before, 'nothing of an account goes');
+  // assert.equal(client.sessionSeen(P('C')), true, 'another name is a change'); // CHANGED: see the line below
+  state.profile = { state: 'in', profile: P('A') };
+  assert.equal(client.sessionSeen(P('A')), true, 'the account again is a change back');
+  assert.equal(store.get(KEYS.session, null).mark, mark);
 });
 
 // Why: the ballot's kind is the round's own, not the app's: a round the server marks with a kind is sent with it.
@@ -500,7 +522,7 @@ each('a link judge who signs in keeps their own ballot (device-owned)', async (k
   store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET });
   client.sessionSeen(null);
   client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 1 }); await settle(); await settle();
-  client.sessionSeen({ displayName: 'A' }); // the judge signs in
+  client.sessionSeen(P('A')); // the judge signs in
   assert.deepEqual(client.itemOf(MEET, 'panel-0001').payload, { v: 1 }, 'still theirs');
   client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 2 }); await settle(); await settle();
   const sent = w.calls.filter((c) => c.path.endsWith('/ballots')).map((c) => c.body.client_ballot_id + '@' + c.body.rev);
@@ -509,20 +531,20 @@ each('a link judge who signs in keeps their own ballot (device-owned)', async (k
   assert.equal(client.ownerFor(MEET), 'device:' + MEET);
 });
 
-// Why: the same account's first account_mark (the server began to send it) must not orphan its own work: what it owned
-// under its old mark is re-owned, so its ballot is still found and the fix is the next rev.
-each('the same account\'s first account_mark re-owns its ballots', async (kind) => {
-  const { client, store, w, extra, state } = rig(kind);
+// Why: the same account with its account_mark is one owner across sessions: its ballot is still found after a sign-out
+// and sign-in, and the fix is the next rev of the same ballot.
+// CHANGED: was 'the same account's first account_mark re-owns its ballots' (there is no other mark to re-own from).
+each('the same account after a sign-out and sign-in keeps its ballot', async (kind) => {
+  const { client, store, w, state } = rig(kind);
   store.set(KEYS.meet, { meetId: MEET });
-  // client.sessionSeen({ displayName: 'A' }); // CHANGED: the fake server is signed in to the same account
-  as(state, client, { displayName: 'A' });
+  as(state, client, P('A'));
   client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 1 }); await settle(); await settle();
-  // client.sessionSeen({ displayName: 'A', account_mark: 'm'.repeat(32) }); // CHANGED: the fake server is signed in to the same account
-  as(state, client, { displayName: 'A', account_mark: 'm'.repeat(32) });
+  // as(state, client, { displayName: 'A', account_mark: 'm'.repeat(32) }); // CHANGED: a sign-out, then the same account
+  as(state, client, null);
+  as(state, client, P('A'));
   assert.deepEqual(client.itemOf(MEET, 'panel-0001').payload, { v: 1 });
   client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 2 }); await settle(); await settle();
   assert.equal(new Set(w.calls.filter((c) => c.path.endsWith('/ballots')).map((c) => c.body.client_ballot_id)).size, 1);
-  void extra;
 });
 
 // Why: an account-only ballot waiting while another account signs in must not be sent with the other account's
@@ -531,17 +553,17 @@ each('another account\'s waiting ballot is not sent under this session', async (
   let up = false;
   const { client, store, w, state } = rig(kind, { server: { '/ballots': () => (up ? { status: 200, body: { state: 'submitted' } } : { status: 503 }) } });
   store.set(KEYS.meet, { meetId: MEET });
-  // client.sessionSeen({ displayName: 'A' }); // CHANGED: the fake server is signed in to the same account
-  as(state, client, { displayName: 'A' });
+  // client.sessionSeen(P('A')); // CHANGED: the fake server is signed in to the same account
+  as(state, client, P('A'));
   client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 'A' }); await settle(); await settle();
-  // client.sessionSeen({ displayName: 'B' }); // CHANGED: the fake server is signed in to the same account
-  as(state, client, { displayName: 'B' });
+  // client.sessionSeen(P('B')); // CHANGED: the fake server is signed in to the same account
+  as(state, client, P('B'));
   up = true;
   const before = w.calls.filter((c) => c.path.endsWith('/ballots')).length;
   await client.outbox.online(); await settle();
   assert.equal(w.calls.filter((c) => c.path.endsWith('/ballots')).length, before, 'A\'s ballot waits for A');
-  // client.sessionSeen({ displayName: 'A' }); // CHANGED: the fake server is signed in to the same account
-  as(state, client, { displayName: 'A' });
+  // client.sessionSeen(P('A')); // CHANGED: the fake server is signed in to the same account
+  as(state, client, P('A'));
   await client.outbox.online(); await settle();
   assert.equal(w.calls.filter((c) => c.path.endsWith('/ballots')).length, before + 1, 'and goes when A is back');
 });
@@ -550,16 +572,17 @@ each('another account\'s waiting ballot is not sent under this session', async (
 each('409 ballot_exists keeps the draft and shows its fixed line', async (kind) => {
   const { client, store, state } = rig(kind, { server: { '/ballots': () => ({ status: 409, body: { error: 'ballot_exists' } }) } });
   store.set(KEYS.meet, { meetId: MEET });
-  as(state, client, { displayName: 'A' }); // an account's ballot goes once the page saw the account live
+  as(state, client, P('A')); // an account's ballot goes once the page saw the account live
   const it = client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 1 }); await settle(); await settle();
   const now = client.itemOf(MEET, 'panel-0001');
   assert.deepEqual([now.status, now.payload, A.itemLine(now)], ['final', { v: 1 }, A.TEXT.exists]);
   void it;
 });
 
-// Why: push must reach a judge before the draw, when no round is assigned yet: the meet's kinds (from GET /meets or
-// my-rounds) decide; an older server that sends none still gets the registration.
-each('kinds at meet level: push before any round; another kind\'s meet gets none; no kinds registers', async (kind) => {
+// Why: push must reach a judge before the draw, when no round is assigned yet: the meet's kinds (GET /meets or
+// my-rounds) decide, and a meet whose kinds are not known gets none (one notice never comes twice).
+// CHANGED: the name ended 'no kinds registers'; a meet with no kinds now gets no push.
+each('kinds at meet level: push before any round; another kind\'s meet gets none; no kinds gets none', async (kind) => {
   const other = kind === 'debate' ? 'speech' : 'debate';
   const { client, store, w } = rig(kind, { server: {
     '/api/v1/meets': () => ({ status: 200, body: { meets: [{ id: MEET, kinds: [kind] }, { id: OTHER, kinds: [other] }, { id: 'meet-0003' }] } }),
@@ -570,7 +593,8 @@ each('kinds at meet level: push before any round; another kind\'s meet gets none
   await client.meetsCall({ hideMissing: false }); await settle(); await settle();
   await client.load(); await settle();
   const pushed = new Set(w.calls.filter((c) => /\/meet-\d+\/push$/.test(c.path)).map((c) => c.path.split('/')[4]));
-  assert.deepEqual([pushed.has(MEET), pushed.has(OTHER), pushed.has('meet-0003')], [true, false, true]);
+  // assert.deepEqual([pushed.has(MEET), pushed.has(OTHER), pushed.has('meet-0003')], [true, false, true]); // CHANGED: no kinds, no push (the server always sends kinds)
+  assert.deepEqual([pushed.has(MEET), pushed.has(OTHER), pushed.has('meet-0003')], [true, false, false]);
   assert.deepEqual(client.rounds(), [], 'no round yet: registered all the same');
 });
 
@@ -625,14 +649,14 @@ each('switch off: push used here is turned off, with no request', async (kind) =
 each('a stale stored mark at start: an account ballot waits for its own account', async (kind) => {
   const { client, store, w, state } = rig(kind);
   store.set(KEYS.meet, { meetId: MEET });
-  as(state, client, { displayName: 'A' });
+  as(state, client, P('A'));
   const sentAt = () => w.calls.filter((c) => c.path.endsWith('/ballots')).length;
-  state.profile = { state: 'in', profile: { displayName: 'B' } }; // the cookie is B's now; the stored mark is still A's
+  state.profile = { state: 'in', profile: P('B') }; // the cookie is B's now; the stored mark is still A's
   const it = client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 'A' }); await settle(); await settle();
   assert.equal(sentAt(), 0, 'not sent with B\'s session');
   assert.equal(client.outbox.items()[it.id].status, 'waiting', 'kept, not moved or deleted');
-  state.profile = { state: 'in', profile: { displayName: 'A' } };
-  as(state, client, { displayName: 'A' });
+  state.profile = { state: 'in', profile: P('A') };
+  as(state, client, P('A'));
   await client.outbox.online(); await settle(); await settle();
   assert.equal(sentAt(), 1, 'it goes once the page saw A live');
 });
@@ -643,7 +667,7 @@ each('a session change while a ballot is out: a refusal keeps it waiting', async
   let swap;
   const { client, store, state } = rig(kind, { server: { '/ballots': () => { swap(); return { status: 409, body: { error: 'not_your_panel' } }; } } });
   store.set(KEYS.meet, { meetId: MEET });
-  as(state, client, { displayName: 'A' });
+  as(state, client, P('A'));
   swap = () => store.set(KEYS.session, { mark: 'in:other' }); // another page saw B sign in while the send was out
   const it = client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 'A' }); await settle(); await settle();
   assert.equal(client.outbox.items()[it.id].status, 'waiting');
@@ -655,7 +679,7 @@ each('a link for a meet the account reached first: its ballot moves to the devic
   const { client, store, w, state } = rig(kind, { server: { '/api/v1/meets': () => ({ status: 500 }) } }); // no list: seen comes from the exchange
   await client.start(); await settle();
   store.set(KEYS.meet, { meetId: MEET });
-  as(state, client, { displayName: 'A' });
+  as(state, client, P('A'));
   client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 1 }); await settle(); await settle();
   client.startLink({ meetId: MEET, token: TOKEN }); await client.continueLink(); await settle();
   assert.deepEqual(client.itemOf(MEET, 'panel-0001').payload, { v: 1 }, 'still there under the device');
@@ -669,7 +693,7 @@ each('a link for a meet the account reached first: its ballot moves to the devic
 each('a final or moved ballot is not sent again', async (kind) => {
   const { client, store, w, state } = rig(kind, { server: { '/ballots': () => ({ status: 409, body: { error: 'ballot_exists' } }) } });
   store.set(KEYS.meet, { meetId: MEET });
-  as(state, client, { displayName: 'A' });
+  as(state, client, P('A'));
   client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 1 }); await settle(); await settle();
   client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 2 }); await settle(); await settle();
   assert.equal(w.calls.filter((c) => c.path.endsWith('/ballots')).length, 1);
@@ -681,6 +705,7 @@ each('a final or moved ballot is not sent again', async (kind) => {
 each('a second start does not register a registered meet again', async (kind) => {
   const { client, store, w } = rig(kind);
   store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET });
+  store.set(KEYS.meets, { [MEET]: { mine: true, seen: 1_000_000 } }); // the server said the meet is this app's
   await client.start(); await settle(); await settle();
   const n = () => w.calls.filter((c) => c.path === '/api/v1/meets/' + MEET + '/push').length;
   assert.equal(n(), 1);
@@ -706,12 +731,12 @@ test('push token change while signed in: the meet-free call goes with the new to
 each('no live answer about the session: an account ballot waits', async (kind) => {
   const { client, store, w, state } = rig(kind);
   store.set(KEYS.meet, { meetId: MEET });
-  as(state, client, { displayName: 'A' });
+  as(state, client, P('A'));
   state.profile = { state: 'unknown' };
   client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 'A' }); await settle(); await settle();
   assert.equal(w.calls.filter((c) => c.path.endsWith('/ballots')).length, 0);
   assert.equal(w.timers.filter((t) => t.ms === 0).length, 0, 'no timer that fires again at once for the waiting ballot');
-  state.profile = { state: 'in', profile: { displayName: 'A' } };
+  state.profile = { state: 'in', profile: P('A') };
   await client.liveCheck(); await settle(); await settle();
   assert.equal(w.calls.filter((c) => c.path.endsWith('/ballots')).length, 1, 'the next live check sends it');
 });
@@ -725,7 +750,7 @@ each('a session change between two sends: the second ballot waits', async (kind)
     store.set(KEYS.session, { mark: 'in:other' }); return { status: 200, body: { state: 'submitted' } };
   } } });
   store.set(KEYS.meet, { meetId: MEET });
-  as(state, client, { displayName: 'A' });
+  as(state, client, P('A'));
   client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 1 }); await settle(); await settle();
   client.submit(MEET, { panelId: 'panel-0002', panelVersion: 1, schemaVersion: 2 }, { v: 2 }); await settle(); await settle();
   mode = 'swap';
@@ -742,4 +767,169 @@ each('GET /meets: every listed meet is seen now', async (kind) => {
   await client.meetsCall({ hideMissing: false });
   const m = store.get(KEYS.meets, {});
   assert.deepEqual([Number.isFinite((m[MEET] || {}).seen), Number.isFinite((m[OTHER] || {}).seen)], [true, true]);
+});
+
+// Why: the one owner rule: a link room shows whoever is signed in; another account's, a hidden meet's, or a device
+// room whose token is gone does not; with no owner (signed out, unknown session) an account room does not.
+each('visible: device rooms stay after a session change; other accounts and hidden meets do not', async (kind) => {
+  const { client, store, state } = rig(kind);
+  store.set(KEYS.device, { [MEET]: DEVICE });
+  as(state, client, P('A'));
+  const a = A.sessionMarkOf(P('A'));
+  // A session change hides every meet until a later list shows its rounds again; here the list is played by show().
+  const shown = () => { client.hide.show(MEET, ['panel-0001']); client.hide.show(OTHER, ['panel-0001']); };
+  assert.equal(client.visible(MEET, 'panel-0001', 'device:' + MEET), true, 'a link room, signed in');
+  as(state, client, null); shown();
+  assert.equal(client.visible(MEET, 'panel-0001', 'device:' + MEET), true, 'a link room, signed out');
+  assert.equal(client.visible(MEET, 'panel-0001', 'device:' + OTHER), false, 'the device mark of a different meet');
+  assert.equal(client.visible(OTHER, 'panel-0001', a), false, 'signed out: no account room');
+  assert.equal(client.visible(OTHER, 'panel-0001', null), false, 'no owner: never shown');
+  as(state, client, P('B')); shown();
+  assert.equal(client.visible(OTHER, 'panel-0001', a), false, 'another account');
+  as(state, client, P('A')); shown();
+  assert.equal(client.visible(OTHER, 'panel-0001', a), true, 'the same account');
+  client.hideMeets([MEET]);
+  assert.equal(client.visible(MEET, 'panel-0001', 'device:' + MEET), false, 'a hidden meet');
+  store.set(KEYS.device, {});
+  client.hide.show(MEET, ['panel-0001']);
+  assert.equal(client.visible(MEET, 'panel-0001', 'device:' + MEET), false, 'a device room whose token is gone');
+});
+
+// Why: an account's ballot must go with the session alone, never with the device token another judge's link left for
+// the same meet (the server could file it under that judge).
+each('an account ballot carries no device token; a device ballot does', async (kind) => {
+  const { client, store, w, state } = rig(kind);
+  store.set(KEYS.meet, { meetId: MEET });
+  as(state, client, P('A'));
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 'A' }); await settle(); await settle();
+  store.set(KEYS.device, { [MEET]: DEVICE }); // another judge's link on this device, later
+  const it = Object.values(client.outbox.items())[0];
+  store.set(KEYS.outbox, { [it.id]: { ...it, status: 'waiting', nextAt: 0, rev: 2, payload: { v: 'A2' } } });
+  await client.outbox.online(); await settle(); await settle();
+  const sends = w.calls.filter((c) => c.path.endsWith('/ballots'));
+  assert.equal(sends.length, 2);
+  assert.equal(sends.every((c) => !(A.DEVICE_HEADER in c.headers)), true, 'never the device token');
+  client.submit(MEET, { panelId: 'panel-0002', panelVersion: 1, schemaVersion: 2 }, { v: 'D' }); await settle(); await settle();
+  assert.equal(w.calls.filter((c) => c.path.endsWith('/ballots')).at(-1).headers[A.DEVICE_HEADER], DEVICE, 'a device ballot carries it');
+});
+
+// Why: a refusal of an account's ballot may be the answer to another account's cookie (a sign-in on another page that
+// the stored mark does not show yet): it is taken for good only after a fresh check says the same account.
+each('a refusal of an account ballot: a fresh check first; another account keeps it waiting', async (kind) => {
+  const { client, store, state } = rig(kind, { server: { '/ballots': () => { state.profile = { state: 'in', profile: P('B') }; return { status: 409, body: { error: 'not_your_panel' } }; } } });
+  store.set(KEYS.meet, { meetId: MEET });
+  as(state, client, P('A'));
+  const it = client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 'A' }); await settle(); await settle();
+  assert.equal(client.outbox.items()[it.id].status, 'waiting', 'not moved: the cookie was B\'s');
+});
+
+// Why: when the session check gets no answer (a server error) while an account's ballot waits, the check must run
+// again later by itself, or the ballot waits until the judge reloads; with nothing waiting no timer is set.
+each('no answer to the session check: it runs again later while an account ballot waits', async (kind) => {
+  const { client, store, state, w } = rig(kind);
+  store.set(KEYS.meet, { meetId: MEET });
+  state.profile = { state: 'unknown' };
+  await client.liveCheck();
+  assert.equal(w.timers.filter((t) => t.ms === 5000).length, 0, 'nothing waits: no timer');
+  as(state, client, P('A'));
+  state.profile = { state: 'unknown' };
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 'A' }); await settle(); await settle();
+  assert.equal(w.timers.filter((t) => t.ms === 5000).length, 1, 'the check again in 5 s');
+});
+
+// Why: a fresh session check with no answer while an account's ballot already waits must set the next check itself.
+each('a fresh check with no answer while an account ballot waits sets the next check', async (kind) => {
+  const { client, store, state, w } = rig(kind, { server: { '/ballots': () => ({ status: 503 }) } });
+  store.set(KEYS.meet, { meetId: MEET });
+  as(state, client, P('A'));
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 'A' }); await settle(); await settle();
+  const n = () => w.timers.filter((t) => t.ms === 5000).length;
+  const before = n();
+  state.now += 6000; state.profile = { state: 'unknown' };
+  await client.liveCheck();
+  assert.equal(n(), before + 1);
+});
+
+// Why: a check of the last 5 seconds is used again, so a run of sends makes one profile call, not one per ballot; after
+// 5 seconds the next send checks again.
+each('the session check before a send is used again for 5 seconds', async (kind) => {
+  const { client, store, state, w } = rig(kind, { server: { '/api/v1/me/profile': () => ({ status: 200, body: {} }) } });
+  store.set(KEYS.meet, { meetId: MEET });
+  as(state, client, P('A'));
+  let reads = 0; const prof = state.profile; Object.defineProperty(state, 'profile', { get: () => { reads++; return prof; }, set: () => {}, configurable: true });
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 1 }); await settle(); await settle();
+  client.submit(MEET, { panelId: 'panel-0002', panelVersion: 1, schemaVersion: 2 }, { v: 2 }); await settle(); await settle();
+  assert.equal(reads, 1, 'one check for both');
+  state.now += 6000;
+  client.submit(MEET, { panelId: 'panel-0003', panelVersion: 1, schemaVersion: 2 }, { v: 3 }); await settle(); await settle();
+  assert.equal(reads, 2);
+  assert.equal(w.calls.filter((c) => c.path.endsWith('/ballots')).length, 3);
+});
+
+// Why: within one pass, a later ballot must be checked again just before it goes: a cookie that changed during the
+// earlier sends (another page signed in) shows up only in a fresh check.
+each('a later ballot in one pass is checked again just before it goes', async (kind) => {
+  let mode = 'down';
+  const { client, store, state, w } = rig(kind, { server: { '/ballots': () => {
+    if (mode === 'down') return { status: 503 };
+    state.now += 10_000; state.profile = { state: 'in', profile: P('B') }; // the cookie is B's after the first send
+    return { status: 200, body: { state: 'submitted' } };
+  } } });
+  store.set(KEYS.meet, { meetId: MEET });
+  as(state, client, P('A'));
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 1 }); await settle(); await settle();
+  client.submit(MEET, { panelId: 'panel-0002', panelVersion: 1, schemaVersion: 2 }, { v: 2 }); await settle(); await settle();
+  mode = 'up'; state.now += 10_000;
+  const before = w.calls.filter((c) => c.path.endsWith('/ballots')).length;
+  await client.outbox.online(); await settle(); await settle();
+  assert.equal(w.calls.filter((c) => c.path.endsWith('/ballots')).length, before + 1, 'the second waits for A');
+});
+
+// Why: a device must not subscribe to push (or fetch the push key) before it holds a meet of this app's kind; once
+// the server says a held meet is this app's, it subscribes and registers.
+each('push: no subscription before a meet of this kind; then it subscribes and registers', async (kind) => {
+  const { client, store, w } = rig(kind, { server: { '/api/v1/meets': () => ({ status: 200, body: { meets: [{ id: MEET, kinds: [kind] }] } }) } });
+  w.Notification.permission = 'granted'; w.sub = null;
+  await client.start(); await settle(); await settle();
+  assert.equal(w.calls.some((c) => c.path.endsWith('/push/key')), false, 'no key fetch');
+  assert.equal(w.sub, null, 'no subscription');
+  store.set(KEYS.device, { [MEET]: DEVICE });
+  await client.meetsCall({ hideMissing: false }); await settle(); await settle(); await settle();
+  assert.ok(w.sub, 'subscribed once the meet is this app\'s');
+  assert.ok(w.calls.some((c) => c.path === '/api/v1/meets/' + MEET + '/push'));
+});
+
+// Why: with the switch off nothing may be sent, also by a path that reaches the outbox indirectly (a release, a
+// re-own): the outbox and the push queue share one gate with the switch.
+each('switch off: a waiting ballot is never sent', async (kind) => {
+  const { client, store, w } = rig(kind, { on: false });
+  store.set(KEYS.outbox, { x: { id: 'x', meetId: MEET, panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2, rev: 1, payload: {}, status: 'waiting', tries: 0, nextAt: 0, owner: 'device:' + MEET } });
+  store.set(KEYS.device, { [MEET]: DEVICE });
+  await client.outbox.flush(); await client.outbox.online(); client.outbox.release(); await settle(); await settle();
+  assert.deepEqual(w.calls, []);
+});
+
+// Why: a ballot refused for want of a session (401) must go again by itself after a sign-in or a new link, not only
+// after another tap.
+each('a 401 refusal goes again after a session change', async (kind) => {
+  let code = 401;
+  const { client, store, state, w } = rig(kind, { server: { '/ballots': () => ({ status: code, body: {} }) } });
+  store.set(KEYS.meet, { meetId: MEET }); store.set(KEYS.device, { [MEET]: DEVICE });
+  as(state, client, P('A'));
+  const it = client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 1 }); await settle(); await settle();
+  assert.equal(client.outbox.items()[it.id].status, 'refused');
+  code = 200;
+  as(state, client, P('B')); await settle(); await settle();
+  assert.equal(w.calls.filter((c) => c.path.endsWith('/ballots')).length, 2, 'sent again with the new session');
+});
+
+// Why: a ballot the server refused as the other app's kind cannot be fixed here: another tap sends nothing.
+each('a wrong_kind ballot is not sent again', async (kind) => {
+  const { client, store, state, w } = rig(kind, { server: { '/ballots': () => ({ status: 422, body: { error: 'wrong_kind' } }) } });
+  store.set(KEYS.meet, { meetId: MEET });
+  as(state, client, P('A'));
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 1 }); await settle(); await settle();
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 1 }); await settle(); await settle();
+  assert.equal(w.calls.filter((c) => c.path.endsWith('/ballots')).length, 1);
+  assert.equal(A.sentForGood(client.itemOf(MEET, 'panel-0001')), true);
 });

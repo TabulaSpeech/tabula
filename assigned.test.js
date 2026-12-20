@@ -97,8 +97,10 @@ test('page code: with the switch off, js/assigned.js sends nothing and adds no l
   assert.match(js, /if \(asgOn\) \{\n {2}document\.addEventListener\('click'/);
   // assert.match(js, /if \(asgOn\) \{[\s\S]*window\.addEventListener\('online', \(\) => \{ asgOutbox\.online\(\); asgPushQ\.flush\(\); \}\);\n {2}asgOutbox\.flush\(\);\n {2}asgPushStart\(\);[^\n]*\n\}/); // CHANGED: the client (core/assigned-client.js) holds the listeners and the start, behind env.on
   const client = read('core/assigned-client.js');
-  assert.match(js, /if \(asgOn\) \{[\s\S]*\n {2}asgClient\.start\(\);[^\n]*\n\}/);
-  assert.match(client, /if \(env\.on && w\.addEventListener\) \{[\s\S]*w\.addEventListener\('online', \(\) => \{ outbox\.online\(\); pushQ\.flush\(\); \}\);/);
+  // assert.match(js, /if \(asgOn\) \{[\s\S]*\n {2}asgClient\.start\(\);[^\n]*\n\}/); // CHANGED: the sweep runs first, then the start, still only with the switch on
+  assert.match(js, /\nasgSweep\(\);[^\n]*\nif \(asgOn\) asgClient\.start\(\);/);
+  // assert.match(client, /if \(env\.on && w\.addEventListener\) \{[\s\S]*w\.addEventListener\('online', \(\) => \{ outbox\.online\(\); pushQ\.flush\(\); \}\);/); // CHANGED: back online also checks the session first
+  assert.match(client, /if \(env\.on && w\.addEventListener\) \{[\s\S]*w\.addEventListener\('online', \(\) => \{ liveCheck\(\); outbox\.online\(\); pushQ\.flush\(\); \}\);/);
   assert.match(client, /\n {2}if \(env\.on\) outbox\.flush\(\);\n/);
   assert.match(client, /async function start\(\) \{\n {4}if \(!env\.on\) \{ worker\(\); return; \}/);
   // assert.match(js, /asgCloseNotices\(null\);\n {2}if \(!asgOn\) return;\n {2}asgOutbox\.release\(\);/, 'a session change sends nothing with the switch off'); // CHANGED: the session change is the client's sessionSeen

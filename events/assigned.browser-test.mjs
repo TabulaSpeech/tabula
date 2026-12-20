@@ -272,7 +272,7 @@ test('not_available, scope device: a new link exchange sends the held ballot aga
 // session (on a shared phone, the next person would see them).
 test('session change while My rounds loads: the late answer does not show the hidden rounds again', async (t) => {
   let signedIn = false;
-  const { page, errors } = await fixture(t, { profile: () => (signedIn ? { status: 200, body: { displayName: 'Fictional Judge', programs: [] } } : { status: 401, body: {} }) });
+  const { page, errors } = await fixture(t, { profile: () => (signedIn ? { status: 200, body: { displayName: 'Fictional Judge', account_mark: 'acct-mark-Fictional-Judge', programs: [] } } : { status: 401, body: {} }) });
   await page.goto(ORIGIN + '/' + LINK);
   await ready(page);
   await accept(page);
@@ -323,7 +323,7 @@ test('link page: no request on open, never stored, dropped on leaving; Ask for a
 // registered again: the meet-free call first (with no device token), then each meet.
 test('session change: rooms hidden, push again with the meet-free call first', async (t) => {
   let signedIn = false;
-  const { page, calls, errors } = await fixture(t, { profile: () => (signedIn ? { status: 200, body: { displayName: 'Fictional Judge', programs: [] } } : { status: 401, body: {} }) });
+  const { page, calls, errors } = await fixture(t, { profile: () => (signedIn ? { status: 200, body: { displayName: 'Fictional Judge', account_mark: 'acct-mark-Fictional-Judge', programs: [] } } : { status: 401, body: {} }) });
   const id = await openRanked(page);
   // Every registration of the first page has had its answer, so none lands after the count below.
   await page.waitForFunction(() => (JSON.parse(localStorage.getItem('tabulaEvents.assignedPush.v1') || '{"queue":[]}').queue || []).length === 0);
@@ -347,7 +347,7 @@ test('session change: rooms hidden, push again with the meet-free call first', a
 // Why: the worker fetches a notice only when the page saw a live session. Offline, the last known state stays signed
 // in, but there is no live session, so the worker shows only the neutral line.
 test('worker record: offline keeps signedIn from the last state and sets no live session', async (t) => {
-  let answer = { status: 200, body: { displayName: 'Fictional Judge', programs: [] } };
+  let answer = { status: 200, body: { displayName: 'Fictional Judge', account_mark: 'acct-mark-Fictional-Judge', programs: [] } };
   const { page, errors } = await fixture(t, { profile: () => answer });
   const record = () => page.evaluate(() => new Promise((resolve) => {
     const open = indexedDB.open('tabula-assigned', 1);
@@ -448,7 +448,7 @@ test('switch off: an assigned room kept on the device cannot be opened', async (
 // Why: only a 401 means signed out (as Debate reads it); a 403 from the profile route must not count as a session change
 // that hides every meet.
 test('a 403 profile answer is not a session change', async (t) => {
-  let answer = { status: 200, body: { displayName: 'Fictional Judge', programs: [] } };
+  let answer = { status: 200, body: { displayName: 'Fictional Judge', account_mark: 'acct-mark-Fictional-Judge', programs: [] } };
   const { page, errors } = await fixture(t, { profile: () => answer });
   await page.goto(ORIGIN + '/' + LINK);
   await ready(page);
@@ -502,7 +502,7 @@ test('Clear this device: warns about unsent ballots; the worker record is emptie
 // (An account-only meet: no link on this device. A meet reached by a link is the device's, whoever signs in.)
 test('two accounts, one panel: the second account never sees the first account\'s room', async (t) => {
   let who = 'Account A';
-  const { page, context, errors } = await fixture(t, { profile: () => ({ status: 200, body: { displayName: who, programs: [] } }), over: { myrounds: () => ({ status: 200, body: ROUNDS }) } });
+  const { page, context, errors } = await fixture(t, { profile: () => ({ status: 200, body: { displayName: who, account_mark: ('acct-mark-' + who).replace(/[^A-Za-z0-9]/g, '-').padEnd(24, 'x'), programs: [] } }), over: { myrounds: () => ({ status: 200, body: ROUNDS }) } });
   // const idA = await openRanked(page); // CHANGED: opened from My rounds with no link (an account-only meet)
   await context.addInitScript(() => { if (!localStorage.getItem('tabulaEvents.assignedMeet.v1')) { localStorage.setItem('tabulaEvents.assignedMeet.v1', JSON.stringify({ meetId: 'meet-0001' })); localStorage.setItem('tabulaEvents.assignedAccepted.v1', JSON.stringify({ 'meet-0001': 'test-1' })); } });
   await page.goto(ORIGIN + '/#/meet'); await ready(page);

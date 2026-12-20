@@ -10,6 +10,10 @@
 //   POST accept    { version }     -> 2xx when the judge accepts the statement (once per meet and statement version)
 //   POST push      { push_token }  -> 204 (sent again on every sign-in and sign-out, so the server can check the account)
 //   POST check-in  {}              -> 2xx when the judge checks in
+//   POST links/renew { token }     -> 2xx: "Ask for a new link" (a link that no longer works)
+//   GET  notices/<notice id>       -> the text of a push (the service worker fetches it)
+// and outside one meet: GET /api/v1/meets -> { meets: [{ id, kinds }] } (every device token in one header), and
+// GET /api/v1/meets/push/key -> { key } (the public push key, no session).
 // Every call sends the signed-in session when there is one: the session cookie is same-site, so same-origin
 // credentials carry it. Some answers carry a text from the server (statement, refusals); the app shows that text and
 // writes none of it here.
@@ -113,7 +117,8 @@ export function createLinkPage(o) {
       const t = token;
       token = null; renewable = false; // dropped when the call answers, whatever the answer
       const r = await send(renewRequest(o.meetId, t));
-      return r.status === 0 ? 'offline' : 'sent';
+      // No answer, a server error or too many calls: not sent (the judge opens the link again to try again).
+      return r.status === 0 || r.status === 408 || r.status === 429 || r.status >= 500 ? 'offline' : 'sent';
     },
     drop() { token = null; renewable = false; },
   });
@@ -197,28 +202,21 @@ export function shortHash(text) {
   return run(0x811c9dc5) + run(0x9e3779b9);
 }
 // A profile a device cached may carry account_mark_hash (cacheableProfile) in place of the mark: the same session mark.
-// The marks carry a version (a1, f1), so a later change of how a mark is made never matches an old one by chance.
-export const MARK_ACCOUNT = 'in:a1:', MARK_FALLBACK = 'in:f1:';
-export const fallbackMarkOf = (profile, fallback) => MARK_FALLBACK + fallback(profile);
-export const sessionMarkOf = (profile, fallback) => (!profile ? 'out' : accountMarkOk(profile.account_mark) ? MARK_ACCOUNT + shortHash(profile.account_mark)
-  : typeof profile.account_mark_hash === 'string' && /^[0-9a-f]{16}$/.test(profile.account_mark_hash) ? MARK_ACCOUNT + profile.account_mark_hash : fallbackMarkOf(profile, fallback));
+// The marks carry a version (a1), so a later change of how a mark is made never matches an old one by chance.
+// A signed-in answer with no valid account_mark is an unknown session (MARK_UNKNOWN): no account's items show or go
+// under it (a device's items do). The server sends account_mark before the switch can go on.
+export const MARK_ACCOUNT = 'in:a1:', MARK_UNKNOWN = 'in:u1';
+export const sessionMarkOf = (profile) => (!profile ? 'out' : accountMarkOk(profile.account_mark) ? MARK_ACCOUNT + shortHash(profile.account_mark)
+  : typeof profile.account_mark_hash === 'string' && /^[0-9a-f]{16}$/.test(profile.account_mark_hash) ? MARK_ACCOUNT + profile.account_mark_hash : MARK_UNKNOWN);
 // A profile as a device may store it: account_mark (stable, opaque) is replaced by its hash, so it never sits on disk.
 export function cacheableProfile(profile) {
   if (!profile || typeof profile !== 'object' || !accountMarkOk(profile.account_mark)) return profile;
   const { account_mark: mark, ...rest } = profile;
   return { ...rest, account_mark_hash: shortHash(mark) };
 }
-// True when the signed-in state changed from the stored mark (was) to this profile. The first account_mark for an
-// account whose name-and-teams mark is the stored one is the same session (the server began to send the mark), not a
-// change. was undefined (first sight on this device) is no change.
-// wasFallback: the name-and-teams mark stored with an account_mark mark. A profile answer that carries no account_mark
-// but the same name and teams is the same session (an answer that left the mark out), not a change.
-export function sessionChanged(was, profile, fallback, wasFallback) {
-  const mark = sessionMarkOf(profile, fallback);
-  if (was === undefined || was === mark) return false;
-  if (profile && String(was).startsWith(MARK_ACCOUNT) && !mark.startsWith(MARK_ACCOUNT) && wasFallback && wasFallback === fallbackMarkOf(profile, fallback)) return false;
-  return !(profile && mark.startsWith(MARK_ACCOUNT) && !String(was).startsWith(MARK_ACCOUNT) && was === fallbackMarkOf(profile, fallback));
-}
+// True when the signed-in state changed from the stored mark (was) to this profile: any other mark (another account,
+// signed out, or an unknown session). was undefined (first sight on this device) is no change.
+export const sessionChanged = (was, profile) => was !== undefined && was !== sessionMarkOf(profile);
 // GET /api/v1/meets: the client sends every device token it holds (one header, comma-separated); every other call for
 // one meet carries only that meet's token.
 // At most MEETS_TOKENS_MAX tokens, comma-separated with no space; the caller puts the current meet's token first.
@@ -422,7 +420,7 @@ export function createOutbox(o) {
     const all = items();
     let item = find(meetId, round.panelId, owner);
     // The server's last word on this round (moved, or final): nothing more goes, so the line stays what it said.
-    if (item && (item.status === 'final' || item.status === 'moved')) return item;
+    if (sentForGood(item)) return item;
     if (!item) {
       const ends = (meets()[meetId] || {}).ends; // a ballot sent after the last list load still ends 2 days after the meet
       item = { id: o.newId(), meetId, panelId: round.panelId, panelVersion: round.panelVersion, schemaVersion: SCHEMA_VERSION, rev: 1, payload, status: 'waiting', tries: 0, nextAt: 0, receipt: null, error: '',
@@ -512,19 +510,26 @@ export function createOutbox(o) {
     let status = 0, body = null;
     const markAt = o.mark ? o.mark() : null; // the session the send went with
     try {
-      const req = ballotRequest(snap, o.deviceToken(snap.meetId), snap.kind || o.kind);
+      // o.deviceToken(meetId, item): the client gives the meet's token only to a ballot of the device (an account's goes
+      // with the session alone, never with another judge's token for the same meet).
+      const req = ballotRequest(snap, o.deviceToken(snap.meetId, snap), snap.kind || o.kind);
       const res = await o.fetch(req.url, req.init);
       status = res.status;
       body = await res.json().catch(() => null);
     } catch { status = 0; }
+    // The session changed while the send was out: a refusal may be the new session's, not this ballot's owner's. It
+    // waits (o.canSend decides when it goes again) and nothing is dropped, moved or hidden.
+    // o.confirm(item) (optional): one more live check that the session is still this ballot's owner's, before a
+    // refusal is taken for good (the cookie may have changed on another page while the stored mark had not yet).
+    const refusal = status === 409 || status === 403 || status === 401;
+    if (refusal && ((o.mark && o.mark() !== markAt) || (o.confirm && !(await o.confirm(snap))))) {
+      const now = items();
+      if (now[snap.id]) { now[snap.id] = { ...now[snap.id], status: 'waiting', nextAt: 0 }; put(now); }
+      return;
+    }
     const all = items(), cur = all[snap.id];
     if (!cur) return;
     const newer = cur.rev !== snap.rev; // the judge fixed the ballot while this send was out: keep it waiting
-    // The session changed while the send was out: a refusal may be the new session's, not this ballot's owner's. It
-    // waits (o.canSend decides when it goes again) and nothing is dropped, moved or hidden.
-    if (o.mark && o.mark() !== markAt && (status === 409 || status === 403 || status === 401)) {
-      all[snap.id] = { ...cur, status: 'waiting', nextAt: 0 }; put(all); return;
-    }
     if (status >= 200 && status < 300) {
       const receipt = { at: o.now(), rev: snap.rev, state: str(body && body.state, 20) || 'submitted', ballotId: str(body && body.ballot_id, 80) };
       all[snap.id] = newer ? { ...cur, receipt, status: 'waiting', nextAt: 0 } : { ...cur, receipt, status: 'sent', tries: 0, error: '' };
@@ -592,7 +597,11 @@ export function createOutbox(o) {
           if (pass === 0 && o.refresh) { const want = Object.values(all).filter(ready); if (want.length) { try { await o.refresh(want); } catch {} } }
           const due = Object.values(items()).filter((x) => ready(x) && ok(x));
           pass++;
-          for (const x of due) {
+          for (let i = 0; i < due.length; i++) {
+            const x = due[i];
+            // Just before each send but the first of the first pass (its check ran above): the session check again (the
+            // client reuses a check of the last few seconds), then the item again, as it is now.
+            if (o.refresh && (pass > 1 || i > 0)) { try { await o.refresh([x]); } catch {} }
             const fresh = items();
             if (!fresh[x.id] || fresh[x.id].status !== 'waiting' || !ok(fresh[x.id])) continue; // checked again just before
             fresh[x.id] = { ...fresh[x.id], status: 'sending' }; put(fresh); changed();
@@ -610,21 +619,22 @@ export function createOutbox(o) {
   // Coming back online: send now, not at the next backoff time.
   const online = () => flush({ now: true });
 
-  // After a session change: every held ballot is waiting again, and goes with the new session.
+  // After a session change or a new device token: every held ballot, and every ballot refused for want of a session
+  // (401), is waiting again, and goes with the new session or token.
   function release() {
     const all = items(); let n = 0;
-    for (const x of Object.values(all)) if (x.status === 'held') { all[x.id] = { ...x, status: 'waiting', tries: 0, nextAt: 0 }; n++; }
+    for (const x of Object.values(all)) if (x.status === 'held' || (x.status === 'refused' && x.error === 'signin')) { all[x.id] = { ...x, status: 'waiting', tries: 0, nextAt: 0 }; n++; }
     if (n) { put(all); changed(); flush(); }
     return n;
   }
   // Whether the meet holds a round of this app's kind (the last list said so): push is registered only for such a meet.
-  // mine: true, false, or null (not known: an older server; push is registered then too).
+  // mine: true, false, or null (not known yet: no push until a list or GET /meets says the meet is this app's).
   function setMeetMine(meetId, mine) { const m = meets(); const e = m[meetId] || {}; m[meetId] = { ...e, mine: mine == null ? null : Boolean(mine), seen: Number.isFinite(e.seen) ? e.seen : o.now() }; putMeets(m); }
-  const isMine = (meetId) => (meets()[meetId] || {}).mine !== false;
+  const isMine = (meetId) => (meets()[meetId] || {}).mine === true;
   // The meet's list was loaded now: the start of the 30-day keep when the server sends no end.
   function setMeetSeen(meetId) { const m = meets(); m[meetId] = { ...(m[meetId] || {}), seen: o.now() }; putMeets(m); }
-  // The owner of items changes: the same account's first account_mark (every meet), or a link for a meet the account
-  // reached first (meetId: that meet only). from -> to.
+  // The owner of items changes: a link for a meet the account reached first moves the account's items of that meet
+  // to the device (meetId; with none, every meet of that owner). from -> to.
   function reown(from, to, meetId) {
     const all = items(); let n = 0;
     for (const x of Object.values(all)) if (x.owner === from && (meetId === undefined || x.meetId === meetId)) { all[x.id] = { ...x, owner: to }; n++; }
@@ -782,6 +792,9 @@ export async function closeMeetNotifications(reg, meetIds = null) {
 }
 
 // The line under the Submit button for one ballot on the device, or '' for none.
+// True when the server answered this ballot for good: moved, final, or refused as the other app's kind (422
+// wrong_kind). Another tap sends nothing; the submit button is off.
+export const sentForGood = (item) => Boolean(item && (item.status === 'final' || item.status === 'moved' || (item.status === 'refused' && item.error === 'wrong_kind')));
 export function itemLine(item) {
   if (!item) return '';
   if (item.status === 'sent' && item.receipt) return receiptText(item.receipt.at);
@@ -794,6 +807,6 @@ export function itemLine(item) {
   return '';
 }
 
-(globalThis.TabulaCore = globalThis.TabulaCore || {}).assigned = Object.freeze({ SCHEMA_VERSION, schemaOk, KINDS, kindsFrom, meetKindsFrom, MARK_ACCOUNT, MARK_FALLBACK, fallbackMarkOf, NO_END_KEEP_MS, API_BASE, DEVICE_HEADER, meetIdOk, tokenOk, TEXT,
+(globalThis.TabulaCore = globalThis.TabulaCore || {}).assigned = Object.freeze({ SCHEMA_VERSION, schemaOk, KINDS, kindsFrom, meetKindsFrom, MARK_ACCOUNT, MARK_UNKNOWN, NO_END_KEEP_MS, API_BASE, DEVICE_HEADER, meetIdOk, tokenOk, TEXT,
   STATUS_LABEL, receiptText, linkFromHash, hashHasLink, deviceRequest, roundsRequest, acceptRequest, pushRequest, checkInRequest, serverText, deviceOutcome, acceptOutcome, checkInOutcome, freePushRequest, shortHash, sessionChanged, cacheableProfile, MEETS_TOKENS_MAX, pushTokenFrom, pushEndpoint, pushKeyRequest, pushKeyFrom, subscribePush, accountMarkOk, sessionMarkOf, retireRequest, meetsRequest, meetIdsFrom, renewRequest, noticeRequest, meetHash, linkUrl, pastedLink, TRY_AGAIN, createLinkPage, createPushQueue, createHideState, writeWorkerState, clearWorker, workerKey, closeMeetNotifications, ballotRequest, deviceTokenFrom, pointsRule, statementFrom, roundsOutcome, parseRounds, KEEP_AFTER_MEET_MS,
-  roundStatus, RETRY_MS, retryDelay, createOutbox, itemLine });
+  roundStatus, RETRY_MS, retryDelay, createOutbox, itemLine, sentForGood });

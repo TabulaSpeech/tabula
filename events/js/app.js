@@ -40,7 +40,7 @@ import { createReviewScreen } from './review-screen.js';
 import { createPracticeFeedbackScreen, createPracticeFeedbackLink, takePracticeLink } from './practice-feedback.js';
 import { SCHOOL_ACCOUNT_ON } from './account-flags.js';
 import { ASSIGNED_ROUNDS_ON } from './assigned-flags.js';
-import { createAssigned, takeLink, takeEarlyLink, sweepAssigned, assignedGone, hideState, roomHidden, ownerNow, clearAssignedWorker } from './assigned.js';
+import { createAssigned, takeLink, takeEarlyLink, sweepAssigned, assignedGone, clearAssignedWorker } from './assigned.js';
 import { createAssignedScreen } from './assigned-screen.js';
 import { createHistoryScreen } from './history-screen.js';
 import { createSettingsScreen } from './settings-screen.js';
@@ -217,7 +217,8 @@ function boot(data) {
     sampleDraft: isDemo ? savedDraft : null,
     // A hidden assigned round (a session change or a gated answer; events/js/assigned.js) is left out: it cannot be opened.
     // With the switch off every assigned round is left out: nothing watches the session then, so none stays readable.
-    rooms: () => { const hide = hideState(store), own = ownerNow(store); return readRooms().filter((r) => !roomHidden(hide, r, own) && (ASSIGNED_ROUNDS_ON || !r.assigned)); },
+    // The rule is the shared client's (visible: not hidden, and this owner's now), the same as Debate's.
+    rooms: () => readRooms().filter((r) => !r.assigned || Boolean(env.assigned && env.assigned.visible(r.assigned.meetId, r.assigned.panelId, r.assigned.owner))),
     // False once this page lost the writer (or was frozen): its outbox and push queue stop.
     live: () => !stalePage && writer.isHeld(),
     // An assigned round the device no longer keeps is never written back (events/js/assigned.js assignedGone).

@@ -202,7 +202,8 @@ test('page code: the session mark goes through sessionMarkOf', () => {
   assert.match(src, /createAssignedClient\(\{[\s\S]*keptMeets, \/\/ the profile read and the session mark are the client's own/);
   assert.doesNotMatch(src, /fallbackMark|readProfile/, 'no app copy of the profile read or the mark');
   // assert.match(readFileSync(new URL('../core/assigned-client.js', import.meta.url), 'utf8'), /const mark = sessionMarkOf\(profile, env\.fallbackMark\);/); // CHANGED: the client's default mark
-  assert.match(readFileSync(new URL('../core/assigned-client.js', import.meta.url), 'utf8'), /const mark = sessionMarkOf\(profile, markOf\);/);
+  // assert.match(readFileSync(new URL('../core/assigned-client.js', import.meta.url), 'utf8'), /const mark = sessionMarkOf\(profile, markOf\);/); // CHANGED: account_mark only (no name-and-teams mark)
+  assert.match(readFileSync(new URL('../core/assigned-client.js', import.meta.url), 'utf8'), /const mark = sessionMarkOf\(profile\);/);
 });
 
 // Why: Speech Events backs up every key it does not list as device-only; a key the shared client uses that is missing
@@ -227,19 +228,20 @@ test('takeEarlyLink: the link from <head>, with the switch on or off', async () 
   assert.equal(takeEarlyLink(true, null, loc, hist), null);
 });
 
-// Why: a room reached by a link is the device's, so it stays in My day when the judge signs in or out; a room of
-// another account, or of a hidden meet, does not.
-test('roomHidden: device rooms stay after a session change; other accounts and hidden meets do not', async () => {
-  const { roomHidden } = await import('./js/assigned.js');
-  const hide = (hidden) => ({ isHidden: (m) => m === hidden });
-  const of = (owner) => ({ assigned: { meetId: 'meet-0001', panelId: 'panel-0001', owner } });
-  assert.equal(roomHidden(hide(null), of('device:meet-0001'), 'in:a1:aaaa'), false, 'a link room, signed in');
-  assert.equal(roomHidden(hide(null), of('device:meet-0001'), 'out'), false, 'a link room, signed out');
-  assert.equal(roomHidden(hide(null), of('device:meet-0002'), 'out'), true, 'the device mark of a different meet');
-  assert.equal(roomHidden(hide(null), of('in:a1:aaaa'), 'in:a1:bbbb'), true, 'another account');
-  assert.equal(roomHidden(hide(null), of('in:a1:aaaa'), 'in:a1:aaaa'), false, 'the same account');
-  assert.equal(roomHidden(hide('meet-0001'), of('device:meet-0001'), 'out'), true, 'a hidden meet');
-  assert.equal(roomHidden(hide(null), { id: 'r1' }, 'out'), false, 'a practice room');
+// Why: one owner rule in both apps: Speech Events shows an assigned room only when the shared client's visible() does.
+// CHANGED: roomHidden is gone; Speech Events uses the client's own visible() (the same rule as Debate's). Its cases
+// now run in core/assigned-client.test.mjs ('visible: ...'), with both adapters. The old lines:
+//   assert.equal(roomHidden(hide(null), of('device:meet-0001'), 'in:a1:aaaa'), false, 'a link room, signed in');
+//   assert.equal(roomHidden(hide(null), of('device:meet-0001'), 'out'), false, 'a link room, signed out');
+//   assert.equal(roomHidden(hide(null), of('device:meet-0002'), 'out'), true, 'the device mark of a different meet');
+//   assert.equal(roomHidden(hide(null), of('in:a1:aaaa'), 'in:a1:bbbb'), true, 'another account');
+//   assert.equal(roomHidden(hide(null), of('in:a1:aaaa'), 'in:a1:aaaa'), false, 'the same account');
+//   assert.equal(roomHidden(hide('meet-0001'), of('device:meet-0001'), 'out'), true, 'a hidden meet');
+//   assert.equal(roomHidden(hide(null), { id: 'r1' }, 'out'), false, 'a practice room');
+test('the room list: practice rooms always; an assigned room only when the client shows it', () => {
+  const app = read('js/app.js');
+  assert.match(app, /rooms: \(\) => readRooms\(\)\.filter\(\(r\) => !r\.assigned \|\| Boolean\(env\.assigned && env\.assigned\.visible\(r\.assigned\.meetId, r\.assigned\.panelId, r\.assigned\.owner\)\)\),/);
+  assert.doesNotMatch(read('js/assigned.js'), /export const roomHidden|export const ownerNow/, 'one rule, the client\'s');
 });
 
 // Why: a link for a meet the account reached first must move only that meet's rooms of that account to the device;
@@ -279,15 +281,20 @@ test('My rounds status uses the owner; a final ballot\'s button is off', async (
   assert.doesNotMatch(read('js/assigned-screen.js'), /outbox\.find\(/);
   assert.match(submitLineHtml({ status: 'final', error: 'ballot_exists', receipt: null }, escapeHtml), /data-key="asg-submit" disabled>/);
   assert.doesNotMatch(submitLineHtml({ status: 'waiting', receipt: null }, escapeHtml), /disabled/);
+  assert.match(submitLineHtml({ status: 'refused', error: 'wrong_kind', receipt: null }, escapeHtml), /disabled>/, 'the other app\'s kind: off too');
 });
 
-// Why: Clear this device must end the push subscription where push was used, so no notice of a meet shows again.
+// Why: Clear this device must clear the worker record and end the push subscription, so no notice of a meet shows again.
 test('Clear this device: push used here is turned off', async () => {
   const { clearAssignedDevice } = await import('./js/assigned.js');
   let ended = 0;
   const nav = { serviceWorker: { getRegistration: async () => ({ pushManager: { getSubscription: async () => ({ unsubscribe: async () => { ended++; return true; } }) } }) } };
-  assert.equal(await clearAssignedDevice(false, nav), false);
   const had = globalThis.indexedDB; globalThis.indexedDB = undefined;
-  try { assert.equal(await clearAssignedDevice(true, nav), true); } finally { globalThis.indexedDB = had; }
-  assert.equal(ended, 1);
+  try {
+    // assert.equal(await clearAssignedDevice(false, nav), false); // CHANGED: Clear always clears the record and the subscription
+    assert.equal(await clearAssignedDevice(false, nav), true);
+    assert.equal(await clearAssignedDevice(true, nav), true);
+  } finally { globalThis.indexedDB = had; }
+  // assert.equal(ended, 1); // CHANGED: both calls end it now
+  assert.equal(ended, 2);
 });

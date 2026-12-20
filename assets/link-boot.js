@@ -1,7 +1,7 @@
-// Tabula Debate: a one-time link to assigned rounds (#/meet/<meet id>/link/<token>) leaves the address here, in <head>,
+// Both apps (Debate and Speech Events): a one-time link to assigned rounds (#/meet/<meet id>/link/<token>) leaves the address here, in <head>,
 // before anything draws or any request goes out (the profile request, a font, a script). The link text is kept only in
-// memory (TabulaLinkBoot.take() hands it over once); js/assigned.js reads it with core/assigned.js linkFromHash, and
-// with the switch off only drops it. The address keeps #/meet/<meet id> for the link page.
+// memory (TabulaLinkBoot.take() hands it over once); the app (js/assigned.js, events/js/assigned.js) reads it with
+// core/assigned.js linkFromHash, and with the switch off only drops it. The address keeps #/meet/<meet id> for the link page.
 (function () {
   'use strict';
   var hash = String(location.hash || '');

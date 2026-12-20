@@ -689,9 +689,10 @@ test('subscribePush: reuses a subscription; asks only when given ask; subscribes
   assert.equal(await A.subscribePush({ reg: {}, fetch: async () => ({}), permission: () => 'granted' }), null, 'no push here');
 });
 
-// Why: the session mark decides when cached content is hidden; the server's stable account_mark must win over the
-// name-and-teams hash, which two accounts could share.
-test('sessionMarkOf: account_mark when valid, else the fallback hash; out when signed out', () => {
+// Why: the session mark decides when cached content is hidden; only the server's account_mark names an account (a
+// name-and-teams hash could be shared by two accounts), so without it the session is unknown.
+// CHANGED: the name said 'else the fallback hash'.
+test('sessionMarkOf: account_mark when valid, else an unknown session; out when signed out', () => {
   const fb = () => 'h1';
   // assert.equal(A.sessionMarkOf({ account_mark: 'm'.repeat(32), displayName: 'X' }, fb), 'in:a:' + 'm'.repeat(32)); // CHANGED: the device keeps a hash of the mark
   // assert.equal(A.sessionMarkOf({ account_mark: 'm'.repeat(32), displayName: 'X' }, fb), 'in:a:' + A.shortHash('m'.repeat(32))); // CHANGED: marks carry a version (in:a1:, in:f1:)
@@ -699,27 +700,33 @@ test('sessionMarkOf: account_mark when valid, else the fallback hash; out when s
   assert.notEqual(A.shortHash('m'.repeat(32)), A.shortHash('n'.repeat(32)));
   assert.equal(A.sessionMarkOf({ account_mark: 'm'.repeat(32) }, fb).includes('m'.repeat(32)), false, 'the mark itself is not kept');
   // assert.equal(A.sessionMarkOf({ account_mark: 'bad mark', displayName: 'X' }, fb), 'in:h1'); // CHANGED: marks carry a version (in:a1:, in:f1:)
-  assert.equal(A.sessionMarkOf({ account_mark: 'bad mark', displayName: 'X' }, fb), A.MARK_FALLBACK + 'h1');
+  // assert.equal(A.sessionMarkOf({ account_mark: 'bad mark', displayName: 'X' }, fb), A.MARK_FALLBACK + 'h1'); // CHANGED: no account_mark is an unknown session (no name-and-teams mark)
+  assert.equal(A.sessionMarkOf({ account_mark: 'bad mark', displayName: 'X' }, fb), A.MARK_UNKNOWN);
   // assert.equal(A.sessionMarkOf({ displayName: 'X' }, fb), 'in:h1'); // CHANGED: marks carry a version (in:a1:, in:f1:)
-  assert.equal(A.sessionMarkOf({ displayName: 'X' }, fb), A.MARK_FALLBACK + 'h1');
+  // assert.equal(A.sessionMarkOf({ displayName: 'X' }, fb), A.MARK_FALLBACK + 'h1'); // CHANGED: no account_mark is an unknown session
+  assert.equal(A.sessionMarkOf({ displayName: 'X' }, fb), A.MARK_UNKNOWN);
   assert.equal(A.sessionMarkOf(null, fb), 'out');
 });
 
-// Why: when the server begins to send account_mark, a device must not see a session change for the same account (it
-// would hide every meet once); a different account, or a sign-out, is still a change.
-test('sessionChanged: the first account_mark of the same account is no change; another account is', () => {
+// Why: a session change hides every meet's cached content: the same account is no change; another account, an
+// unknown session or a sign-out is.
+// CHANGED: the name said 'the first account_mark of the same account is no change' (there is no other mark now).
+test('sessionChanged: the same account is no change; another account, unknown or out is', () => {
   const fb = (p) => 'h-' + p.displayName;
   const same = { displayName: 'A', account_mark: 'm'.repeat(32) };
   // assert.equal(A.sessionChanged('in:h-A', same, fb), false); // CHANGED: marks carry a version (in:a1:, in:f1:)
-  assert.equal(A.sessionChanged(A.MARK_FALLBACK + 'h-A', same, fb), false);
+  // assert.equal(A.sessionChanged(A.MARK_FALLBACK + 'h-A', same, fb), false); // CHANGED: any other stored mark is a change
+  assert.equal(A.sessionChanged(A.MARK_UNKNOWN, same, fb), true);
   // assert.equal(A.sessionChanged('in:h-B', same, fb), true); // CHANGED: marks carry a version (in:a1:, in:f1:)
-  assert.equal(A.sessionChanged(A.MARK_FALLBACK + 'h-B', same, fb), true);
+  // assert.equal(A.sessionChanged(A.MARK_FALLBACK + 'h-B', same, fb), true); // CHANGED: no name-and-teams mark
+  assert.equal(A.sessionChanged(A.MARK_ACCOUNT + A.shortHash('m'.repeat(32)), { displayName: 'A' }, fb), true, 'the same name without the mark: unknown, a change');
   // assert.equal(A.sessionChanged('in:a:' + A.shortHash('n'.repeat(32)), same, fb), true); // CHANGED: marks carry a version (in:a1:, in:f1:)
   assert.equal(A.sessionChanged(A.MARK_ACCOUNT + A.shortHash('n'.repeat(32)), same, fb), true);
   // assert.equal(A.sessionChanged('in:a:' + A.shortHash('m'.repeat(32)), same, fb), false); // CHANGED: marks carry a version (in:a1:, in:f1:)
   assert.equal(A.sessionChanged(A.MARK_ACCOUNT + A.shortHash('m'.repeat(32)), same, fb), false);
   // assert.equal(A.sessionChanged('in:h-A', null, fb), true); // CHANGED: marks carry a version (in:a1:, in:f1:)
-  assert.equal(A.sessionChanged(A.MARK_FALLBACK + 'h-A', null, fb), true);
+  // assert.equal(A.sessionChanged(A.MARK_FALLBACK + 'h-A', null, fb), true); // CHANGED: no name-and-teams mark
+  assert.equal(A.sessionChanged(A.MARK_ACCOUNT + A.shortHash('m'.repeat(32)), null, fb), true);
   assert.equal(A.sessionChanged(undefined, same, fb), false);
 });
 
@@ -807,7 +814,8 @@ test('cacheableProfile: the mark becomes its hash, and the session mark stays th
   assert.equal(A.sessionMarkOf(cached, fb), A.sessionMarkOf(live, fb));
   assert.deepEqual(A.cacheableProfile({ displayName: 'Y' }), { displayName: 'Y' });
   // assert.equal(A.sessionMarkOf({ account_mark_hash: 'not a hash' }, fb), 'in:h'); // CHANGED: marks carry a version (in:a1:, in:f1:)
-  assert.equal(A.sessionMarkOf({ account_mark_hash: 'not a hash' }, fb), A.MARK_FALLBACK + 'h');
+  // assert.equal(A.sessionMarkOf({ account_mark_hash: 'not a hash' }, fb), A.MARK_FALLBACK + 'h'); // CHANGED: no valid mark is an unknown session
+  assert.equal(A.sessionMarkOf({ account_mark_hash: 'not a hash' }, fb), A.MARK_UNKNOWN);
 });
 
 // Why: a subscription made with an old server key can never be reached after the server changes its key; the device
@@ -883,4 +891,21 @@ test('outbox: a meet record from setMeetMine has a keep time', () => {
   const o = A.createOutbox({ store, key: 'k', meetsKey: 'k.meets', fetch: async () => ({ status: 200 }), now: () => 7000, deviceToken: () => '', online: () => false, setTimer: () => 0, clearTimer: () => {}, newId: () => 'x' });
   o.setMeetMine(MEET, true);
   assert.equal(store.get('k.meets', {})[MEET].seen, 7000);
+});
+
+// Why: a renew call that met a server error or too many calls was not sent: the judge must hear that, not that a new
+// link will come.
+test('createLinkPage: renew after a server error says the server was not reached', async () => {
+  for (const code of [500, 503, 429, 408]) {
+    const page = A.createLinkPage({ meetId: MEET, token: 'L'.repeat(40), fetch: (() => { const a = [{ status: 403, body: { error: 'link_invalid' } }, { status: code, body: {} }]; return async () => { const x = a.shift(); return { status: x.status, json: async () => x.body }; }; })() });
+    await page.exchange();
+    assert.equal(await page.renew(), 'offline', String(code));
+  }
+});
+
+// Why: the server's last word on a ballot (moved, final, or the other app's kind) must stop every further send of it.
+test('sentForGood: moved, final and wrong_kind; not waiting, sent or other refusals', () => {
+  assert.deepEqual(['moved', 'final'].map((status) => A.sentForGood({ status })), [true, true]);
+  assert.equal(A.sentForGood({ status: 'refused', error: 'wrong_kind' }), true);
+  assert.deepEqual([{ status: 'refused', error: 'signin' }, { status: 'waiting' }, { status: 'sent' }, null].map(A.sentForGood), [false, false, false, false]);
 });

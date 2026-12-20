@@ -26,7 +26,7 @@ export const ASSIGNED_ACCEPTED_KEY = PREFIX + 'assignedAccepted.v1'; // { [meetI
 export const ASSIGNED_MEETS_KEY = PREFIX + 'assignedMeets.v1'; // core/assigned.js: each meet's end and the rounds already gone
 export const ASSIGNED_PUSH_KEY = PREFIX + 'assignedPush.v1'; // core/assigned.js createPushQueue: registration intents only
 export const ASSIGNED_HIDDEN_KEY = PREFIX + 'assignedHidden.v1'; // core/assigned.js createHideState
-export const ASSIGNED_SESSION_KEY = PREFIX + 'assignedSession.v1'; // { mark, fb }: the signed-in state last seen (hashes)
+export const ASSIGNED_SESSION_KEY = PREFIX + 'assignedSession.v1'; // { mark }: the signed-in state last seen (a hash of account_mark)
 export const ASSIGNED_LISTED_KEY = PREFIX + 'assignedListed.v1'; // the meets GET /meets lists for the signed-in account
 export const DEVICE_ONLY_KEYS = Object.freeze([ASSIGNED_DEVICE_KEY, ASSIGNED_OUTBOX_KEY, ASSIGNED_MEET_KEY, ASSIGNED_ACCEPTED_KEY, ASSIGNED_MEETS_KEY,
   ASSIGNED_PUSH_KEY, ASSIGNED_HIDDEN_KEY, ASSIGNED_SESSION_KEY, ASSIGNED_LISTED_KEY]);

@@ -28,7 +28,7 @@ const ASG_KEYS = Object.freeze({
   meets: 'tabula.assignedMeets.v1', // core/assigned.js: each meet's end and the rounds already gone
   push: 'tabula.assignedPush.v1', // core/assigned.js createPushQueue: the registration queue (intents only)
   hidden: 'tabula.assignedHidden.v1', // core/assigned.js createHideState
-  session: 'tabula.assignedSession.v1', // { mark, fb }: the signed-in state this device last saw (hashes)
+  session: 'tabula.assignedSession.v1', // { mark }: the signed-in state this device last saw (a hash of account_mark)
   listed: 'tabula.assignedListed.v1', // the meets GET /meets lists for the signed-in account
 });
 const ASG_DRAFTS = 'tabula.assignedDrafts.v1'; // { [meet|panel|owner]: the whole round }: an assigned round while another is open
@@ -62,8 +62,8 @@ const asgClient = ASG_CLIENT.createAssignedClient({
   linked: () => { asgClearMeetHash(); renderAssigned(); }, // the link page is done
   reown: (from, to, meetId) => asgReown(from, to, meetId),
 });
-// Kept rounds (and the open one) owned by from are owned by to now: the same account's first account_mark (every
-// meet), or a link for a meet the account reached first (meetId: that meet only). -> how many moved.
+// Kept rounds (and the open one) owned by from are owned by to now: a link for a meet the account reached first moves
+// the account's copies of that meet to the device (meetId; with none, every meet of that owner). -> how many moved.
 function asgReown(from, to, meetId) {
   const drafts = store.get(ASG_DRAFTS, null) || {};
   const ofIt = (a) => Boolean(a && a.owner === from && (meetId === undefined || a.meetId === meetId));
@@ -105,12 +105,15 @@ function asgSweep() {
     if (round && round.id) docStore.clearRound(round.id);
   }
   if (changed) store.set(ASG_DRAFTS, drafts);
+  // The open round's state is read before the ended meets' keys and records go (core: dropEndedMeets prunes the meet
+  // record last, and with it what says the round is gone; the device token, which decides the owner, goes too).
+  const openGone = Boolean(R.assigned) && gone(R.assigned);
+  const hidden = Boolean(R.assigned) && !openGone && !asgClient.visible(R.assigned.meetId, R.assigned.panelId, R.assigned.owner); // hidden, or another account's
   const tokensGone = ASG_CLIENT.dropEndedMeets(store, ASG_KEYS, asgOutbox);
   if (tokensGone || !asgOn) asgClient.worker(); // the worker's record drops old device tokens too
   if (resetting || !R.assigned) return;
-  const hidden = !asgClient.visible(R.assigned.meetId, R.assigned.panelId, R.assigned.owner); // hidden, or another account's
-  if (!gone(R.assigned) && !hidden) return;
-  const kept = hidden && !gone(R.assigned) ? asgKeepRound() : false; // hidden: kept for later, never shown now
+  if (!openGone && !hidden) return;
+  const kept = hidden ? asgKeepRound() : false; // hidden: kept for later, never shown now
   resetting = true; stopAll();
   const oldId = R.id;
   R = freshRound(R);
@@ -122,11 +125,13 @@ function asgSweep() {
 // open assigned round and of every kept one. js/decide.js downloadBackup calls this. -> { storage, docs }
 function asgBackupParts(storage, docs) {
   if (!asgReady) {
-    // This file did not finish loading: still no assigned round in the backup (the open one; kept ones are tabula.*).
+    // This file did not finish loading: still no assigned round in the backup. The open one is left out, and the docs
+    // of it and of every kept one (their rounds are tabula.* keys, read here by name: the consts above may not be set).
     const out = { ...storage };
-    let id = null;
-    try { const r = JSON.parse(out[STORE] || 'null'); if (r && r.assigned) { delete out[STORE]; id = r.id; } } catch {}
-    return { storage: out, docs: id ? (docs || []).filter((d) => d.roundId !== id) : docs };
+    const ids = new Set();
+    try { const r = JSON.parse(out[STORE] || 'null'); if (r && r.assigned) { delete out[STORE]; ids.add(r.id); } } catch {}
+    try { Object.values(JSON.parse(localStorage.getItem('tabula.assignedDrafts.v1') || '{}') || {}).forEach((r) => { if (r && r.id) ids.add(r.id); }); } catch {}
+    return { storage: out, docs: (docs || []).filter((d) => !ids.has(d.roundId)) };
   }
   const out = { ...storage };
   const ids = new Set(Object.values(store.get(ASG_DRAFTS, null) || {}).map((r) => r && r.id).filter(Boolean));
@@ -353,7 +358,7 @@ function renderAssigned() {
   const item = asgClient.itemOf(R.assigned.meetId, R.assigned.panelId);
   line.textContent = ASG.itemLine(item);
   btn.textContent = item && item.receipt ? 'Send the fix' : 'Submit to organiser';
-  btn.disabled = Boolean(item && (item.status === 'final' || item.status === 'moved')); // the server's last word: nothing more goes
+  btn.disabled = ASG.sentForGood(item); // the server's last word: nothing more goes
 }
 
 asgReady = true; // every const above is set: the hooks may run now
@@ -377,9 +382,9 @@ if (asgOn) {
     else if (a === 'alerts') asgClient.turnOnAlerts();
     else if (a === 'close' && asgDlg) asgDlg.close(); // the dialog's onClose drops the link
   });
-  asgClient.start(); // each page start: every meet is registered again, after any push token change
 }
-asgSweep(); // with the switch on or off: copies the device must no longer keep go at every page start
+asgSweep(); // with the switch on or off: copies the device must no longer keep go at every page start (before any call)
+if (asgOn) asgClient.start(); // each page start: every meet is registered again, after any push token change
 asgTakeLink(window.TabulaLinkBoot ? window.TabulaLinkBoot.take() : null);
 window.addEventListener('hashchange', () => asgTakeLink()); // a link opened while the page is open leaves the address too; leaving the link page drops the token
 renderAssigned();

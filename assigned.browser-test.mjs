@@ -273,7 +273,7 @@ test('not_available, scope device: the ballot is held and hidden, then goes agai
   await page.waitForFunction(() => typeof R !== 'undefined' && !R.assigned);
   assert.equal((await outbox(page))[0].status, 'held');
   assert.equal(await page.evaluate(() => JSON.stringify(R).includes('Kept on the device.')), false, 'a hidden draft is not on the screen');
-  await page.evaluate(() => { asgAccountChanged(null); asgAccountChanged({ displayName: 'Fictional Judge', programs: [] }); });
+  await page.evaluate(() => { asgAccountChanged(null); asgAccountChanged({ displayName: 'Fictional Judge', account_mark: 'acct-mark-Fictional-Judge', programs: [] }); });
   await page.waitForFunction(() => Object.values(JSON.parse(localStorage.getItem('tabula.assignedOutbox.v1'))).every((x) => x.status === 'sent'));
   assert.equal(calls.filter((c) => c.path.endsWith('/ballots')).length, 2);
   assert.deepEqual(errors, []);
@@ -365,6 +365,8 @@ test('iPhone: Copy the link copies the full link on the tap only; the paste fiel
   assert.deepEqual(errors(app), []);
 });
 const errors = (x) => x.errors;
+// Waits until fn() is true (calls the fake server saw), at most 5 s: push registration runs after the list loads.
+async function until(fn, ms = 5000) { const end = Date.now() + ms; while (!fn() && Date.now() < end) await new Promise((r) => setTimeout(r, 25)); return fn(); }
 
 // Why: on a session change the meet-free push call must go first, then each meet with only its own device token; after
 // a sign-in, every meet GET /meets lists with the new session is registered; a profile edit is not a session change.
@@ -374,13 +376,16 @@ test('push: meet-free call first on a session change, then each meet; GET /meets
   await accept(page);
   await page.locator('#asg-card .asg-row').first().waitFor();
   const pushes = () => calls.filter((c) => c.path.endsWith('/push'));
+  // CHANGED: the meet is registered once its list says it is this app's (the device subscribes then), so the check waits
+  // for it; the assertion is the same.
+  await until(() => pushes().length >= 1);
   const before = pushes().length;
   assert.ok(before >= 1, 'the link exchange registers its meet');
   // assert.deepEqual(pushes()[0].body, { push_token: JSON.stringify({ endpoint: 'https://push.example/sub-1' }) }); // CHANGED: the push token is the whole subscription object, not text
   assert.deepEqual(pushes()[0].body, { push_token: { endpoint: 'https://push.example/sub-1', keys: { p256dh: 'BKey1', auth: 'auth1' } } });
   await page.evaluate(() => asgOutbox.setMeetMine('meet-0002', true)); // an earlier list showed debate rounds there
   await page.evaluate(() => asgAccountChanged(null)); // first sight: no change
-  await page.evaluate(() => asgAccountChanged({ displayName: 'Fictional Judge', paradigm: '', programs: [] }));
+  await page.evaluate(() => asgAccountChanged({ displayName: 'Fictional Judge', account_mark: 'acct-mark-Fictional-Judge', paradigm: '', programs: [] }));
   await page.waitForFunction((n) => true, before);
   await page.waitForTimeout(400);
   const after = pushes().slice(before).map((c) => c.path);
@@ -390,7 +395,7 @@ test('push: meet-free call first on a session change, then each meet; GET /meets
   assert.equal(pushes().find((c) => c.path === '/api/v1/meets/push').headers['x-tabula-device'], undefined, 'the meet-free call carries no device token');
   assert.equal(calls.find((c) => c.path === '/api/v1/meets').headers['x-tabula-device'], DEVICE, 'GET /meets carries the device tokens');
   const n = pushes().length;
-  await page.evaluate(() => asgAccountChanged({ displayName: 'Fictional Judge', paradigm: 'A new paradigm.', programs: [] }));
+  await page.evaluate(() => asgAccountChanged({ displayName: 'Fictional Judge', account_mark: 'acct-mark-Fictional-Judge', paradigm: 'A new paradigm.', programs: [] }));
   await page.waitForTimeout(300);
   assert.equal(pushes().length, n, 'a paradigm edit is not a session change');
   assert.deepEqual(errors, []);
@@ -402,8 +407,8 @@ test('session change: the open round is put away hidden, notifications close, an
   const { page, errors } = await open(t);
   await openAndFill(page, 'Account A words.');
   await page.evaluate(() => { window.__tray.push({ tag: 'meet-meet-0001', close() { this.closed = true; } }, { tag: 'other', close() { this.closed = true; } }); });
-  await page.evaluate(() => asgAccountChanged({ displayName: 'Account A', programs: [] }));
-  await Promise.all([page.waitForEvent('load'), page.evaluate(() => asgAccountChanged({ displayName: 'Account B', programs: [] }))]);
+  await page.evaluate(() => asgAccountChanged({ displayName: 'Account A', account_mark: 'acct-mark-Account-Axxxxx', programs: [] }));
+  await Promise.all([page.waitForEvent('load'), page.evaluate(() => asgAccountChanged({ displayName: 'Account B', account_mark: 'acct-mark-Account-Bxxxxx', programs: [] }))]);
   await page.waitForFunction(() => typeof R !== 'undefined' && !R.assigned);
   assert.equal(await page.evaluate(() => JSON.stringify(R).includes('Account A words.')), false, 'the draft is not on the screen');
   assert.equal(await page.evaluate(() => asgHide.isHidden('meet-0001', 'panel-0001')), true);
@@ -422,8 +427,8 @@ test('session change: every shown meet notification closes; others stay', async 
   await page.goto(server.url + '?flags=assignedRounds:on');
   await page.waitForFunction(() => typeof R !== 'undefined');
   await page.evaluate(() => { window.__tray.push({ tag: 'meet-meet-0001', close() { this.closed = true; } }, { tag: 'other', close() { this.closed = true; } }); });
-  await page.evaluate(() => asgAccountChanged({ displayName: 'Parent', programs: [] }));
-  await page.evaluate(() => asgAccountChanged({ displayName: 'Child', programs: [] }));
+  await page.evaluate(() => asgAccountChanged({ displayName: 'Parent', account_mark: 'acct-mark-Parentxxxxxxxx', programs: [] }));
+  await page.evaluate(() => asgAccountChanged({ displayName: 'Child', account_mark: 'acct-mark-Childxxxxxxxxx', programs: [] }));
   await page.waitForFunction(() => window.__tray[0].closed === true);
   assert.equal(await page.evaluate(() => Boolean(window.__tray[1].closed)), false);
   assert.deepEqual(errors, []);
@@ -439,8 +444,8 @@ test('session change while My rounds loads: the late answer does not show the hi
   let release;
   const gate = new Promise((r) => { release = r; });
   await page.route(/\/my-rounds$/, async (route) => { await gate; await route.fulfill({ json: ROUNDS }); });
-  await page.evaluate(() => { asgAccountChanged({ displayName: 'Account A', programs: [] }); asgLoad(); });
-  await page.evaluate(() => asgAccountChanged({ displayName: 'Account B', programs: [] })); // the session changes while the call is out
+  await page.evaluate(() => { asgAccountChanged({ displayName: 'Account A', account_mark: 'acct-mark-Account-Axxxxx', programs: [] }); asgLoad(); });
+  await page.evaluate(() => asgAccountChanged({ displayName: 'Account B', account_mark: 'acct-mark-Account-Bxxxxx', programs: [] })); // the session changes while the call is out
   release();
   await page.waitForFunction(() => !asgBusy);
   await page.waitForTimeout(200);
@@ -501,7 +506,7 @@ test('worker record: sessionOk only after a live profile answer; signedIn from t
   let answer = { status: 503, body: {} };
   const { page, errors } = await open(t);
   await page.route('**/api/v1/me/profile', (route) => route.fulfill({ status: answer.status, json: answer.body }));
-  await page.addInitScript(() => localStorage.setItem('tabula.profile.v1', JSON.stringify({ displayName: 'Fictional Judge', paradigm: '', programs: [] })));
+  await page.addInitScript(() => localStorage.setItem('tabula.profile.v1', JSON.stringify({ displayName: 'Fictional Judge', account_mark: 'acct-mark-Fictional-Judge', paradigm: '', programs: [] })));
   const record = () => page.evaluate(() => new Promise((resolve) => {
     const open = indexedDB.open('tabula-assigned', 1);
     open.onupgradeneeded = () => open.result.createObjectStore('kv');
@@ -512,7 +517,7 @@ test('worker record: sessionOk only after a live profile answer; signedIn from t
   await page.evaluate(() => asgLiveCheck());
   await page.waitForTimeout(200);
   assert.equal((await record()).sessionOk, false, 'no live answer: no live session');
-  answer = { status: 200, body: { displayName: 'Fictional Judge', paradigm: '', programs: [] } };
+  answer = { status: 200, body: { displayName: 'Fictional Judge', account_mark: 'acct-mark-Fictional-Judge', paradigm: '', programs: [] } };
   await page.evaluate(() => asgLiveCheck());
   await page.waitForFunction(() => asgSessionOk === true);
   await page.waitForTimeout(200);
@@ -654,15 +659,21 @@ test('back from the back-forward cache: a round hidden meanwhile is put away', a
   assert.deepEqual(errors, []);
 });
 
-// Why: when the server begins to send account_mark, the same account must not look like a new session (every meet
-// would hide once); another account with a mark still is one.
-test('account_mark: the first mark of the same account hides nothing; another account does', async (t) => {
+// Why: account_mark is required: a signed-in profile without it is an unknown session, a change that hides; the same
+// account (the same mark) hides nothing; another account with a mark is a change.
+// CHANGED: was 'account_mark: the first mark of the same account hides nothing; another account does' (no
+// name-and-teams mark now: the first mark after none is a change).
+test('account_mark: the same mark hides nothing; no mark, or another mark, does', async (t) => {
   const { page, errors } = await open(t);
   await page.goto(server.url + '?flags=assignedRounds:on');
   await page.waitForFunction(() => typeof R !== 'undefined');
-  await page.evaluate(() => { localStorage.setItem('tabula.assignedDevice.v1', JSON.stringify({ 'meet-0001': 'D'.repeat(40) })); asgAccountChanged(L.parseProfile({ displayName: 'Same Name', programs: [] })); });
+  await page.evaluate(() => { localStorage.setItem('tabula.assignedDevice.v1', JSON.stringify({ 'meet-0001': 'D'.repeat(40) })); asgAccountChanged(L.parseProfile({ displayName: 'Same Name', programs: [], account_mark: 'a'.repeat(32) })); });
   await page.evaluate(() => asgAccountChanged(L.parseProfile({ displayName: 'Same Name', programs: [], account_mark: 'a'.repeat(32) })));
   assert.equal(await page.evaluate(() => asgHide.isHidden('meet-0001', 'panel-0001')), false, 'the same account');
+  await page.evaluate(() => asgAccountChanged(L.parseProfile({ displayName: 'Same Name', programs: [] })));
+  assert.equal(await page.evaluate(() => asgHide.isHidden('meet-0001', 'panel-0001')), true, 'no mark: an unknown session');
+  await page.evaluate(() => asgAccountChanged(L.parseProfile({ displayName: 'Same Name', programs: [], account_mark: 'a'.repeat(32) })));
+  await page.evaluate(() => asgHide.show('meet-0001', ['panel-0001']));
   await page.evaluate(() => asgAccountChanged(L.parseProfile({ displayName: 'Same Name', programs: [], account_mark: 'b'.repeat(32) })));
   assert.equal(await page.evaluate(() => asgHide.isHidden('meet-0001', 'panel-0001')), true, 'another account');
   assert.deepEqual(errors, []);
@@ -707,7 +718,7 @@ test('the cached profile keeps only a hash of account_mark', async (t) => {
   const { page, errors } = await open(t);
   await page.goto(server.url + '?flags=assignedRounds:on');
   await page.waitForFunction(() => typeof R !== 'undefined');
-  await page.evaluate(() => applyProfile(L.parseProfile({ displayName: 'Fictional Judge', paradigm: '', programs: [], account_mark: 'q'.repeat(32) })));
+  await page.evaluate(() => applyProfile(L.parseProfile({ displayName: 'Fictional Judge', account_mark: 'acct-mark-Fictional-Judge', paradigm: '', programs: [], account_mark: 'q'.repeat(32) })));
   const cached = await page.evaluate(() => localStorage.getItem('tabula.profile.v1'));
   assert.equal(cached.includes('q'.repeat(32)), false);
   assert.match(cached, /"account_mark_hash":"[0-9a-f]{16}"/);
@@ -720,7 +731,7 @@ test('account_mark: a reload with the cached profile is not a session change', a
   const { page, errors } = await open(t);
   await page.goto(server.url + '?flags=assignedRounds:on');
   await page.waitForFunction(() => typeof R !== 'undefined');
-  await page.evaluate(() => { localStorage.setItem('tabula.assignedDevice.v1', JSON.stringify({ 'meet-0001': 'D'.repeat(40) })); applyProfile(L.parseProfile({ displayName: 'Fictional Judge', paradigm: '', programs: [], account_mark: 'r'.repeat(32) })); });
+  await page.evaluate(() => { localStorage.setItem('tabula.assignedDevice.v1', JSON.stringify({ 'meet-0001': 'D'.repeat(40) })); applyProfile(L.parseProfile({ displayName: 'Fictional Judge', account_mark: 'acct-mark-Fictional-Judge', paradigm: '', programs: [], account_mark: 'r'.repeat(32) })); });
   await page.reload();
   await page.waitForFunction(() => typeof R !== 'undefined' && asgReady);
   await page.waitForTimeout(300);
@@ -740,7 +751,7 @@ test('two accounts, one panel: the second account never opens the first account\
   await page.goto(server.url + '?flags=assignedRounds:on');
   await page.waitForFunction(() => typeof R !== 'undefined' && asgReady);
   await page.evaluate(() => { localStorage.setItem('tabula.assignedMeet.v1', JSON.stringify({ meetId: 'meet-0001' })); localStorage.setItem('tabula.assignedAccepted.v1', JSON.stringify({ 'meet-0001': 'test-1' })); });
-  await page.evaluate(() => asgAccountChanged({ displayName: 'Account A', programs: [] }));
+  await page.evaluate(() => asgAccountChanged({ displayName: 'Account A', account_mark: 'acct-mark-Account-Axxxxx', programs: [] }));
   // await openAndFill(page, 'Account A private words.'); // CHANGED: opened from My rounds, with no link
   await page.route(/\/my-rounds$/, (route) => route.fulfill({ json: ROUNDS }));
   await page.locator('#asg-pill').click();
@@ -748,7 +759,7 @@ test('two accounts, one panel: the second account never opens the first account\
   await page.waitForFunction(() => typeof R !== 'undefined' && R.assigned && document.getElementById('asg-submit'));
   await page.evaluate(() => { R.ballot = { ...R.ballot, winner: 'aff', rfd: 'Account A private words.' }; save(); });
   assert.equal(await page.evaluate(() => R.assigned.owner.startsWith('in:')), true, 'owned by the account');
-  await Promise.all([page.waitForEvent('load'), page.evaluate(() => asgAccountChanged({ displayName: 'Account B', programs: [] }))]);
+  await Promise.all([page.waitForEvent('load'), page.evaluate(() => asgAccountChanged({ displayName: 'Account B', account_mark: 'acct-mark-Account-Bxxxxx', programs: [] }))]);
   await page.waitForFunction(() => typeof R !== 'undefined' && asgReady && !R.assigned);
   await page.locator('#asg-pill').click();
   await page.locator('#asg-card [data-asg-open="panel-0001"]').waitFor();
@@ -777,7 +788,7 @@ test('a link judge who signs in keeps their own round', async (t) => {
   const { page, errors } = await open(t);
   await openAndFill(page, 'My own words, before sign-in.');
   await page.evaluate(() => asgAccountChanged(null));
-  await Promise.all([page.waitForEvent('load'), page.evaluate(() => asgAccountChanged({ displayName: 'Fictional Judge', programs: [] }))]);
+  await Promise.all([page.waitForEvent('load'), page.evaluate(() => asgAccountChanged({ displayName: 'Fictional Judge', account_mark: 'acct-mark-Fictional-Judge', programs: [] }))]);
   await page.waitForFunction(() => typeof R !== 'undefined' && asgReady && !R.assigned); // put away by the hide
   await page.locator('#asg-pill').click();
   await Promise.all([page.waitForEvent('load'), page.locator('#asg-card [data-asg-open="panel-0001"]').click()]);
@@ -803,7 +814,7 @@ test('reown for one meet; a backup before the page part is ready; a final ballot
     const n = asgReown('in:a1:x', 'device:meet-0001', 'meet-0001');
     const owners = Object.values(store.get(ASG_DRAFTS, {})).map((r) => r.assigned.panelId + '=' + r.assigned.owner).sort();
     asgReady = false;
-    const parts = asgBackupParts({ [STORE]: JSON.stringify(R), 'policyJudge.settings.v1': '{}' }, [{ id: 'd1', roundId: R.id }, { id: 'd3', roundId: 'own-round' }]);
+    const parts = asgBackupParts({ [STORE]: JSON.stringify(R), 'policyJudge.settings.v1': '{}' }, [{ id: 'd1', roundId: R.id }, { id: 'd2', roundId: 'k-panel-0003' }, { id: 'd3', roundId: 'own-round' }]);
     asgReady = true;
     return { n, owners, open: R.assigned.owner, keys: Object.keys(parts.storage), docs: parts.docs.map((x) => x.id) };
   });
@@ -812,10 +823,32 @@ test('reown for one meet; a backup before the page part is ready; a final ballot
   assert.equal(out.open, 'device:meet-0001');
   assert.deepEqual([out.keys, out.docs], [['policyJudge.settings.v1'], ['d3']], 'no assigned round in the backup');
   await page.evaluate(() => {
+    store.set(ASG_KEYS.device, { 'meet-0001': 'D'.repeat(40) }); // the link round's meet: the device holds its token
     const x = asgOutbox.items(); const id = 'cb-final';
     x[id] = { id, meetId: R.assigned.meetId, panelId: R.assigned.panelId, owner: asgClient.ownerFor(R.assigned.meetId), status: 'final', error: 'ballot_exists', rev: 1, payload: {}, receipt: null };
     store.set(ASG_KEYS.outbox, x); renderAssigned();
   });
   assert.equal(await page.locator('#asg-submit').isDisabled(), true);
+  assert.deepEqual(errors, []);
+});
+
+// Why: a device not opened for weeks after a meet ended must still delete the open assigned round, also when the same
+// sweep prunes the meet record that says the meet is over.
+test('a long gap: the open round of a meet that ended long ago goes, and is not kept', async (t) => {
+  const { page, calls, errors } = await open(t);
+  await page.goto(server.url);
+  await page.waitForFunction(() => typeof R !== 'undefined');
+  await page.evaluate(() => {
+    const a = { meetId: 'meet-0001', panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2, rules: { points: { min: 25, max: 30, step: 0.5 } }, recordingAllowed: false, owner: 'device:meet-0001' };
+    localStorage.setItem('tabula.assignedMeets.v1', JSON.stringify({ 'meet-0001': { ends: Date.now() - 40 * 24 * 60 * 60 * 1000 } }));
+    localStorage.setItem('tabula.assignedDevice.v1', JSON.stringify({ 'meet-0001': 'D'.repeat(40) }));
+    R.assigned = a; R.ballot.rfd = 'Assigned round words.'; save();
+  });
+  await page.reload();
+  await page.waitForFunction(() => typeof R !== 'undefined' && !R.assigned);
+  assert.equal(await page.evaluate(() => R.ballot.rfd), '');
+  assert.equal(await page.evaluate(() => localStorage.getItem('tabula.assignedDrafts.v1') || '{}'), '{}', 'not kept as a hidden round');
+  assert.equal(await page.evaluate(() => 'meet-0001' in JSON.parse(localStorage.getItem('tabula.assignedMeets.v1') || '{}')), false, 'the record went too');
+  assert.deepEqual(calls, []);
   assert.deepEqual(errors, []);
 });

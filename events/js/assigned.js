@@ -10,7 +10,7 @@ import { createRoom, roomEvent, present, DEFAULT_PROFILE } from './room.js';
 import { ballotComment } from './comments.js';
 import { ASSIGNED_DEVICE_KEY, ASSIGNED_OUTBOX_KEY, ASSIGNED_MEET_KEY, ASSIGNED_ACCEPTED_KEY, ASSIGNED_MEETS_KEY, ASSIGNED_PUSH_KEY, ASSIGNED_HIDDEN_KEY, ASSIGNED_SESSION_KEY, ASSIGNED_LISTED_KEY, ROOMS_KEY } from './store.js';
 import { ranksProblems, noShows } from './ballot.js';
-import { createOutbox, linkFromHash, hashHasLink, itemLine, createHideState, meetHash } from '../../core/assigned.js';
+import { createOutbox, linkFromHash, hashHasLink, itemLine, meetHash, sentForGood } from '../../core/assigned.js';
 import { createAssignedClient, dropEndedMeets, turnOffPush } from '../../core/assigned-client.js';
 
 // The keys live in store.js: never in a backup file, and a restore keeps the device's own (settings.js).
@@ -78,7 +78,7 @@ export function assignedPayload(room) {
 // The Review screen's finish line for an assigned round (HTML). line: itemLine of its ballot on the device.
 export function submitLineHtml(item, esc) {
   const label = item && item.receipt ? 'Send the fix' : 'Submit to organiser';
-  const done = Boolean(item && (item.status === 'final' || item.status === 'moved')); // the server's last word: nothing more goes
+  const done = sentForGood(item); // the server's last word: nothing more goes
   return `<div class="review-submit-line asg-submit-line"><p role="status" data-asg-line>${esc(itemLine(item))}</p><button class="b primary" type="button" data-vact="asg-submit" data-key="asg-submit"${done ? ' disabled' : ''}>${label}</button></div>`;
 }
 
@@ -123,18 +123,16 @@ export function clearAssignedWorker(store, nav = globalThis.navigator) {
 export function unsentBallots(store) {
   return Object.values(store.get(ASSIGNED_OUTBOX_KEY, null) || {}).filter((x) => x && ['waiting', 'sending', 'held'].includes(x.status)).length;
 }
+// The record and the subscription are local and cheap to clear, so Clear this device always clears them (hadPush is
+// kept for the caller, and no longer decides).
 export async function clearAssignedDevice(hadPush, nav = globalThis.navigator) {
-  return hadPush ? turnOffPush(WORKER_SCOPE, nav) : false;
+  void hadPush;
+  return turnOffPush(WORKER_SCOPE, nav);
 }
 
-// Hidden rounds (core/assigned.js createHideState): app.js leaves them out of env.rooms(), with the switch on or off,
-// so a hidden room cannot be opened or read until a later call shows it again.
-export const hideState = (store) => createHideState({ store, key: ASSIGNED_HIDDEN_KEY });
-// owner: the session mark now (ownerNow). A room is hidden when its meet is hidden, or it is another account's. A room
-// of a meet reached by a link is the device's ("device:<meet id>"), whoever is signed in.
-export const ownerNow = (store) => (store.get(ASSIGNED_SESSION_KEY, null) || {}).mark || 'out';
-export const roomHidden = (hide, room, owner) => Boolean(room && room.assigned && (hide.isHidden(room.assigned.meetId, room.assigned.panelId)
-  || (room.assigned.owner !== owner && room.assigned.owner !== 'device:' + room.assigned.meetId)));
+// Hidden rounds: app.js leaves them out of env.rooms() through the client's visible() (hidden, or not this owner's
+// now), so a hidden room cannot be opened or read until a later call shows it again. With the switch off every
+// assigned room is left out.
 
 // The page part: the shared client (core/assigned-client.js, the same in both apps) with this app's adapter, and what
 // is this app's own: opening a round as a room, and submitting a room's ballot. env: the app env (store, now, ui, data,
@@ -185,8 +183,8 @@ export function createAssigned(env) {
   });
 }
 
-// Rooms owned by from are owned by to now: the same account's first account_mark (every meet), or a link for a meet
-// the account reached first (meetId: that meet only). -> how many moved.
+// Rooms owned by from are owned by to now: a link for a meet the account reached first moves the account's rooms of
+// that meet to the device (meetId; with none, every meet of that owner). -> how many moved.
 export function reownRooms(store, from, to, meetId) {
   const list = store.get(ROOMS_KEY, []) || [];
   let n = 0;
