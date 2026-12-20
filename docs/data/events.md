@@ -92,8 +92,8 @@ Before either request, the app replaces known entry codes, names, piece titles a
 labels. It refuses a request when a known value remains. Other names or private details typed only into notes,
 preferences or a custom request can still leave the device. Check the text first.
 
-Private notes, rule-check flags, current ranks and ratings are not sent for room comparison. The comparison is a
-read-only aid and never suggests an order. It does not write the final ballot. Pending suggestions and comparison evidence are held in
+Private notes, rule-check flags, current ranks and ratings are not sent for room comparison. The comparison is
+a read-only aid and never suggests an order. It does not write the final ballot. Pending suggestions and comparison evidence are held in
 page memory; only accepted comment changes are written into the saved room. The room keeps AI-origin marks and
 manual-edit protection with its saved comments.
 

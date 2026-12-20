@@ -43,7 +43,7 @@ test('comparison is read-only across success, compare again and close; an order 
   let pending = p.click('compare'); p.answer(); await pending;
   // CHANGED 2026-12-20 because the review no longer suggests an order; the judge owns the ranks. Old lines:
   // pending = p.click('order'); assert.equal(p.log.calls[1].msg.mode, 'order');
-  // p.answer({ ...result(), order: [...] }); await pending;
+  // p.answer({ ...result(), order: [{ id: 'e1', text: 'Clear reasoning.', evidence: [{ id: 'e1', quote: 'Clear reasoning' }] }, { id: 'e2', text: 'Steady pace.', evidence: [{ id: 'e2', quote: 'Steady pace' }] }] }); await pending;
   // assert.match(p.c.panel(), /Suggested order/); assert.match(p.c.panel(), /Change any final ranks yourself/);
   assert.equal(p.click('order'), undefined); assert.equal(p.log.calls.length, 1);
   pending = p.click('compare'); assert.equal(p.log.calls[1].msg.mode, 'compare'); p.answer(); await pending;

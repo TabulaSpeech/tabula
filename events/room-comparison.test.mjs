@@ -128,7 +128,9 @@ test('any reply with an order is refused; an empty or missing order is accepted 
   // CHANGED 2026-12-20 because the review no longer suggests an order; the judge owns the ranks. Old lines (an order-mode request accepted a complete order):
   // const msg = comparisonMessages(r, event, {}, 'order');
   // assert.deepEqual(comparisonFromText(JSON.stringify(data), msg).order.map((e) => e.id), ['e1', 'e2']);
-  // for (const order of [[data.order[0]], [data.order[0], data.order[0]], ...]) assert.throws(...);
+  // for (const order of [[data.order[0]], [data.order[0], data.order[0]], [{ ...data.order[0], speaker: '[Speaker 9]' }, data.order[1]], [{ ...data.order[0], evidence: [point().evidence[1]] }, data.order[1]]]) {
+  //   assert.throws(() => comparisonFromText(JSON.stringify({ ...data, order }), msg), /valid note references/);
+  // }
   // assert.deepEqual(comparisonFromText(JSON.stringify(reply()), msg).order, [], 'the AI may decline to order');
   const msg = comparisonMessages(r, event);
   for (const order of [[data.order[0]], [data.order[0], data.order[0]], [{ ...data.order[0], speaker: '[Speaker 9]' }, data.order[1]], [{ ...data.order[0], evidence: [point().evidence[1]] }, data.order[1]], ['[Speaker 1]'], {}, 'A12 first', null]) {
