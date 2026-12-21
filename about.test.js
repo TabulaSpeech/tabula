@@ -70,16 +70,22 @@ test('About page has no dead "#" links', () => {
 //   assert.match(about, /Remember keys/);
 //   assert.match(read('app.js'), /S\.rememberKeys \?\?= true;/); // app code lives in app.js
 test('About privacy text matches how the app stores keys', () => {
-  assert.match(about, /plain text/);
-  assert.match(about, /Remember this key/);
-  assert.match(about, /until you close the tab/);
+  // CHANGED: AI is off unless the server allows it, so the page no longer explains how to add a key. It still says where an
+  // earlier key is, how it is kept, that nothing uses it, and how to remove it. Old checks:
+  //   assert.match(about, /Remember this key/);
+  //   assert.match(about, /until you close the tab/);
+  assert.match(about, /If you saved a key in Tabula before, it is still in this browser as plain text\. Nothing uses it now, and you can remove it in Settings\./);
+  assert.match(index, /id="saved-keys"/);
   assert.match(index, /id="remember-keys"/);
   assert.match(read('app.js'), /S\.rememberKeys = L\.resolveRememberKeys\(/); // app code lives in app.js
 });
 
-// Why: the subscription route only works on a Mac with the local helper; promising it without that condition sends Windows judges into a dead end.
-test('About page states the condition for using a subscription', () => {
-  assert.match(about, /subscription \(on a Mac, through a small helper/);
+// Why: a page that offers a tool the app does not show sends judges into a dead end.
+// CHANGED: was "About page states the condition for using a subscription", /subscription \(on a Mac, through a small helper/.
+// The page offers no subscription, no own key and no recording now, so it must not name them at all.
+test('About page offers no AI tool, key, subscription or recording', () => {
+  const words = about.replace(/<style>[\s\S]*?<\/style>|<svg[\s\S]*?<\/svg>/g, '').replace('democratizing AI (making AI useful and affordable for everyone)', '').replaceAll('patternengine.ai', '');
+  assert.doesNotMatch(words, /\bAI\b|subscription|transcri|\brecord(?:s|ing)?\b|microphone|live evaluation|OpenAI|Gemini|Claude|Grok|OpenRouter|ChatGPT/i);
 });
 
 // ---- Added 2026-11-20 for the owner's About page fix ("1": remove the button and the empty box, add a real picture of the app). ----
