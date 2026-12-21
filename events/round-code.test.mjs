@@ -440,7 +440,7 @@ test('page part: no answer, a 5xx with no known code, or a 200 without ok true i
   answer = () => ({ status: 409, body: { error: 'something_else' } });
   await rc._sendForTest(store.get(ROOMS_KEY)[0], text);
   assert.equal(store.get(ROOMS_KEY)[0].teamRound.sent, undefined, 'only already_judged finishes the round');
-  assert.equal(rc.lineState(store.get(ROOMS_KEY)[0]).text, TEXT.other);
+  assert.equal(rc.lineState(store.get(ROOMS_KEY)[0]).text, 'Something went wrong. This try was not sent. The earlier try may have gone. Try again in a minute.', 'after an unanswered try, only this try is known not to have gone');
   assert.equal(errorText('send', 0, null), TEXT.reach, 'the table text stays for Open');
 });
 

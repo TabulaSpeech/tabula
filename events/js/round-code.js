@@ -11,7 +11,7 @@
 // round-code-view.js. The routes, shapes and error codes are the server contract's.
 import { createRoom, present, entryCap, DEFAULT_PROFILE, MAX_ENTRIES_LIMIT } from './room.js';
 import { noShows } from './ballot.js';
-import { ROOM_MAX } from './cards.js';
+import { ROOM_MAX, submitCard } from './cards.js';
 import { ballotComment } from './comments.js';
 import { ROUND_CODES_KEY, ROOMS_KEY, CARDS_KEY } from './store.js';
 import { readProfile } from '../../core/assigned-client.js';
@@ -50,6 +50,8 @@ export const TEXT = Object.freeze({
   sent: (n, of) => 'Sent to ' + n + ' of ' + of + ' students.',
   reload: 'Tabula could not check your sign-in on this page. Reload the page while online, then send.',
   teamOff: 'Sending is off for this team right now. The ballot stays on this device.',
+  tryNotSent: 'This try was not sent. The earlier try may have gone.',
+  earlierMay: 'The earlier try may have gone.',
   noAnswer: 'No answer from the server. The ballot may have gone. Send again to check.',
   uncertainLine: 'Tabula could not confirm the ballot was sent. Send again sends the same ballot.',
   uncertainReload: 'Tabula could not confirm the ballot was sent. Send again to check it before it goes.',
@@ -441,12 +443,14 @@ export function createRoundCode(env, program = null, win = globalThis) {
     const kept = allRooms().find((x) => x && x.teamRound && x.teamRound.roundId === out.opts.teamRound.roundId && x.teamRound.owner === mark);
     if (kept) {
       const next = reopenedRoom(kept, out.opts);
-      const gone = kept.entries.filter((e) => !next.entries.some((x) => x.id === e.id)).map((e) => 'entry ' + kept.teamRound.map[e.id]);
+      const gone = kept.entries.filter((e) => !next.entries.some((x) => x.id === e.id)).map((e) => (kept.teamRound.map[e.id] ? 'entry ' + kept.teamRound.map[e.id] : 'an entry you added here'));
       env.saveRoom(next);
       const was = codeOf(kept.id);
       // A round whose code ended takes the new code (the coach gave one); a ballot already sent needs none.
       if (kept.teamRound.ended && !kept.teamRound.sent) { const { ended, ...rest } = next.teamRound; env.saveRoom({ ...next, teamRound: rest }); }
-      if (!kept.teamRound.sent) setCode(kept.id, { code, uncertain: Boolean(was && was.uncertain) });
+      // The new code is kept; a frozen body holds the old one, so it goes. An unanswered try stays uncertain, so a 409
+      // still reads "it went through", and Send again builds the body again with the new code.
+      if (!kept.teamRound.sent) { setCode(kept.id, { code, uncertain: Boolean(was && was.uncertain) }); frozen.delete(kept.id); }
       if (gone.length) env.ui.toast(TEXT.left(gone.join(', ')), { key: 'round-code' });
       lines.delete(kept.id);
       say(fold, ''); typed = ''; foldOpen = false;
@@ -546,7 +550,7 @@ export function createRoundCode(env, program = null, win = globalThis) {
     // Another account now: only a ballot the server took is recorded (the room is hidden; its code is gone already).
     const took = res.status === 200 && Boolean(res.body) && res.body.ok === true;
     const sentMark = () => ({ n: Math.min(whole(res.body.sentCount) ? res.body.sentCount : 0, now.teamRound.count.of), of: now.teamRound.count.of });
-    if (by !== mark) { if (took && !now.teamRound.sent) finish(now, { sent: sentMark() }); redraw(); return; }
+    if (by !== mark) { if (took && !now.teamRound.sent) finish(now, { sent: sentMark() }, true); redraw(); return; }
     if (sentOk(now.teamRound)) { redraw(); return; } // a success already recorded stays
     // No answer, or a server error with no known code: the ballot may have gone. The exact bytes wait for Send again.
     // A 200 that is not { ok: true } is read the same way.
@@ -555,7 +559,7 @@ export function createRoundCode(env, program = null, win = globalThis) {
     }
     const uncertain = Boolean(item && item.uncertain);
     if (took) {
-      finish(now, { sent: sentMark() });
+      finish(now, { sent: sentMark() }, true);
     } else if (res.status === 409 && res.body && res.body.error === 'already_judged') { // judged, cancelled, or a lost race
       finish(now, { sent: { n: null, of: now.teamRound.count.of } });
       lines.set(r.id, errorText('send', 409, res.body, { uncertain }));
@@ -563,17 +567,22 @@ export function createRoundCode(env, program = null, win = globalThis) {
       finish(now, { ended: true });
     } else {
       if (isOff(res.status, res.body)) { teams = []; offNow = true; } // the fold and the button hide; the ballot stays here
-      lines.set(r.id, errorText('send', res.status, res.body, { uncertain }));
+      lines.set(r.id, uncertain ? afterUncertain(errorText('send', res.status, res.body)) : errorText('send', res.status, res.body));
     }
     redraw('rc-line');
   }
   // The server's error codes on a 5xx that are an answer (not a failure the ballot may have gone through).
   const KNOWN_5XX = new Set(['speech_rounds_off', 'congress_off', 'team_data_off', 'team_data_closed']);
   // The round is done with the server: the code item and any frozen body go; the room keeps the outcome.
-  function finish(room, mark2) {
-    env.saveRoom({ ...room, teamRound: { ...room.teamRound, ...mark2 } });
+  // closed: the server took the ballot, so the round is done and its card submitted (as "Mark submitted" does, with
+  // no Undo: a sent ballot cannot come back).
+  function finish(room, mark2, closed = false) {
+    env.saveRoom({ ...room, ...(closed ? { state: 'done' } : {}), teamRound: { ...room.teamRound, ...mark2 } });
+    if (closed && env.day && room.cardId) { const card = env.day.card(room.cardId); if (card && !card.submittedAt) env.day.saveCard(submitCard(card, env.now())); }
     dropCode(store, room.id); frozen.delete(room.id); lines.delete(room.id);
   }
+  // A definite refusal after an earlier try that got no answer: only this try is known not to have gone.
+  const afterUncertain = (text) => (text.includes('Nothing was sent.') ? text.replace('Nothing was sent.', TEXT.tryNotSent) : text + ' ' + TEXT.earlierMay);
 
   return Object.freeze({ visible, lineHtml, sendClick, mountFold, check, on, lineState,
     // Test hooks: the state the page holds in memory (never stored), and the send step after the sheet.

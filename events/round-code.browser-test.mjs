@@ -134,8 +134,9 @@ test('switch on, server off: no cookie makes no request and no fold; a profile w
   await noKey.page.goto(ORIGIN + '/#/');
   await ready(noKey.page);
   await noKey.page.waitForTimeout(400);
-  // CHANGED: this was the only off proof; with the ship switch (above) a signed-in page now makes 0 new requests while
-  // off. With the ship switch on, the one profile read is how the page learns the server's switch:
+  // CHANGED 2026-12-21 because the ship switch (above) is now the off proof: a signed-in page makes 0 new requests while
+  // it is off. With the ship switch on, the one profile read is how the page learns the server's switch. Old line (the
+  // same assertion, then the off proof): assert.deepEqual(noKey.calls.map((c) => c.method + ' ' + c.path), ['GET /api/v1/me/profile']);
   assert.deepEqual(noKey.calls.map((c) => c.method + ' ' + c.path), ['GET /api/v1/me/profile']);
   assert.equal(await noKey.page.locator('#rc-fold').count(), 0);
   assert.deepEqual([...none.errors, ...noKey.errors], []);
@@ -174,6 +175,14 @@ test('switch on: the fold is closed; open, no show, rank and send: the body is e
   assert.equal('x-tabula-account' in ballots(calls)[0].headers, false);
   assert.equal(await page.locator('[data-vact="rc-send"]').count(), 0, 'no second Send');
   assert.equal((await codes(page))[id], undefined, 'the code goes after a 200');
+  // A sent round is done, and its card is submitted, as "Mark submitted" makes it.
+  const done = (await rooms(page)).find((r) => r.id === id);
+  assert.equal(done.state, 'done');
+  const card = (await page.evaluate(() => JSON.parse(localStorage.getItem('tabulaEvents.cards.v1') || '[]'))).find((c) => c.id === done.cardId);
+  assert.ok(Number.isFinite(card.submittedAt), 'the card is submitted');
+  await page.goto(ORIGIN + '/#/history');
+  await page.locator('#hist-table').waitFor();
+  assert.match(await page.locator('#hist-table').textContent(), /Practice round/, 'History lists the sent round');
   assert.deepEqual(errors, []);
 });
 
@@ -192,6 +201,23 @@ test('no answer, then Send again: the same bytes and one 200; after a reload a 4
   assert.equal(ballots(calls).length, 2);
   assert.equal(ballots(calls)[1].raw, ballots(calls)[0].raw, 'the same bytes');
   assert.equal(ballots(calls)[1].raw, EXPECTED);
+
+  // A new code for a round with an unanswered try: the frozen body (old code) goes; Send again builds it with the new
+  // code, after the judge confirms in the sheet.
+  const three = await fixture(t, { answers: { ballot: (c, n) => (n === 1 ? 'abort' : { status: 200, body: { ok: true, sentCount: 3, studentCount: 4 } }) } });
+  const id3 = await openRound(three.page);
+  await judgeAndReview(three.page, id3);
+  await sendFromSheet(three.page);
+  await three.page.locator('[data-vact="rc-send"]', { hasText: 'Send again' }).waitFor();
+  assert.equal(await openRound(three.page, 'HJKM-NPQR'), id3);
+  assert.deepEqual((await codes(three.page))[id3], { code: 'HJKMNPQR', uncertain: true });
+  await three.page.goto(ORIGIN + '/#/round/' + id3 + '/review');
+  await three.page.locator('[data-vact="rc-send"]', { hasText: 'Send again' }).click();
+  await three.page.locator('.rc-sheet').waitFor();
+  await three.page.locator('[data-rc="send"]').click();
+  await three.page.locator('[data-rc-line]', { hasText: 'Sent to 3 of 4 students.' }).waitFor();
+  assert.equal(JSON.parse(ballots(three.calls)[1].raw).code, 'HJKMNPQR', 'the new code goes');
+  assert.deepEqual(three.errors, []);
 
   const two = await fixture(t, { answers: { ballot: (c, n) => (n === 1 ? 'abort' : { status: 409, body: { error: 'already_judged' } }) } });
   const id2 = await openRound(two.page);

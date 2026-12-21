@@ -99,6 +99,7 @@ test('submitLineHtml: Submit to organiser, then the receipt, the moved words or 
 // Why: no AI on an assigned round, and no new screen or call while the switch is off. These lines are the wiring.
 test('page code: an assigned round gets a gate with nothing on; nothing assigned is made while the switch is off', () => {
   const app = read('js/app.js');
+  // CHANGED 2026-12-21 because team rounds (round-code.js) have no AI either. Old line: assert.match(app, /return createPageAI\(store, \{ assignedOpen: \(\) => \{ const t = roundTarget\(parseRoute\(location\.hash\)\); const r = t && findRoom\(readRooms\(\), t\.id\); return Boolean\(r && r\.assigned\); \} \}\);/);
   assert.match(app, /return createPageAI\(store, \{ assignedOpen: \(\) => \{ const t = roundTarget\(parseRoute\(location\.hash\)\); const r = t && findRoom\(readRooms\(\), t\.id\); return Boolean\(r && \(r\.assigned \|\| r\.teamRound\)\); \} \}\);/);
   assert.match(read('js/page-ai.js'), /return Object\.freeze\(\{ get gate\(\) \{ return assignedOpen\(\) \? none : gate; \}, own \}\);/);
   assert.match(app, /\{ const link = takeLink\(ASSIGNED_ROUNDS_ON\); if \(link && env\.assigned\)/, 'a link opened on a running page is taken too');
@@ -106,6 +107,7 @@ test('page code: an assigned round gets a gate with nothing on; nothing assigned
   // assert.match(app, /let pendingLink = takeLink\(ASSIGNED_ROUNDS_ON\);/); // CHANGED: the link is taken in <head> (assets/link-boot.js) and handed over at boot
   assert.match(app, /let pendingLink = earlyLink \? takeEarlyLink\(ASSIGNED_ROUNDS_ON, earlyLink\) : takeLink\(ASSIGNED_ROUNDS_ON\);/);
   assert.match(read('index.html'), /<head>[\s\S]*<script src="\.\.\/assets\/link-boot\.js"><\/script>[\s\S]*<\/head>/, 'the link leaves the address in <head>');
+  // CHANGED 2026-12-21 because a team round has its own finish line, wrapped around this one. Old line: assert.match(read('js/review-screen.js'), /const submitLine = \(r\) => \(r\.assigned && env\.assigned \?/);
   assert.match(read('js/review-screen.js'), /const submitLine = \(r\) => \(r\.teamRound && env\.roundCode \? env\.roundCode\.lineHtml\(r\) : \(r\.assigned && env\.assigned \?/);
 });
 
@@ -259,6 +261,7 @@ test('takeEarlyLink: the link from <head>, with the switch on or off', async () 
 //   assert.equal(roomHidden(hide(null), { id: 'r1' }, 'out'), false, 'a practice room');
 test('the room list: practice rooms always; an assigned room only when the client shows it', () => {
   const app = read('js/app.js');
+  // CHANGED 2026-12-21 because a team round shows only to its owner (a second filter). Old line: assert.match(app, /rooms: \(\) => readRooms\(\)\.filter\(\(r\) => !r\.assigned \|\| Boolean\(env\.assigned && env\.assigned\.visible\(r\.assigned\.meetId, r\.assigned\.panelId, r\.assigned\.owner\)\)\),/);
   assert.match(app, /rooms: \(\) => readRooms\(\)\.filter\(\(r\) => !r\.assigned \|\| Boolean\(env\.assigned && env\.assigned\.visible\(r\.assigned\.meetId, r\.assigned\.panelId, r\.assigned\.owner\)\)\)\.filter\(\(r\) => !r\.teamRound \|\| Boolean\(env\.roundCode && env\.roundCode\.visible\(r\)\)\),/);
   assert.doesNotMatch(read('js/assigned.js'), /export const roomHidden|export const ownerNow/, 'one rule, the client\'s');
 });
