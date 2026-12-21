@@ -1116,3 +1116,131 @@ test('outbox: the count never starts below a stored refusal of the meet', async 
   const again = A.createOutbox({ store: { get: (k, d) => (r.saved.has(k) ? JSON.parse(r.saved.get(k)) : d), set: (k, v) => { r.saved.set(k, JSON.stringify(v)); return true; } }, key: 'k.outbox', meetsKey: 'k.meets', fetch: async () => ({ status: 200, json: async () => ({}) }), now: () => 1, deviceToken: () => '', online: () => false, random: () => 0.5, setTimer: () => 0, clearTimer: () => {}, newId: () => 'x' });
   assert.equal(again.nextSeq(MEET), refusedSeq + 1);
 });
+
+// Why: the retire item must keep the old push token until the server took it; 400 and 422 (the same call always fails) and 404 and 410 (the endpoint is gone) end it, any other refusal backs off and tries again.
+test('push queue: a retire item goes on 400, 404, 410 or 422 and stays on other refusals', async () => {
+  for (const [status, stays] of [[400, false], [401, true], [403, true], [404, false], [408, true], [410, false], [422, false], [429, true], [500, true]]) {
+    const { q, env, store } = pushRig(() => status);
+    env.push = 'P2';
+    q.checkToken([], { signedIn: false }); // the token changed: retire the old one
+    store.m['k.push'] = JSON.stringify({ queue: [{ id: 1, kind: 'retire', token: 'https://push.example/P1' }], last: 'https://push.example/P1', registered: {}, n: 1 });
+    await q.flush(); await settle();
+    assert.equal(q.state().queue.some((x) => x.kind === 'retire'), stays, status + (stays ? ': kept' : ': dropped'));
+  }
+});
+
+// Why: a retire item that keeps getting refused must never stop the meet-free and per-meet calls behind it, nor be sent twice in one run, nor keep the worker record "pending".
+test('push queue: a refused retire item stays without stopping the other calls', async () => {
+  const store = { m: {}, get(k, d) { return k in this.m ? JSON.parse(this.m[k]) : d; }, set(k, v) { this.m[k] = JSON.stringify(v); } };
+  const calls = [], pend = [];
+  const q = A.createPushQueue({ store, key: 'k.push', refresh: async () => {}, pushToken: () => sub('P2'), deviceToken: () => 'D1'.padEnd(20, 'x'), sessionMark: () => 'out',
+    setTimer: () => 0, clearTimer: () => {}, changed: (p) => pend.push(p),
+    fetch: async (url, init) => { const b = JSON.parse(init.body); calls.push(b.retire ? 'retire' : url); return { status: b.retire ? 403 : 204 }; } });
+  store.m['k.push'] = JSON.stringify({ queue: [{ id: 1, kind: 'retire', token: 'https://push.example/P1' }], last: '', registered: {}, n: 1 });
+  q.changedSession(['meet-0001']); await settle(); await settle();
+  assert.deepEqual(calls, ['retire', '/api/v1/meets/push', '/api/v1/meets/meet-0001/push'], 'the retire once, then the others');
+  assert.deepEqual(q.state().queue.map((x) => x.kind), ['retire'], 'the retire item stays');
+  assert.equal(q.pending(), false, 'a waiting retire is not a waiting registration');
+  assert.equal(pend.at(-1), false);
+});
+
+// Why: with no answer or a server error to a retire, the run stops (the next try comes later), as for any other call.
+test('push queue: no answer to a retire stops the run', async () => {
+  const store = { m: {}, get(k, d) { return k in this.m ? JSON.parse(this.m[k]) : d; }, set(k, v) { this.m[k] = JSON.stringify(v); } };
+  for (const status of [0, 503]) {
+    const calls = [];
+    const q = A.createPushQueue({ store, key: 'k.push', refresh: async () => {}, pushToken: () => sub('P2'), deviceToken: () => '', sessionMark: () => 'out',
+      setTimer: () => 0, clearTimer: () => {}, fetch: async (url, init) => { const b = JSON.parse(init.body); calls.push(b.retire ? 'retire' : url); return { status: b.retire ? status : 204 }; } });
+    store.m['k.push'] = JSON.stringify({ queue: [{ id: 1, kind: 'retire', token: 'https://push.example/P1' }, { id: 2, kind: 'free' }], last: '', registered: {}, n: 2 });
+    await q.flush(); await settle();
+    assert.deepEqual(calls, ['retire'], String(status));
+  }
+});
+
+// Why: a refused retire must keep its backoff when another retire goes in the same run, and only an answer (not "offline") starts its 30 days; with no push token, no session check runs for it.
+test('push queue: retire backoff, the 30-day start and no session check without a token', async () => {
+  const store = { m: {}, get(k, d) { return k in this.m ? JSON.parse(this.m[k]) : d; }, set(k, v) { this.m[k] = JSON.stringify(v); } };
+  const delays = []; let refreshes = 0;
+  const answer = { 'https://push.example/P1': 403, 'https://push.example/P0': 204 };
+  const q = A.createPushQueue({ store, key: 'k.push', refresh: async () => { refreshes++; }, pushToken: () => null, deviceToken: () => '', sessionMark: () => 'out',
+    setTimer: (fn, ms) => { delays.push(ms); return delays.length; }, clearTimer: () => {},
+    fetch: async (url, init) => ({ status: answer[JSON.parse(init.body).push_token.endpoint] }) });
+  store.m['k.push'] = JSON.stringify({ queue: [{ id: 1, kind: 'retire', token: 'https://push.example/P1' }, { id: 2, kind: 'retire', token: 'https://push.example/P0' }], last: '', registered: {}, n: 2 });
+  await q.flush(); await settle();
+  assert.deepEqual(q.state().queue.map((x) => x.token), ['https://push.example/P1']);
+  assert.equal(delays.length, 1, 'a timer for the refused retire');
+  assert.equal(refreshes, 0, 'no session check: no push token here');
+  answer['https://push.example/P1'] = 0;
+  store.m['k.push'] = JSON.stringify({ queue: [{ id: 3, kind: 'retire', token: 'https://push.example/P1' }], last: '', registered: {}, n: 3 });
+  await q.flush(); await settle();
+  assert.equal(q.state().queue[0].refusedAt, undefined, 'no answer: the 30 days do not start');
+});
+
+// Why: a retire refused for 30 days must end (the old endpoint is long dead by then), counted from its first refusal, which the item keeps.
+test('push queue: a retire refused for 30 days goes', async () => {
+  let t = 1_000_000;
+  const store = { m: {}, get(k, d) { return k in this.m ? JSON.parse(this.m[k]) : d; }, set(k, v) { this.m[k] = JSON.stringify(v); } };
+  const q = A.createPushQueue({ store, key: 'k.push', refresh: async () => {}, pushToken: () => null, deviceToken: () => '', sessionMark: () => 'out',
+    setTimer: () => 0, clearTimer: () => {}, now: () => t, fetch: async () => ({ status: 403 }) });
+  store.m['k.push'] = JSON.stringify({ queue: [{ id: 1, kind: 'retire', token: 'https://push.example/P1' }], last: '', registered: {}, n: 1 });
+  await q.flush(); await settle();
+  assert.equal(q.state().queue[0].refusedAt, 1_000_000);
+  t += 29 * 24 * 3600 * 1000; await q.flush(); await settle();
+  assert.equal(q.state().queue.length, 1, 'kept within 30 days');
+  t += 2 * 24 * 3600 * 1000; await q.flush(); await settle();
+  assert.deepEqual(q.state().queue, [], 'gone after 30 days');
+});
+
+// Why: with no push token here, a refused retire must still be tried again (it carries its own token), not wait behind a meet-free call that cannot go.
+test('push queue: with no push token, a refused retire is still sent again', async () => {
+  const store = { m: {}, get(k, d) { return k in this.m ? JSON.parse(this.m[k]) : d; }, set(k, v) { this.m[k] = JSON.stringify(v); } };
+  let n = 0;
+  const q = A.createPushQueue({ store, key: 'k.push', refresh: async () => {}, pushToken: () => null, deviceToken: () => '', sessionMark: () => 'out',
+    setTimer: () => 0, clearTimer: () => {}, fetch: async () => { n++; return { status: 403 }; } });
+  store.m['k.push'] = JSON.stringify({ queue: [{ id: 1, kind: 'retire', token: 'https://push.example/P1' }, { id: 2, kind: 'free' }], last: '', registered: {}, n: 2 });
+  await q.flush(); await settle(); await q.flush(); await settle();
+  assert.equal(n, 2);
+});
+
+// Why: a refused retire keeps its own backoff, so another call's success does not make it retry at once.
+test('push queue: a refused retire keeps backing off after another call goes', async () => {
+  const store = { m: {}, get(k, d) { return k in this.m ? JSON.parse(this.m[k]) : d; }, set(k, v) { this.m[k] = JSON.stringify(v); } };
+  const delays = [];
+  const q = A.createPushQueue({ store, key: 'k.push', refresh: async () => {}, pushToken: () => sub('P2'), deviceToken: () => 'D1'.padEnd(20, 'x'), sessionMark: () => 'out',
+    setTimer: (fn, ms) => { delays.push(ms); return delays.length; }, clearTimer: () => {},
+    fetch: async (url, init) => ({ status: JSON.parse(init.body).retire ? 403 : 204 }) });
+  store.m['k.push'] = JSON.stringify({ queue: [{ id: 1, kind: 'retire', token: 'https://push.example/P1' }], last: '', registered: {}, n: 1 });
+  q.changedSession([]); await settle(); await settle();
+  await q.flush(); await settle();
+  assert.ok(delays.length >= 2 && delays.at(-1) > delays[0], 'the delay grows: ' + delays.join(','));
+});
+
+// Why: each old endpoint needs its own retire; a refused older one must not stop a newer change from being retired, and the number kept is bounded.
+test('push queue: one retire item per old endpoint, at most four', () => {
+  const { q, store } = pushRig();
+  store.m['k.push'] = JSON.stringify({ queue: [], last: '', registered: {}, n: 0 });
+  for (const n of [1, 2, 2, 3, 4, 5]) q.add({ kind: 'retire', token: 'https://push.example/P' + n });
+  assert.deepEqual(q.state().queue.map((x) => x.token), ['https://push.example/P5', 'https://push.example/P4', 'https://push.example/P3', 'https://push.example/P2']);
+});
+
+// Why: a per-meet call that may no longer go must be dropped even while per-meet calls are held, or it waits for nothing and keeps the record "pending".
+test('push queue: while held, a per-meet call that may not go is still dropped', async () => {
+  const store = { m: {}, get(k, d) { return k in this.m ? JSON.parse(this.m[k]) : d; }, set(k, v) { this.m[k] = JSON.stringify(v); } };
+  const q = A.createPushQueue({ store, key: 'k.push', refresh: async () => {}, pushToken: () => sub('P1'), deviceToken: () => 'D1'.padEnd(20, 'x'), sessionMark: () => 'out',
+    setTimer: () => 0, clearTimer: () => {}, holdMeets: () => true, canSend: () => false, fetch: async () => ({ status: 204 }) });
+  q.meets(['meet-0001']); await settle(); await settle();
+  assert.deepEqual(q.state().queue, []);
+});
+
+// Why: while a push token is not yet key-checked, per-meet calls wait; the meet-free and retire calls still go.
+test('push queue: holdMeets keeps per-meet calls waiting, not the meet-free call', async () => {
+  let hold = true;
+  const store = { m: {}, get(k, d) { return k in this.m ? JSON.parse(this.m[k]) : d; }, set(k, v) { this.m[k] = JSON.stringify(v); } };
+  const calls = [];
+  const q = A.createPushQueue({ store, key: 'k.push', refresh: async () => {}, pushToken: () => sub('P1'), deviceToken: () => 'D1'.padEnd(20, 'x'), sessionMark: () => 'out',
+    setTimer: () => 0, clearTimer: () => {}, holdMeets: () => hold, fetch: async (url) => { calls.push(url); return { status: 204 }; } });
+  q.changedSession(['meet-0001']); await settle(); await settle();
+  assert.deepEqual(calls, ['/api/v1/meets/push']);
+  hold = false; await q.flush(); await settle();
+  assert.deepEqual(calls, ['/api/v1/meets/push', '/api/v1/meets/meet-0001/push']);
+});
