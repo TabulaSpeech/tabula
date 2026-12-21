@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { loadEventData } from './js/data.js';
-import { teamsFrom, readTeams, codeFrom, codeToSend, roomOptsFromOpen, teamRoom, reopenedRoom, ballotBody, errorText, isOff, roundCall,
+import { removedWords, teamsFrom, readTeams, codeFrom, codeToSend, roomOptsFromOpen, teamRoom, reopenedRoom, ballotBody, errorText, isOff, roundCall,
   sweepRoundCodes, sendByAt, takeProgram, createRoundCode, signedInCookie, TEXT, CODES_KEY, MARK_FIELD, NO_NAME, ROUND_LABEL, DAY_MS } from './js/round-code.js';
 import { ROOMS_KEY, CARDS_KEY, DEVICE_ONLY_KEYS, ROUND_CODES_KEY } from './js/store.js';
 import { summaryHtml, commentsStageHtml } from './js/review-screen.js';
@@ -547,4 +547,16 @@ test('page part: a 200 that lands after an account change submits the parked car
   assert.deepEqual(after.teamRound.sent, { n: 3, of: 4 });
   assert.ok(Number.isFinite(after.teamRound.card.submittedAt), 'the parked card is submitted');
   assert.equal(store.get(CARDS_KEY).some((c) => c.id === 'c-team'), false, 'the card waits in the hidden room');
+});
+
+// Why: the toast after a second Open tells the judge which entries the coach took out; a wrong word ("entry undefined")
+// or a missing entry leaves the judge unsure what was lost.
+test('re-Open toast: removed round entries by number, an entry added here in words', () => {
+  const room = judged();
+  const added = { ...room.entries[0], id: 'e-added', code: 'X9' };
+  const kept = { ...room, entries: [...room.entries, added] };
+  const next = reopenedRoom(kept, roomOptsFromOpen(reply({ entries: [{ entry: 1, names: ['Avery Sample'] }, { entry: 2, names: ['Blake Sample'] }] }), DATA, NOW).opts);
+  const words = removedWords(kept, next);
+  assert.deepEqual(words, ['entry 4', 'an entry you added here']);
+  assert.equal(TEXT.left(words.join(', ')), 'Removed here because the coach took them out of the round: entry 4, an entry you added here.');
 });

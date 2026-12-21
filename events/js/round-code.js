@@ -180,6 +180,13 @@ export function reopenedRoom(room, opts) {
     teamRound: { ...room.teamRound, at: opts.teamRound.at, event: opts.teamRound.event, count: opts.teamRound.count, map } };
 }
 
+// The entries a second Open took out of a kept room, in words for the toast: "entry 4" for a round entry, and "an
+// entry you added here" for one the judge added on this device (it has no number).
+export function removedWords(kept, next) {
+  return kept.entries.filter((e) => !next.entries.some((x) => x.id === e.id))
+    .map((e) => (kept.teamRound.map[e.id] ? 'entry ' + kept.teamRound.map[e.id] : 'an entry you added here'));
+}
+
 // ---------- the ballot ----------
 // Characters as the server counts them (the server contract): JS string length after trim, in UTF-16 units. An emoji
 // or a character outside the basic plane counts as two.
@@ -449,7 +456,7 @@ export function createRoundCode(env, program = null, win = globalThis) {
     const kept = allRooms().find((x) => x && x.teamRound && x.teamRound.roundId === out.opts.teamRound.roundId && x.teamRound.owner === mark);
     if (kept) {
       const next = reopenedRoom(kept, out.opts);
-      const gone = kept.entries.filter((e) => !next.entries.some((x) => x.id === e.id)).map((e) => (kept.teamRound.map[e.id] ? 'entry ' + kept.teamRound.map[e.id] : 'an entry you added here'));
+      const gone = removedWords(kept, next);
       env.saveRoom(next);
       const was = codeOf(kept.id);
       // A round whose code ended takes the new code (the coach gave one); a ballot already sent needs none.
