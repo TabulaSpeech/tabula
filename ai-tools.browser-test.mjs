@@ -2,7 +2,7 @@
 // Runs the real built app in a browser with no provider or server calls.
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, existsSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createRequire } from 'node:module';
@@ -10,7 +10,7 @@ import { build } from './build-app.mjs';
 import { serve } from './events/tools/serve.mjs';
 const { chromium } = createRequire(import.meta.url)('playwright');
 let temp, server, browser;
-before(async () => { temp = mkdtempSync(join(existsSync('/Volumes/cre-scratch') ? '/Volumes/cre-scratch' : tmpdir(), 'ai-tools-test-')); server = await serve(build(join(temp, 'app'))); browser = await chromium.launch(); });
+before(async () => { temp = mkdtempSync(join(tmpdir(), 'ai-tools-test-')); server = await serve(build(join(temp, 'app'))); browser = await chromium.launch(); });
 after(async () => { await browser?.close(); await server?.close(); if (temp) rmSync(temp, { recursive: true, force: true }); });
 
 // settings: what this device saved before (null: a first start).
@@ -123,5 +123,17 @@ test('ticking Transcribe shows the notice: the browser may send the audio to its
     await no.click();
     assert.equal(await page.locator('#rec-on').isChecked(), false);
     assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('policyJudge.settings.v1')).recOn), false);
+  });
+});
+
+test('turning the switch off during a recording stops the microphone', { timeout: 60000 }, async () => {
+  await withPage({ ...SEEN, aiTools: true, recOn: true, recReset: true, recConsentAt: 1 }, async (page) => {
+    await page.locator('#rec-on').waitFor();
+    // Stand in for a running recording; userStopRec is the real stop path.
+    await page.evaluate(() => { window.__stops = 0; const real = userStopRec; userStopRec = () => { window.__stops++; real(); }; recWanted = true; });
+    await page.evaluate(() => showTab('ai'));
+    await page.locator('#ai-tools-on').uncheck();
+    assert.equal(await page.evaluate(() => window.__stops), 1);
+    assert.equal(await page.evaluate(() => recWanted), false);
   });
 });

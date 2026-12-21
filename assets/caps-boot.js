@@ -16,7 +16,8 @@
   var keys = read(C.STORE_KEYS.keys);
   if (!keys) { try { keys = JSON.parse(root.sessionStorage.getItem(C.STORE_KEYS.keys) || 'null'); } catch (e) { keys = null; } }
   // The person's own "AI tools" switch (Settings) is off by default: while it is off, all AI hides, also in a solo round.
-  var settings = read(C.STORE_KEYS.settings);
+  // The staged demo (assets/demo-boot.js) shows the AI tools: its own settings, seeded later, turn the switch and ticks on.
+  var settings = root.TabulaDemo ? { aiTools: true, aiTicks: { liveEval: true, lens: true, impact: true, map: true } } : read(C.STORE_KEYS.settings);
   var gate = C.gateFor({
     record: C.parseCaps(read(C.STORE_KEYS.caps)),
     profile: profile && Array.isArray(profile.programs) ? profile : null,

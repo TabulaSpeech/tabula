@@ -87,7 +87,7 @@ async function recNoticeOk() {
     title: 'Before Tabula records',
     body: [
       "When the speech clock runs, Tabula records from this device's microphone. It turns the speech into text for your flow.",
-      'Audio stays on this device until its text comes back. Then Tabula deletes it.',
+      'Tabula does not keep the audio. It deletes it once the text comes back.',
       "To make the text, the audio goes to the speech service you chose in Settings. With the free option, that is your browser's own service, and your browser may send the audio to the company that makes the browser.",
       "Tell the debaters before you record. Follow your tournament's rules.",
     ],

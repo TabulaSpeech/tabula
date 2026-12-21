@@ -76,7 +76,9 @@ $('#ai-tools-on').addEventListener('change', (e) => {
   S.aiTools = e.target.checked; saveSettings();
   const status = $('#ai-tools-status');
   status.textContent = '';
-  if (S.aiTools && L.judgingLocked(R)) { status.textContent = 'AI tools turn on when the next round starts.'; renderAiTools(); return; }
+  if (S.aiTools && L.judgingLocked(R)) { status.textContent = 'AI tools turn on when the next round starts or the page reloads.'; renderAiTools(); return; }
+  // Off: stop a recording that is running now, so the microphone is not left on behind the hidden Transcribe box.
+  if (!S.aiTools && recWanted) userStopRec();
   applyCapabilities(); // redraws the gate, the tools, the switch and its ticks
 });
 $('#ai-tool-ticks').addEventListener('change', (e) => {

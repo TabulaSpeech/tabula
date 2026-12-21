@@ -23,9 +23,9 @@ const TOOLS = Object.keys(L.AI_TOOLS);
 const ticks = (on) => Object.fromEntries(TOOLS.map((t) => [t, on.includes(t)]));
 
 // Runs assets/caps-boot.js as the page's <head> does, over a stub localStorage. Returns the words it writes.
-function boot(store, search = '') {
+function boot(store, search = '', demo = null) {
   const attrs = {};
-  const win = { location: { search }, URLSearchParams, localStorage: { getItem: (k) => (k in store ? store[k] : null) }, sessionStorage: { getItem: () => null }, document: { documentElement: { setAttribute: (k, v) => { attrs[k] = v; } } } };
+  const win = { TabulaDemo: demo, location: { search }, URLSearchParams, localStorage: { getItem: (k) => (k in store ? store[k] : null) }, sessionStorage: { getItem: () => null }, document: { documentElement: { setAttribute: (k, v) => { attrs[k] = v; } } } };
   win.window = win;
   vm.createContext(win);
   vm.runInContext(read('core/policy.js'), win);
@@ -66,6 +66,12 @@ test('turning the switch on shows the controls the gate allows, with today\'s ru
   const school = boot({ [SETTINGS]: JSON.stringify({ aiTools: true, aiTicks: ticks(TOOLS) }), 'tabula.caps.v2': JSON.stringify(coach), 'policyJudge.round.v1': JSON.stringify({ programId: coach.subject.programId }) });
   assert.deepEqual(school.off, ALL_OFF);
   assert.deepEqual(school.tools, TOOLS);
+});
+
+test('the staged demo shows its AI tools from the first paint', () => {
+  const w = boot({}, '?demo=policy', {});
+  assert.deepEqual(w.off, []);
+  assert.deepEqual(w.tools, []);
 });
 
 test('each tool tick shows only its own tool', () => {
