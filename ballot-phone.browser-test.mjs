@@ -16,7 +16,10 @@ after(async () => { await browser?.close(); await server?.close(); if (temp) rmS
 async function ballotPage(fn, viewport = { width: 375, height: 812 }) {
   const mobile = viewport.width < 820;
   const context = await browser.newContext({ viewport, isMobile: mobile, hasTouch: mobile, colorScheme: 'dark' });
-  await context.addInitScript(() => { if (!localStorage.getItem('policyJudge.settings.v1')) localStorage.setItem('policyJudge.settings.v1', JSON.stringify({ setupDone: true, tourOffered: true, d2NoteShown: true })); });
+  // CHANGED: the AI tools switch starts off and hides every AI control; these checks are about the AI switches, so it is on.
+  // CHANGED: these saved settings are of a device that used AI, so the one-time AI tools note counts as seen too, or its
+  // dialog covers the page under test (was: no aiToolsNote).
+  await context.addInitScript(() => { if (!localStorage.getItem('policyJudge.settings.v1')) localStorage.setItem('policyJudge.settings.v1', JSON.stringify({ setupDone: true, tourOffered: true, d2NoteShown: true, aiToolsNote: 'shown', aiTools: true })); });
   const page = await context.newPage(), errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.setDefaultTimeout(10000);

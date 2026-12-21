@@ -18,7 +18,8 @@ test('content disclosures use plus/minus in built Debate and Events without chan
   for(const width of [320,390,1440])for(const theme of ['light','dark'])for(const app of ['debate','events']){
    const context=await browser.newContext({viewport:{width,height:900},colorScheme:theme,hasTouch:width<820,serviceWorkers:'block'});
    await context.route('**/api/**',r=>r.fulfill({status:401,json:{}}));
-   await context.addInitScript(()=>localStorage.setItem('policyJudge.settings.v1',JSON.stringify({setupDone:true,recOn:false,theme:'light'})));
+   // CHANGED: the AI tools switch starts off and hides the AI preferences; this check opens them, so it is on.
+   await context.addInitScript(()=>localStorage.setItem('policyJudge.settings.v1',JSON.stringify({setupDone:true,recOn:false,theme:'light',aiTools:true})));
    context.on('request',r=>{if(r.method()!=='GET')posts.push(r.method()+' '+r.url());});
    const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));
    await page.goto(app==='debate'?debate.url:events.url+'/#/new/hi');

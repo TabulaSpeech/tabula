@@ -116,7 +116,9 @@ test('a phone can switch to the item flow and reopen a saved occurrence offline'
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: 'dark' });
     await ctx.addInitScript(() => {
       if (!localStorage.getItem('policyJudge.settings.v1')) {
-        localStorage.setItem('policyJudge.settings.v1', JSON.stringify({ setupDone: true, tourOffered: true, d2NoteShown: true }));
+        // CHANGED: these saved settings are of a device that used AI, so the one-time AI tools note counts as seen too, or its
+        // dialog covers the page under test (was: no aiToolsNote).
+        localStorage.setItem('policyJudge.settings.v1', JSON.stringify({ setupDone: true, tourOffered: true, d2NoteShown: true, aiToolsNote: 'shown' }));
       }
     });
     const page = await ctx.newPage();
@@ -174,6 +176,8 @@ test('the flow ribbon keeps actions scoped and speech boundaries visible in both
   try {
     for (const theme of ['light', 'dark']) {
       const ctx = await browser.newContext({ viewport: { width: 1067, height: 805 }, colorScheme: theme });
+      // CHANGED: the AI tools switch starts off and hides the AI flow options this test edits, so it starts on here.
+      await ctx.addInitScript(() => { if (!localStorage.getItem('policyJudge.settings.v1')) localStorage.setItem('policyJudge.settings.v1', JSON.stringify({ aiTools: true })); });
       const page = await ctx.newPage();
       const errors = [];
       page.on('pageerror', (error) => errors.push(error.message));

@@ -158,7 +158,8 @@ function pageFn(name) {
 }
 const PAGE = 'let hostedLimits = null, hostedResume = false, rendered = 0;\nfunction renderHostedRound() { rendered++; }\nfunction refreshLimits() {}\nfunction renderRoundsLeft() {}\n'
   + ['STOPPED', 'anonDocs', 'providerName', 'useHosted', 'newCallId', 'hostedNow', 'thisRound'].map(constLine).join('\n') + '\n'
-  + ['withStop', 'aiError', 'asAIError', 'hostedFail', 'setHostedRound', 'callHosted', 'hostedResult', 'callAI'].map(pageFn).join('\n');
+  // CHANGED: callAI also joins the "AI tools" switch-off signal, so joinStops and aiOff are here too (was: not needed).
+  + 'let aiOff = new AbortController();\n' + ['joinStops', 'withStop', 'aiError', 'asAIError', 'hostedFail', 'setHostedRound', 'callHosted', 'hostedResult', 'callAI'].map(pageFn).join('\n');
 
 const sse = (frames) => {
   const bytes = new TextEncoder().encode(frames.map((f) => 'data: ' + JSON.stringify(f) + '\n\n').join(''));

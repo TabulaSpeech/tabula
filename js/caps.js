@@ -16,18 +16,31 @@ let capsFixture = null;
 // Until the page has its own answer, the gate is what the boot drew: a fixture or ?ai=off hides all AI.
 let capsGate = capsGateNow();
 
-function capsGateNow() {
+// The settings the "AI tools" switch and its ticks live in. This part loads before js/clock.js makes S, so until then
+// it reads the saved settings.
+function aiSettings() {
+  try { if (typeof S === 'object' && S) return S; } catch {}
+  return store.get(L.STORE_KEYS.settings, null) || {};
+}
+
+// own: false leaves out the person's own switch (js/help.js asks who has a plan, or could set up AI, with it off).
+function capsGateNow(own = true) {
   if (capsFixtureName && !capsFixture) return { mode: 'none', features: {} };
   if (R.assigned) return { mode: 'none', features: {} }; // an assigned round (js/assigned.js): no AI, no transcription
   const record = capsFixture || capsRecord;
   return L.gateFor({
-    record, now: Date.now(), off: capsOff,
+    // The person's own "AI tools" switch is off by default: while it is off, no AI shows, also in a solo round.
+    record, now: Date.now(), off: capsOff || (own && !L.aiToolsOn(aiSettings())),
     profile: L.parseProfile(store.get(L.STORE_KEYS.profile, null)),
     programId: capsFixture ? capsFixture.subject.programId : R.programId, // a fixture stands for its own round
   });
 }
 
 const can = (f) => L.canUse(capsGate, f);
+// toolOn(t): one of the four ticked tools ('liveEval' | 'lens' | 'impact' | 'map') shows: the switch is on, its tick is
+// on, and the gate allows its feature key (logic/caps.js toolOn).
+const toolOn = (t) => L.toolOn(capsGate, aiSettings(), t);
+const ANALYSIS_TOOLS = ['lens', 'impact', 'map'];
 // payer(f): who pays for f ('program' | 'self' | null). The hosted AI caller uses it through L.hostedOn (js/ai.js).
 const payer = (f) => L.payerOf(capsGate, f);
 // The device can run AI: a key or helper is connected (aiReady), or the record says a hosted plan or a school that pays.
@@ -39,11 +52,17 @@ const canSetup = () => L.setupAllowed(capsGate);
 const showSetup = () => L.showSetupFor(capsGate, ready());
 
 // The gate for lists (tour steps, palette rows): a feature key, or 'any' (some AI is on), or 'setup' (key settings).
-const gateHas = (f) => (f === 'any' ? L.APP_FEATURES.some(can) : f === 'setup' ? canSetup() : can(f));
+// Live Eval and Analysis also need their ticks.
+const gateHas = (f) => (f === 'any' ? L.APP_FEATURES.some(can) : f === 'setup' ? canSetup()
+  : f === 'liveEval' ? toolOn('liveEval') : f === 'analysis' ? ANALYSIS_TOOLS.some(toolOn) : can(f));
 
 // Writes <html data-ai-off>; CSS hides [data-ai] and [data-ai-setup] by it. Called by aiChanged() too, since being
 // ready (a key connected or removed) changes whether the invites show.
-function writeAiOff() { document.documentElement.setAttribute('data-ai-off', L.offTokens(capsGate, ready()).join(' ')); }
+// It writes <html data-ai-tools-off> too: CSS hides [data-ai-tool] by it (the four ticked tools).
+function writeAiOff() {
+  document.documentElement.setAttribute('data-ai-off', L.offTokens(capsGate, ready()).join(' '));
+  document.documentElement.setAttribute('data-ai-tools-off', L.toolOffTokens(capsGate, aiSettings()).join(' '));
+}
 
 // At a round boundary: take the newest answer, then redraw what is built in code.
 function applyCapabilities() {
@@ -51,7 +70,8 @@ function applyCapabilities() {
   if (R.flowView === 'ai' && !can('aiFlow')) { R.flowView = 'mine'; save(); }
   aiChanged(); // writes data-ai-off, then the panes, Insights, Live Eval, Analysis and the draft panel
   if (R.tab === 'flow') renderFlow();
-  if (R.tab === 'eval' && !can('liveEval')) showTab('ballot');
+  if (R.tab === 'eval' && !toolOn('liveEval')) showTab('ballot');
+  renderAiTools(); // the switch and its ticks in Settings (js/settings.js)
   maybeKeyNotice(capsRecord && capsRecord.subject.programId); // js/settings.js
   refreshLimits(); // the round's AI limits, when hosted (js/ai.js)
 }

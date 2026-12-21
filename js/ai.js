@@ -157,13 +157,20 @@ const anonDocs = (docs) => docs.map((d) => ({ ...d, name: L.anonymize(d.name, R)
 // kind = 'flow' | 'routine' | 'ballot' | 'decision': sets the output cap; ballot and decision use the mid-tier ("deep") model.
 // docs = only the docs this call needs. The live flow sends one speech's docs; Live Eval, analysis, ballot and
 // decision judge the whole round, so they keep the default (all of them).
-// signal: an AbortSignal from a Stop button (spec 4.5). It is joined to each call's own timeout with AbortSignal.any.
-// Where AbortSignal.any is missing, the call is not cut, but its late reply is thrown away (the caller sees 'stopped').
+// signal: an AbortSignal from a Stop button (spec 4.5). It is joined to each call's own timeout (joinStops), so either
+// one cuts the call and the caller sees 'stopped' or a timeout.
 const STOPPED = () => Object.assign(new Error('Stopped.'), { kind: 'stopped' });
 function withStop(signal, ms) {
-  const t = AbortSignal.timeout(ms);
-  if (!signal) return t;
-  return typeof AbortSignal.any === 'function' ? AbortSignal.any([signal, t]) : t;
+  return joinStops(signal, AbortSignal.timeout(ms));
+}
+// Turning the "AI tools" switch off stops every AI call that is running (js/settings.js applyAiSwitch), so no late
+// answer is written after it. callAI joins this signal with the caller's own Stop.
+let aiOff = new AbortController();
+function stopAI() { aiOff.abort(); aiOff = new AbortController(); }
+function joinStops(...signals) {
+  const both = new AbortController();
+  for (const s of signals) if (s) { if (s.aborted) both.abort(s.reason); else s.addEventListener('abort', () => both.abort(s.reason), { once: true }); }
+  return both.signal;
 }
 // ---------- hosted AI (the server API's app client contract) ----------
 // With hosted access (own credits, or the school pays for the feature), AI calls go to the Tabula server, which owns
@@ -254,14 +261,19 @@ function hostedResult(text, schema) {
 // is one. Without hosted access, the own key is used as before.
 async function callAI({ feature, system, prompt, note, schema, effort = 'medium', reading, kind = 'routine', docs = DOCS, signal, hosted }) {
   if (!can(feature)) throw STOPPED();
-  if (signal && signal.aborted) throw STOPPED();
+  signal = joinStops(signal, aiOff.signal);
+  if (signal.aborted) throw STOPPED();
   if (demoOn) return demoAnswer({ hosted, signal }); // the staged demo: a saved answer, never a provider or the server (js/demo.js)
   const preferences = requestPreferences(feature);
   const eng = S.aiEngine;
   if (hosted && useHosted(feature)) {
     if (navigator.onLine === false) throw aiError({ online: false }, '');
     // The reading level goes as a key; the server owns its guide text.
-    try { return hostedResult(await callHosted({ job: hosted.job, extra: Object.assign({}, hosted.extra, { reading, aiPreferences: preferences }), signal, feature }), schema); }
+    try {
+      const text = await callHosted({ job: hosted.job, extra: Object.assign({}, hosted.extra, { reading, aiPreferences: preferences }), signal, feature });
+      if (signal.aborted) throw STOPPED(); // a late reply after Stop is thrown away
+      return hostedResult(text, schema);
+    }
     catch (err) {
       if (!(err.fallback && aiReady())) throw err;
       console.warn('Hosted AI is not available now (' + err.hosted + '); using the own key.');

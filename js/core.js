@@ -150,10 +150,12 @@ L.atomicFlow.migrate(R);
 const bootSaved = store.set(STORE, R);
 // While a backup is being restored, nothing may write the old in-memory data back.
 let restoring = false;
+// While this tab only follows another tab's "AI tools" choice (js/clock.js), it must not write its older round either.
+let followingTab = false;
 // The ballot bar shows if the last save worked (spec 4.1): the time, or why it did not.
 let lastSave = bootSaved ? { at: Date.now(), err: '' } : { at: 0, err: storageWarned || 'blocked' };
 const save = () => {
-  if (restoring) return false;
+  if (restoring || followingTab) return false;
   const ok = store.set(STORE, R);
   lastSave = ok ? { at: Date.now(), err: '' } : { at: lastSave.at, err: storageWarned || 'blocked' };
   if (R.tab === 'ballot') renderSaveStatus();
@@ -185,7 +187,7 @@ function showTab(id) {
   if (id === 'decide') id = R.lastDecide || 'eval';
   if (id === 'timer') id = 'flow';
   id = L.decideTab(id);
-  if (id === 'eval' && !can('liveEval')) id = 'ballot'; // a removed tab never opens (Analysis stays: its glance and hand map need no AI)
+  if (id === 'eval' && (!can('liveEval') || !toolOn('liveEval'))) id = 'ballot'; // a removed tab (or one not ticked in Settings) never opens (Analysis stays: its glance and hand map need no AI)
   if (!PLACE_OF[id]) id = 'setup';
   const place = PLACE_OF[id];
   R.tab = id; if (place === 'decide') R.lastDecide = id; save();
@@ -242,7 +244,8 @@ function applyPanes() {
     document.documentElement.style.setProperty('--speeches-anchor', Math.max(controls.bottom, header.bottom) + 'px');
   }
 }
-const insightsMode = () => L.insightsMode({ allowed: can('liveEval'), setup: showSetup(), aiReady: ready(), hideRight: Boolean(S.hideRight) });
+// Insights is Live Eval's pane: it shows only while Live Eval's tick in Settings is on (toolOn, js/caps.js).
+const insightsMode = () => L.insightsMode({ allowed: can('liveEval'), ticked: toolOn('liveEval'), setup: showSetup(), aiReady: ready(), hideRight: Boolean(S.hideRight) });
 function focusSpeechTile() { const t = $('#speech-list .sp.run') || $('#speech-list .sp.on'); if (t) t.focus(); }
 function openSpeeches(from) {
   leftOpener = from && from !== document.body && !from.closest('#tab-timer') ? from : null;

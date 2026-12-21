@@ -72,7 +72,7 @@ async function resumeClips() {
     const applied = new Set(R.appliedClips || []);
     for (const c of all) if (c.roundId === R.id && applied.has(c.id)) await clipStore.del(c.id);
     const mine = all.filter((c) => c.roundId === R.id && !applied.has(c.id));
-    if (mine.length) { CQ.resume(mine); toast(mine.length + ' audio clip' + (mine.length > 1 ? 's' : '') + ' from before the reload are being transcribed.'); }
+    if (mine.length) { CQ.resume(mine); toast((mine.length > 1 ? mine.length + ' audio clips from before the reload are ' : '1 audio clip from before the reload is ') + (can('transcription') ? 'being transcribed.' : 'waiting. AI tools are off.')); }
   } catch { /* storage unavailable: nothing to resume */ }
 }
 function fileToBase64(file) {

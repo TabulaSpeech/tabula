@@ -17,7 +17,7 @@
     speechesSoFar, DEFAULT_PTS_RANGE, ptsRange, rangeError, ballotFields } = part('round');
   const { TRANSCRIBE_HINT, buildTranscribePrompt, isHintEcho, appendChunk, AUDIO_MODES, micConstraints, levelInfo,
     micTestVerdict, stallWarning, recStatus, REC_PROBLEM_WORD, encodeWav, rms, mergeOverlap } = part('audio');
-  const { speechColumn, FLOW_LEVELS, partText, aiFlowCell, flowCellText, editIsBehind, mergeMap, applyLiveFlow,
+  const { speechColumn, FLOW_LEVELS, partText, aiFlowCell, flowCellText, editIsBehind, mergeMap, handMap, applyLiveFlow,
     FLOW_MARK_KINDS, flowMarkTokens, flowMarkHtml, flowLinesChanged, AI_FLOW_EMPTY, emptyFlowHtml } = part('flow');
   const { buildBackup, parseBackup, backupSummary, backupDayOver, backupDue, backupReminderDue, stampRestoredBackup, keepStateText, offerInstallSheet, DOC_SIDES, DOC_NOTE, ITEM_DOC_NOTE, DOC_FLOW_NOTE, docSpeech, docsForSpeech,
     parseSpeechDropCode, speechDropFiles, guessSpeech, speechSide, anonymize, deanonymize, isRoundEmpty, orderInUse,
@@ -28,7 +28,7 @@
     shortSpeech, viewingLabel, toastMs, leftPaneMode, needsRecNotice, recStripState, beepedElsewhere, NO_AI,
     shouldShowWelcome, classifyAIError, AI_ERROR_TEXT, aiErrorText, AI_ERROR_PREFIX, removeAt,
     restoreAt, askInputState, resolveRememberKeys, splitRestoreKeys, restoreKeysLine, restoreTabKeys,
-    undoSheetDelete, autoEvalDefault, liveFlowDefault, d2Reset, needsD2Note, escTop, toastPlan, TOAST_MAX,
+    undoSheetDelete, autoEvalDefault, liveFlowDefault, d2Reset, needsD2Note, aiToolsSettings, recReset, aiUsedBefore, aiToolsNoteStep, AI_TOOLS_NOTE, escTop, toastPlan, TOAST_MAX,
     askFirstFocus, trapNext, insightsMode, resolveTheme, TIP_DELAY_MS, SHEET_TIP_DELAY_MS, tipDelay, tipPlace,
     flowMarks, tipAddsWords, pressStep, ESC_FOCUS_QUIET_MS, tipOnFocus } = part('rules');
   const { PTS_FIELDS, DRAFT_GROUPS, ptsFields, draftGroups, ballotSections, fieldLabel, fieldValue, fieldState, protection, markFields, ballotSnapshot, roundHasContent, insightsReady,
@@ -43,7 +43,7 @@
   const { chipText, chipTip, CHIP_NAME_MS, chipNameDue, NET_TIP, netNote, speechLine, clockStatus, prepPausesLine,
     stepSpeechState, studyOn, studyMark, studyResult } = part('shell');
   const { FEATURE_KEYS, APP_FEATURES, STORE_KEYS, capsRequest, parseCaps, capsOutcome, gateFor, canUse, payerOf, setupAllowed,
-    showSetupFor, offTokens, visibleTourSteps, keyNoticeDue, KEY_NOTICE } = part('caps');
+    showSetupFor, offTokens, visibleTourSteps, keyNoticeDue, KEY_NOTICE, aiToolsOn, AI_TOOLS, toolOn, toolOffTokens } = part('caps');
   const { PROFILE_URL, MAX_PARADIGM, parseProfile, cachedProfile, profileOutcome, profileGet, profilePut, cleanParadigm, paradigmError,
     activeParadigm, shouldOfferParadigmCopy, judgingOptions, judgingFor, judgingLocked, launchJudging, launchJudgingNote, formatLocked, hostedAiBody } = part('account');
   const { limitsRequest, parseRound, parseLimits, limitsLines, roundLine, roundBlocks, resumedRound, roundAfterRefusal,
@@ -68,12 +68,12 @@
     READING_LEVELS, readingGuide, BALLOT_SCHEMA, BALLOT_TASK, BALLOT_FIELDS, buildBallotPrompt, applyBallotDraft,
     speechesSoFar, nextSpeech, EVAL_SYSTEM, EVAL_SCHEMA, buildEvalPrompt,
     DOC_SIDES, DOC_NOTE, ITEM_DOC_NOTE, DOC_FLOW_NOTE, docSpeech, docsForSpeech, parseSpeechDropCode, speechDropFiles, guessSpeech, speechSide, anonymize, deanonymize, isRoundEmpty, orderInUse, buildRoundFile, parseRoundFile, roundFileName, docTitle, buildDocBlocks, buildUserContent,
-    speechColumn, FLOW_LEVELS, partText, aiFlowCell, flowCellText, editIsBehind, mergeMap, applyLiveFlow, LIVE_FLOW_SCHEMA, LIVE_FLOW_SYSTEM, buildLiveFlowPrompt,
+    speechColumn, FLOW_LEVELS, partText, aiFlowCell, flowCellText, editIsBehind, mergeMap, handMap, applyLiveFlow, LIVE_FLOW_SCHEMA, LIVE_FLOW_SYSTEM, buildLiveFlowPrompt,
     // Slice 1: round safety
     OVER_LIMIT, leftAt, restoreRun, restorePrep, restoreClocks, beepDecision, storageErrorKind, clockUnitIsNewer, shortSpeech, viewingLabel, toastMs, leftPaneMode, needsRecNotice, recStripState, beepedElsewhere,
     // Slice 2: copy and dialogs
     NO_AI, hasHostedPlan, shouldShowWelcome, classifyAIError, AI_ERROR_TEXT, aiErrorText, AI_ERROR_PREFIX, removeAt, restoreAt, askInputState,
-    resolveRememberKeys, splitRestoreKeys, restoreKeysLine, restoreTabKeys, undoSheetDelete, autoEvalDefault, liveFlowDefault, d2Reset, needsD2Note,
+    resolveRememberKeys, splitRestoreKeys, restoreKeysLine, restoreTabKeys, undoSheetDelete, autoEvalDefault, liveFlowDefault, d2Reset, needsD2Note, aiToolsSettings, recReset, aiUsedBefore, aiToolsNoteStep, AI_TOOLS_NOTE,
     // Slice 0: shared UI rules
     escTop, toastPlan, TOAST_MAX, askFirstFocus, trapNext,
     // Slice 3: visual system and Flow look
@@ -93,7 +93,7 @@
     activeParadigm, shouldOfferParadigmCopy, judgingOptions, judgingFor, judgingLocked, launchJudging, launchJudgingNote, formatLocked, hostedAiBody,
     // Platform phase 1B: the AI gate
     FEATURE_KEYS, APP_FEATURES, STORE_KEYS, capsRequest, parseCaps, capsOutcome, gateFor, canUse, payerOf, setupAllowed,
-    showSetupFor, offTokens, visibleTourSteps, keyNoticeDue, KEY_NOTICE,
+    showSetupFor, offTokens, visibleTourSteps, keyNoticeDue, KEY_NOTICE, aiToolsOn, AI_TOOLS, toolOn, toolOffTokens,
     // Formats as data (ARCHITECTURE.md §9): the format files, a round's format, and the format-keyed lists and prompts
     FORMAT_FILES, FORMAT_IDS, DEFAULT_FORMAT_ID, OLD_ROUND, getFormat, formatOf, formatKnown, formatFields, formatFromSearch,
     labelOf, speechOf, columnOf, speakerOf, speechSpeakers, sideLabel, isCoinFlip, speakersOn, speakerTag, speakerName,

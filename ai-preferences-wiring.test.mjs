@@ -14,8 +14,9 @@ function mount() {
 test('repeated rendering keeps exactly one handler per preference editor', () => {
   const device = mount(), round = mount(), S = {}, R = {};
   let saves = 0;
-  const make = new Function('TabulaCore', '$', 'can', 'S', 'R', 'save', 'saveSettings', source + '\nreturn {renderAIPreferences, requestPreferences};');
-  const api = make({ 'ai-preferences': preferences }, (s) => s.includes('device') ? device : round, () => true, S, R, () => { saves++; return true; }, () => { saves++; return true; });
+  // CHANGED: js/preferences.js also asks toolOn (each tool's tick under the AI tools switch), so the stub passes it.
+  const make = new Function('TabulaCore', '$', 'can', 'toolOn', 'S', 'R', 'save', 'saveSettings', source + '\nreturn {renderAIPreferences, requestPreferences};');
+  const api = make({ 'ai-preferences': preferences }, (s) => s.includes('device') ? device : round, () => true, () => true, S, R, () => { saves++; return true; }, () => { saves++; return true; });
   for (let n = 0; n < 4; n++) api.renderAIPreferences();
   assert.equal(device.listeners.change.size, 1);
   assert.equal(device.listeners.input.size, 1);
@@ -36,8 +37,9 @@ test('repeated rendering keeps exactly one handler per preference editor', () =>
 // Why: removed AI tools must not be advertised through a settings panel.
 test('preferences expose only tools permitted by the current policy', () => {
   const device = mount(), round = mount();
-  const make = new Function('TabulaCore', '$', 'can', 'S', 'R', 'save', 'saveSettings', source + '\nreturn renderAIPreferences;');
-  const render = make({ 'ai-preferences': preferences }, (s) => s.includes('device') ? device : round, () => false, {}, {}, () => true, () => true);
+  // CHANGED: js/preferences.js also asks toolOn (each tool's tick under the AI tools switch), so the stub passes it.
+  const make = new Function('TabulaCore', '$', 'can', 'toolOn', 'S', 'R', 'save', 'saveSettings', source + '\nreturn renderAIPreferences;');
+  const render = make({ 'ai-preferences': preferences }, (s) => s.includes('device') ? device : round, () => false, () => false, {}, {}, () => true, () => true);
   render();
   assert.equal(device.innerHTML, '');
   assert.equal(round.innerHTML, '');

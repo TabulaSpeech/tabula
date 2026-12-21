@@ -104,10 +104,11 @@ const help = readFileSync(new URL('./js/help.js', import.meta.url), 'utf8');
 async function welcome(signedOut, answer = 'start') {
   const calls = [], S = {}, loc = { host: 'debate.tabulaspeech.com', href: '' };
   const AsyncFunction = (async () => {}).constructor;
-  const run = new AsyncFunction('ask', 'showSetup', 'window', 'S', 'saveSettings', 'showTab', 'setTimeout', '$', 'offerTour', 'L', 'location', 'signedOut',
+  const run = new AsyncFunction('ask', 'showSetup', 'window', 'S', 'saveSettings', 'showTab', 'setTimeout', '$', 'offerTour', 'L', 'location', 'signedOut', 'capsGateNow', 'ready',
     'async ' + fnSource(help, 'openWelcome') + '\n' + fnSource(help, 'startJudging') + '\nreturn openWelcome(signedOut);');
   await run(async (o) => { calls.push(o); return answer; }, () => true, { TabulaBrand: { NAME: 'Tabula Debate' } }, S, () => {}, () => {}, () => {},
-    () => ({ focus() {} }), () => {}, L, loc, signedOut);
+    // CHANGED: the welcome asks the gate without the "AI tools" switch (capsGateNow(false)); here it is the solo app, no key.
+    () => ({ focus() {} }), () => {}, L, loc, signedOut, () => ({ mode: 'solo', features: null }), () => false);
   return { buttons: calls[0].buttons, S, loc };
 }
 
@@ -141,9 +142,9 @@ test('the welcome Sign in goes to the sign-in page and keeps the welcome for nex
 // signed-out line would never show and a buyer would again open an app with no way in.
 test('welcomeWhenKnown passes what the account check knows to the welcome', async () => {
   let got = 'not called';
-  const run = new Function('L', 'S', 'capsGate', '$', 'saveSettings', 'openWelcome', 'maybeD2Note', 'acctOut',
+  const run = new Function('L', 'S', 'capsGate', '$', 'saveSettings', 'openWelcome', 'maybeD2Note', 'acctOut', 'capsGateNow', // CHANGED: it reads the gate without the "AI tools" switch (was: capsGate only)
     'return async ' + fnSource(help, 'welcomeWhenKnown') + ';');
-  const welcomeWhenKnown = run(L, { setupDone: false }, { mode: 'none', features: {} }, () => ({ hidden: false }), () => {}, (s) => { got = s; }, () => {}, true);
+  const welcomeWhenKnown = run(L, { setupDone: false }, { mode: 'none', features: {} }, () => ({ hidden: false }), () => {}, (s) => { got = s; }, () => {}, true, () => ({ mode: 'none', features: {} }));
   await welcomeWhenKnown(Promise.resolve());
   assert.equal(got, true);
 });

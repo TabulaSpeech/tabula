@@ -18,7 +18,9 @@ before(async()=>{scratch=process.env.KEEP_TEST_EVIDENCE?mkdtempSync(join(tmpdir(
 after(async()=>{await browser?.close();await server?.close();await offServer?.close();});
 async function pageFor(fn,{width=390,theme='light',mode='ready'}={}) {
   const context=await browser.newContext({viewport:{width,height:960},colorScheme:theme});
-  await context.addInitScript(({theme})=>{localStorage.setItem('policyJudge.settings.v1',JSON.stringify({setupDone:true,tourOffered:true,d2NoteShown:true,theme}));},{theme});
+  // CHANGED: these saved settings are of a device that used AI, so the one-time AI tools note counts as seen too, or its
+  // dialog covers the page under test (was: no aiToolsNote).
+  await context.addInitScript(({theme})=>{localStorage.setItem('policyJudge.settings.v1',JSON.stringify({setupDone:true,tourOffered:true,d2NoteShown:true,aiToolsNote:'shown',theme}));},{theme});
   const page=await context.newPage(),errors=[],posts=[],requests=[];let currentAccount=account,dropReply=false;
   page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/api/v1/**',async route=>{
@@ -109,7 +111,8 @@ test('editing after preview withdraws Send and preserves focus and caret',()=>pa
 // WHY: A school feature must not show before its policy and storage exist.
 test('switched off as shipped: panel hidden, no feedback request',async()=>{
   const context=await browser.newContext({viewport:{width:1440,height:960}});
-  await context.addInitScript(()=>{localStorage.setItem('policyJudge.settings.v1',JSON.stringify({setupDone:true,tourOffered:true,d2NoteShown:true}));});
+  // CHANGED: aiToolsNote added, as at the top of this file (was: no aiToolsNote).
+  await context.addInitScript(()=>{localStorage.setItem('policyJudge.settings.v1',JSON.stringify({setupDone:true,tourOffered:true,d2NoteShown:true,aiToolsNote:'shown'}));});
   const page=await context.newPage(),errors=[],calls=[];page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/api/v1/**',async route=>{const path=new URL(route.request().url()).pathname;calls.push(path);await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(path==='/api/v1/me'?{id:account}:path==='/api/v1/me/profile'?{displayName:'Coach',paradigm:'',programs:[{id:program,name:'Lakeside Speech and Debate',role:'coach'}]}:{})});});
   try{
@@ -130,7 +133,8 @@ test('switched off as shipped: panel hidden, no feedback request',async()=>{
 // WHY: if this breaks, the switch has hidden more than the school feature: a signed-out judge loses Sign in, Your teams or Your data.
 test('switched off as shipped: the global sign-in entry points stay',async()=>{
   const context=await browser.newContext({viewport:{width:1440,height:960}});
-  await context.addInitScript(()=>{localStorage.setItem('policyJudge.settings.v1',JSON.stringify({setupDone:true,tourOffered:true,d2NoteShown:true}));});
+  // CHANGED: aiToolsNote added, as at the top of this file (was: no aiToolsNote).
+  await context.addInitScript(()=>{localStorage.setItem('policyJudge.settings.v1',JSON.stringify({setupDone:true,tourOffered:true,d2NoteShown:true,aiToolsNote:'shown'}));});
   const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/api/v1/**',route=>route.fulfill({status:401,contentType:'application/json',body:JSON.stringify({error:'signed_out'})}));
   try{

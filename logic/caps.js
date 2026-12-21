@@ -33,9 +33,25 @@
   const keyNoticeDue = (st) => P.keyNoticeDue(st, APP_FEATURES);
   const KEY_NOTICE = (programName) => 'Your saved key is paused in ' + programName + ' rounds. It stays on this device.';
 
+  // The person's own "AI tools" switch (Settings), saved with the other settings on this device. Off by default: only
+  // an explicit true turns it on. While it is off, the page passes off: true to gateFor, so no AI control, no
+  // Transcribe and no Connect AI invite shows, also in a solo round. While it is on, the gate rules apply unchanged.
+  const aiToolsOn = (settings) => Boolean(settings && typeof settings === 'object' && settings.aiTools === true);
+  // The four tools a person ticks one by one under the switch, each with the feature key the gate checks for it.
+  const AI_TOOLS = Object.freeze({ liveEval: 'liveEval', lens: 'analysis', impact: 'analysis', map: 'analysis' });
+  // A tool shows only when the switch is on, its tick is on, and the gate allows its feature key.
+  function toolOn(gate, settings, tool) {
+    if (!Object.prototype.hasOwnProperty.call(AI_TOOLS, tool) || !aiToolsOn(settings)) return false;
+    const ticks = settings.aiTicks && typeof settings.aiTicks === 'object' ? settings.aiTicks : {};
+    return ticks[tool] === true && canUse(gate, AI_TOOLS[tool]);
+  }
+  // The words for <html data-ai-tools-off>: each of the four tools that must hide. CSS in index.html hides
+  // [data-ai-tool] by them.
+  const toolOffTokens = (gate, settings) => Object.keys(AI_TOOLS).filter((t) => !toolOn(gate, settings, t));
+
   const api = {
     FEATURE_KEYS, APP_FEATURES, STORE_KEYS, capsRequest, parseCaps, capsOutcome, gateFor, canUse, payerOf, setupAllowed,
-    showSetupFor, offTokens, visibleTourSteps, keyNoticeDue, KEY_NOTICE,
+    showSetupFor, offTokens, visibleTourSteps, keyNoticeDue, KEY_NOTICE, aiToolsOn, AI_TOOLS, toolOn, toolOffTokens,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else (root.PolicyLogicParts = root.PolicyLogicParts || {}).caps = api;

@@ -85,7 +85,8 @@ test('assignedPayload: tied ranks only when the round allows ties', () => {
 // If the gate did not check the round, AI controls would show before the page code runs (the boot file) or after it
 // (js/caps.js).
 test('page code: an assigned round turns the AI gate off in the boot file and in js/caps.js', () => {
-  assert.match(read('assets/caps-boot.js'), /off: q\.get\('ai'\) === 'off' \|\| q\.has\('caps'\) \|\| Boolean\(round\.assigned\),/);
+  // CHANGED: the boot file's off line also checks the AI tools switch now, so the match allows more after the round check.
+  assert.match(read('assets/caps-boot.js'), /off: q\.get\('ai'\) === 'off' \|\| q\.has\('caps'\) \|\| Boolean\(round\.assigned\)( \|\| [^,]+)?,/);
   assert.match(read('js/caps.js'), /if \(R\.assigned\) return \{ mode: 'none', features: \{\} \};/);
 });
 

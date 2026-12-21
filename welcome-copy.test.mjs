@@ -8,6 +8,7 @@ import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 const { fnSource } = require('./test-fn-source.js');
+const L = require('./logic.js');
 const help = readFileSync(new URL('./js/help.js', import.meta.url), 'utf8');
 const AsyncFunction = (async () => {}).constructor;
 // fnSource starts at the word "function", so the "async" in front is added back here.
@@ -21,9 +22,11 @@ async function runWelcome({ local, answer, runTimers = false }) {
   const ask = async (o) => { calls.push(o); return typeof answer === 'function' ? answer(o) : answer; };
   const $ = (sel) => ({ focus() { dom.push(sel + '.focus'); }, scrollIntoView() { dom.push(sel + '.scrollIntoView'); } });
   const timer = (fn, ms) => { if (runTimers && !ms) fn(); };
-  const run = new AsyncFunction('ask', 'showSetup', 'LOCAL_ORIGIN', 'window', 'S', 'saveSettings', 'showTab', 'setTimeout', '$', 'offerTour',
+  const run = new AsyncFunction('ask', 'showSetup', 'LOCAL_ORIGIN', 'window', 'S', 'saveSettings', 'showTab', 'setTimeout', '$', 'offerTour', 'L', 'capsGateNow', 'ready',
     SRC + '\nreturn openWelcome();');
-  await run(ask, () => true, local, { TabulaBrand: { NAME: 'Tabula Debate' } }, S, () => {}, (t) => tabs.push(t), timer, $, () => {});
+  await run(ask, () => true, local, { TabulaBrand: { NAME: 'Tabula Debate' } }, S, () => {}, (t) => tabs.push(t), timer, $, () => {},
+    // CHANGED: the welcome asks the gate without the "AI tools" switch (capsGateNow(false)); here it is the solo app, no key.
+    L, () => ({ mode: 'solo', features: null }), () => false);
   return { calls, tabs, S, dom };
 }
 const textOf = (o) => [o.title, ...[].concat(o.body || []), ...o.buttons.flatMap((b) => [b.label, b.desc || ''])].join('\n');
@@ -122,7 +125,9 @@ test('"Set it up" opens Settings at the setup area with the cursor in the key fi
   const tab = html.indexOf('<section class="tab" id="tab-ai">');
   const start = html.indexOf('<div class="card" id="conn-card"'), end = html.indexOf('<div class="card" id="audio-card"');
   assert.ok(tab > 0 && start > tab && end > start, 'the setup card or the card after it is gone');
-  assert.ok(!html.slice(tab, start).includes('class="card'), 'the setup card is not the first card on the AI tab');
+  // CHANGED: the AI tools switch comes first, so turning it on does not push the switch and its ticks off screen. The
+  // setup card is next. (Was: no card at all before it.)
+  assert.deepEqual([...html.slice(tab, start).matchAll(/class="card" id="([^"]+)"/g)].map((m) => m[1]), ['ai-tools-card'], 'the setup card does not come right after the AI tools switch');
   const card = html.slice(start, end);
   assert.match(card, /id="key-paste"/, 'the key field is not in the setup area');
   assert.match(card, /id="sub-box"/, 'the subscription box is not in the setup area');

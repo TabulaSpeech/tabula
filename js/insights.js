@@ -16,17 +16,17 @@ function scheduleEvalSoon() {
 }
 // An explicit demo run can show the saved sample before the round has any speeches.
 function scheduleEval(savedSample = false) {
-  if (!can('liveEval') || !ready() || resetting || (!L.insightsReady(R, DOCS) && !(savedSample && demoOn))) return;
+  if (!can('liveEval') || !toolOn('liveEval') || !ready() || resetting || (!L.insightsReady(R, DOCS) && !(savedSample && demoOn))) return;
   if (evalBusy) { evalAgain = true; return; }
   runEval();
 }
 async function runEval() {
-  if (!can('liveEval')) return;
+  if (!can('liveEval') || !toolOn('liveEval')) return; // the gate allows it and its tick in Settings is on
   const level = lvl();
   evalBusy = true; evalErr = ''; renderEvalStatus();
   try {
     const data = await callAI({ feature: 'liveEval', system: L.promptsFor(FMT()).evalSystem, prompt: L.buildEvalPrompt(R, DOCS), schema: L.promptsFor(FMT()).evalSchema, effort: 'medium', reading: level, hosted: { job: 'eval' } });
-    if (resetting) return;
+    if (resetting || !toolOn('liveEval')) return; // unticked while it ran
     LV(level).liveEval = { data, at: Date.now(), through: L.speechesSoFar(R) };
     save();
     if (R.tab === 'eval') renderEval();
@@ -181,14 +181,16 @@ const errs = { lens: '', impacts: '', map: '' };
 async function askClaude(name, task, schema, opts) {
   return callAI({ feature: 'analysis', system: L.promptsFor(FMT()).analysisSystem, prompt: L.buildAnalysisPrompt(R, DOCS, task, opts), schema, effort: 'medium', reading: schema === L.promptsFor(FMT()).mapSchema ? null : lvl(), hosted: { job: name, extra: opts } });
 }
+// Each analysis tool runs only while its tick in Settings is on and the gate allows analysis.
+const TOOL_OF_JOB = { lens: 'lens', impacts: 'impact', map: 'map' };
 async function runTool(name, task, schema, opts, store) {
-  if (!can('analysis')) return;
+  if (!can('analysis') || !toolOn(TOOL_OF_JOB[name])) return;
   if (!ready()) return toast(noAiText());
   if (busy[name]) return toast('Still working. Try again soon.');
   busy[name] = true; errs[name] = ''; renderAnalysis();
   try {
     const data = await askClaude(name, task, schema, opts);
-    if (resetting) return;
+    if (resetting || !toolOn(TOOL_OF_JOB[name])) return; // unticked while it ran
     store({ data, at: Date.now(), through: L.speechesSoFar(R) });
     save();
   } catch (err) {
@@ -224,15 +226,23 @@ function renderLensPicker() {
   }).join('');
   sel.value = cur;
 }
+// The Round Map data to show. While the Round Map tick (AI tools in Settings) is off, the hand map shows without what the
+// AI drew: the hand map, + Argument, the views and "Round at a glance" need no AI. Null: no map yet.
+function shownMapData() {
+  const d = R.analysis.map && R.analysis.map.data;
+  if (!d) return null;
+  return toolOn('map') ? d : L.handMap(d);
+}
 // "Round at a glance" (spec 4.14): prep used and the key moments from the Round Map. No AI call.
 function renderGlance() {
   const e = escapeHtml;
   const p = L.prepUsed(R);
   $('#glance-prep').innerHTML = p.any ? `<p class="glance-line"><span class="aff">${e(p.aff.text)}</span></p><p class="glance-line"><span class="neg">${e(p.neg.text)}</span></p>` : '<p class="muted glance-line">No prep used yet.</p>';
-  const km = L.keyMoments(R.analysis.map && R.analysis.map.data, FMT());
+  const shown = shownMapData();
+  const km = L.keyMoments(shown, FMT());
   $('#glance-moments').innerHTML = km.length
     ? '<ul class="plain-list">' + km.map((k) => `<li><span class="${sideClass(k.side)}">${e(k.speech)}</span> ${e(k.label)} <span class="chip ${k.status === 'dropped' ? 'drop' : 'con'}">${k.status === 'dropped' ? 'Dropped' : 'Conceded'}</span></li>`).join('') + '</ul>'
-    : '<p class="muted glance-line">' + (R.analysis.map && R.analysis.map.data && R.analysis.map.data.nodes.length ? 'No dropped or conceded arguments on the Round Map.' : 'Key moments show here after you run the Round Map.') + '</p>';
+    : '<p class="muted glance-line">' + (shown && shown.nodes.length ? 'No dropped or conceded arguments on the Round Map.' : toolOn('map') ? 'Key moments show here after you run the Round Map.' : 'Key moments show here after you mark them on the Round Map.') + '</p>';
 }
 function renderAnalysis() {
   const e = escapeHtml;
@@ -280,9 +290,10 @@ function renderAnalysis() {
   statusLine($('#map-status'), 'map', map, 'Not drawn yet. Click Run.');
   const view = R.mapView === 'diagram' ? 'diagram' : 'sheet';
   document.querySelectorAll('[data-mapview]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mapview === view)));
-  if (!(map && map.data)) { $('#map-out').innerHTML = '<p class="muted">No map yet. Click + Argument, or Run.</p>'; lastMapCode = ''; return; }
-  if (view === 'diagram') drawMap(map.data);
-  else { lastMapCode = ''; mapSeq++; $('#map-out').innerHTML = mapSheetHtml(map.data); } // mapSeq++ stops a late diagram from covering the sheet
+  const shown = shownMapData();
+  if (!(shown && shown.nodes.length)) { $('#map-out').innerHTML = toolOn('map') ? '<p class="muted">No map yet. Click + Argument, or Run.</p>' : '<p class="muted">No map yet. Click + Argument.</p>'; lastMapCode = ''; return; }
+  if (view === 'diagram') drawMap(shown);
+  else { lastMapCode = ''; mapSeq++; $('#map-out').innerHTML = mapSheetHtml(shown); } // mapSeq++ stops a late diagram from covering the sheet
 }
 const KIND_MARK = { answers: '↩ answers', turns: '↻ turns', extends: '→ extends', concedes: '= concedes' };
 function mapSheetHtml(data) {
@@ -334,8 +345,9 @@ $('#map-go').addEventListener('click', () => runTool('map', L.MAP_TASK, L.prompt
   R.analysis.map = { ...v, data: L.mergeMap(R.analysis.map && R.analysis.map.data, v.data) };
 }));
 $('#map-copy').addEventListener('click', () => {
-  if (!R.analysis.map) return toast('Draw the map first.');
-  copyToast(L.buildMermaid(R.analysis.map.data, FMT()));
+  const shown = shownMapData();
+  if (!(shown && shown.nodes.length)) return toast('Draw the map first.');
+  copyToast(L.buildMermaid(shown, FMT()));
 });
 
 // Mermaid is loaded only when a map is drawn (pinned version, integrity-checked).
@@ -359,7 +371,7 @@ function mermaidTheme() {
 window.TabulaTheme.onChange(() => {
   if (!window.mermaid || !lastMapCode) return;
   mermaidTheme(); lastMapCode = '';
-  if (R.analysis && R.analysis.map && R.analysis.map.data) drawMap(R.analysis.map.data);
+  if (R.analysis && R.analysis.map && R.analysis.map.data && shownMapData().nodes.length) drawMap(shownMapData());
 });
 async function drawMap(data) {
   const code = L.buildMermaid(data, FMT());
@@ -384,7 +396,8 @@ function mapDataEnsure() {
   return R.analysis.map.data;
 }
 function openNodeEditor(opts) {
-  const data = mapDataEnsure();
+  mapDataEnsure();
+  const data = shownMapData(); // only what is on screen: never a card the AI drew while its tick is off
   const node = opts.id ? data.nodes.find((n) => String(n.id) === String(opts.id)) : null;
   // Default speech for a new card: the one given, else the latest speech so far that has a flow column, else the
   // format's first (1AC, AC).
@@ -416,10 +429,13 @@ $('#ne-save').addEventListener('click', () => {
   else if (!node.user) { if (!node.edited) node.aiLabel = node.label; node.edited = true; }
   node.label = label; node.speech = $('#ne-speech').value; node.status = $('#ne-status').value;
   // Replace this card's outgoing link. Remember AI links the judge removed, so a redraw does not restore them.
-  data.removedEdges ??= [];
-  for (const x of data.edges.filter((x) => String(x.from) === String(node.id))) if (!x.user) data.removedEdges.push(edgeKey(x));
-  data.edges = data.edges.filter((x) => String(x.from) !== String(node.id));
+  // An AI link that is hidden now stays saved, unless the judge chose a target: the judge did not see it to remove it.
   const to = $('#ne-target').value;
+  const seen = new Set(shownMapData().edges.map(edgeKey));
+  const replaced = (x) => String(x.from) === String(node.id) && Boolean(to || x.user || seen.has(edgeKey(x)));
+  data.removedEdges ??= [];
+  for (const x of data.edges.filter(replaced)) if (!x.user) data.removedEdges.push(edgeKey(x));
+  data.edges = data.edges.filter((x) => !replaced(x));
   if (to) data.edges.push({ from: node.id, to, kind: $('#ne-kind').value, user: true });
   save(); closeNodeEditor(); renderAnalysis();
 });
@@ -447,7 +463,7 @@ $('#map-out').addEventListener('click', (e) => {
   const add = e.target.closest('[data-add-speech]');
   if (add) {
     // A new card in a row answers the latest card in an earlier speech on that row.
-    const data = mapDataEnsure();
+    const data = shownMapData();
     const lay = L.layoutMap(data, L.speechesSoFar(R), FMT());
     const row = lay.rows.find((r) => r.root === add.dataset.addRow);
     const sp = add.dataset.addSpeech;

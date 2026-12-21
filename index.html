@@ -360,6 +360,12 @@
   html[data-ai-off~="liveEval"] [data-ai="liveEval"], html[data-ai-off~="analysis"] [data-ai="analysis"],
   html[data-ai-off~="ballotDraft"] [data-ai="ballotDraft"], html[data-ai-off~="any"] [data-ai="any"],
   html[data-ai-off~="setup"] [data-ai-setup], html[data-ai-off~="invite"] [data-ai-setup="invite"] { display: none !important; }
+  /* The four tools a person ticks under the "AI tools" switch in Settings: js/caps.js and assets/caps-boot.js write
+     <html data-ai-tools-off> with each tool that must hide (its tick is off, or the gate removes its feature). */
+  html[data-ai-tools-off~="liveEval"] [data-ai-tool="liveEval"], html[data-ai-tools-off~="lens"] [data-ai-tool="lens"],
+  html[data-ai-tools-off~="impact"] [data-ai-tool="impact"], html[data-ai-tools-off~="map"] [data-ai-tool="map"] { display: none !important; }
+  .ai-tool-ticks { border: 0; margin: var(--s3) 0 0; padding: 0; }
+  .ai-tool-ticks legend { padding: 0; margin-bottom: var(--s2); }
   /* No Insights: the flow takes the width (Insights mode 'none'). */
   .workspace.ins-none { grid-template-columns: var(--pane-left-w) minmax(0, 1fr); }
   .workspace.ins-none.no-left { grid-template-columns: minmax(0, 1fr); }
@@ -1073,7 +1079,7 @@
 </header>
 <main>
 <nav id="subnav" class="subnav" aria-label="Decide" hidden>
-  <button type="button" class="b quiet" data-tab="eval" data-ai="liveEval">Live Eval</button><button type="button" class="b quiet" data-tab="analysis">Analysis</button><button type="button" class="b quiet" data-tab="ballot">Ballot</button>
+  <button type="button" class="b quiet" data-tab="eval" data-ai="liveEval" data-ai-tool="liveEval">Live Eval</button><button type="button" class="b quiet" data-tab="analysis">Analysis</button><button type="button" class="b quiet" data-tab="ballot">Ballot</button>
 </nav>
 
 <section class="tab" id="tab-setup">
@@ -1259,7 +1265,7 @@
     <div class="mobile-compose-row"><label for="mobile-notes" class="sr-only">Notes <span>optional</span></label><textarea id="mobile-notes" name="notes" rows="1" placeholder="Notes"></textarea><button class="b primary" type="submit">Save</button><button class="b" id="mobile-compose-close" type="button">Done</button></div>
     <span class="sr-only" id="mobile-entry-keys">Enter saves. Shift plus Enter adds a line. Tab moves to the next field.</span></form>
 </section>
-<aside class="pane pane-right" id="insights" aria-label="Insights" data-mode="open" data-ai="liveEval">
+<aside class="pane pane-right" id="insights" aria-label="Insights" data-mode="open" data-ai="liveEval" data-ai-tool="liveEval">
   <div class="pane-head"><h2>Insights</h2><button class="b small" data-pane="right" aria-label="Hide the insights pane">Hide</button></div>
   <div id="insights-body"></div>
   <div class="ins-edge">
@@ -1269,7 +1275,7 @@
 </aside>
 </div>
 
-<section class="tab" id="tab-eval" data-ai="liveEval">
+<section class="tab" id="tab-eval" data-ai="liveEval" data-ai-tool="liveEval">
   <div class="card">
     <div class="row card-head">
       <h2>Live Eval</h2>
@@ -1292,7 +1298,7 @@
       <div><h3 class="glance-h">Key moments</h3><div id="glance-moments"></div></div>
     </div>
   </div>
-  <div class="card" id="lens-card" data-ai="analysis">
+  <div class="card" id="lens-card" data-ai="analysis" data-ai-tool="lens">
     <div class="row card-head">
       <h2>Paradigm Lens</h2>
       <div class="row card-actions">
@@ -1309,7 +1315,7 @@
     <p id="lens-status" class="status-line" role="status" aria-live="polite"></p>
     <div id="lens-out" class="mt-3"></div>
   </div>
-  <div class="card" id="impact-card" data-ai="analysis">
+  <div class="card" id="impact-card" data-ai="analysis" data-ai-tool="impact">
     <div class="row card-head">
       <h2>Impact Calculus</h2>
       <button class="b ai-action" id="impact-go">Run</button>
@@ -1317,7 +1323,7 @@
     <p id="impact-status" class="status-line" role="status" aria-live="polite"></p>
     <div id="impact-out" class="mt-3"></div>
   </div>
-  <div class="card">
+  <div class="card" id="map-card">
     <div class="row card-head">
       <h2>Round Map</h2>
       <div class="row card-actions">
@@ -1325,16 +1331,31 @@
           <div class="seg" role="group" aria-label="Map view"><button data-mapview="sheet">Flow sheet</button><button data-mapview="diagram">Diagram</button></div>
           <button class="b" id="map-add">+ Argument</button><button class="b" id="map-copy">Copy Mermaid code</button>
         </div>
-        <button class="b ai-action" id="map-go" data-ai="analysis">Run</button>
+        <button class="b ai-action" id="map-go" data-ai="analysis" data-ai-tool="map">Run</button>
       </div>
     </div>
     <p class="muted help-line" id="map-legend"><span class="mk">↩ answers</span> <span class="mk">↻ turns</span> <span class="mk">→ extends</span> <span class="mk">= concedes</span> <span class="chip drop">Dropped</span> marks an argument the other side never answered.</p>
-    <p id="map-status" class="status-line" role="status" aria-live="polite"></p>
+    <p id="map-status" class="status-line" role="status" aria-live="polite" data-ai-tool="map"></p>
     <div id="map-out" class="scroll mt-3"></div>
   </div>
 </section>
 
 <section class="tab" id="tab-ai">
+  <div class="card" id="ai-tools-card">
+    <h2>AI tools</h2>
+    <label class="row check-row"><input type="checkbox" role="switch" id="ai-tools-on" aria-describedby="ai-tools-help"> AI tools</label>
+    <p class="muted field-help" id="ai-tools-help">Off at first. While it is off, Tabula shows no AI tools and no Transcribe box. The clock, flow and ballot always work. After a round's first speech, turning it on applies at the next round or when the page reloads.</p>
+    <fieldset class="ai-tool-ticks" id="ai-tool-ticks" hidden>
+      <legend class="muted">Show these tools</legend>
+      <label class="row check-row" data-ai="liveEval"><input type="checkbox" data-ai-tick="liveEval"> Live Eval</label>
+      <label class="row check-row" data-ai="analysis"><input type="checkbox" data-ai-tick="lens"> Paradigm Lens</label>
+      <label class="row check-row" data-ai="analysis"><input type="checkbox" data-ai-tick="impact"> Impact Calculus</label>
+      <label class="row check-row" data-ai="analysis"><input type="checkbox" data-ai-tick="map"> Round Map with AI <span class="muted">(the hand-drawn map always shows)</span></label>
+    </fieldset>
+    <p id="ai-tools-status" class="status-line" role="status" aria-live="polite"></p>
+    <div id="audio-waits-set" hidden><div class="row mt-2"><span class="audio-waits-text"></span><button class="b small" type="button" data-discard-audio>Discard waiting audio</button></div></div>
+    <div id="saved-keys" hidden></div>
+  </div>
   <div class="card" id="conn-card" data-ai-setup>
     <div class="row card-head">
       <h2>Connect AI</h2>
@@ -1503,7 +1524,7 @@
       <div id="dp-compose">
         <p class="muted dp-style" id="dp-style"></p>
         <fieldset class="dp-picks" id="dp-picks"><legend>What should the AI draft?</legend></fieldset>
-        <label class="row check-row"><input type="checkbox" id="dp-feedback"> Use Live Eval feedback for the comments</label>
+        <label class="row check-row" data-ai-tool="liveEval"><input type="checkbox" id="dp-feedback"> Use Live Eval feedback for the comments</label>
         <label for="ballot-input" class="mt-3">Tell the AI</label>
         <textarea id="ballot-input" data-bind="ballotInput" rows="3" placeholder="Example: I'm voting aff on the perm. 2N was the best speaker. Be kind to the 1A." aria-keyshortcuts="Meta+Enter Control+Enter"></textarea>
         <div class="row mt-2"><button class="b primary" id="dp-go" type="button" aria-describedby="dp-cost">Draft</button><span class="muted" id="dp-cost">Uses AI</span></div>
@@ -1600,8 +1621,8 @@
     <label class="row"><input type="checkbox" id="rec-on"> Transcribe</label>
     <span id="rb-meter" class="meter" role="img" aria-label="Mic level" hidden><i></i></span>
     <span id="rec-status" class="rb-status" role="status" aria-live="polite" tabindex="0"></span>
-    <button class="b small" id="discard-audio" hidden>Discard waiting audio</button>
   </div>
+  <span id="audio-waits" class="rb-ai" hidden><span class="audio-waits-text" role="status"></span> <button class="b small" id="discard-audio" type="button" data-discard-audio>Discard waiting audio</button></span>
   <span id="mini-rec" class="rb-ai" data-ai="any"></span>
   <span id="ai-round" class="rb-ai" role="status" aria-live="polite" hidden><span id="ai-round-text"></span> <button class="b small" id="ai-resume" type="button" hidden>Turn AI back on</button><button class="b small" id="ai-consent-on" type="button" hidden>Turn on AI</button></span>
   </div>

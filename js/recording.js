@@ -54,12 +54,15 @@ function setRecStatus() {
   line.className = el.className.replace('rb-status', 'cv-rec-line');
 }
 setInterval(() => { setRecStatus(); renderRecStrip(); }, 1000);
-// Remember the Transcribe box across refreshes (it was resetting to off).
-$('#rec-on').checked = S.recOn !== false;
+// Remember the Transcribe box across refreshes. It starts unticked: only a saved true ticks it (L.recReset cleared
+// a tick saved under the old default once).
+$('#rec-on').checked = S.recOn === true;
 $('#rec-on').addEventListener('change', (e) => {
   S.recOn = e.target.checked; saveSettings(); recProblem = ''; setRecStatus();
-  // Ticking it while the clock runs starts recording right away; unticking stops it.
+  // Ticking it while the clock runs starts recording right away; unticking stops it. Ticking it with no clock running
+  // shows the recording notice now, not at the start of the next speech.
   if (R.run && e.target.checked && !recWanted) wantRec();
+  else if (!R.run && e.target.checked && can('transcription')) recNoticeOk();
   if (!e.target.checked && recWanted) userStopRec();
   renderRecStrip();
 });
@@ -75,31 +78,39 @@ const MIC_BLOCKED = "The microphone is blocked. Allow it in your browser's site 
 const OFFLINE_SR = 'You are offline. Your browser\'s speech service needs the internet, so words spoken now do not become text. The clock and flow still work.';
 // Recording would start now. The first time on this device, a plain notice asks first. The clock is
 // already running; only the mic waits for the choice.
+// The notice: true when recording may start (the person chose Record now or before), false when not.
+async function recNoticeOk() {
+  if (!L.needsRecNotice(S)) return true;
+  if (recNoticeOpen) return false;
+  recNoticeOpen = true;
+  const v = await ask({
+    title: 'Before Tabula records',
+    body: [
+      "When the speech clock runs, Tabula records from this device's microphone. It turns the speech into text for your flow.",
+      'Tabula does not keep the audio. It deletes it once the text comes back.',
+      "To make the text, the audio goes to the speech service you chose in Settings. With the free option, that is your browser's own service, and your browser may send the audio to the company that makes the browser.",
+      "Tell the debaters before you record. Follow your tournament's rules.",
+    ],
+    foot: 'You can change this later in Settings, under Audio.',
+    // CHANGED: both choices look the same, and "Don't record" comes first and gets the first focus, so not recording
+    // is never the weaker-looking choice (was: "Record" primary, with the first focus).
+    buttons: [{ label: "Don't record", value: 'no', kind: 'plain' }, { label: 'Record', value: 'yes', kind: 'plain' }],
+    cancelValue: 'no',
+    focus: 'no',
+  });
+  recNoticeOpen = false;
+  if (v !== 'yes') {
+    $('#rec-on').checked = false; S.recOn = false; saveSettings(); setRecStatus(); renderRecStrip();
+    toast('Recording is off. Tick Transcribe in the round bar to record.');
+    return false;
+  }
+  S.recConsentAt = Date.now(); saveSettings(); renderRecNotice();
+  return true;
+}
 async function wantRec() {
   if (!can('transcription')) return;
   if (L.needsRecNotice(S)) {
-    if (recNoticeOpen) return;
-    recNoticeOpen = true;
-    const v = await ask({
-      title: 'Before Tabula records',
-      body: [
-        "When the speech clock runs, Tabula records from this device's microphone. It turns the speech into text for your flow.",
-        'Audio stays on this device until its text comes back. Then Tabula deletes it.',
-        "To make the text, the audio goes to the speech service you chose in Settings. With the free option, that is your browser's own service.",
-        "Tell the debaters before you record. Follow your tournament's rules.",
-      ],
-      foot: 'You can change this later in Settings, under Audio.',
-      buttons: [{ label: "Don't record", value: 'no', kind: 'plain' }, { label: 'Record', value: 'yes', kind: 'primary' }],
-      cancelValue: 'no',
-      focus: 'yes', // Q-6: the owner chose "Record" for first focus
-    });
-    recNoticeOpen = false;
-    if (v !== 'yes') {
-      $('#rec-on').checked = false; S.recOn = false; saveSettings(); setRecStatus(); renderRecStrip();
-      toast('Recording is off. Tick Transcribe in the round bar to record.');
-      return;
-    }
-    S.recConsentAt = Date.now(); saveSettings(); renderRecNotice();
+    if (!(await recNoticeOk())) return;
     if (!R.run || !$('#rec-on').checked || recWanted) return; // the clock was paused while the notice was open
   }
   startRec();
@@ -224,13 +235,20 @@ function renderRecBadge() {
   const queue = !q.backlog ? '' : q.held ? '· paused ' : q.degraded ? '· connection trouble, ' + clipMinutes(q) + ' queued ' : '· transcribing… ';
   $('#mini-rec').textContent = queue.replace(/^· /, '') + (flowBusy ? (queue ? '· ' : '') + 'AI flowing…' : ''); // the "Recording" strip shows the mic
   // Paused clips (for example no key) can be thrown away by the judge.
-  const btn = document.getElementById('discard-audio'); if (btn) btn.hidden = !(q.held && q.backlog);
+  // While Transcribe is hidden (AI tools off), waiting audio still says so and can still be deleted: here, and under
+  // the switch in Settings (a phone has no round bar).
+  const off = !can('transcription');
+  $('#audio-waits').hidden = !(q.backlog && (q.held || off));
+  $('#audio-waits-set').hidden = !(q.backlog && off);
+  const said = off && q.backlog ? clipMinutes(q) + ' of audio waits.' + (S.aiTools ? '' : ' Turn on AI tools to get its text.') : '';
+  document.querySelectorAll('.audio-waits-text').forEach((el) => { if (el.textContent !== said) el.textContent = said; });
 }
 
 function startBrowserRec() {
   if (!SR) { toast('No browser speech-to-text here'); return; }
   rec = new SR(); rec.continuous = true; rec.interimResults = true; rec.lang = 'en-US';
   rec.onresult = (ev) => {
+    if (!can('transcription')) return; // AI tools turned off: late words are not written
     let base = R.transcripts[recSpeechId] || '';
     let interim = '';
     for (let i = ev.resultIndex; i < ev.results.length; i++) {
@@ -432,7 +450,8 @@ addEventListener('online', () => {
   if (evalWaitsOnline) { evalWaitsOnline = false; if (S.autoEval) scheduleEval(); }
   if (fillWaitsOnline) { fillWaitsOnline = false; if (S.autoBallot) runAutoRefill(); }
 });
-document.getElementById('discard-audio').addEventListener('click', async () => {
+document.addEventListener('click', async (e) => {
+  if (!e.target.closest || !e.target.closest('[data-discard-audio]')) return;
   const ok = await ask({
     title: 'Delete the waiting audio?',
     body: clipMinutes(CQ.state()) + ' of audio is not transcribed yet. If you delete it, those words never reach the transcript.',
@@ -453,9 +472,13 @@ function blobToBase64(blob) {
 // Sends one audio clip to the chosen provider and returns the words.
 // Errors say if trying again could help (err.retryable): a timeout or a lost connection can; a rejected key cannot.
 async function transcribeClip(blob, prevText, timeoutMs = 30000, engine = activeEngine) {
-  if (!can('transcription')) throw Object.assign(new Error(''), { hold: true, retryable: false }); // keep the audio, send nothing
+  const held = () => Object.assign(new Error(''), { hold: true, retryable: false }); // keep the audio
+  if (!can('transcription')) throw held(); // send nothing
+  const stop = aiOff.signal; // turning AI tools off cuts this clip, also while the model is still looked up (js/ai.js stopAI)
   const eng = engine;
   const fail = (msg, retryable) => Object.assign(new Error(msg), { retryable });
+  // Cut by "off": keep the audio. If AI tools are already on again, the queue tries the clip again.
+  const cut = () => { if (!can('transcription')) throw held(); if (stop.aborted) throw fail('AI tools were turned off.', true); };
   // No key, or a rejected key: pause and keep the audio (err.hold) until the judge fixes it.
   if (!keys[eng] && eng !== 'browser') throw Object.assign(fail('The ' + ((P.PROVIDERS[eng] || {}).short || eng) + ' key is not connected in this tab. Connect it in Settings.', false), { hold: true });
   const key = keys[eng];
@@ -467,13 +490,15 @@ async function transcribeClip(blob, prevText, timeoutMs = 30000, engine = active
     res = await withModel(eng, 'transcribe', (model) => {
       const { url, init } = transcribeRequest(eng, key, model, blob, ext, audio, prevText);
       // A stuck request must not block the clips after it, so give up after the queue's time limit.
-      return fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
+      return fetch(url, { ...init, signal: withStop(stop, timeoutMs) });
     });
   } catch (err) {
     // A timeout or no connection (fetch network failures are TypeErrors): the clip is kept and tried again.
+    cut();
     throw asAIError(err, eng);
   }
   const j = await res.json().catch(() => ({}));
+  cut(); // AI turned off while it ran: write nothing
   // Rejected key: pause and keep the audio (hold). Busy or broken for a moment (408, 429, 5xx): try again.
   // Anything else (400, 413...: bad audio): this clip will not work.
   if (!res.ok) throw httpAIError(res.status, j, eng);
