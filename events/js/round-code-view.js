@@ -38,3 +38,13 @@ export function sheetBodyHtml(s) {
   </div>`;
 }
 export const sheetFootHtml = (t) => `<div class="rc-sheet-acts"><button class="b quiet" type="button" data-rc="not-now">${esc(t.notNow)}</button><button class="b primary" type="button" data-rc="send">${esc(t.sendButton)}</button></div>`;
+
+// The Review summary on a team round: whether the ballot was sent (the send sheet's words), never "Ranks not sent".
+export function teamStatusText(room) {
+  const t = room && room.teamRound;
+  if (!t) return '';
+  if (t.sent) return t.sent.n == null ? 'Already has a ballot' : 'Ballot sent';
+  return t.ended ? 'Code ended' : 'Ballot not sent';
+}
+// The note under the reason for rank on a team round: it is not sent (the send sheet says the same).
+export const TEAM_REASON_HINT = (title) => 'Your ' + String(title || 'reason for rank').toLowerCase() + ' stays on this device. It is not sent.';

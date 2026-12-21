@@ -221,6 +221,7 @@ function boot(data) {
     // A hidden assigned round (a session change or a gated answer; events/js/assigned.js) is left out: it cannot be opened.
     // With the switch off every assigned round is left out: nothing watches the session then, so none stays readable.
     // The rule is the shared client's (visible: not hidden, and this owner's now), the same as Debate's.
+    // A team round (round-code.js) shows only to its owner: a second filter, so the line before keeps its own a || b.
     rooms: () => readRooms().filter((r) => !r.assigned || Boolean(env.assigned && env.assigned.visible(r.assigned.meetId, r.assigned.panelId, r.assigned.owner))).filter((r) => !r.teamRound || Boolean(env.roundCode && env.roundCode.visible(r))),
     // False once this page lost the writer (or was frozen): its outbox and push queue stop.
     live: () => !stalePage && writer.isHeld(),

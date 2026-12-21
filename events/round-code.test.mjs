@@ -6,7 +6,8 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { loadEventData } from './js/data.js';
 import { teamsFrom, readTeams, codeFrom, codeToSend, roomOptsFromOpen, teamRoom, reopenedRoom, ballotBody, errorText, isOff, roundCall,
   sweepRoundCodes, sendByAt, takeProgram, createRoundCode, signedInCookie, accountOf, TEXT, CODES_KEY, MARK_FIELD, NO_NAME, ROUND_LABEL, DAY_MS } from './js/round-code.js';
-import { ROOMS_KEY, DEVICE_ONLY_KEYS, ROUND_CODES_KEY } from './js/store.js';
+import { ROOMS_KEY, CARDS_KEY, DEVICE_ONLY_KEYS, ROUND_CODES_KEY } from './js/store.js';
+import { summaryHtml, commentsStageHtml } from './js/review-screen.js';
 import { makeBackup, restoreItems } from './js/settings.js';
 import { sessionMarkOf } from '../core/assigned.js';
 
@@ -203,10 +204,12 @@ test('backup: no team round, code item, name, round id or team id; restore keeps
   const room = judged();
   room.entries[0].name = 'SENTINEL-NAME';
   const plain = { id: 'r-plain', entries: [], round: 'Round 1' };
-  const saved = { [ROOMS_KEY]: JSON.stringify([plain, room]), [CODES_KEY]: JSON.stringify({ [room.id]: { code: 'KQXWMRTZ', uncertain: false } }) };
+  const saved = { [ROOMS_KEY]: JSON.stringify([plain, room]), [CODES_KEY]: JSON.stringify({ [room.id]: { code: 'KQXWMRTZ', uncertain: false } }),
+    [CARDS_KEY]: JSON.stringify([{ id: 'c-plain', roundId: 'r-plain', round: 'Round 1' }, { id: 'c-team', roundId: room.id, round: 'Practice round', roomLabel: 'SENTINEL-PLACE' }]) };
   const file = makeBackup(saved, { includeKeys: true, now: '2026-12-21T10:00:00Z' });
   const text = JSON.stringify(file);
-  for (const s of ['SENTINEL-NAME', 'round-0001', 'team-0001', 'KQXWMRTZ', 'teamRound']) assert.equal(text.includes(s), false, s);
+  for (const s of ['SENTINEL-NAME', 'SENTINEL-PLACE', 'c-team', 'round-0001', 'team-0001', 'KQXWMRTZ', 'teamRound']) assert.equal(text.includes(s), false, s);
+  assert.ok(text.includes('c-plain'), 'a plain round keeps its card');
   assert.ok(text.includes('r-plain'));
   assert.ok(DEVICE_ONLY_KEYS.includes(ROUND_CODES_KEY));
   const otherRoom = { ...judged(), id: 'r-from-file' };
@@ -360,4 +363,23 @@ test('24 h rule: one constant; the code is kept at exactly 24 h and goes 1 ms la
   assert.equal(sweepRoundCodes(kept, () => at + DAY_MS), 0);
   const gone = store();
   assert.equal(sweepRoundCodes(gone, () => at + DAY_MS + 1), 1);
+});
+
+// Why: the send sheet says the reason for rank stays here; Review must not say it goes to the students or that ranks
+// are not sent, or the judge reads two different rules on one screen.
+test('Review summary on a team round: the ballot state, and the reason for rank stays on this device', () => {
+  const room = judged();
+  room.reasonForRank = 'A reason.';
+  const top = summaryHtml(room);
+  assert.match(top, /Ballot not sent/);
+  assert.doesNotMatch(top, /Ranks not sent/);
+  assert.match(summaryHtml({ ...room, teamRound: { ...room.teamRound, sent: { n: 3, of: 4 } } }), /Ballot sent/);
+  assert.match(summaryHtml({ ...room, teamRound: { ...room.teamRound, ended: true } }), /Code ended/);
+  const view = { order: 'speaking', editing: null };
+  const stage = commentsStageHtml(room, view);
+  assert.match(stage, /Your reason for rank stays on this device\. It is not sent\./);
+  assert.doesNotMatch(stage, /goes to every student/);
+  const { teamRound, ...plain } = room;
+  assert.match(commentsStageHtml(plain, view), /goes to every student in the room/, 'a plain room keeps today\'s line');
+  assert.doesNotMatch(summaryHtml(plain), /Ballot/);
 });

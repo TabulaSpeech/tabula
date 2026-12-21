@@ -23,6 +23,7 @@ import { mountReviewKit } from '../comment-kit/kit-view.js';
 import { findCard, cancelledCard, roundCard, markSubmitted } from './card-change.js';
 import { dayOf } from './rooms.js';
 import { submitLineHtml as assignedLineHtml, CODES_NOTE } from './assigned.js';
+import { teamStatusText, TEAM_REASON_HINT } from './round-code-view.js';
 
 // A met check is a check circle, an open one an empty circle (§5.3: icons, not the "✓" and "○" characters); the word
 // and the hidden "(not yet)" carry the meaning.
@@ -159,7 +160,7 @@ export function commentsStageHtml(room, view) {
   return `<section class="review-stage" aria-labelledby="stage2"><h2 id="stage2" tabindex="-1">${hasRanksStage(room) ? '2. ' : ''}Comments</h2>
     <ol class="review-rows">${list.map((c) => cardRowHtml(c, next, view.ai && !c.noShow ? (view.ai(c) || {}).button : '')).join('')}
     ${reasonOn ? rowHtml('reason', `<span class="rr-reason"><span>${title}</span></span>`, '', reason, Boolean(room.reasonCopiedAt), title.toLowerCase(), next, '', 'No ' + title.toLowerCase() + ' yet.') : ''}</ol>
-    ${reasonOn ? `<p class="muted review-hint">The ${title.toLowerCase()} goes to every student in the room.</p>` : ''}
+    ${reasonOn ? `<p class="muted review-hint">${room.teamRound ? esc(TEAM_REASON_HINT(title)) : `The ${title.toLowerCase()} goes to every student in the room.`}</p>` : ''}
   </section>`;
 }
 
@@ -171,6 +172,9 @@ export function checksLine(room) {
 }
 export function summaryHtml(room) {
   const ok = !checklist(room).some((c) => !c.ok);
+  // A team round (round-code.js) says whether its ballot was sent, not whether ranks were copied.
+  if (room.teamRound) return `<div class="review-summary">${room.teamRound.sent && room.teamRound.sent.n != null ? statusPillHtml('ok', teamStatusText(room), 'circle-check', 'id="review-status"') : statusPillHtml('live', teamStatusText(room), '', 'id="review-status"')}
+    <p class="review-checks${ok ? ' is-ok' : ''}" id="review-checks">${checksLine(room)}</p></div>`;
   return `<div class="review-summary">${room.state === 'done' ? statusPillHtml('ok', statusText(room), 'circle-check', 'id="review-status"') : statusPillHtml('live', statusText(room), '', 'id="review-status"')}
     <p class="review-checks${ok ? ' is-ok' : ''}" id="review-checks">${checksLine(room)}</p></div>
     ${hasRanksStage(room) ? '' : '<p class="muted review-note">Comments only. No ranks to submit.</p>'}`;
