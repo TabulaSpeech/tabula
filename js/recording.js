@@ -235,13 +235,20 @@ function renderRecBadge() {
   const queue = !q.backlog ? '' : q.held ? '· paused ' : q.degraded ? '· connection trouble, ' + clipMinutes(q) + ' queued ' : '· transcribing… ';
   $('#mini-rec').textContent = queue.replace(/^· /, '') + (flowBusy ? (queue ? '· ' : '') + 'AI flowing…' : ''); // the "Recording" strip shows the mic
   // Paused clips (for example no key) can be thrown away by the judge.
-  const btn = document.getElementById('discard-audio'); if (btn) btn.hidden = !(q.held && q.backlog);
+  // While Transcribe is hidden (AI tools off), waiting audio still says so and can still be deleted: here, and under
+  // the switch in Settings (a phone has no round bar).
+  const off = !can('transcription');
+  $('#audio-waits').hidden = !(q.backlog && (q.held || off));
+  $('#audio-waits-set').hidden = !(q.backlog && off);
+  const said = off && q.backlog ? clipMinutes(q) + ' of audio waits for its text.' : '';
+  document.querySelectorAll('.audio-waits-text').forEach((el) => { if (el.textContent !== said) el.textContent = said; });
 }
 
 function startBrowserRec() {
   if (!SR) { toast('No browser speech-to-text here'); return; }
   rec = new SR(); rec.continuous = true; rec.interimResults = true; rec.lang = 'en-US';
   rec.onresult = (ev) => {
+    if (!can('transcription')) return; // AI tools turned off: late words are not written
     let base = R.transcripts[recSpeechId] || '';
     let interim = '';
     for (let i = ev.resultIndex; i < ev.results.length; i++) {
@@ -443,7 +450,8 @@ addEventListener('online', () => {
   if (evalWaitsOnline) { evalWaitsOnline = false; if (S.autoEval) scheduleEval(); }
   if (fillWaitsOnline) { fillWaitsOnline = false; if (S.autoBallot) runAutoRefill(); }
 });
-document.getElementById('discard-audio').addEventListener('click', async () => {
+document.addEventListener('click', async (e) => {
+  if (!e.target.closest || !e.target.closest('[data-discard-audio]')) return;
   const ok = await ask({
     title: 'Delete the waiting audio?',
     body: clipMinutes(CQ.state()) + ' of audio is not transcribed yet. If you delete it, those words never reach the transcript.',
@@ -485,6 +493,7 @@ async function transcribeClip(blob, prevText, timeoutMs = 30000, engine = active
     throw asAIError(err, eng);
   }
   const j = await res.json().catch(() => ({}));
+  if (!can('transcription')) throw Object.assign(new Error(''), { hold: true, retryable: false }); // AI turned off while it ran: keep the audio, write nothing
   // Rejected key: pause and keep the audio (hold). Busy or broken for a moment (408, 429, 5xx): try again.
   // Anything else (400, 413...: bad audio): this clip will not work.
   if (!res.ok) throw httpAIError(res.status, j, eng);

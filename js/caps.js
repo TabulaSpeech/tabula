@@ -23,13 +23,14 @@ function aiSettings() {
   return store.get(L.STORE_KEYS.settings, null) || {};
 }
 
-function capsGateNow() {
+// own: false leaves out the person's own switch (js/help.js asks who has a plan, or could set up AI, with it off).
+function capsGateNow(own = true) {
   if (capsFixtureName && !capsFixture) return { mode: 'none', features: {} };
   if (R.assigned) return { mode: 'none', features: {} }; // an assigned round (js/assigned.js): no AI, no transcription
   const record = capsFixture || capsRecord;
   return L.gateFor({
     // The person's own "AI tools" switch is off by default: while it is off, no AI shows, also in a solo round.
-    record, now: Date.now(), off: capsOff || !L.aiToolsOn(aiSettings()),
+    record, now: Date.now(), off: capsOff || (own && !L.aiToolsOn(aiSettings())),
     profile: L.parseProfile(store.get(L.STORE_KEYS.profile, null)),
     programId: capsFixture ? capsFixture.subject.programId : R.programId, // a fixture stands for its own round
   });

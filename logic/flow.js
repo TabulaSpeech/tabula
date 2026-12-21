@@ -64,17 +64,20 @@
     return Boolean(ed) && aiFlowCell(sheet, col, 'standard', fmt) !== (ed.base || '');
   }
 
-  // Keeps the judge's map work when the AI redraws the map: nodes and links the judge made or edited stay;
-  // the AI's new nodes and links are added around them.
-  // The Round Map without what the AI drew: the cards the judge added or edited, and the links the judge drew between
-  // cards that stay. Shown while the Round Map tick under the AI tools switch is off (the hand map needs no AI).
+  // The Round Map without what the AI drew: the cards the judge added or edited, and the links the judge drew. A card
+  // the AI drew stays only when a judge's link touches it (else that link would vanish), without the AI's status for it.
+  // Shown while the Round Map tick under the AI tools switch is off (the hand map needs no AI).
   function handMap(data) {
     const d = data || { nodes: [], edges: [] };
-    const nodes = (d.nodes || []).filter((n) => n.user || n.edited);
+    const own = (n) => n.user || n.edited;
+    const linked = new Set((d.edges || []).filter((e) => e.user).flatMap((e) => [String(e.from), String(e.to)]));
+    const nodes = (d.nodes || []).filter((n) => own(n) || linked.has(String(n.id))).map((n) => (own(n) ? n : Object.assign({}, n, { status: 'open' })));
     const ids = new Set(nodes.map((n) => String(n.id)));
     const edges = (d.edges || []).filter((e) => e.user && ids.has(String(e.from)) && ids.has(String(e.to)));
     return Object.assign({}, d, { nodes, edges });
   }
+  // Keeps the judge's map work when the AI redraws the map: nodes and links the judge made or edited stay;
+  // the AI's new nodes and links are added around them.
   function mergeMap(oldMap, freshMap) {
     const old = oldMap || { nodes: [], edges: [] };
     const fresh = freshMap || { nodes: [], edges: [] };

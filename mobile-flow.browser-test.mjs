@@ -14,7 +14,9 @@ after(async () => { await browser?.close(); await server?.close(); if (temp) rmS
 async function pageFor(fn, size = { width:390,height:844 }) {
   const context = await browser.newContext({ viewport:size, isMobile:true, hasTouch:true });
   // CHANGED: the AI tools switch starts off and hides Transcribe and the transcript; these checks use them, so it is on.
-  await context.addInitScript(() => { if (!localStorage.getItem('policyJudge.settings.v1')) localStorage.setItem('policyJudge.settings.v1',JSON.stringify({setupDone:true,tourOffered:true,d2NoteShown:true,aiTools:true})); });
+  // CHANGED: these saved settings are of a device that used AI, so the one-time AI tools note counts as seen too, or its
+  // dialog covers the page under test (was: no aiToolsNote).
+  await context.addInitScript(() => { if (!localStorage.getItem('policyJudge.settings.v1')) localStorage.setItem('policyJudge.settings.v1',JSON.stringify({setupDone:true,tourOffered:true,d2NoteShown:true,aiToolsNote:'shown',aiTools:true})); });
   const page = await context.newPage(), errors=[];
   page.on('pageerror',e => { errors.push(e.message); console.error(e.stack); });
   page.setDefaultTimeout(10000);
@@ -584,7 +586,7 @@ test('the speech action row and round bar keep a 320px page from scrolling sidew
 test('the Home link note shows only under Judging for, and only when there is a choice',async()=>{
   for (const signedIn of [true,false]) {
     const context=await browser.newContext({viewport:{width:375,height:812},isMobile:true,hasTouch:true,colorScheme:'dark'});
-    await context.addInitScript(() => { if (!localStorage.getItem('policyJudge.settings.v1')) localStorage.setItem('policyJudge.settings.v1',JSON.stringify({setupDone:true,tourOffered:true,d2NoteShown:true,theme:'dark'})); });
+    await context.addInitScript(() => { if (!localStorage.getItem('policyJudge.settings.v1')) localStorage.setItem('policyJudge.settings.v1',JSON.stringify({setupDone:true,tourOffered:true,d2NoteShown:true,aiToolsNote:'shown',theme:'dark'})); });
     await context.route('**/api/v1/**',route=>{
       const path=new URL(route.request().url()).pathname;
       let status=200,data={};

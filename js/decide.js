@@ -18,7 +18,8 @@ const groupById = (id) => draftGroupsNow().find((g) => g.id === id);
 const draftUi = { open: false, picks: null, feedback: false, busy: false, busyText: '', ctrl: null, err: '', stopped: false, idx: 0 };
 let fillSoonTimer = null, fillWaitsOnline = false;
 const wideBallot = matchMedia('(min-width: 1280px)'), narrowBallot = matchMedia('(max-width: 819.98px)');
-const evalFeedback = () => (LV().liveEval && LV().liveEval.data && LV().liveEval.data.feedback) || [];
+// Live Eval's feedback goes into a draft only while Live Eval is ticked in Settings.
+const evalFeedback = () => (toolOn('liveEval') && LV().liveEval && LV().liveEval.data && LV().liveEval.data.feedback) || [];
 // ai.notes from the old Decision draft tab moves into the note box once (spec 4.3). ai.evidence stays in the prompt.
 if (R.ai && (R.ai.notes || '').trim()) { R.ballotInput = ((R.ballotInput || '').trim() ? R.ballotInput.trim() + '\n' : '') + R.ai.notes.trim(); R.ai.notes = ''; save(); }
 
@@ -304,7 +305,7 @@ async function runAutoRefill() {
   if (!S.autoBallot || !ready() || draftUi.busy || R.ballotReview || navigator.onLine === false || !L.roundHasContent(R, DOCS)) return;
   const picks = draftGroupsNow().map((g) => g.id);
   const data = await runDraft({ picks, text: 'Refilling after the speech…' });
-  if (!data || R.ballotReview) return;
+  if (!data || !can('ballotDraft') || R.ballotReview) return; // AI turned off while it ran: the ballot does not change
   const plan = L.autoRefillPlan(R.ballot, data, ptsRangeNow(), FMT());
   if (plan.write.length) {
     const before = L.ballotSnapshot(R.ballot);

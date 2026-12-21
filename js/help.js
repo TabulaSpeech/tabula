@@ -156,7 +156,7 @@ $('#tour-offer-no').addEventListener('click', () => { $('#tour-offer').hidden = 
 // The check always ends: both fetches have timeouts, and offline or with no account server it ends at once.
 async function welcomeWhenKnown(settled) {
   await settled;
-  const hostedPlan = L.hasHostedPlan(capsGate);
+  const hostedPlan = L.hasHostedPlan(capsGateNow(false)); // a plan is a plan, also while the AI tools switch is off
   $('#show-welcome').hidden = hostedPlan;
   if (hostedPlan && !S.setupDone) { S.setupDone = true; saveSettings(); }
   if (L.shouldShowWelcome({ setupDone: S.setupDone, hostedPlan })) openWelcome(acctOut);
@@ -165,10 +165,10 @@ async function welcomeWhenKnown(settled) {
 // signedOut: the account server said this judge is signed out (js/account.js acctOut). Then a second quiet line offers
 // Sign in to a judge who bought rounds (WELCOME-COPY.md §8). Offline or on the local helper it is not known, so no line.
 // While the person's "AI tools" switch is off, the welcome still greets a first start, with no "Set it up" link.
-const welcomeWithoutAi = () => !L.aiToolsOn(S);
 async function openWelcome(signedOut) {
+  // No own AI to set up here (an assigned round, a plan, a school that says no), or already set up: no welcome.
+  if (!L.showSetupFor(capsGateNow(false), ready())) return;
   const setup = showSetup();
-  if (!setup && !welcomeWithoutAi()) return; // no own AI to set up (or already set up): no welcome
   // "Start judging" is the one primary button, alone and first. Under it is one quiet help line with a "Set it up" link,
   // the same on every host (spec 2.1, WELCOME-COPY.md §7). Settings explains the ways to get help.
   const choices = [{ label: 'Start judging', value: 'start', kind: 'primary' }];

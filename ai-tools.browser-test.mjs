@@ -14,9 +14,10 @@ before(async () => { temp = mkdtempSync(join(tmpdir(), 'ai-tools-test-')); serve
 after(async () => { await browser?.close(); await server?.close(); if (temp) rmSync(temp, { recursive: true, force: true }); });
 
 // settings: what this device saved before (null: a first start).
-async function withPage(settings, fn) {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, serviceWorkers: 'block' });
-  await context.route('**/api/**', (r) => r.fulfill({ status: 401, json: {} }));
+// width: 375 is a phone. api: answers for '/api/v1/...' paths, else 401 (signed out).
+async function withPage(settings, fn, { width = 1280, api = {} } = {}) {
+  const context = await browser.newContext({ viewport: { width, height: 900 }, serviceWorkers: 'block' });
+  await context.route('**/api/**', (r) => { const got = api[new URL(r.request().url()).pathname]; return r.fulfill(got ? { status: 200, json: got } : { status: 401, json: {} }); });
   if (settings) await context.addInitScript((s) => { if (!localStorage.getItem('policyJudge.settings.v1')) localStorage.setItem('policyJudge.settings.v1', s); }, JSON.stringify(settings));
   const page = await context.newPage(), errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -31,7 +32,8 @@ async function withPage(settings, fn) {
 // Every gated node the CSS leaves on screen (data-ai, data-ai-setup, data-ai-tool), by id or tag.
 const visibleAi = (page) => page.evaluate(() => [...document.querySelectorAll('[data-ai], [data-ai-setup], [data-ai-tool]')]
   .filter((n) => getComputedStyle(n).display !== 'none' && n.getClientRects().length > 0).map((n) => n.id || n.tagName));
-const SEEN = { setupDone: true, tourOffered: true, d2NoteShown: true };
+// CHANGED: d2NoteShown now counts as "used AI before", so the one-time AI tools note is seen here too (was: no aiToolsNote).
+const SEEN = { setupDone: true, tourOffered: true, d2NoteShown: true, aiToolsNote: 'shown' };
 
 test('a first start shows no AI control, and the welcome has no "Set it up" link', { timeout: 60000 }, async () => {
   await withPage(null, async (page) => {
@@ -161,7 +163,8 @@ test('with the switch off, the hand-drawn Round Map works and no Run button show
 });
 
 test('a device that used AI before sees the AI tools note once; a new device never does', { timeout: 60000 }, async () => {
-  const WORDS = 'AI tools are now off until you turn them on. Settings > AI tools.';
+  // CHANGED: the note says that each tool needs a tick and that Transcribe is unticked. Old value: 'AI tools are now off until you turn them on. Settings > AI tools.'
+  const WORDS = 'AI tools are now off. To use them, turn on AI tools in Settings, then tick each tool you want. Transcribe is unticked too.';
   // A device that ticked Transcribe before the switch existed (no note decided yet).
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, serviceWorkers: 'block' });
   await context.route('**/api/**', (r) => r.fulfill({ status: 401, json: {} }));
@@ -179,7 +182,8 @@ test('a device that used AI before sees the AI tools note once; a new device nev
     assert.equal(await page.getByText(WORDS, { exact: true }).count(), 0, 'never again');
   } finally { await context.close(); }
   // A new device (and one with nothing of AI saved): no note.
-  for (const settings of [null, SEEN]) {
+  // CHANGED: SEEN has d2NoteShown, which only a device with AI ready ever saves (was: [null, SEEN]).
+  for (const settings of [null, { setupDone: true, tourOffered: true }]) {
     await withPage(settings, async (page) => {
       await page.waitForTimeout(500);
       assert.equal(await page.getByText(WORDS, { exact: true }).count(), 0);
@@ -223,5 +227,264 @@ test('with the switch off, the ballot printout has no saved Paradigm Lens, Impac
     assert.match(model, /SAVED LENS ANSWER/);
     assert.match(model, /SAVED IMPACT ANSWER/);
     assert.match(model, /SAVED LIVE EVAL/);
+  });
+});
+
+// ---------- turning the switch off while AI works ----------
+const ALL_ON = { ...SEEN, recReset: true, aiTools: true, aiTicks: { liveEval: true, lens: true, impact: true, map: true } };
+// A key, and a provider that answers only when the test calls provider.answer(body). provider.asked: requests so far.
+async function heldProvider(page) {
+  const waiting = [];
+  const provider = { asked: 0, answer: async (json) => { for (const r of waiting.splice(0)) await r.fulfill({ json, headers: { 'access-control-allow-origin': '*' } }).catch(() => {}); } };
+  await page.route('https://api.openai.com/**', (r) => {
+    if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' } });
+    provider.asked++; waiting.push(r);
+  });
+  await page.evaluate(() => {
+    keys.openai = 'sk-test'; S.aiEngine = 'openai'; S.modelChoice.openai = { ai: 'gpt-test', deep: 'gpt-test', transcribe: 'gpt-test' };
+    R.transcripts['1AC'] = 'The plan solves the harms.'; R.started = true; save(); renderConnections();
+  });
+  provider.wait = async (n = 1) => { for (let i = 0; i < 100 && provider.asked < n; i++) await page.waitForTimeout(50); assert.equal(provider.asked, n, 'the AI call started'); };
+  return provider;
+}
+const says = (o) => ({ output_text: JSON.stringify(o) });
+const DRAFT = { winner: 'neg', confidence: 'high', points: { '1A': 28, '2A': 28, '1N': 29, '2N': 29 }, ranks: { '1A': 4, '2A': 3, '1N': 2, '2N': 1 }, rfd: 'WRITTEN BY AI', aff_comments: 'AI', neg_comments: 'AI', points_reasoning: 'AI' };
+const switchOff = async (page) => { await page.evaluate(() => showTab('ai')); await page.locator('#ai-tools-on').uncheck(); };
+
+// WHY: a judge who turned AI off would find a winner and a reason on the ballot that they did not write.
+test('a refill that runs when AI tools go off never writes the ballot', { timeout: 60000 }, async () => {
+  for (const width of [375, 1280]) for (const off of [true, false]) await withPage({ ...ALL_ON, autoBallot: true }, async (page) => {
+    const provider = await heldProvider(page);
+    await page.evaluate(() => { window.__done = false; runAutoRefill().then(() => { window.__done = true; }); });
+    await provider.wait();
+    if (off) await switchOff(page);
+    await provider.answer(says(DRAFT));
+    await page.waitForFunction(() => window.__done);
+    const b = await page.evaluate(() => ({ winner: R.ballot.winner, rfd: R.ballot.rfd, review: Boolean(R.ballotReview), draft: Boolean(LV().ballotDraft) }));
+    if (off) assert.deepEqual(b, { winner: '', rfd: '', review: false, draft: false }, 'at ' + width);
+    else assert.deepEqual([b.winner, b.rfd], ['neg', 'WRITTEN BY AI'], 'with the switch on, the same answer fills the ballot');
+  }, { width });
+});
+
+// WHY: any AI answer that lands after "off" is AI in a round where the judge said no AI.
+test('no other running AI call writes its answer after AI tools go off', { timeout: 90000 }, async () => {
+  const jobs = {
+    draft: [() => runDraft({ picks: draftGroupsNow().map((g) => g.id) }), DRAFT, () => LV().ballotDraft || R.ballotReview],
+    liveEval: [() => runEval(), { summary: 'AI', issues: [], feedback: [] }, () => LV().liveEval],
+    lens: [() => runTool('lens', L.LENS_TASK, L.LENS_SCHEMA, { paradigm: 'x' }, (v) => { R.analysis.lens.x = v; }), { winner: 'aff', rfd: 'AI' }, () => R.analysis.lens.x],
+    impact: [() => runTool('impacts', L.IMPACT_TASK, L.IMPACT_SCHEMA, null, (v) => { LV().impacts = v; }), { net: 'aff', impacts: [] }, () => LV().impacts],
+    map: [() => runTool('map', L.MAP_TASK, L.promptsFor(FMT()).mapSchema, null, (v) => { R.analysis.map = v; }), { nodes: [], edges: [] }, () => R.analysis.map],
+  };
+  for (const [name, [run, answer, written]] of Object.entries(jobs)) {
+    for (const off of [true, false]) await withPage(ALL_ON, async (page) => {
+      const provider = await heldProvider(page);
+      await page.evaluate((src) => { window.__done = false; Promise.resolve((0, eval)(src)()).then(() => { window.__done = true; }); }, String(run));
+      await provider.wait();
+      if (off) await switchOff(page);
+      await provider.answer(says(answer));
+      await page.waitForFunction(() => window.__done);
+      assert.equal(await page.evaluate((src) => Boolean((0, eval)(src)()), String(written)), !off, name + (off ? ' wrote after off' : ' writes while on'));
+    });
+  }
+});
+
+// WHY: unticking one tool is the same "no" as the switch: its late answer must not be saved for the ballot printout.
+test('unticking a tool while it runs drops its answer', { timeout: 60000 }, async () => {
+  await withPage(ALL_ON, async (page) => {
+    const provider = await heldProvider(page);
+    await page.evaluate(() => { window.__done = false; runEval().then(() => { window.__done = true; }); showTab('ai'); });
+    await provider.wait();
+    await page.locator('[data-ai-tick="liveEval"]').uncheck();
+    await provider.answer(says({ summary: 'AI', issues: [], feedback: [] }));
+    await page.waitForFunction(() => window.__done);
+    assert.equal(await page.evaluate(() => Boolean(LV().liveEval)), false);
+  });
+});
+
+// WHY: recorded words would be lost without a word, or typed into the transcript after "off"; the judge must see and choose.
+test('audio that waits when AI tools go off stays, says so, and can be deleted', { timeout: 60000 }, async () => {
+  for (const width of [375, 1280]) await withPage(ALL_ON, async (page) => {
+    const provider = await heldProvider(page);
+    await page.evaluate(() => { activeEngine = 'openai'; queueClip(new Blob([new Uint8Array(4000)], { type: 'audio/wav' }), '1AC', true, false, 30); });
+    await provider.wait();
+    await switchOff(page);
+    await provider.answer({ text: 'late words' });
+    await page.waitForFunction(() => CQ.state().held);
+    assert.equal(await page.evaluate(() => R.transcripts['1AC']), 'The plan solves the harms.', 'the late text is not written');
+    assert.equal(await page.evaluate(() => CQ.state().backlog), 1, 'the audio is kept');
+    // Under the switch in Settings at every width; on a wide screen in the round bar too (a phone has no round bar).
+    const waits = page.locator(width === 375 ? '#audio-waits-set' : '#audio-waits');
+    if (width !== 375) { assert.equal(await page.locator('#audio-waits-set').isVisible(), true); await page.evaluate(() => showTab('flow')); }
+    assert.equal(await page.locator('#rec-on').isVisible(), false);
+    await waits.getByText('30 s of audio waits for its text.', { exact: true }).waitFor();
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'no sideways scroll');
+    if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/waits-' + width + '.png' });
+    await waits.getByRole('button', { name: 'Discard waiting audio', exact: true }).click();
+    await page.getByRole('button', { name: 'Delete audio', exact: true }).click();
+    await waits.waitFor({ state: 'hidden' });
+    assert.equal(await page.locator('#audio-waits-set').isVisible(), false);
+    assert.equal(await page.evaluate(() => CQ.state().backlog), 0);
+  }, { width });
+});
+
+// ---------- the hand map with AI cards hidden ----------
+const AI_MAP = () => {
+  R.analysis.map = { data: { nodes: [{ id: 'a1', speech: '1AC', label: 'Drawn by AI', status: 'open' }, { id: 'u1', speech: '1AC', label: 'My own card', status: 'open', user: true },
+    { id: 'a2', speech: '1NC', label: 'AI answer', status: 'open' }], edges: [{ from: 'a2', to: 'u1', kind: 'answers' }] }, at: Date.now(), through: [] };
+  showTab('analysis');
+};
+// WHY: a judge would link to a card they cannot see, and then lose their own link.
+test('with the switch off, the map editor offers only cards on screen, and the judge\'s links stay', { timeout: 60000 }, async () => {
+  await withPage(SEEN, async (page) => {
+    await page.evaluate(AI_MAP);
+    const targets = () => page.locator('#ne-target option').allTextContents();
+    await page.locator('#map-add').click();
+    assert.deepEqual(await targets(), ['Nothing (a new argument)', '1AC: My own card']);
+    await page.locator('#ne-cancel').click();
+    // "+" in a row: the hidden AI answer in 1NC is not the target.
+    await page.evaluate(() => { R.timeLeft = { '1AC': 0, '1NC': 0, '2AC': 0 }; renderAnalysis(); });
+    await page.locator('[data-add-speech="2AC"]').click();
+    assert.equal(await page.locator('#ne-target').inputValue(), 'u1');
+    assert.deepEqual(await targets(), ['Nothing (a new argument)', '1AC: My own card']);
+    await page.locator('#ne-label').fill('My answer');
+    await page.locator('#ne-save').click();
+    await page.locator('#map-out').getByText('↩ answers').waitFor();
+    assert.deepEqual(await page.locator('#map-out .lbl').allTextContents(), ['My own card', 'My answer']);
+    // The AI's cards and link are still saved for when the tick comes back.
+    assert.equal(await page.evaluate(() => R.analysis.map.data.nodes.length), 4);
+    assert.equal(await page.evaluate(() => R.analysis.map.data.edges.length), 2);
+  });
+});
+
+// WHY: a judge who fixes a word on their card must not delete, unseen, a link that is hidden from them.
+test('editing a card keeps a hidden AI link, unless the judge picks a new target', { timeout: 60000 }, async () => {
+  await withPage(SEEN, async (page) => {
+    await page.evaluate(() => {
+      R.analysis.map = { data: { nodes: [{ id: 'a1', speech: '1AC', label: 'AI', status: 'open' }, { id: 'u0', speech: '1AC', label: 'Mine 1', status: 'open', user: true }, { id: 'e1', speech: '1NC', label: 'Edited', status: 'open', edited: true }], edges: [{ from: 'e1', to: 'a1', kind: 'answers' }] }, at: Date.now(), through: [] };
+      showTab('analysis');
+    });
+    const edges = () => page.evaluate(() => R.analysis.map.data.edges.map((x) => x.from + '>' + x.to));
+    await page.locator('[data-node="e1"]').click();
+    await page.locator('#ne-label').fill('Edited again');
+    await page.locator('#ne-save').click();
+    assert.deepEqual(await edges(), ['e1>a1']);
+    await page.locator('[data-node="e1"]').click();
+    await page.locator('#ne-target').selectOption('u0');
+    await page.locator('#ne-save').click();
+    assert.deepEqual(await edges(), ['e1>u0']);
+  });
+});
+
+// ---------- the note, two tabs, the welcome ----------
+// WHY: a judge who used Transcribe or a one-visit key would think their AI tools broke.
+test('a judge who only pressed "Record" sees the note, and "Open Settings" lands on the switch', { timeout: 60000 }, async () => {
+  for (const width of [375, 1280]) await withPage({ setupDone: true, tourOffered: true, recConsentAt: 5 }, async (page) => {
+    await page.getByRole('button', { name: 'Open Settings', exact: true }).click();
+    await page.waitForFunction(() => document.activeElement && document.activeElement.id === 'ai-tools-on');
+    assert.equal(await page.evaluate(() => R.tab), 'ai');
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('policyJudge.settings.v1')).aiToolsNote), 'shown');
+  }, { width });
+});
+
+// WHY: a judge says "no AI" in one tab, and a forgotten tab turns it on again or keeps recording and drafting.
+test('off in one tab holds: the other tab follows, stops its AI, and cannot turn it on again', { timeout: 60000 }, async () => {
+  await withPage({ ...ALL_ON, autoBallot: true }, async (page) => {
+    const other = await page.context().newPage();
+    await other.goto(server.url);
+    await other.evaluate(() => acctBoot);
+    const provider = await heldProvider(other);
+    const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('policyJudge.settings.v1')));
+    await other.evaluate(() => { window.__done = false; runAutoRefill().then(() => { window.__done = true; }); recWanted = true; });
+    await provider.wait();
+    await switchOff(page);
+    await other.waitForFunction(() => !S.aiTools && !can('ballotDraft'));
+    await provider.answer(says(DRAFT));
+    await other.waitForFunction(() => window.__done);
+    assert.equal(await other.evaluate(() => R.ballot.winner), '');
+    assert.equal(await other.evaluate(() => recWanted), false, 'its recording stopped');
+    assert.deepEqual(await visibleAi(other), []);
+    await other.evaluate(() => { S.hideLeft = true; saveSettings(); });
+    assert.equal((await saved()).aiTools, false);
+    assert.equal((await saved()).hideLeft, true, 'its other settings still save');
+  });
+});
+
+// WHY: a tab that was asleep missed the message; its next save must not bring AI back.
+test('a stale tab that never heard "off" does not save AI on again, and turns its own AI off', { timeout: 60000 }, async () => {
+  await withPage(ALL_ON, async (page) => {
+    // Write the other tab's choice from this page: a page gets no storage event for its own write.
+    const out = await page.evaluate(() => {
+      const s = JSON.parse(localStorage.getItem('policyJudge.settings.v1'));
+      localStorage.setItem('policyJudge.settings.v1', JSON.stringify({ ...s, aiTools: false }));
+      const before = S.aiTools;
+      S.hideLeft = true; saveSettings();
+      return { before, saved: JSON.parse(localStorage.getItem('policyJudge.settings.v1')).aiTools };
+    });
+    assert.deepEqual(out, { before: true, saved: false });
+    await page.waitForFunction(() => !can('ballotDraft'));
+    // The person can still turn it on again here, on purpose.
+    await page.evaluate(() => showTab('ai'));
+    await page.locator('#ai-tools-on').check();
+    assert.equal(await page.evaluate(() => { saveSettings(); return JSON.parse(localStorage.getItem('policyJudge.settings.v1')).aiTools; }), true);
+  });
+});
+
+// WHY: a judge with a plan who gets the first-start welcome thinks they bought nothing.
+test('a first start with a plan, or in an assigned round, shows no welcome', { timeout: 60000 }, async () => {
+  const now = Date.now(), pay = { payer: 'self' };
+  const plan = { v: 2, product: 'debate', edition: 'judge', aiSetup: true, subject: { role: 'judge', programId: null, managed: false },
+    features: { transcription: pay, aiFlow: pay, liveEval: pay, analysis: pay, ballotDraft: pay }, account: { plan: 'paid', hosted: true }, issuedAt: now, expiresAt: now + 3600e3 };
+  await withPage(null, async (page) => {
+    await page.waitForTimeout(500);
+    assert.equal(await page.evaluate(() => Boolean(capsRecord)), true, 'the plan is known');
+    assert.equal(await page.getByRole('button', { name: 'Start judging', exact: true }).count(), 0);
+    assert.equal(await page.evaluate(() => S.setupDone), true);
+  }, { api: { '/api/v1/me/capabilities': plan, '/api/v1/me/profile': { id: 'u1', name: 'Judge', programs: [] } } });
+  await withPage(null, async (page) => {
+    await page.getByRole('button', { name: 'Start judging', exact: true }).click();
+    const opened = await page.evaluate(async () => {
+      R.assigned = { panelId: 'p1' }; applyCapabilities(); S.setupDone = false;
+      await welcomeWhenKnown(Promise.resolve()); await new Promise((r) => setTimeout(r, 200));
+      const was = askIsOpen(); delete R.assigned; return was;
+    });
+    assert.equal(opened, false, 'an assigned round');
+  });
+});
+
+// ---------- Settings: no empty list, no locked-in key ----------
+// WHY: a heading with nothing under it looks broken; one line must say why no tool shows.
+test('"Show these tools" never shows empty: one line says why', { timeout: 60000 }, async () => {
+  await withPage(SEEN, async (page) => {
+    await page.evaluate(() => { R.timeLeft = { '1AC': 0 }; showTab('ai'); });
+    await page.locator('#ai-tools-on').check();
+    assert.equal(await page.locator('#ai-tool-ticks').isVisible(), false);
+    assert.equal(await page.locator('#ai-tools-status').textContent(), 'AI tools turn on when the next round starts or the page reloads.');
+    await page.evaluate(() => { R.timeLeft = {}; R.assigned = { panelId: 'p1' }; applyCapabilities(); });
+    assert.equal(await page.locator('#ai-tool-ticks').isVisible(), false);
+    assert.equal(await page.locator('#ai-tools-status').textContent(), 'Your account or this round does not allow Live Eval or the Analysis tools.');
+    await page.evaluate(() => { delete R.assigned; applyCapabilities(); });
+    assert.equal(await page.locator('#ai-tool-ticks').isVisible(), true);
+    assert.equal(await page.locator('#ai-tools-status').textContent(), '');
+  });
+});
+
+// WHY: on a shared computer a judge must be able to take their key away without turning AI on first.
+test('with the switch off, a saved key can be removed', { timeout: 60000 }, async () => {
+  await withPage({ ...SEEN, rememberKeys: true }, async (page) => {
+    await page.evaluate(() => { keys.openai = 'sk-test'; saveKeys(); renderConnections(); showTab('ai'); });
+    assert.equal(await page.locator('#conn-card').isVisible(), false);
+    await page.getByRole('button', { name: 'Remove the OpenAI key', exact: true }).click();
+    await page.locator('#ask').getByRole('button', { name: 'Remove key', exact: true }).click();
+    await page.locator('#saved-keys').waitFor({ state: 'hidden' });
+    assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('policyJudge.keys.v1') || '{}')), {});
+  });
+});
+
+// WHY: a draft must not use Live Eval's words in a round where the judge left Live Eval out.
+test('the draft panel offers Live Eval feedback only while Live Eval is ticked', { timeout: 60000 }, async () => {
+  for (const liveEval of [true, false]) await withPage({ ...ALL_ON, aiTicks: { ...ALL_ON.aiTicks, liveEval } }, async (page) => {
+    const n = await page.evaluate(() => { LV().liveEval = { data: { feedback: [{ to: '1A', text: 'x' }] }, at: 1, through: [] }; showTab('ballot'); openDraftPanel(); return evalFeedback().length; });
+    assert.equal(n, liveEval ? 1 : 0);
+    assert.equal(await page.locator('#dp-feedback').isVisible(), liveEval);
   });
 });

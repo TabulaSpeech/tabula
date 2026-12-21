@@ -305,7 +305,36 @@ addEventListener('storage', (e) => {
 const SETTINGS = L.STORE_KEYS.settings, OAKEY = 'policyJudge.openaiKey';
 const S = Object.assign({ engine: 'openai', chunkSec: 8 }, store.get(SETTINGS, {}));
 delete S.model; // an old, unused transcription default
-const saveSettings = () => (restoring ? false : store.set(SETTINGS, S));
+// Each open tab saves its whole settings object, so the "AI tools" switch and its ticks follow the newest saved choice:
+// before every save, a choice another tab made since this tab last looked is taken over, never overwritten. So a tab
+// left open with AI on cannot turn it on again after "off". Only saveAiChoice (js/settings.js) saves this tab's own.
+const aiChoice = (s) => JSON.stringify(L.aiToolsSettings(s));
+let aiSeen = aiChoice(S); // the choice this tab last read or saved
+function takeAiChoice() {
+  const saved = store.get(SETTINGS, null);
+  if (!saved || aiChoice(saved) === aiSeen) return false;
+  aiSeen = aiChoice(saved); Object.assign(S, L.aiToolsSettings(saved));
+  return true;
+}
+function writeSettings() {
+  const ok = store.set(SETTINGS, S);
+  if (ok) aiSeen = aiChoice(S);
+  return ok;
+}
+function saveSettings() {
+  if (restoring) return false;
+  if (takeAiChoice()) setTimeout(() => applyAiSwitch(), 0);
+  return writeSettings();
+}
+function saveAiChoice(change) {
+  if (restoring) return false;
+  takeAiChoice();
+  Object.assign(S, change);
+  return writeSettings();
+}
+// Another tab changed the switch or a tick: this tab follows at once (also when Back shows a stored page again).
+addEventListener('storage', (e) => { if (e.key === SETTINGS && takeAiChoice()) applyAiSwitch(); });
+addEventListener('pageshow', (e) => { if (e.persisted && takeAiChoice()) applyAiSwitch(); });
 // No paid AI call runs by itself (spec 2.7, D2): only an explicit true turns on Live Eval or Live AI flow.
 // Q-2: the old defaults turned both on without a choice, so they are turned off once for everyone (a one-time note says so).
 (() => { const reset = L.d2Reset(S); if (reset) { Object.assign(S, reset); saveSettings(); } })();
@@ -314,7 +343,7 @@ const saveSettings = () => (restoring ? false : store.set(SETTINGS, S));
 (() => {
   const keys = store.get(L.STORE_KEYS.keys, null) || (() => { try { return JSON.parse(sessionStorage.getItem(L.STORE_KEYS.keys) || 'null'); } catch { return null; } })();
   const hasKey = Boolean(keys && Object.keys(keys).length) || [OAKEY, KEY].some((k) => { try { return Boolean(localStorage.getItem(k)); } catch { return false; } });
-  const step = L.aiToolsNoteStep(S, L.aiUsedBefore({ hasKey, helper: S.helper, recOn: S.recOn, round: R }));
+  const step = L.aiToolsNoteStep(S, L.aiUsedBefore({ hasKey, helper: S.helper, recOn: S.recOn, recConsentAt: S.recConsentAt, d2NoteShown: S.d2NoteShown, round: R }));
   if (step) { Object.assign(S, step); saveSettings(); }
 })();
 // Transcribe starts unticked: a tick saved under the old default is cleared once (L.recReset).

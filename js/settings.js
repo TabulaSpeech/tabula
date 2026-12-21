@@ -57,7 +57,7 @@ function renderConnections() {
   if (!opts.tr.some((o) => o.id === S.trEngine)) S.trEngine = 'browser';
   trSel.value = S.trEngine;
   $('#remember-keys').checked = S.rememberKeys;
-  renderSubscriptions();
+  renderSubscriptions(); renderSavedKeys();
   saveSettings();
   setTimeout(maybeD2Note, 0);
   aiChanged();
@@ -68,25 +68,40 @@ function renderConnections() {
 function renderAiTools() {
   const on = L.aiToolsOn(S);
   $('#ai-tools-on').checked = on;
-  $('#ai-tool-ticks').hidden = !on;
+  // On, but none of the four tools can show: one line says why, in place of an empty list.
+  const none = on && !Object.values(L.AI_TOOLS).some(can);
+  const waits = none && capsGate.mode === 'none' && capsGateNow().mode !== 'none';
+  $('#ai-tools-status').textContent = waits ? 'AI tools turn on when the next round starts or the page reloads.'
+    : none ? 'Your account or this round does not allow Live Eval or the Analysis tools.' : '';
+  $('#ai-tool-ticks').hidden = !on || none;
   document.querySelectorAll('[data-ai-tick]').forEach((b) => { b.checked = S.aiTicks[b.dataset.aiTick] === true; });
+  renderSavedKeys();
   renderAIPreferences(); // each tool's own preferences show only while that tool shows (js/preferences.js)
 }
-$('#ai-tools-on').addEventListener('change', (e) => {
-  S.aiTools = e.target.checked; saveSettings();
-  const status = $('#ai-tools-status');
-  status.textContent = '';
-  if (S.aiTools && L.judgingLocked(R)) { status.textContent = 'AI tools turn on when the next round starts or the page reloads.'; renderAiTools(); return; }
-  // Off: stop a recording that is running now, so the microphone is not left on behind the hidden Transcribe box.
-  if (!S.aiTools && recWanted) userStopRec();
-  applyCapabilities(); // redraws the gate, the tools, the switch and its ticks
-});
+// While the Connect AI card is hidden, a saved key can still be removed here.
+function renderSavedKeys() {
+  const ids = canSetup() ? [] : Object.keys(keys).filter((id) => P.PROVIDERS[id]);
+  $('#saved-keys').hidden = !ids.length;
+  $('#saved-keys').innerHTML = ids.map((id) => `<div class="row mt-2"><span>Saved ${escapeHtml(P.PROVIDERS[id].short)} key</span><button class="b small" type="button" data-prov-del="${id}">Remove<span class="sr-only"> the ${escapeHtml(P.PROVIDERS[id].short)} key</span></button></div>`).join('');
+}
+$('#saved-keys').addEventListener('click', (e) => { const b = e.target.closest('[data-prov-del]'); if (b) removeKey(b.dataset.provDel); });
+// The switch or a tick changed, here or in another open tab (js/clock.js).
+function applyAiSwitch() {
+  // Off: stop the AI calls that are running (js/ai.js), and a recording, so the microphone is not left on behind the
+  // hidden Transcribe box.
+  if (!S.aiTools) { stopAI(); if (recWanted) userStopRec(); }
+  // On, after the round's first speech: the gate itself waits for the next round (the "Judging for" lock).
+  if (S.aiTools && L.judgingLocked(R)) { if (R.tab === 'eval' && !toolOn('liveEval')) showTab('ballot'); aiChanged(); renderAiTools(); }
+  else applyCapabilities(); // redraws the gate, the tools, the switch and its ticks
+  if (can('transcription')) CQ.retryNow(); // audio that waited while AI tools were off
+  renderRecBadge();
+}
+$('#ai-tools-on').addEventListener('change', (e) => { saveAiChoice({ aiTools: e.target.checked }); applyAiSwitch(); });
 $('#ai-tool-ticks').addEventListener('change', (e) => {
   const t = e.target.dataset.aiTick;
   if (!t) return;
-  S.aiTicks = Object.assign({}, S.aiTicks, { [t]: e.target.checked }); saveSettings();
-  if (R.tab === 'eval' && !toolOn('liveEval')) showTab('ballot');
-  aiChanged(); renderAiTools();
+  takeAiChoice(); // another tab's newer ticks stay
+  saveAiChoice({ aiTicks: Object.assign({}, S.aiTicks, { [t]: e.target.checked }) }); applyAiSwitch();
 });
 
 // The one-time note for a device that used AI before the switch existed (S.aiToolsNote 'due', js/clock.js). Never over a
@@ -96,7 +111,7 @@ async function maybeAiToolsNote() {
   S.aiToolsNote = 'shown'; saveSettings();
   const v = await ask({ title: 'AI tools', body: L.AI_TOOLS_NOTE, cancelValue: 'ok',
     buttons: [{ label: 'Open Settings', value: 'open', kind: 'plain' }, { label: 'OK', value: 'ok', kind: 'primary' }] });
-  if (v === 'open') showTab('ai');
+  if (v === 'open') { showTab('ai'); setTimeout(() => $('#ai-tools-on').focus(), 0); }
 }
 
 // Insights switches between its edge and the open pane with no reload when AI connects or goes (V9).

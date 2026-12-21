@@ -13,7 +13,9 @@ test('Flow source cues preserve evidence, hide explanations, and respond only to
  try{server=await serve(build(tmp+'/app'));browser=await chromium.launch();
  for(const theme of ['light','dark'])for(const width of [390,1440]){
  const context=await browser.newContext({viewport:{width,height:1000},colorScheme:theme,hasTouch:width===390});
- await context.addInitScript(()=>localStorage.setItem('policyJudge.settings.v1',JSON.stringify({setupDone:true,tourOffered:true,d2NoteShown:true})));
+ // CHANGED: these saved settings are of a device that used AI, so the one-time AI tools note counts as seen too, or its
+ // dialog covers the page under test (was: no aiToolsNote).
+ await context.addInitScript(()=>localStorage.setItem('policyJudge.settings.v1',JSON.stringify({setupDone:true,tourOffered:true,d2NoteShown:true,aiToolsNote:'shown'})));
  const page=await context.newPage();await page.goto(server.url);await page.locator('#start-flow').click();
  await page.evaluate(()=>{
  R=freshRound();R.started=true;const A=L.atomicFlow,f=A.migrate(R),g=f.sheets[0].groups[0],speech=FMT().flowSpeeches[0];

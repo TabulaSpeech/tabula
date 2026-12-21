@@ -116,7 +116,9 @@ test('a phone can switch to the item flow and reopen a saved occurrence offline'
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: 'dark' });
     await ctx.addInitScript(() => {
       if (!localStorage.getItem('policyJudge.settings.v1')) {
-        localStorage.setItem('policyJudge.settings.v1', JSON.stringify({ setupDone: true, tourOffered: true, d2NoteShown: true }));
+        // CHANGED: these saved settings are of a device that used AI, so the one-time AI tools note counts as seen too, or its
+        // dialog covers the page under test (was: no aiToolsNote).
+        localStorage.setItem('policyJudge.settings.v1', JSON.stringify({ setupDone: true, tourOffered: true, d2NoteShown: true, aiToolsNote: 'shown' }));
       }
     });
     const page = await ctx.newPage();

@@ -16,7 +16,9 @@ test('Flow keyboard workflow: enter the grid, answer line by line, edit, extend,
     server=await serve(build(tmp+'/app'));browser=await chromium.launch();
     for(const theme of ['light','dark']){
       const context=await browser.newContext({viewport:{width:1440,height:1000},colorScheme:theme});
-      await context.addInitScript(()=>localStorage.setItem('policyJudge.settings.v1',JSON.stringify({setupDone:true,tourOffered:true,d2NoteShown:true,recOn:false})));
+      // CHANGED: these saved settings are of a device that used AI, so the one-time AI tools note counts as seen too, or its
+      // dialog covers the page under test (was: no aiToolsNote).
+      await context.addInitScript(()=>localStorage.setItem('policyJudge.settings.v1',JSON.stringify({setupDone:true,tourOffered:true,d2NoteShown:true,aiToolsNote:'shown',recOn:false})));
       const page=await context.newPage();await page.goto(server.url);
       await page.evaluate(()=>{
         R=freshRound();R.started=true;const A=L.atomicFlow,f=A.migrate(R),g=f.sheets[0].groups[0];

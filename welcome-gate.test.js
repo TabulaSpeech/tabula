@@ -43,13 +43,16 @@ test('shouldShowWelcome with the real gate: a paid judge on a new device gets no
 });
 
 // ---------- the start-up timing (js/help.js welcomeWhenKnown), run with stubs ----------
-// A page world: capsGate starts as the first paint saw it (no cache: solo), the account check may change it.
-function world(first) {
+// A page world: the record starts as the first paint saw it (no cache: none), the account check may change it.
+// CHANGED: the world takes the record, not a ready-made gate, and runs the real capsGateNow (js/caps.js) with the real
+// first-start settings, where the "AI tools" switch is off. (Was: world(gate) set capsGate by hand to a gate that this
+// default state never makes, so a judge with a plan passed here and still got the welcome in the app.)
+function world(first, round = { programId: PROG }) {
   const out = { opened: 0, noted: 0, saved: 0, button: { hidden: false } };
-  const S = { setupDone: false };
+  const S = { setupDone: false, ...L.aiToolsSettings({}) };
   out.S = S;
   const env = {
-    L, S, capsGate: first, $: (sel) => (sel === '#show-welcome' ? out.button : null),
+    L, S, R: round, capsOff: false, capsFixtureName: null, capsFixture: null, store: { get: (k, d) => d }, $: (sel) => (sel === '#show-welcome' ? out.button : null),
     saveSettings: () => { out.saved++; },
     openWelcome: (signedOut) => { out.opened++; out.signedOut = signedOut; }, maybeD2Note: () => { out.noted++; },
     // CHANGED: welcomeWhenKnown also offers the one-time AI tools note before the D2 note; here there is none to show.
@@ -57,21 +60,23 @@ function world(first) {
     acctOut: false, // what js/account.js knows: false = not known to be signed out
   };
   const src = 'async ' + fnSource(read('js/help.js'), 'welcomeWhenKnown');
-  const run = new Function(...Object.keys(env), 'setGate', 'return [' + src + ', (g) => { capsGate = g; }];');
-  const [welcomeWhenKnown, setGate] = run(...Object.values(env));
-  return { out, welcomeWhenKnown, setGate };
+  const run = new Function(...Object.keys(env), 'capsRecord', 'let capsGate;\n' + fnSource(read('js/caps.js'), 'aiSettings') + '\n' + fnSource(read('js/caps.js'), 'capsGateNow')
+    + '\ncapsGate = capsGateNow();\nreturn [' + src + ', (r) => { capsRecord = r; capsGate = capsGateNow(); }, () => capsGate];');
+  const [welcomeWhenKnown, setRecord, gateNow] = run(...Object.values(env), first);
+  return { out, welcomeWhenKnown, setRecord, gateNow };
 }
 const flush = () => new Promise((r) => setImmediate(r));
 
 // Why: capabilities arrive after the first paint; opening at once flashed the key welcome at a paid judge.
 test('welcomeWhenKnown waits for the account check, and a paid answer means no welcome', async () => {
-  const w = world(gate(null, null));
+  const w = world(null);
   let answer;
   const settled = new Promise((r) => { answer = r; });
   const done = w.welcomeWhenKnown(settled);
   await flush();
   assert.equal(w.out.opened, 0, 'nothing opens before the account check answers');
-  w.setGate(gate(record(ALL_SELF, true)));
+  w.setRecord(record(ALL_SELF, true));
+  assert.equal(w.gateNow().mode, 'none', 'the switch is off, so the gate itself shows no AI');
   answer();
   await done;
   assert.equal(w.out.opened, 0, 'a paid judge never sees the key welcome');
@@ -80,7 +85,7 @@ test('welcomeWhenKnown waits for the account check, and a paid answer means no w
 
 // Why: a free or signed-out judge must still get the welcome, or they never learn AI is optional (spec 2.1).
 test('welcomeWhenKnown opens the welcome for a free judge once the check answers', async () => {
-  const w = world(gate(null, null));
+  const w = world(null);
   await w.welcomeWhenKnown(Promise.resolve());
   assert.equal(w.out.opened, 1);
 });
@@ -88,12 +93,12 @@ test('welcomeWhenKnown opens the welcome for a free judge once the check answers
 // Why: if a paid judge's cached record later expires offline, an unset setupDone would pop the first-run welcome
 // mid-season, and the "show again" button would offer a key setup they do not need (spec 2.1).
 test('welcomeWhenKnown with a plan sets setupDone and hides "Show the first-time setup again"', async () => {
-  const w = world(gate(record(ALL_SELF, true)));
+  const w = world(record(ALL_SELF, true));
   await w.welcomeWhenKnown(Promise.resolve());
   assert.equal(w.out.S.setupDone, true);
   assert.equal(w.out.saved, 1);
   assert.equal(w.out.button.hidden, true);
-  const free = world(gate(null, null));
+  const free = world(null);
   await free.welcomeWhenKnown(Promise.resolve());
   assert.equal(free.out.button.hidden, false, 'a free judge keeps the button');
   assert.equal(free.out.S.setupDone, false, 'the welcome itself sets it when the judge picks a choice');

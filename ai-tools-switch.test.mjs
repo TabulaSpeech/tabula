@@ -125,7 +125,9 @@ test('fail closed: a signed-in person with a missing, bad or expired record gets
     assert.equal(L.gateFor({ record, profile, programId: null, now: NOW, off: !L.aiToolsOn({ aiTools: true }) }).mode, 'solo', name);
   }
   const caps = read('js/caps.js');
-  assert.match(caps, /off: capsOff \|\| !L\.aiToolsOn\(aiSettings\(\)\)/, 'the page passes the switch into the gate');
+  // CHANGED: capsGateNow(false) can leave the switch out, for "who has a plan?" (was: off: capsOff || !L.aiToolsOn(aiSettings())).
+  assert.match(caps, /function capsGateNow\(own = true\)/);
+  assert.match(caps, /off: capsOff \|\| \(own && !L\.aiToolsOn\(aiSettings\(\)\)\)/, 'the page passes the switch into the gate');
 });
 
 test('Transcribe starts unticked: a saved tick is cleared once, and the notice shows again', () => {
@@ -187,7 +189,9 @@ test('"Always use AI automatically" stays opt-in only', () => {
 });
 
 test('the one-time AI tools note is due only on a device that used AI before', () => {
-  assert.equal(L.AI_TOOLS_NOTE, 'AI tools are now off until you turn them on. Settings > AI tools.');
+  // CHANGED: the old words did not say that each tool also needs a tick, or that Transcribe is unticked.
+  // Old value: 'AI tools are now off until you turn them on. Settings > AI tools.'
+  assert.equal(L.AI_TOOLS_NOTE, 'AI tools are now off. To use them, turn on AI tools in Settings, then tick each tool you want. Transcribe is unticked too.');
   // A new device: nothing saved, so never.
   assert.equal(L.aiUsedBefore({}), false);
   assert.equal(L.aiUsedBefore({ helper: {}, recOn: undefined, round: { analysis: { lens: {}, map: { data: { nodes: [{ id: 'u1', user: true }] } } }, byLevel: {} } }), false, 'a hand map is not AI');
@@ -203,6 +207,28 @@ test('the one-time AI tools note is due only on a device that used AI before', (
   // The page decides before the Transcribe reset clears the saved tick.
   const clock = read('js/clock.js');
   assert.ok(clock.indexOf('L.aiToolsNoteStep(') > -1 && clock.indexOf('L.aiToolsNoteStep(') < clock.indexOf('L.recReset(S)'));
+});
+
+// WHY: a judge whose key lived in one tab and who pressed "Record" lost their AI tools with no word about it.
+test('the note also counts "Record", the live-updates note, saved AI flows and AI-drawn map cards', () => {
+  const map = (nodes) => ({ round: { analysis: { lens: {}, map: { data: { nodes } } } } });
+  for (const used of [{ recConsentAt: 123 }, { d2NoteShown: true }, { round: { aiFlows: [{ name: 'Case', parts: { '1AC': {} } }] } },
+    map([{ id: 'a1' }]), map([{ id: 'a1', edited: true }, { id: 'u1', user: true }])]) {
+    assert.equal(L.aiUsedBefore(used), true, JSON.stringify(used));
+  }
+  for (const fresh of [{ recConsentAt: null }, { d2NoteShown: false }, { round: { aiFlows: [] } }, { round: { aiFlows: [{ name: 'Case', parts: {} }] } }, map([]), map([{ id: 'u1', user: true }])]) {
+    assert.equal(L.aiUsedBefore(fresh), false, JSON.stringify(fresh));
+  }
+});
+
+// WHY: a judge who answered an AI card loses that link, and why their card is there, if the AI card hides with the tick.
+test('a link the judge drew to an AI card keeps showing, without the AI\'s status for that card', () => {
+  const data = { nodes: [{ id: 'a1', label: 'AI card', status: 'dropped' }, { id: 'a2', label: 'other AI card', status: 'dropped' }, { id: 'u1', label: 'mine', status: 'dropped', user: true }],
+    edges: [{ from: 'u1', to: 'a1', kind: 'answers', user: true }, { from: 'a2', to: 'u1', kind: 'answers' }] };
+  const hand = L.handMap(data);
+  assert.deepEqual(hand.nodes.map((n) => [n.id, n.status]), [['a1', 'open'], ['u1', 'dropped']]);
+  assert.deepEqual(hand.edges, [data.edges[0]]);
+  assert.equal(data.nodes[0].status, 'dropped', 'the saved map is not changed');
 });
 
 test('with the Round Map tick off, the hand map stays and only what the AI drew hides', () => {

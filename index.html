@@ -1381,6 +1381,8 @@
       <label class="row check-row" data-ai="analysis"><input type="checkbox" data-ai-tick="map"> Round Map with AI <span class="muted">(the hand-drawn map always shows)</span></label>
     </fieldset>
     <p id="ai-tools-status" class="status-line" role="status" aria-live="polite"></p>
+    <div id="audio-waits-set" hidden><div class="row mt-2"><span class="audio-waits-text"></span><button class="b small" type="button" data-discard-audio>Discard waiting audio</button></div></div>
+    <div id="saved-keys" hidden></div>
   </div>
   <div class="card" id="audio-card" data-ai="transcription">
     <h2>Audio</h2>
@@ -1522,7 +1524,7 @@
       <div id="dp-compose">
         <p class="muted dp-style" id="dp-style"></p>
         <fieldset class="dp-picks" id="dp-picks"><legend>What should the AI draft?</legend></fieldset>
-        <label class="row check-row"><input type="checkbox" id="dp-feedback"> Use Live Eval feedback for the comments</label>
+        <label class="row check-row" data-ai-tool="liveEval"><input type="checkbox" id="dp-feedback"> Use Live Eval feedback for the comments</label>
         <label for="ballot-input" class="mt-3">Tell the AI</label>
         <textarea id="ballot-input" data-bind="ballotInput" rows="3" placeholder="Example: I'm voting aff on the perm. 2N was the best speaker. Be kind to the 1A." aria-keyshortcuts="Meta+Enter Control+Enter"></textarea>
         <div class="row mt-2"><button class="b primary" id="dp-go" type="button" aria-describedby="dp-cost">Draft</button><span class="muted" id="dp-cost">Uses AI</span></div>
@@ -1619,8 +1621,8 @@
     <label class="row"><input type="checkbox" id="rec-on"> Transcribe</label>
     <span id="rb-meter" class="meter" role="img" aria-label="Mic level" hidden><i></i></span>
     <span id="rec-status" class="rb-status" role="status" aria-live="polite" tabindex="0"></span>
-    <button class="b small" id="discard-audio" hidden>Discard waiting audio</button>
   </div>
+  <span id="audio-waits" class="rb-ai" hidden><span class="audio-waits-text" role="status"></span> <button class="b small" id="discard-audio" type="button" data-discard-audio>Discard waiting audio</button></span>
   <span id="mini-rec" class="rb-ai" data-ai="any"></span>
   <span id="ai-round" class="rb-ai" role="status" aria-live="polite" hidden><span id="ai-round-text"></span> <button class="b small" id="ai-resume" type="button" hidden>Turn AI back on</button><button class="b small" id="ai-consent-on" type="button" hidden>Turn on AI</button></span>
   </div>

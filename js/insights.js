@@ -26,7 +26,7 @@ async function runEval() {
   evalBusy = true; evalErr = ''; renderEvalStatus();
   try {
     const data = await callAI({ feature: 'liveEval', system: L.promptsFor(FMT()).evalSystem, prompt: L.buildEvalPrompt(R, DOCS), schema: L.promptsFor(FMT()).evalSchema, effort: 'medium', reading: level, hosted: { job: 'eval' } });
-    if (resetting) return;
+    if (resetting || !toolOn('liveEval')) return; // unticked while it ran
     LV(level).liveEval = { data, at: Date.now(), through: L.speechesSoFar(R) };
     save();
     if (R.tab === 'eval') renderEval();
@@ -190,7 +190,7 @@ async function runTool(name, task, schema, opts, store) {
   busy[name] = true; errs[name] = ''; renderAnalysis();
   try {
     const data = await askClaude(name, task, schema, opts);
-    if (resetting) return;
+    if (resetting || !toolOn(TOOL_OF_JOB[name])) return; // unticked while it ran
     store({ data, at: Date.now(), through: L.speechesSoFar(R) });
     save();
   } catch (err) {
@@ -396,7 +396,8 @@ function mapDataEnsure() {
   return R.analysis.map.data;
 }
 function openNodeEditor(opts) {
-  const data = mapDataEnsure();
+  mapDataEnsure();
+  const data = shownMapData(); // only what is on screen: never a card the AI drew while its tick is off
   const node = opts.id ? data.nodes.find((n) => String(n.id) === String(opts.id)) : null;
   // Default speech for a new card: the one given, else the latest speech so far that has a flow column, else the
   // format's first (1AC, AC).
@@ -428,10 +429,13 @@ $('#ne-save').addEventListener('click', () => {
   else if (!node.user) { if (!node.edited) node.aiLabel = node.label; node.edited = true; }
   node.label = label; node.speech = $('#ne-speech').value; node.status = $('#ne-status').value;
   // Replace this card's outgoing link. Remember AI links the judge removed, so a redraw does not restore them.
-  data.removedEdges ??= [];
-  for (const x of data.edges.filter((x) => String(x.from) === String(node.id))) if (!x.user) data.removedEdges.push(edgeKey(x));
-  data.edges = data.edges.filter((x) => String(x.from) !== String(node.id));
+  // An AI link that is hidden now stays saved, unless the judge chose a target: the judge did not see it to remove it.
   const to = $('#ne-target').value;
+  const seen = new Set(shownMapData().edges.map(edgeKey));
+  const replaced = (x) => String(x.from) === String(node.id) && Boolean(to || x.user || seen.has(edgeKey(x)));
+  data.removedEdges ??= [];
+  for (const x of data.edges.filter(replaced)) if (!x.user) data.removedEdges.push(edgeKey(x));
+  data.edges = data.edges.filter((x) => !replaced(x));
   if (to) data.edges.push({ from: node.id, to, kind: $('#ne-kind').value, user: true });
   save(); closeNodeEditor(); renderAnalysis();
 });
@@ -459,7 +463,7 @@ $('#map-out').addEventListener('click', (e) => {
   const add = e.target.closest('[data-add-speech]');
   if (add) {
     // A new card in a row answers the latest card in an earlier speech on that row.
-    const data = mapDataEnsure();
+    const data = shownMapData();
     const lay = L.layoutMap(data, L.speechesSoFar(R), FMT());
     const row = lay.rows.find((r) => r.root === add.dataset.addRow);
     const sp = add.dataset.addSpeech;
