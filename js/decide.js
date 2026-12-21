@@ -681,7 +681,7 @@ function currentPrintModel(opts) {
   const o = opts || {};
   const lens = R.analysis.lens[L.lensKey(R.ai.paradigm || 'policymaker', myParadigm()) + (lvl() === 'expert' ? '' : '|' + lvl())];
   const imp = LV().impacts && LV().impacts.data;
-  const km = L.keyMoments(R.analysis.map && R.analysis.map.data, FMT()).map((k) => k.text).join('\n');
+  const km = L.keyMoments(shownMapData(), FMT()).map((k) => k.text).join('\n'); // the judge's own cards while the Round Map AI tick is off (js/insights.js)
   return L.printModel(R, { ...o, range: ptsRangeNow(), liveEval: LV().liveEval && LV().liveEval.data,
     analysis: [['Paradigm Lens', lens && lens.data ? lens.data.rfd : ''], ['Impact Calculus', imp ? [imp.weighing_done, imp.comparison].filter(Boolean).join('\n\n') : ''], ['Key moments', km]] });
 }

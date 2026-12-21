@@ -187,3 +187,19 @@ test('a device that used AI before sees the AI tools note once; a new device nev
     });
   }
 });
+
+test('with the switch off, the ballot key moments show only the judge\'s own cards', { timeout: 60000 }, async () => {
+  await withPage(SEEN, async (page) => {
+    const km = await page.evaluate(() => {
+      R.analysis.map = { data: { nodes: [
+        { id: 'a1', speech: '1AC', label: 'Drawn by AI', status: 'dropped' },
+        { id: 'u1', speech: '1AC', label: 'My own card', status: 'dropped', user: true },
+      ], edges: [] }, at: Date.now(), through: [] };
+      showTab('ballot');
+      const model = currentPrintModel({ aiNotes: true });
+      return JSON.stringify(model);
+    });
+    assert.match(km, /My own card/);
+    assert.doesNotMatch(km, /Drawn by AI/);
+  });
+});
