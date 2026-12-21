@@ -670,6 +670,11 @@ function openPrintDialog(saved) {
   if (typeof window.print !== 'function') return toast('This browser cannot print. Use Copy instead.', { kind: 'error' });
   printSaved = saved || null;
   $('#print-extras').hidden = Boolean(saved);
+  // A tool the server does not offer now: its saved work still prints, under a plain name, only when there is some.
+  const notes = savedNotes().length > 0;
+  $('#print-tr').closest('label').hidden = !offered('transcription') && !savedTranscript();
+  $('#print-ai').closest('label').hidden = !offered() && !notes;
+  $('#print-ai-text').textContent = notes ? 'Include saved notes' : 'Include AI notes (Live Eval and analysis)';
   $('#print-saved-note').hidden = !saved;
   syncOrient();
   printDlg.open($('#print-go'));
@@ -686,7 +691,7 @@ function currentPrintModel(opts) {
   const lens = toolOn('lens') ? R.analysis.lens[L.lensKey(R.ai.paradigm || 'policymaker', myParadigm()) + (lvl() === 'expert' ? '' : '|' + lvl())] : null;
   const imp = toolOn('impact') ? LV().impacts && LV().impacts.data : null;
   const km = L.keyMoments(shownMapData(), FMT()).map((k) => k.text).join('\n'); // the judge's own cards while the Round Map AI tick is off (js/insights.js)
-  return L.printModel(R, { ...o, range: ptsRangeNow(), liveEval: toolOn('liveEval') ? LV().liveEval && LV().liveEval.data : null,
+  return L.printModel(R, { ...o, range: ptsRangeNow(), savedNotes: savedNotes(), liveEval: toolOn('liveEval') ? LV().liveEval && LV().liveEval.data : null,
     analysis: [['Paradigm Lens', lens && lens.data ? lens.data.rfd : ''], ['Impact Calculus', imp ? [imp.weighing_done, imp.comparison].filter(Boolean).join('\n\n') : ''], ['Key moments', km]] });
 }
 // The shared print sheet (core/sheets.js), from debate's print model.

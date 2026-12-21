@@ -14,7 +14,7 @@ const palOpen = () => !$('#palette').hidden;
 function paletteContext() {
   return {
     place: PLACE_OF[R.tab] || 'setup', cur: R.cur, running: Boolean(R.run), runId: R.run ? R.run.id : '',
-    prep: R.prepRun ? prepClockById(R.prepRun.side).side : '', drawerOpen: !$('#tr-drawer').hidden, flowView: R.flowView, atomic: Boolean(FlowItems.flow()),
+    prep: R.prepRun ? prepClockById(R.prepRun.side).side : '', drawerOpen: !$('#tr-drawer').hidden, flowView: aiView() ? 'ai' : 'mine', atomic: Boolean(FlowItems.flow()),
     sheets: flowSheets().map((f) => f.name), sheetIdx: R.flowIdx,
     speechesShown: isOverlay() ? leftOpen : !S.hideLeft, insights: insightsMode(), narrow: narrowNow(),
     online: navigator.onLine !== false, undo: (pendingUndo() || {}).name || '', aiAllowed: aiCommandsAllowed(), can: gateHas,
@@ -102,7 +102,7 @@ function renderPaletteSoon() {
 document.addEventListener('tabula:toasts', () => { if (palOpen() && Boolean(pendingUndo()) !== pal.rows.some((r) => r.id === 'undo')) renderPaletteSoon(); });
 
 // The palette rows switch the flow back to My flow before a sheet command (an AI flow sheet cannot be edited).
-function paletteMine() { if (R.flowView === 'ai') { R.flowView = 'mine'; save(); renderFlow(); } }
+function paletteMine() { if (aiView()) { R.flowView = 'mine'; save(); renderFlow(); } }
 // What each palette row does, by its keys.js COMMANDS id. A "Go to" row needs no entry: its COMMANDS row names its tab.
 // slice5-static.test.mjs fails if a COMMANDS id has neither a tab nor an entry here, so a new command cannot be a dead row.
 const PALETTE_RUN = {
@@ -123,7 +123,7 @@ const PALETTE_RUN = {
   'sheet.rename': () => { paletteMine(); renameSheet(); },
   'sheet.dup': () => { paletteMine(); duplicateSheet(); },
   'sheet.del': () => { paletteMine(); deleteSheet(); },
-  'flow.view': () => { if (FlowItems.flow()) return FlowItems.review(); R.flowView = R.flowView === 'ai' ? 'mine' : 'ai'; save(); renderFlow(); },
+  'flow.view': () => { if (FlowItems.flow()) return FlowItems.review(); R.flowView = aiView() ? 'mine' : 'ai'; save(); renderFlow(); },
   'pane.speeches': () => toggleSpeechesPane(),
   'pane.insights': toggleInsights,
   'pane.focus': toggleFocusMode,

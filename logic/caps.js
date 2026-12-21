@@ -26,16 +26,24 @@
   // What a capabilities answer means (core/policy.js capsOutcome).
   const capsOutcome = (status, body) => P.capsOutcome(status, body, { product: PRODUCT, featureKeys: FEATURE_KEYS });
   // The gate and its questions (core/policy.js).
-  const { gateFor, canUse, payerOf, setupAllowed, showSetupFor, visibleTourSteps } = P;
+  const { gateFor, narrowGate, canUse, payerOf, ownKeyAllowed, setupAllowed, showSetupFor, visibleTourSteps, createAiDoor } = P;
   // The words for <html data-ai-off>, over debate's controls.
-  const offTokens = (gate, ready) => P.offTokens(gate, ready, APP_FEATURES);
+  // Two more words: 'offer' hides the "AI tools" switch itself and every other word about AI while the server allows this
+  // person none; 'transcript' hides the transcript drawer while transcription is off and the round has no saved text.
+  // o: { offered (the server allows some AI, also while the person's own switch is off), transcript (saved text to show) }.
+  function offTokens(gate, ready, o) {
+    const x = o || {}, off = P.offTokens(gate, ready, APP_FEATURES);
+    if (!x.offered && off.includes('any')) off.push('offer');
+    if (!x.transcript && off.includes('transcription')) off.push('transcript');
+    return off;
+  }
   // The one-time notice for a saved key in a program that hides all AI for this person (AI-POLICY §6c).
   const keyNoticeDue = (st) => P.keyNoticeDue(st, APP_FEATURES);
   const KEY_NOTICE = (programName) => 'Your saved key is paused in ' + programName + ' rounds. It stays on this device.';
 
   // The person's own "AI tools" switch (Settings), saved with the other settings on this device. Off by default: only
   // an explicit true turns it on. While it is off, the page passes off: true to gateFor, so no AI control, no
-  // Transcribe and no Connect AI invite shows, also in a solo round. While it is on, the gate rules apply unchanged.
+  // Transcribe and no Connect AI invite shows. While it is on, the gate rules apply unchanged.
   const aiToolsOn = (settings) => Boolean(settings && typeof settings === 'object' && settings.aiTools === true);
   // The four tools a person ticks one by one under the switch, each with the feature key the gate checks for it.
   const AI_TOOLS = Object.freeze({ liveEval: 'liveEval', lens: 'analysis', impact: 'analysis', map: 'analysis' });
@@ -50,8 +58,8 @@
   const toolOffTokens = (gate, settings) => Object.keys(AI_TOOLS).filter((t) => !toolOn(gate, settings, t));
 
   const api = {
-    FEATURE_KEYS, APP_FEATURES, STORE_KEYS, capsRequest, parseCaps, capsOutcome, gateFor, canUse, payerOf, setupAllowed,
-    showSetupFor, offTokens, visibleTourSteps, keyNoticeDue, KEY_NOTICE, aiToolsOn, AI_TOOLS, toolOn, toolOffTokens,
+    FEATURE_KEYS, APP_FEATURES, STORE_KEYS, capsRequest, parseCaps, capsOutcome, gateFor, narrowGate, canUse, payerOf, ownKeyAllowed, setupAllowed,
+    createAiDoor, showSetupFor, offTokens, visibleTourSteps, keyNoticeDue, KEY_NOTICE, aiToolsOn, AI_TOOLS, toolOn, toolOffTokens,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else (root.PolicyLogicParts = root.PolicyLogicParts || {}).caps = api;

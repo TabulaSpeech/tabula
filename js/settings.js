@@ -81,6 +81,7 @@ function renderAiTools() {
 // While the Connect AI card is hidden, a saved key can still be removed here.
 function renderSavedKeys() {
   const ids = canSetup() ? [] : Object.keys(keys).filter((id) => P.PROVIDERS[id]);
+  $('#backup-keys-row').hidden = !canSetup() && !ids.length; // with no key there is nothing to put in the file
   $('#saved-keys').hidden = !ids.length;
   $('#saved-keys').innerHTML = ids.map((id) => `<div class="row mt-2"><span>Saved ${escapeHtml(P.PROVIDERS[id].short)} key</span><button class="b small" type="button" data-prov-del="${id}">Remove<span class="sr-only"> the ${escapeHtml(P.PROVIDERS[id].short)} key</span></button></div>`).join('');
 }
@@ -90,6 +91,7 @@ function applyAiSwitch() {
   // Off: close the gate first, so stopping sends nothing new. Then stop a recording, so the microphone is not left on
   // behind the hidden Transcribe box, and the AI calls that are running (js/ai.js).
   if (!S.aiTools) { capsGate = capsGateNow(); if (recWanted) userStopRec(); stopAI(); }
+  capsSwitchWaits = Boolean(S.aiTools && L.judgingLocked(R) && capsGate.mode === 'none');
   // On, after the round's first speech: the gate itself waits for the next round (the "Judging for" lock).
   if (S.aiTools && L.judgingLocked(R)) { if (R.tab === 'eval' && !toolOn('liveEval')) showTab('ballot'); aiChanged(); renderAiTools(); }
   else applyCapabilities(); // redraws the gate, the tools, the switch and its ticks
@@ -107,7 +109,7 @@ $('#ai-tool-ticks').addEventListener('change', (e) => {
 // The one-time note for a device that used AI before the switch existed (S.aiToolsNote 'due', js/clock.js). Never over a
 // running speech or another dialog: it then waits for the next start. Shown once, then never again.
 async function maybeAiToolsNote() {
-  if (S.aiToolsNote !== 'due' || L.aiToolsOn(S) || R.run || modalOpen()) return;
+  if (!offered() || S.aiToolsNote !== 'due' || L.aiToolsOn(S) || R.run || modalOpen()) return;
   S.aiToolsNote = 'shown'; saveSettings();
   const v = await ask({ title: 'AI tools', body: L.AI_TOOLS_NOTE, cancelValue: 'ok',
     buttons: [{ label: 'Open Settings', value: 'open', kind: 'plain' }, { label: 'OK', value: 'ok', kind: 'primary' }] });
@@ -129,7 +131,7 @@ async function connectKey(raw) {
   try {
     const req = P.modelsRequest(id, key);
     let res;
-    try { res = await fetch(req.url, { ...req.init, signal: AbortSignal.timeout(15000) }); }
+    try { res = await aiFetch({ feature: 'any', own: true }, req.url, { ...req.init, signal: AbortSignal.timeout(15000) }); }
     catch (err) { throw asAIError(err, id); }
     const j = await res.json().catch(() => ({}));
     if (!res.ok) throw httpAIError(res.status, j, id);
@@ -168,7 +170,8 @@ async function removeKey(id) {
   const name = P.PROVIDERS[id].short;
   const ok = await ask({
     title: 'Remove the ' + name + ' key?',
-    body: 'Tabula forgets this key on this computer. To use ' + name + ' again, paste the key again.',
+    body: canSetup() ? 'Tabula forgets this key on this computer. To use ' + name + ' again, paste the key again.'
+      : 'Tabula forgets this key on this computer. The key itself still works. To end it, delete it in your ' + name + ' account.',
     buttons: [{ label: 'Cancel', value: false, kind: 'plain' }, { label: 'Remove key', value: true, kind: 'danger' }], cancelValue: false,
   });
   if (!ok) return;
@@ -191,7 +194,7 @@ async function checkHelper() {
   // The helper only exists on the judge's own computer. On the hosted site there is nothing to ask.
   if (!LOCAL_ORIGIN) { S.helper = {}; renderConnections(); return; }
   try {
-    const r = await fetch('/api/health', { signal: AbortSignal.timeout(3000) });
+    const r = await aiFetch({ feature: 'any', own: true }, '/api/health', { signal: AbortSignal.timeout(3000) });
     const j = r.ok ? await r.json() : {};
     S.helper = { 'claude-cli': Boolean(j.claude), 'codex-cli': Boolean(j.codex) };
   } catch { S.helper = {}; }

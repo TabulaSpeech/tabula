@@ -6,7 +6,7 @@
 <script src="assets/link-boot.js"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <title data-brand-text="{name}">Tabula Debate</title>
-<meta name="description" content="Tabula Debate: a free judging tool for high school policy debate. Timers, flows, live transcripts, AI analysis and ballots.">
+<meta name="description" content="Tabula Debate: a free judging tool for high school policy debate. Timers, flows, speech docs and ballots.">
 <link rel="icon" type="image/png" sizes="64x64" href="assets/debate-favicon-64.png">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#16191d">
@@ -359,6 +359,7 @@
   html[data-ai-off~="transcription"] [data-ai="transcription"], html[data-ai-off~="aiFlow"] [data-ai="aiFlow"],
   html[data-ai-off~="liveEval"] [data-ai="liveEval"], html[data-ai-off~="analysis"] [data-ai="analysis"],
   html[data-ai-off~="ballotDraft"] [data-ai="ballotDraft"], html[data-ai-off~="any"] [data-ai="any"],
+  html[data-ai-off~="transcript"] [data-ai="transcript"], html[data-ai-off~="offer"] [data-ai="offer"],
   html[data-ai-off~="setup"] [data-ai-setup], html[data-ai-off~="invite"] [data-ai-setup="invite"] { display: none !important; }
   /* The four tools a person ticks under the "AI tools" switch in Settings: js/caps.js and assets/caps-boot.js write
      <html data-ai-tools-off> with each tool that must hide (its tick is off, or the gate removes its feature). */
@@ -590,6 +591,7 @@
   .field-err { margin: var(--s1) 0 0; color: var(--error); font-size: var(--fs-2); font-weight: var(--fw-3); }
   .field-err:empty { display: none; }
   .card-text { margin: var(--s2) 0 0; }
+  #saved-notes-body .card-text { white-space: pre-line; overflow-wrap: anywhere; }
   .card h2 + .card-text { margin-top: 0; }
   .plain-list { margin: 0; padding-left: 20px; }
   .plain-list li + li { margin-top: var(--s1); }
@@ -1338,10 +1340,15 @@
     <p id="map-status" class="status-line" role="status" aria-live="polite" data-ai-tool="map"></p>
     <div id="map-out" class="scroll mt-3"></div>
   </div>
+  <div class="card" id="saved-notes" hidden>
+    <h2>Saved notes</h2>
+    <p class="muted help-line">Notes kept in this round. You can read, copy and print them.</p>
+    <div id="saved-notes-body"></div>
+  </div>
 </section>
 
 <section class="tab" id="tab-ai">
-  <div class="card" id="ai-tools-card">
+  <div class="card" id="ai-tools-card" data-ai="offer">
     <h2>AI tools</h2>
     <label class="row check-row"><input type="checkbox" role="switch" id="ai-tools-on" aria-describedby="ai-tools-help"> AI tools</label>
     <p class="muted field-help" id="ai-tools-help">Off at first. While it is off, Tabula shows no AI tools and no Transcribe box. The clock, flow and ballot always work. After a round's first speech, turning it on applies at the next round or when the page reloads.</p>
@@ -1353,8 +1360,6 @@
       <label class="row check-row" data-ai="analysis"><input type="checkbox" data-ai-tick="map"> Round Map with AI <span class="muted">(the hand-drawn map always shows)</span></label>
     </fieldset>
     <p id="ai-tools-status" class="status-line" role="status" aria-live="polite"></p>
-    <div id="audio-waits-set" hidden><div class="row mt-2"><span class="audio-waits-text"></span><button class="b small" type="button" data-discard-audio>Discard waiting audio</button></div></div>
-    <div id="saved-keys" hidden></div>
   </div>
   <div class="card" id="conn-card" data-ai-setup>
     <div class="row card-head">
@@ -1434,7 +1439,7 @@
       <div data-ai="aiFlow"><label>&nbsp;</label><label class="row check-row"><input type="checkbox" id="live-flow"> Live AI flow during speeches <span class="muted">(uses AI while a speech runs)</span></label></div>
     </div>
   </div>
-  <div class="card" id="ai-rounds-card" hidden>
+  <div class="card" id="ai-rounds-card" data-ai="offer" hidden>
     <h2>AI rounds</h2>
     <p class="rounds-big"><span id="rounds-left-num"></span> <a id="rounds-buy" target="_blank" rel="noopener">See your account</a></p>
     <fieldset class="theme-pick round-mode" aria-describedby="round-mode-help">
@@ -1446,7 +1451,7 @@
   </div>
   <div class="card" id="signin-card" hidden>
     <h2>Your Tabula account</h2>
-    <p class="muted">Sign in to use your rounds and to keep your paradigm on every device. The clock, flow and ballot work without an account.</p>
+    <p class="muted">Sign in to keep your paradigm on every device. The clock, flow and ballot work without an account.</p>
     <div class="row mt-2"><button class="b primary" id="signin-go" type="button">Sign in</button></div>
   </div>
   <div class="card" id="account-card" hidden>
@@ -1464,6 +1469,8 @@
       <button class="b" type="button" id="keep-backup">Back up and restore</button>
       <button class="b" type="button" id="keep-install" hidden>Add to Home Screen</button>
     </div>
+    <div id="audio-waits-set" hidden><div class="row mt-2"><span class="audio-waits-text"></span><button class="b small" type="button" data-discard-audio>Discard waiting audio</button></div></div>
+    <div id="saved-keys" hidden></div>
   </div>
   <div class="card" id="appearance-card">
     <h2>Appearance</h2>
@@ -1566,7 +1573,7 @@
     <p class="muted" style="margin:0 0 var(--s3)">Everything is saved in this browser only. Download a backup before you clear the browser or switch computers.</p>
     <div class="row">
       <button class="b primary" id="backup-go">Download backup</button>
-      <label class="row check-row" data-ai-setup><input type="checkbox" id="backup-keys"> Include my API keys (keep that file private)</label>
+      <label class="row check-row" id="backup-keys-row" hidden><input type="checkbox" id="backup-keys"> Include my API keys (keep that file private)</label>
     </div>
     <p class="muted help-line" id="backup-last"></p>
     <div class="row mt-3">
@@ -1578,9 +1585,9 @@
 </section>
 
 </main>
-<section class="tr-drawer noprint" id="tr-drawer" data-ai="transcription" aria-label="Transcript" hidden>
+<section class="tr-drawer noprint" id="tr-drawer" data-ai="transcript" aria-label="Transcript" hidden>
   <div class="tr-drawer-head"><h2 id="tr-drawer-title">Transcript: <span id="tr-drawer-label"></span></h2>
-    <span class="tip-wrap"><button class="tip" type="button" aria-label="About transcription" aria-expanded="false" aria-controls="rec-note">?</button>
+    <span class="tip-wrap" data-ai="transcription"><button class="tip" type="button" aria-label="About transcription" aria-expanded="false" aria-controls="rec-note">?</button>
       <span class="tip-box" id="rec-note" role="tooltip" hidden></span></span>
     <button class="b small" id="tr-drawer-close" aria-label="Hide the transcript">Hide</button></div>
   <textarea id="transcript-big" placeholder="Speech text shows here. You can edit it." aria-labelledby="tr-drawer-title"></textarea>
@@ -1608,14 +1615,14 @@
   </div>
 </div>
 <footer class="roundbar noprint" aria-label="Round controls">
-  <div class="rb-main" role="group" aria-label="Speech clock and transcription">
+  <div class="rb-main" role="group" aria-label="Speech clock">
   <div class="rb-speech"><span id="cur-label"></span><span class="clock" id="clock" aria-live="off">8:00</span><span class="view-chip" id="view-chip" hidden><span id="view-text"></span><button class="b small" id="view-back" type="button"></button></span></div>
   <div class="rb-ctl">
     <button class="b primary" id="t-start" data-tip="Start or pause (Space, or Ctrl+Enter while typing)" aria-keyshortcuts="Meta+Enter Control+Enter">Start</button>
     <button class="b" id="mobile-clock" type="button">Clocks</button>
     <button class="b" id="t-reset">Reset</button>
     <button class="b" id="t-next">Next speech</button>
-    <button class="b" id="tr-toggle" data-ai="transcription" aria-expanded="false" aria-controls="tr-drawer" data-tip="Show or hide the transcript">Transcript<span class="sr-only" id="tr-problem-sr"></span></button>
+    <button class="b" id="tr-toggle" data-ai="transcript" aria-expanded="false" aria-controls="tr-drawer" data-tip="Show or hide the transcript">Transcript<span class="sr-only" id="tr-problem-sr"></span></button>
   </div>
   <div class="rb-rec" data-ai="transcription">
     <label class="row"><input type="checkbox" id="rec-on"> Transcribe</label>
@@ -1693,7 +1700,7 @@
       <div id="print-extras">
         <label class="row check-row"><input type="checkbox" id="print-flow"> Include the flow</label>
         <label class="row check-row"><input type="checkbox" id="print-tr"> Include transcripts</label>
-        <label class="row check-row"><input type="checkbox" id="print-ai"> Include AI notes (Live Eval and analysis)</label>
+        <label class="row check-row"><input type="checkbox" id="print-ai"> <span id="print-ai-text">Include saved notes</span></label>
       </div>
       <p class="muted field-help" id="print-saved-note" hidden>A saved ballot prints the ballot only. Its flow and transcripts are not kept in History.</p>
     </fieldset>

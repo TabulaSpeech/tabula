@@ -26,7 +26,7 @@ function scheduleFlow(speechId, force) {
   return true;
 }
 function pumpFlow() {
-  if (flowBusy || !flowPending.size || resetting) return;
+  if (flowBusy || !flowPending.size || resetting || !can('aiFlow')) return;
   if (navigator.onLine === false) return; // offline: passes wait; the 'online' event resumes them (spec 2.3)
   for (const id of [...flowPending.keys()]) if (!hasFlowSource(id)) flowPending.delete(id);
   if (!flowPending.size) return;
@@ -67,7 +67,7 @@ async function runFlow(speechId, forced) {
     if (forced && S.autoEval) scheduleEvalSoon();
     if (forced && S.autoBallot) scheduleBallotSoon();
     if (atomic) FlowItems.redraw();
-    else if (R.tab === 'flow' && R.flowView === 'ai') redrawAIFlowSafely();
+    else if (R.tab === 'flow' && aiView()) redrawAIFlowSafely();
   } catch (err) {
     // Shown with the AI flow (its status line and a toast), not in the transcription note.
     if (R !== round || err.kind === 'stopped') return; // the AI policy turned off (hosted 403 policyOff): stop quietly
@@ -75,7 +75,7 @@ async function runFlow(speechId, forced) {
     if (err.status === 413 || /too long|too large|exceed/i.test(err.raw || '')) {
       S.liveFlow = false; saveSettings(); $('#live-flow').checked = false; flowPending.clear();
       toast('Live AI flow turned off: the docs and transcript are too big. Remove a doc, then turn it back on.');
-    } else if (err.message !== lastFlowErr) toast(L.AI_ERROR_PREFIX.flow + ' ' + err.message);
+    } else if (err.message !== lastFlowErr) toast(L.AI_ERROR_PREFIX.flow + ' ' + err.message, { key: 'ai-flow' });
     lastFlowErr = err.message || String(err) || 'unknown error';
     console.warn('AI flow failed:', err);
   } finally {
@@ -95,6 +95,9 @@ function renderTranscript() {
   const speech = transcriptSpeech();
   $('#tr-drawer-label').textContent = speech?.label || 'Speech unspecified';
   $('#transcript-big').disabled = !speech;
+  // Saved text from when transcription was on: to read and copy, not to edit.
+  $('#transcript-big').readOnly = !can('transcription');
+  $('#transcript-big').placeholder = can('transcription') ? 'Speech text shows here. You can edit it.' : 'No text saved for this speech.';
   setTranscriptView(speech ? R.transcripts[speech.id] || '' : '');
 }
 function setTranscriptView(text) {
@@ -116,6 +119,11 @@ $('#transcript-big').addEventListener('change', () => {
 function showDrawer(on) {
   if (on && $('#tr-drawer').hidden) layerOpened('drawer');
   S.trDrawer = on; saveSettings();
+  drawDrawer();
+}
+// The drawer as saved, and never open while there is no transcript to show (it would leave a gap under the page).
+function drawDrawer() {
+  const on = Boolean(S.trDrawer) && transcriptShown();
   $('#tr-drawer').hidden = !on;
   $('#tr-toggle').setAttribute('aria-expanded', String(on));
   $('#tr-toggle').classList.toggle('on', on);
@@ -155,7 +163,7 @@ function renderFlow() {
   $('#flow-tools').hidden = true;
   $('#flow-tools').replaceChildren();
   $('#flow').classList.remove('item-flow');
-  if (R.flowView === 'ai') return renderAIFlow();
+  if (aiView()) return renderAIFlow();
   const f = R.flows[R.flowIdx] || R.flows[0];
   $('#flow-tabs').innerHTML = viewToggle() + R.flows.map((x, i) => sheetTab(x.name, `data-i="${i}"`, i === R.flowIdx)).join('')
     + '<button data-act="add">+ Sheet</button><button data-act="rename">Rename</button>'
@@ -199,6 +207,8 @@ function sheetLearnLink(name) {
   }
   return p ? `<a class="sheet-learn" href="learn/${p.slug}/" target="_blank" rel="noopener" aria-label="Learn about ${p.topic} in the Debate Library (opens a new tab)" data-tip="Learn about ${p.topic}">ⓘ Learn</a>` : '';
 }
+// The AI flow is the view on screen. While it is off, My flow shows and the choice stays saved for when it is back.
+const aiView = () => R.flowView === 'ai' && can('aiFlow');
 function viewToggle() {
   if (!can('aiFlow')) return ''; // no AI flow: no one-tab view switch
   return `<button data-view="mine" class="${R.flowView !== 'ai' ? 'on' : ''}">My flow</button><button data-view="ai" class="ai-action${R.flowView === 'ai' ? ' on' : ''}">${TabulaCore['ai-mark'].aiMark()}AI flow</button><span class="tab-gap"></span>`;
@@ -295,7 +305,7 @@ function focusFlowTab(sel) {
 // ⌘⇧→ / ⌘⇧← (docs/design/KEYBOARD.md): the next or previous sheet, with the flow cursor kept in the grid. The key
 // stops at the ends (the palette rows wrap): past the last sheet it goes to "+ Sheet", so Enter there adds one.
 function stepSheetKey(dir) {
-  if (R.flowView === 'ai') { R.flowView = 'mine'; save(); }
+  if (aiView()) { R.flowView = 'mine'; save(); }
   const n = flowSheets().length;
   const next = (R.flowIdx || 0) + dir;
   if (next >= n) { renderFlow(); focusFlowTab('[data-act="add"]'); announce('Last sheet. Press Enter to add a sheet.'); return; }

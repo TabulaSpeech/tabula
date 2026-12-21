@@ -173,6 +173,10 @@ function timerPageHtml(v) {
   </div>`;
 }
 
+// A key the judge added earlier, while its own page (AI) does not show: it stays on the device, unused, until they remove it.
+const savedKeyHtml = (ai) => (ai && ai.connected && !ai.allowed
+  ? itemHtml('<span class="set-label">Saved key</span>', '<button class="b" type="button" id="set-key-remove" aria-label="Remove the saved key">Remove</button>', `Your ${esc(ai.providerName)} key is saved in this browser. Nothing uses it now.`) : '');
+
 // Your rounds: backup, check, auto-delete, season file, offline; then, set apart under "Careful", Wrap up the season
 // and Clear this device (text rows in body colour; each opens a confirm whose button keeps the danger fill).
 function roundsPageHtml(v) {
@@ -184,6 +188,7 @@ function roundsPageHtml(v) {
     ${itemHtml('<label for="set-auto" id="set-auto-h">Auto-delete old rounds</label>', `<select id="set-auto" name="set-auto" aria-describedby="set-auto-help">${AUTO_DELETE_CHOICES.map((x) => `<option value="${x.id}"${x.id === String(v.autoDelete || 0) ? ' selected' : ''}>${esc(x.label)}</option>`).join('')}</select>`, `<span id="set-auto-help">${esc(autoDeleteHelp(v.autoDelete || 0, !v.autoPaused))}</span>`)}
     ${v.putBack ? `<div class="set-item"><div class="set-line"><span>${esc(removedText(v.putBack.rounds, v.putBack.chambers).replace(/ removed\.$/, ' removed when the app started.'))}</span><button class="b" type="button" id="set-putback">Put them back</button></div></div>` : ''}
     ${itemHtml('<span class="set-label">Season file</span>', '<button class="b" type="button" id="set-season-open" aria-haspopup="dialog">Save my season file</button>', 'Codes only, unless you choose names and comments.')}
+    ${savedKeyHtml(v.ai)}
     ${offlineItemHtml(v.offline)}
   </div>
   <h2 class="set-careful" id="set-careful-h">Careful</h2>
@@ -230,6 +235,8 @@ export function createSettingsScreen(env) {
   let checked = null; // Check a backup: pending, error, or { rows, here, backup } while the result shows
   let page = 'root'; // the page that shows: 'root' or a settings-pages.js id
   let from = null; // the page the judge came back from, so the root puts focus on its row
+  let asked = null; // the page the address named; AI shows it only while the server allows AI
+  let stopAi = null;
   let leaving = null; // the page hide() just left, while the same route() may show another Settings page
   let sheet = null; // the open sheet (backup, season file or keyboard), core/sheet.js
 
@@ -428,7 +435,7 @@ export function createSettingsScreen(env) {
       title: 'Wrap up the season',
       body: ['First, save a backup. It holds every round, comment and setting, so you can restore them later.', 'Then you can clear this device.'],
       buttons: [{ label: 'Cancel', value: null }, { label: 'Skip the backup', value: 'skip' }, { label: 'Download backup', value: 'backup', kind: 'primary' }],
-      radios: withKey ? { legend: 'Your AI key', name: 'set-wrap-keys', value: 'out', options: [{ value: 'out', label: 'Leave my AI key out' }, { value: 'in', label: 'Include my AI key' }] } : undefined,
+      radios: withKey ? { legend: 'Your saved key', name: 'set-wrap-keys', value: 'out', options: [{ value: 'out', label: 'Leave my saved key out' }, { value: 'in', label: 'Include my saved key' }] } : undefined,
       cancelValue: null,
     });
     if (blockPendingRecovery()) return;
@@ -441,7 +448,7 @@ export function createSettingsScreen(env) {
       const saved = await env.ui.ask({
         title: 'Did the backup save?',
         body: ['Look in your downloads for ' + backupName(new Date(env.now()).toISOString()) + '.',
-          wrapKeys ? 'Your AI key is in the file. Keep the file private.' : 'Your AI key is not in the file. Clearing this device removes it.',
+          wrapKeys ? 'Your saved key is in the file. Keep the file private.' : 'A saved key is not in the file. Clearing this device removes it.',
           'Move the file off this device (email it to yourself or copy it to a drive) before you clear.'],
         buttons: [{ label: 'Cancel', value: null }, { label: 'Download again', value: 'again' }, { label: 'Yes, it saved', value: 'saved', kind: 'primary' }],
         cancelValue: null,
@@ -543,7 +550,7 @@ export function createSettingsScreen(env) {
   function backupNow() {
     if (!env.ai.own.hasKey()) return backup();
     openPanel('Back up now', `<p>The file holds every round, comment and setting on this device.</p>
-      <div class="set-row"><label class="tick"><input type="checkbox" id="set-backup-keys"> Include my AI key</label></div>
+      <div class="set-row"><label class="tick"><input type="checkbox" id="set-backup-keys"> Include my saved key</label></div>
       <p class="field-help">Keep the file private if it holds your key.</p>
       <div class="set-row"><button class="b primary" type="button" id="set-backup">Download backup</button></div>`, '#set-backup');
   }
@@ -573,6 +580,7 @@ export function createSettingsScreen(env) {
     if (id === 'set-check-close') { checkNo++; checked = null; draw('#set-restore-btn'); return; }
     if (id === 'set-recover') return recover();
     if (id === 'set-recovery-backup') return downloadRecovery();
+    if (id === 'set-key-remove') { if (await askForgetKey(env.ui, env.ai.own)) { draw('#set-backup-now'); env.ui.toast('The saved key is gone from this browser.', { key: 'ai' }); } return; }
     if (id === 'set-ai-connect') { if (await askConnectKey(env.ui, env.ai.own)) draw('#set-ai-forget'); return; }
     if (id === 'set-ai-forget') { if (await askForgetKey(env.ui, env.ai.own)) { draw('#set-ai-connect'); env.ui.toast('Your AI key is gone from this browser.', { key: 'ai' }); } }
   }
@@ -621,6 +629,16 @@ export function createSettingsScreen(env) {
     const ok = env.saveSettings(withSetting(env.settings(), 'feedbackEdit', value));
     $('#set-edit-status').textContent = ok === false ? 'Could not save. Try again.' : value.request.trim() ? 'Saved.' : 'Add a request. Until then, the star uses Clarify.';
   };
+  const pageFor = (id) => (settingsPage(id) && (id !== 'ai' || aiView().allowed) ? id : 'root');
+  // The server's answer changed what is allowed (page-ai.js): the AI row or page comes or goes, and the focus stays.
+  function aiChanged() {
+    const next = pageFor(asked);
+    const id = document.activeElement && document.activeElement.id;
+    if (next === page && page !== 'root' && page !== 'rounds' && page !== 'ai') return;
+    const moved = next !== page;
+    page = next;
+    draw(moved ? '#screen-title' : id ? '#' + CSS.escape(id) : undefined);
+  }
   return {
     scope: 'settings',
     finishRecovery(result) {
@@ -633,11 +651,13 @@ export function createSettingsScreen(env) {
       shown = true;
       const prev = leaving || 'root';
       leaving = null;
-      page = settingsPage(id) && (id !== 'ai' || aiView().allowed) ? id : 'root';
+      asked = id;
+      page = pageFor(id);
       from = page === 'root' && prev !== 'root' ? prev : null;
       env.el.addEventListener('click', onClick);
       env.el.addEventListener('change', onChange);
       env.el.addEventListener('input', onInput);
+      if (env.ai.onChange) stopAi = env.ai.onChange(aiChanged);
       draw('#screen-title');
       if (from && $('#set-go-' + from)) $('#set-go-' + from).focus(); // back on the root: focus the row the judge opened
       check();
@@ -645,6 +665,7 @@ export function createSettingsScreen(env) {
       showRelease();
     },
     hide() {
+      if (stopAi) stopAi(); stopAi = null;
       shown = false; checkNo++; checked = null;
       closePanel();
       // A Settings page shows next only in this same route() call; any other screen means the judge left Settings.

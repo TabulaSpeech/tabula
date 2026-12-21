@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { createRequire } from 'node:module';
 import { build } from './build-app.mjs';
 import { serve } from './events/tools/serve.mjs';
+import { answerAccount, debateRecord } from './test-caps.mjs';
 const { chromium } = createRequire(import.meta.url)('playwright');
 let temp, server, browser;
 before(async () => { temp = mkdtempSync(join(existsSync('/Volumes/cre-scratch') ? '/Volumes/cre-scratch' : tmpdir(), 'mobile-flow-test-')); server = await serve(build(join(temp,'app'))); browser = await chromium.launch(); });
@@ -17,10 +18,11 @@ async function pageFor(fn, size = { width:390,height:844 }) {
   // CHANGED: these saved settings are of a device that used AI, so the one-time AI tools note counts as seen too, or its
   // dialog covers the page under test (was: no aiToolsNote).
   await context.addInitScript(() => { if (!localStorage.getItem('policyJudge.settings.v1')) localStorage.setItem('policyJudge.settings.v1',JSON.stringify({setupDone:true,tourOffered:true,d2NoteShown:true,aiToolsNote:'shown',aiTools:true})); });
+  await answerAccount(context, debateRecord()); // CHANGED: AI is off unless the server allows it, so it does here (was: no server)
   const page = await context.newPage(), errors=[];
   page.on('pageerror',e => { errors.push(e.message); console.error(e.stack); });
   page.setDefaultTimeout(10000);
-  try { await page.goto(server.url); await page.locator('#start-flow').click(); await page.evaluate(() => { document.querySelector('#rec-on').checked=false; }); await fn(page,context); assert.deepEqual(errors,[]); }
+  try { await page.goto(server.url); await page.evaluate(() => acctBoot); await page.locator('#start-flow').click(); await page.evaluate(() => { document.querySelector('#rec-on').checked=false; }); await fn(page,context); assert.deepEqual(errors,[]); }
   finally { await context.close(); }
 }
 async function sample(page, format='policy-hs', firstSide='aff') {

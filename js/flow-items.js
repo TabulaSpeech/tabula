@@ -427,7 +427,7 @@ const FlowItems = (() => {
           ${phone ? '<summary aria-label="Flow options"><span>+ Options</span></summary>' : '<summary><span aria-hidden="true">☷ </span><span>Flow options</span></summary>'}
           <div class="flow-options-body">
             <div class="flow-option-field">
-              <label for="flow-note-length">AI note length</label>
+              <label for="flow-note-length">${can('aiFlow') ? 'AI note length' : 'Note length'}</label>
               <select id="flow-note-length" data-item-level aria-describedby="flow-length-help">${L.FLOW_LEVELS.map((x) => `<option value="${x}"${x === level() ? ' selected' : ''}>${x[0].toUpperCase() + x.slice(1)}</option>`).join('')}</select>
               <p id="flow-length-help">Default detail when you open an entry. Collapsed entries stay small.</p>
             </div>

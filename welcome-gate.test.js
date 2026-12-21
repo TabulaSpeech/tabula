@@ -20,7 +20,8 @@ function record(features, hosted) {
     issuedAt: 1, expiresAt: Date.now() + 3600e3,
   });
 }
-const gate = (rec, programId = PROG) => L.gateFor({ record: rec, now: Date.now(), programId, profile: null });
+// CHANGED: a record opens the gate only when the server gave it now (live: true); no record means AI is off, not the solo app.
+const gate = (rec, programId = PROG) => L.gateFor({ record: rec, live: true, now: Date.now(), programId });
 const ALL_SELF = { aiFlow: { payer: 'self' }, liveEval: { payer: 'self' }, analysis: { payer: 'self' }, ballotDraft: { payer: 'self' } };
 const ALL_SCHOOL = { aiFlow: { payer: 'program' }, liveEval: { payer: 'program' }, analysis: { payer: 'program' }, ballotDraft: { payer: 'program' } };
 
@@ -31,7 +32,7 @@ test('hasHostedPlan: true for a paid account and for a school that pays; false w
   assert.equal(L.hasHostedPlan(gate(record(ALL_SELF, true))), true, 'own credits (plan paid, hosted true)');
   assert.equal(L.hasHostedPlan(gate(record(ALL_SCHOOL, false))), true, 'the school pays');
   assert.equal(L.hasHostedPlan(gate(record(ALL_SELF, false))), false, 'a free account still sets up its own AI');
-  assert.equal(L.hasHostedPlan(gate(null, null)), false, 'no record: the solo app');
+  assert.equal(L.hasHostedPlan(gate(null, null)), false, 'no record: AI is off');
   assert.equal(L.hasHostedPlan(null), false);
 });
 
@@ -52,7 +53,7 @@ function world(first, round = { programId: PROG }) {
   const S = { setupDone: false, ...L.aiToolsSettings({}) };
   out.S = S;
   const env = {
-    L, S, R: round, capsOff: false, capsFixtureName: null, capsFixture: null, store: { get: (k, d) => d }, $: (sel) => (sel === '#show-welcome' ? out.button : null),
+    L, S, R: round, capsOff: false, demoOn: false, navigator: { onLine: true }, capsFixture: null, store: { get: (k, d) => d }, $: (sel) => (sel === '#show-welcome' ? out.button : null),
     saveSettings: () => { out.saved++; },
     openWelcome: (signedOut) => { out.opened++; out.signedOut = signedOut; }, maybeD2Note: () => { out.noted++; },
     // CHANGED: welcomeWhenKnown also offers the one-time AI tools note before the D2 note; here there is none to show.

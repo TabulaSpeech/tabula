@@ -339,7 +339,7 @@ export function createReviewScreen(env) {
   const submitNow = (r) => (env.day ? submitState(r, findCard(env, r) || cancelledCard(env, r), env.now()) : 'hidden');
   // An assigned round (events/js/assigned.js) has its own finish line: Submit to organiser, then the receipt.
   const submitLine = (r) => (r.assigned && env.assigned ? assignedLineHtml(env.assigned.itemOfRoom(r), esc, Boolean(r.assigned.changed), r.assigned.listSeq) : submitLineHtml(submitNow(r)));
-  let stopAssigned = null;
+  let stopAssigned = null, stopAi = null;
   // Mark submitted: the card is made on the tap for a round made today (roundCard). The redraw is guarded: an Undo
   // after the judge left this room saves the card back and draws nothing. Focus: the "Marked submitted." line, and
   // after Undo the button again.
@@ -449,6 +449,21 @@ export function createReviewScreen(env) {
     }
   }
 
+  // The server's answer changed what is allowed (page-ai.js): the AI parts come or go. An open edit box is left alone.
+  function aiChanged() {
+    if (!room()) return;
+    const active = document.activeElement, key = active && active.closest && active.closest('#review-comments, #review-compare-action, [data-ai-layer]') ? active.dataset.key : null;
+    if (cleanup) cleanup.reset();
+    if (comparison) comparison.reset();
+    $('#review-comments').innerHTML = (room().assigned ? `<p class="warn" data-asg-codes>${esc(CODES_NOTE)}</p>` : '') + commentsStageHtml(room(), viewNow());
+    drawComparison(key);
+    if (!sheetOpen()) return;
+    const on = Boolean(cleanup && cleanupShown(cleanup.path()));
+    if (stopSheetSelection) stopSheetSelection(); stopSheetSelection = null;
+    if (on) stopSheetSelection = trackFeedbackSelection(sheet.el, (value) => cleanup.select(value));
+    if (!view.editing) sheet.setItems(sheetItems(room()));
+  }
+
   const afterPrint = () => removePrintSheet();
   const onKey = (ev) => { if (comparison) comparison.key(ev); if (!ev.defaultPrevented && cleanup) cleanup.key(ev); };
   const onPosition = () => { if (cleanup) cleanup.position(); };
@@ -476,10 +491,12 @@ export function createReviewScreen(env) {
       const trigger = $('#review-more');
       if (trigger && typeof trigger.setAttribute === 'function') menu = createMenu(trigger, { items: () => menuItems(room(), view.order), onSelect: menuChose, escLayer: env.ui.escLayer, align: 'end', label: 'More review actions' });
       if (env.assigned && r.assigned) stopAssigned = env.assigned.onChange(() => { const now = room(); const box = $('#review-submit'); if (now && box) box.innerHTML = submitLine(now); });
+      if (env.ai && env.ai.onChange) stopAi = env.ai.onChange(aiChanged);
       draw();
       $('#screen-title').focus();
     },
     hide() {
+      if (stopAi) stopAi(); stopAi = null;
       if (stopAssigned) stopAssigned(); stopAssigned = null;
       if (sheetOpen()) sheet.close(false);
       sheet = null;

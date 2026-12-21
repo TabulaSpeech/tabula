@@ -12,8 +12,13 @@ import {serve} from './tools/serve.mjs';
 let server, browser, out;
 before(async()=>{out=mkdtempSync(artifact('events-demo-'));server=await serve(build(out));browser=await chromium.launch();});
 after(async()=>{await browser?.close();await server?.close();if(out)rmSync(out,{recursive:true,force:true});});
-async function visit(fn,width=1280,theme='light',motion='reduce') {
- const context=await browser.newContext({viewport:{width,height:900},colorScheme:theme,reducedMotion:motion});
+// CHANGED: the sample's AI chapter is out of the shipped guide (events/sample-guide/ai-chapter.js). The tests of that chapter
+// go through visitAi, a test seam that serves it as on, and check the same things as before. In the shipped guide the
+// chapters after it moved up by one: 'decide' was 4, 'beta' 5, 'finish' 6.
+const visitAi=(fn,width,theme,motion)=>visit(fn,width,theme,motion,true);
+async function visit(fn,width=1280,theme='light',motion='reduce',ai=false) {
+ const context=await browser.newContext({viewport:{width,height:900},colorScheme:theme,reducedMotion:motion,...(ai?{serviceWorkers:'block'}:{})});
+ if (ai) await context.route('**/sample-guide/ai-chapter.js',route=>route.fulfill({contentType:'text/javascript',body:'export const SAMPLE_AI_ON = true;\n'}));
  await context.addInitScript(() => { localStorage.setItem('real-sentinel', 'saved work'); window.persistenceRequests = 0; if (navigator.storage) navigator.storage.persist = async () => { window.persistenceRequests++; return false; }; });
  const page=await context.newPage(); page.setDefaultTimeout(30000); const errors=[];page.on('pageerror',e=>errors.push(e.message));
  try {await page.goto(server.url+'/?demo=events');await page.locator('#demo-heading').waitFor();await fn(page,context);assert.deepEqual(errors,[]);}catch(error){ await page.screenshot({path:artifact('events-demo-failure.png'),fullPage:true}); console.error(await page.locator('.events-demo').innerText()); throw error; }finally{await context.close();}
@@ -40,7 +45,7 @@ test('setup handoff retains chosen room through Watch, restart and Try',()=>visi
  await act(page,'chapter-2');assert.equal(await page.locator('#notes').inputValue(),'My own feedback');
 }));
 // Why: the actual review panel must protect changed feedback and must never call a provider for sample output.
-test('saved rewrite opens the real comparison panel and preserves manual words',()=>visit(async page=>{
+test('saved rewrite opens the real comparison panel and preserves manual words',()=>visitAi(async page=>{
  await act(page,'skip');await act(page,'chapter-3');await page.locator('[data-vact="clean"]').first().waitFor();
  await act(page,'draft');await page.locator('[data-clean-panel]').waitFor();
  assert.match(await page.locator('[data-clean-panel]').innerText(),/Sample rewrite/);
@@ -54,7 +59,7 @@ test('saved rewrite opens the real comparison panel and preserves manual words',
  assert.ok((await page.locator('#screen').innerText()).includes('My independent note'));
 }));
 // Why: a saved draft that finishes after navigation must not reopen a panel in another chapter or change practice feedback.
-test('chapter change cancels a pending saved draft',()=>visit(async page=>{
+test('chapter change cancels a pending saved draft',()=>visitAi(async page=>{
  await act(page,'skip');await act(page,'chapter-3');
  await page.locator('[data-vact="clean"]').first().waitFor();
  await page.evaluate(()=>{
@@ -76,13 +81,13 @@ test('chapter change cancels a pending saved draft',()=>visit(async page=>{
 // Why: practice must reach a completed local ballot through the same rank and copy controls as a real round.
 test('practice ranks and completes a local ballot',()=>visit(async(page,context)=>{
  await context.grantPermissions(['clipboard-read','clipboard-write']);
- await act(page,'skip');await act(page,'chapter-4');
+ await act(page,'skip');await act(page,'chapter-3');
  await page.locator('[data-ract="down"][data-id="sample-1"]').click();
  await page.locator('#rank-reason').fill('Jordan first in my practice decision.');
  // CHANGED 2026-12-01: "More of the beta" now sits between the decision and the ballot, so this test jumps to the
  // Finish the ballot chapter. Old line:
  //  await act(page,'next');
- await act(page,'chapter-6');
+ await act(page,'chapter-5');
  // CHANGED 2026-11-30 because the owner approved the Review simplification: comment rows default to rank order
  // (sample-2 is ranked 1st above). Old line:
  //  for (const what of ['ranks','sample-1','sample-2','reason']) {
@@ -192,7 +197,7 @@ test('cues follow setup and timer while Show me only moves focus',()=>visit(asyn
  assert.equal(await page.locator('[data-instruction]').isVisible(),true);
 },390));
 // Why: the review cue must teach comparison and acceptance through the actual protected editor.
-test('review cues follow saved draft comparison into the accepted ballot',()=>visit(async page=>{
+test('review cues follow saved draft comparison into the accepted ballot',()=>visitAi(async page=>{
  await act(page,'skip');await act(page,'chapter-3');
  await page.locator('[data-vact="clean"].events-demo-target').waitFor();
  await act(page,'show');assert.equal(await page.evaluate(()=>document.activeElement.dataset.vact),'clean');
@@ -212,7 +217,9 @@ test('review cues follow saved draft comparison into the accepted ballot',()=>vi
 // Why: changing chapters while the visitor edits must leave their own words intact and make every chapter reachable.
 test('all chapters retain an instruction and a compact picker on a narrow phone',()=>visit(async page=>{
  // CHANGED 2026-12-01: seven chapters with "More of the beta". Old line: for(let i=0;i<6;i++) {
- for(let i=0;i<7;i++) {
+ // CHANGED: six chapters, with no AI chapter. Old line: for(let i=0;i<7;i++) {
+ assert.doesNotMatch(await page.locator('.events-demo').innerText(),/\bAI\b|polish/i);
+ for(let i=0;i<6;i++) {
   await act(page,`chapter-${i}`);
   assert.equal(await page.locator('[data-chapters]').inputValue(),'');
   assert.equal(await page.locator('[data-instruction]').isVisible(),true);
@@ -224,7 +231,7 @@ test('all chapters retain an instruction and a compact picker on a narrow phone'
 },320));
 
 // Why: normal browser route timing must also remove a draft when a visitor leaves its chapter.
-test('normal chapter navigation leaves no saved-draft panel or accepted text behind',()=>visit(async page=>{
+test('normal chapter navigation leaves no saved-draft panel or accepted text behind',()=>visitAi(async page=>{
  await act(page,'skip');await act(page,'chapter-3');
  await page.evaluate(()=>{
   document.querySelector('[data-vact="clean"]').click();
@@ -295,7 +302,7 @@ test('compact round options explain stage and panel and save the chosen settings
  },width);
 });
 // Why: a floating saved-edit panel must not block guide navigation on a phone or accept text when the visitor leaves.
-test('phone review panel leaves Next reachable and preserves unaccepted words',()=>visit(async page=>{
+test('phone review panel leaves Next reachable and preserves unaccepted words',()=>visitAi(async page=>{
  await act(page,'skip');await act(page,'chapter-3');await act(page,'draft');
  await page.locator('[data-vact="clean-use"]').waitFor();
  await page.screenshot({path:artifact('events-design-review-phone.png'),fullPage:true});
@@ -305,7 +312,7 @@ test('phone review panel leaves Next reachable and preserves unaccepted words',(
  assert.equal(room.entries[0].comment,null);
 },390,'dark'));
 // Why: a visitor who jumps straight to saved review must be able to try it without a prior chapter or a network connection.
-test('fresh offline review chapter opens its saved comparison directly',()=>visit(async(page,context)=>{
+test('fresh offline review chapter opens its saved comparison directly',()=>visitAi(async(page,context)=>{
  await context.setOffline(true);await act(page,'chapter-3');await act(page,'try');
  await act(page,'draft');await page.locator('[data-vact="clean-use"]').waitFor();
  assert.match(await page.locator('[data-clean-panel]').innerText(),/Sample rewrite. Check it before you copy/);
@@ -355,7 +362,7 @@ test('normal owner, two demos and a waiting normal tab keep separate data and ow
 // Why: the "More of the beta" chapter shows released beta screens with real controls. A cue that points at nothing, or a
 // link to a screen that does not open, would leave a judge stuck on a narrow phone or a desktop.
 for (const width of [320, 390, 1280]) test(`More of the beta walks Speaker view, My day, My season and Congress at ${width}px`, () => visit(async page => {
- await act(page,'skip'); await act(page,'chapter-5');
+ await act(page,'skip'); await act(page,'chapter-4');
  assert.equal(await page.locator('#demo-heading').innerText(), 'More of the beta');
  const cue = () => page.locator('.events-demo-target');
  await page.locator('.timer-go.events-demo-target').click();

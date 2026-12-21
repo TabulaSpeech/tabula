@@ -118,7 +118,7 @@
     { id: 'clock.reset', group: 'Clock and speeches', label: 'Reset speech clock', flow: true, alias: ['timer', 'restart'] },
     { id: 'prep.aff', group: 'Clock and speeches', label: (c) => (c.prep === 'aff' ? 'Stop Aff prep' : 'Start Aff prep'), key: 'prep.aff.key', flow: true, alias: ['prep', 'timer'] },
     { id: 'prep.neg', group: 'Clock and speeches', label: (c) => (c.prep === 'neg' ? 'Stop Neg prep' : 'Start Neg prep'), key: 'prep.neg.key', flow: true, alias: ['prep', 'timer'] },
-    { id: 'transcript', group: 'Clock and speeches', feature: 'transcription', label: (c) => (c.drawerOpen ? 'Hide transcript' : 'Show transcript'), flow: true, alias: ['drawer', 'words', 'text'] },
+    { id: 'transcript', group: 'Clock and speeches', feature: 'transcript', label: (c) => (c.drawerOpen ? 'Hide transcript' : 'Show transcript'), flow: true, alias: ['drawer', 'words', 'text'] },
     { id: 'sheet.go', group: 'Sheets', label: 'Go to sheet', flow: true, each: 'sheet', alias: ['sheet', 'tab'] },
     { id: 'sheet.next', group: 'Sheets', label: 'Next sheet', key: 'sheet.next.key', flow: true, alias: ['tab'] },
     { id: 'sheet.prev', group: 'Sheets', label: 'Previous sheet', key: 'sheet.prev.key', flow: true, alias: ['tab'] },

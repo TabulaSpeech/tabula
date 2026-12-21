@@ -17,7 +17,11 @@ const FIXTURE = JSON.parse(read('fixtures/platform-v2.json'));
 
 // The AI controls, by feature (AI-POLICY §3c, with today's ids). A new AI control must be added here.
 const AI_IDS = {
-  transcription: ['rec-on', 'rb-meter', 'tr-toggle', 'tr-drawer', 'rec-strip', 'audio-card', 'cv-rec-on', 'chunk-sec', 'transcript-big'],
+  transcription: ['rec-on', 'rb-meter', 'rec-strip', 'audio-card', 'cv-rec-on', 'chunk-sec'],
+  // CHANGED: the drawer has its own word, 'transcript' (was: 'transcription'). It hides with transcription too, except in
+  // a round that has saved text to read (ai-off.browser-test.mjs runs both).
+  transcript: ['tr-toggle', 'tr-drawer', 'transcript-big'],
+  offer: ['ai-tools-on', 'ai-rounds-card'],
   aiFlow: ['live-flow'],
   liveEval: ['insights', 'insights-body', 'ins-show', 'tab-eval', 'auto-eval', 'eval-go', 'eval-body'],
   analysis: ['lens-card', 'lens-go', 'impact-card', 'impact-go', 'map-go'],
@@ -25,7 +29,9 @@ const AI_IDS = {
   any: ['writing-settings', 'mini-rec', 'paradigm-pick'],
 };
 // The Connect AI surfaces: each must sit under data-ai-setup (the server's gate rules).
-const SETUP_IDS = ['ins-cta', 'conn-card', 'key-paste', 'key-connect', 'prov-list', 'remember-keys', 'remember-help', 'ai-engine', 'tr-engine', 'sub-box', 'sub-body', 'backup-keys', 'show-welcome'];
+// CHANGED: 'backup-keys' left this list. A stored key can go in a backup while AI is off; the row shows only when there
+// is a key (ai-off.browser-test.mjs).
+const SETUP_IDS = ['ins-cta', 'conn-card', 'key-paste', 'key-connect', 'prov-list', 'remember-keys', 'remember-help', 'ai-engine', 'tr-engine', 'sub-box', 'sub-body', 'show-welcome'];
 // Every network or start call site, and the gate call it must make before its first fetch (R4).
 const CALL_SITES = [
   ['js/insights.js', 'scheduleEval', "can('liveEval')"], ['js/insights.js', 'runEval', "can('liveEval')"],
@@ -34,12 +40,13 @@ const CALL_SITES = [
   ['js/flow.js', 'scheduleFlow', "can('aiFlow')"], ['js/flow.js', 'mapDocsNow', "can('aiFlow')"],
   ['js/docs.js', 'reflowForDocs', "can('aiFlow')"],
   ['js/recording.js', 'wantRec', "can('transcription')"], ['js/recording.js', 'startRec', "can('transcription')"],
-  ['js/recording.js', 'transcribeClip', "can('transcription')"],
+  // CHANGED: the clip asks the request door itself, which checks can('transcription') and more (was: "can('transcription')").
+  ['js/recording.js', 'transcribeClip', "AI_DOOR.allows({ feature: 'transcription', own: true })"],
   ['js/ai.js', 'callAI', 'can(feature)'],
   ['js/settings.js', 'connectKey', 'canSetup()'], ['js/settings.js', 'checkHelper', 'canSetup()'],
   ['js/help.js', 'openWelcome', 'showSetup()'], ['js/help.js', 'maybeD2Note', "can('liveEval')"],
 ];
-const GATE_WORDS = [...L.APP_FEATURES, 'any'];
+const GATE_WORDS = [...L.APP_FEATURES, 'any', 'offer', 'transcript'];
 
 // ---------- the checks (pure; each returns a list of problems) ----------
 
@@ -78,7 +85,7 @@ function functionBody(src, name) {
   }
   return null;
 }
-const FIRST_CALL = /\bfetch\(|\bcallAI\(|\bwithModel\(|\btranscribeRequest\(|\bscheduleFlow\(|\bSpeechRecognition\b|getUserMedia\(|\bask\(/;
+const FIRST_CALL = /\bfetch\(|\baiFetch\(|\baiRequest\(|\bcallAI\(|\bwithModel\(|\btranscribeRequest\(|\bscheduleFlow\(|\bSpeechRecognition\b|getUserMedia\(|\bask\(/;
 // 3. Each call site calls its gate, and before its first fetch or start.
 function lateOrMissingGates(sources, sites) {
   const out = [];
@@ -156,7 +163,8 @@ test('every gate key in the code is in the contract fixture file', () => {
   for (const src of [HTML, ...Object.values(APP_SOURCES), read('tour.js'), read('keys.js')]) {
     for (const m of src.matchAll(/data-ai="([^"]+)"|\bcan\('([^']+)'\)|\bfeature: '([^']+)'/g)) used.add(m[1] || m[2] || m[3]);
   }
-  for (const k of used) if (k !== 'any' && k !== 'setup') assert.ok(FIXTURE.features.includes(k), k + ' is not in fixtures/platform-v2.json');
+  // CHANGED: 'offer' and 'transcript' are page words, like 'any' and 'setup' (logic/caps.js offTokens), not server keys.
+  for (const k of used) if (!['any', 'setup', 'offer', 'transcript'].includes(k)) assert.ok(FIXTURE.features.includes(k), k + ' is not in fixtures/platform-v2.json');
 });
 
 // Why: the gate's own key lists must match the contract: a key the debate judge edition does not have

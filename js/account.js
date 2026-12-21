@@ -75,7 +75,8 @@ async function refreshProfile() {
     body = res.status === 200 ? await res.json().catch(() => null) : null;
     out = L.profileOutcome(res.status, body);
   } catch { out = { state: 'unknown' }; } // offline: keep the cached profile
-  if (out.state === 'unknown') return;
+  // No answer: keep the cached profile, but AI needs an answer now, so it is off (js/caps.js).
+  if (out.state === 'unknown') { clearCaps(); return; }
   if (navigationCheck === accountNavCheck) accountNavProfile = out.state === 'in' && navigator.onLine !== false ? verifiedNavigationProfile(out.profile, body?.photo) : null;
   acctOut = out.state === 'out';
   applyProfile(out.state === 'in' ? out.profile : null);

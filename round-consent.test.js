@@ -17,7 +17,8 @@ function record(features, hosted) {
     issuedAt: 1, expiresAt: Date.now() + 3600e3,
   });
 }
-const gate = (rec, programId = PROG) => L.gateFor({ record: rec, now: Date.now(), programId, profile: null });
+// CHANGED: a record opens the gate only when the server gave it now (live: true); no record means AI is off, not the solo app.
+const gate = (rec, programId = PROG) => L.gateFor({ record: rec, live: true, now: Date.now(), programId });
 const ALL_SELF = { aiFlow: { payer: 'self' }, liveEval: { payer: 'self' }, analysis: { payer: 'self' }, ballotDraft: { payer: 'self' } };
 const ALL_SCHOOL = { aiFlow: { payer: 'program' }, liveEval: { payer: 'program' }, analysis: { payer: 'program' }, ballotDraft: { payer: 'program' } };
 const ROUND = (state) => L.parseRound({ state, draftsLeft: {} });
@@ -161,7 +162,8 @@ test('callHosted asks before the fetch, and callAI passes the feature', () => {
   const body = ai.slice(ai.indexOf('async function callHosted('), ai.indexOf('function hostedResult('));
   const check = body.indexOf('if (!(await roundConsent(feature))) throw STOPPED();');
   assert.ok(check > 0);
-  assert.ok(check < body.indexOf('await fetch(req.url'));
+  const start = body.indexOf('await aiFetch({ feature, own: false }, req.url'); // CHANGED: it starts at the request door (was: 'await fetch(req.url')
+  assert.ok(start > check);
   assert.ok(ai.includes('await callHosted({ job: hosted.job, extra: Object.assign({}, hosted.extra, { reading, aiPreferences: preferences }), signal, feature })'));
 });
 

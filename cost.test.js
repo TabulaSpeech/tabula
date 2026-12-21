@@ -102,14 +102,18 @@ test('the app loads no scripts from other sites', () => {
   assert.deepEqual([...found], [], 'step A3 self-hosted every library in vendor/; load new ones from there too');
 });
 
-// Why: the security rule must let the app reach every AI provider it calls, and nothing else; a missing host silently breaks that provider on the hosted site.
-test('the security rule allows exactly the AI hosts the app calls', () => {
+// Why: AI is off unless the server allows it, so the browser itself must stop a request to an AI provider and the
+// microphone, also if the app code had a hole. (Bringing own-key AI back changes this rule and this test together.)
+// CHANGED: connect-src holds no AI host now (was: exactly the hosts the app calls, compared with providers.js and core/ai.js).
+test('the security rule allows no AI host and no microphone', () => {
   const csp = read('_headers').match(/Content-Security-Policy: (.+)/)[1];
   const directive = (name) => (csp.match(new RegExp('(?:^|; )' + name + ' ([^;]+)')) || [])[1].split(' ');
   const called = new Set();
   // The provider hosts moved from providers.js to core/ai.js; both are read.
   for (const f of ['app.js', 'providers.js', 'core/ai.js']) for (const m of read(f).matchAll(/['"`](https:\/\/(?:api\.[a-z0-9.-]+|generativelanguage\.googleapis\.com|openrouter\.ai))\//g)) called.add(m[1]);
-  assert.deepEqual(directive('connect-src').filter((h) => h.startsWith('https://')).sort(), [...called].sort());
+  assert.ok(called.size >= 5, 'the scan still finds the provider hosts in the code');
+  assert.deepEqual(directive('connect-src'), ["'self'"]);
+  assert.match(read('_headers'), /Permissions-Policy: microphone=\(\), camera=\(\), geolocation=\(\)/);
   assert.deepEqual(directive('script-src'), ["'self'"], 'scripts only from this site (no blob:, no inline)');
   assert.match(app, /audioWorklet\.addModule\('tap\.js'\)/, 'the audio tap is a file, which script-src allows');
 });

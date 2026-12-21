@@ -62,7 +62,7 @@ function saveKeys() {
 saveKeys();
 const aiReady = () => {
   const e = S.aiEngine;
-  if (!e) return false;
+  if (!e || !L.ownKeyAllowed(capsGate)) return false; // the judge's own AI counts only while the server allows it
   if (P.SUBSCRIPTIONS[e]) return Boolean(S.helper[e]);
   return Boolean(keys[e]);
 };
@@ -86,7 +86,8 @@ let claudeClient = null, claudeClientKey = '';
 async function getClaude() {
   if (claudeClient && claudeClientKey === keys.anthropic) return claudeClient;
   const { default: Anthropic } = await import('./vendor/anthropic-sdk-0.137.0.bundle.mjs');
-  claudeClient = new Anthropic({ apiKey: keys.anthropic, dangerouslyAllowBrowser: true });
+  // The client's own requests and retries go through the door too (js/caps.js).
+  claudeClient = new Anthropic({ apiKey: keys.anthropic, dangerouslyAllowBrowser: true, fetch: (url, init) => aiFetch({ feature: 'any', own: true }, url, init) });
   claudeClientKey = keys.anthropic;
   return claudeClient;
 }
@@ -100,7 +101,7 @@ async function modelFor(provider, purpose) {
   if (saved) return saved;
   const req = P.modelsRequest(provider, keys[provider]);
   let res;
-  try { res = await fetch(req.url, { ...req.init, signal: AbortSignal.timeout(15000) }); }
+  try { res = await aiFetch({ feature: 'any', own: true }, req.url, { ...req.init, signal: AbortSignal.timeout(15000) }); }
   catch (err) { throw asAIError(err, provider); }
   // A busy or broken provider may work again soon (retryable); a rejected key will not (hold).
   if (!res.ok) throw httpAIError(res.status, await res.json().catch(() => ({})), provider);
@@ -180,7 +181,7 @@ const useHosted = (f) => L.useHosted(capsGate, f, aiReady());
 const newCallId = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(36).slice(2, 10));
 function hostedFail(info) {
   if (info.quiet) return STOPPED();
-  if (info.signOut) { clearCaps(); acctSignedOut(); } // signed out: today's app (AI-POLICY §6d), and the Sign in shows (js/account.js)
+  if (info.signOut) { clearCaps(); acctSignedOut(); } // signed out: all AI is off, and the Sign in shows (js/account.js)
   if (info.link && !(info.fallback && aiReady())) {
     const { label, url } = info.link;
     toast(info.kind === 'signedOut' ? 'Sign in to use your Tabula rounds again.' : 'Tabula AI cannot run on this account now.', { key: 'hosted-link', action: { label, name: label + ' (opens a new tab)', run: () => window.open(url, '_blank', 'noopener') } });
@@ -206,9 +207,9 @@ async function callHosted({ job, extra, signal, feature }) {
   if (R !== round || signal?.aborted) throw STOPPED();
   const req = L.hostedRequest(round, job, state, newCallId(), hostedResume);
   let res;
-  try { res = await fetch(req.url, { ...req.init, signal: withStop(signal, 240000) }); }
+  try { res = await aiFetch({ feature, own: false }, req.url, { ...req.init, signal: withStop(signal, 240000) }); }
   catch (err) {
-    if (signal && signal.aborted) throw STOPPED();
+    if ((signal && signal.aborted) || err?.kind === 'stopped') throw STOPPED();
     if (navigator.onLine === false) throw aiError({ online: false }, '');
     throw hostedFail(Object.assign(L.hostedError(err && err.name === 'TimeoutError' ? 503 : 0, ''), { status: 0 }));
   }
@@ -312,7 +313,7 @@ async function callAI({ feature, system, prompt, note, schema, effort = 'medium'
       // The subscription helper has no per-token bill, so it gets no output cap.
       const docTitle = (d) => L.docTitle(d, FMT());
       const docText = P.docsAsText(docs, docTitle);
-      const res = await fetch('/api/ai', {
+      const res = await aiFetch({ feature, own: true }, '/api/ai', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ engine: eng, system, prompt: (docText ? docText + '\n\n' + (note || L.DOC_NOTE) + '\n\n' : '') + prompt, schema, model: eng === 'codex-cli' ? (S.codexModel || '') : undefined }),
         signal: withStop(signal, 300000),
@@ -325,7 +326,7 @@ async function callAI({ feature, system, prompt, note, schema, effort = 'medium'
     } else {
       const res = await withModel(eng, purpose, (model) => {
         const req = P.buildAIRequest(eng, { key: keys[eng], model, system, prompt, docs, schema, title: (d) => L.docTitle(d, FMT()), note: note || L.DOC_NOTE, maxTokens });
-        return fetch(req.url, { ...req.init, signal: withStop(signal, 240000) });
+        return aiFetch({ feature, own: true }, req.url, { ...req.init, signal: withStop(signal, 240000) });
       });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) throw httpAIError(res.status, j, eng);

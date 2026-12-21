@@ -85,9 +85,16 @@ test('assignedPayload: tied ranks only when the round allows ties', () => {
 // If the gate did not check the round, AI controls would show before the page code runs (the boot file) or after it
 // (js/caps.js).
 test('page code: an assigned round turns the AI gate off in the boot file and in js/caps.js', () => {
-  // CHANGED: the boot file's off line also checks the AI tools switch now, so the match allows more after the round check.
-  assert.match(read('assets/caps-boot.js'), /off: q\.get\('ai'\) === 'off' \|\| q\.has\('caps'\) \|\| Boolean\(round\.assigned\)( \|\| [^,]+)?,/);
-  assert.match(read('js/caps.js'), /if \(R\.assigned\) return \{ mode: 'none', features: \{\} \};/);
+  // CHANGED: the boot file always starts with everything off, so it does not read the round (was: its off line checked
+  // round.assigned). ai-gate-dom.test.mjs runs it.
+  assert.doesNotMatch(read('assets/caps-boot.js'), /localStorage|sessionStorage|location/);
+  // CHANGED: the round is one part of the gate's "off" (was: its own early return, a line match). This runs the real function
+  // with a server record that allows all AI and the switch on, so only the assigned round can close it.
+  const src = read('js/caps.js'), at = src.indexOf('function capsGateNow('), body = src.slice(at, src.indexOf('\n}\n', at) + 2);
+  const record = L.parseCaps({ ...JSON.parse(read('fixtures/platform-v2.json')).fixtures.solo.record, expiresAt: Date.now() + 60000 });
+  const gate = (R) => new Function('L', 'demoOn', 'capsFixture', 'capsRecord', 'capsOff', 'R', 'aiSettings', 'navigator', body + '\nreturn capsGateNow();')(L, false, null, record, false, R, () => ({ aiTools: true }), { onLine: true });
+  assert.equal(gate({ programId: null }).mode, 'record', 'the same person and record, in a round of their own');
+  assert.deepEqual(gate({ programId: null, assigned: { meetId: 'm' } }), { mode: 'none', features: {} });
 });
 
 // Why: the app submits this round only to the organiser.

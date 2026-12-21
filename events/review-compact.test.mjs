@@ -10,6 +10,7 @@ import { printSheetHtml } from '../core/sheets.js';
 import { ranksStageHtml, commentsStageHtml, saveStageHtml, summaryHtml, menuItems, rowOrder, nextCopy, firstLine, cardHtml, reasonCardHtml } from './js/review-screen.js';
 import { createCleanup, cleanupShown } from './js/cleanup-view.js';
 import { createRoomComparison } from './js/room-comparison-view.js';
+import { eventsGate } from '../test-caps.mjs';
 
 const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
 const DATA = await loadEventData(async (p) => JSON.parse(read(p)));
@@ -89,8 +90,8 @@ test('Copy all, Print and the order are in the "⋯" menu, not on the page', () 
 });
 
 test('no AI control renders without a connected key, even when AI is allowed', () => {
-  const P = globalThis.TabulaCore.policy;
-  const gate = P.gateFor({ now: 1_800_000_000_000 });
+  // CHANGED: AI needs the server's yes now, so "AI on" here is a live server record (was: no record, the solo app).
+  const gate = eventsGate(1_800_000_000_000);
   const r = Object.assign(room(), { state: 'review' });
   for (const hasKey of [false, true]) {
     const own = { hasKey: () => hasKey, providerName: () => 'Test' };

@@ -166,14 +166,14 @@ async function welcomeWhenKnown(settled) {
 // Sign in to a judge who bought rounds (WELCOME-COPY.md §8). Offline or on the local helper it is not known, so no line.
 // While the person's "AI tools" switch is off, the welcome still greets a first start, with no "Set it up" link.
 async function openWelcome(signedOut) {
-  // No own AI to set up here (an assigned round, a plan, a school that says no), or already set up: no welcome.
-  if (!L.showSetupFor(capsGateNow(false), ready())) return;
+  // An assigned round has its own start (js/assigned.js), and a judge whose own AI is ready is set up: no welcome.
+  if (R.assigned || ready()) return;
   const setup = showSetup();
   // "Start judging" is the one primary button, alone and first. Under it is one quiet help line with a "Set it up" link,
   // the same on every host (spec 2.1, WELCOME-COPY.md §7). Settings explains the ways to get help.
   const choices = [{ label: 'Start judging', value: 'start', kind: 'primary' }];
   if (setup) choices.push({ label: 'Set it up', value: 'setup', kind: 'link', desc: 'Want help with your flow and ballot?' });
-  if (signedOut === true) choices.push({ label: 'Sign in', value: 'signin', kind: 'link', desc: 'Bought rounds?' });
+  if (signedOut === true) choices.push({ label: 'Sign in', value: 'signin', kind: 'link', desc: 'Have an account?' });
   // "Start judging", × and Esc all mean the same thing: one click to Flow. cancelValue is the one place that says so,
   // so v is only ever 'start' or 'setup'. A click on the dim layer does nothing.
   const v = await ask({ title: `Welcome to ${window.TabulaBrand.NAME}`, body: 'Your clock, flow and ballot are ready. Open Round to set up the speakers and format.', buttons: choices, variant: 'choices', backdrop: false, cancelValue: 'start' });

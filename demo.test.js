@@ -260,7 +260,7 @@ function demoCallAI({ demoOn, sample }) {
   const calls = [];
   const fetch = (url) => { calls.push(url); throw new Error('network called: ' + url); };
   const STOPPED = () => Object.assign(new Error('Stopped.'), { kind: 'stopped' });
-  const make = new Function('L', 'demoSample', 'demoOn', 'can', 'useHosted', 'aiReady', 'noAiText', 'fetch', 'STOPPED', 'S', 'DOCS', 'navigator', 'callHosted', 'hostedResult', 'requestPreferences',
+  const make = new Function('L', 'demoSample', 'demoOn', 'can', 'useHosted', 'aiReady', 'noAiText', 'aiFetch', 'STOPPED', 'S', 'DOCS', 'navigator', 'callHosted', 'hostedResult', 'requestPreferences',
     // CHANGED: callAI also joins the "AI tools" switch-off signal, so its two parts are here too (was: not needed).
     'const DEMO_AI_MS = 0, DEMO_NOT_HERE = "not in the demo", aiOff = new AbortController();\n' + bodySource(read('js/demo.js'), 'function demoAnswer(') + '\n' + bodySource(read('js/ai.js'), 'function joinStops(') + '\n' + bodySource(read('js/ai.js'), 'async function callAI(') + '\nreturn callAI;');
   const callAI = make(L, sample, demoOn, () => true, () => true, () => true, () => 'no AI', fetch, STOPPED, { aiEngine: 'anthropic' }, [], { onLine: true },
@@ -297,7 +297,8 @@ test('callAI answers from the demo before any hosted or own-key call', () => {
   const body = src.slice(src.indexOf('async function callAI('));
   const demoAt = body.indexOf('if (demoOn) return demoAnswer(');
   assert.ok(demoAt > -1);
-  for (const later of ['useHosted(', 'aiReady()', 'fetch(']) assert.ok(demoAt < body.indexOf(later), 'the demo check comes before ' + later);
+  // CHANGED: the requests go through aiFetch( now (was: 'fetch(').
+  for (const later of ['useHosted(', 'aiReady()', 'aiFetch(']) assert.ok(demoAt < body.indexOf(later), 'the demo check comes before ' + later);
   for (const f of ['js/demo.js', 'logic/demo.js', 'demo/policy.js', 'demo/ld.js', 'demo/pf.js']) assert.doesNotMatch(read(f), /\bfetch\(|https?:\/\//, f + ' makes no calls');
 });
 

@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { createRequire } from 'node:module';
 import { build } from './build-app.mjs';
 import { serve } from './events/tools/serve.mjs';
+import { answerAccount, debateRecord } from './test-caps.mjs';
 const { chromium } = createRequire(import.meta.url)('playwright');
 let temp, server, browser;
 before(async () => { temp = mkdtempSync(join(existsSync('/Volumes/cre-scratch') ? '/Volumes/cre-scratch' : tmpdir(), 'ballot-phone-test-')); server = await serve(build(join(temp, 'app'))); browser = await chromium.launch(); });
@@ -20,11 +21,13 @@ async function ballotPage(fn, viewport = { width: 375, height: 812 }) {
   // CHANGED: these saved settings are of a device that used AI, so the one-time AI tools note counts as seen too, or its
   // dialog covers the page under test (was: no aiToolsNote).
   await context.addInitScript(() => { if (!localStorage.getItem('policyJudge.settings.v1')) localStorage.setItem('policyJudge.settings.v1', JSON.stringify({ setupDone: true, tourOffered: true, d2NoteShown: true, aiToolsNote: 'shown', aiTools: true })); });
+  await answerAccount(context, debateRecord()); // CHANGED: AI is off unless the server allows it, so it does here (was: no server)
   const page = await context.newPage(), errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.setDefaultTimeout(10000);
   try {
     await page.goto(server.url);
+    await page.evaluate(() => acctBoot);
     await page.locator('#start-flow').click();
     await page.evaluate(() => showTab('ballot'));
     await fn(page);

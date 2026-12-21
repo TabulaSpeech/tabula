@@ -25,7 +25,7 @@ async function refreshLimits() {
   if (!L.hostedAny(capsGate)) { hostedLimits = null; renderHostedRound(); renderRoundsLeft(); return; }
   const req = L.limitsRequest(R.id);
   try {
-    const res = await fetch(req.url, { ...req.init, signal: AbortSignal.timeout(8000) });
+    const res = await aiFetch({ feature: 'any', own: false }, req.url, { ...req.init, signal: AbortSignal.timeout(8000) });
     const got = res.ok ? L.parseLimits(await res.json().catch(() => null), Date.now()) : null;
     if (got) hostedLimits = Object.assign(got, { roundId: R.id });
   } catch {} // offline or no route yet: keep what we have (thisRound() still ignores another round's state)

@@ -12,6 +12,7 @@ import { densitySeed, BUDGETS, budgetFor } from './density-seed.mjs';
 // The table prints in the test output. The JSON goes to the test's temp folder, which is removed at the end; set
 // EVENTS_DENSITY_OUT=<file> to keep a copy, and EVENTS_DENSITY_EVIDENCE=<folder> for full-page screenshots with each
 // counted control outlined.
+import { eventsRecord } from '../test-caps.mjs';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
 const HOST = 'https://events.tabulaspeech.dev';
@@ -135,6 +136,7 @@ async function fixture(t) {
   await context.route('**/*', async (route) => {
     const url = new URL(route.request().url());
     if (url.origin !== HOST) return route.fulfill({ contentType: 'text/html', body: '<h1>Elsewhere</h1>' });
+    if (url.pathname === '/api/v1/me/capabilities') return route.fulfill({ status: 200, json: eventsRecord() }); // CHANGED: the page asks this at each start (AI is off without it). AI on, so the AI screens are checked too
     if (url.pathname === SEED_PAGE) return route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>seed</title>' });
     const file = join(out, url.pathname === '/' ? 'index.html' : url.pathname);
     if (!existsSync(file)) return route.fulfill({ status: 404, body: '' });

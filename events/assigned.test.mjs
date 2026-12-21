@@ -99,8 +99,9 @@ test('submitLineHtml: Submit to organiser, then the receipt, the moved words or 
 // Why: no AI on an assigned round, and no new screen or call while the switch is off. These lines are the wiring.
 test('page code: an assigned round gets a gate with nothing on; nothing assigned is made while the switch is off', () => {
   const app = read('js/app.js');
-  assert.match(app, /return createPageAI\(store, \{ assignedOpen: \(\) => \{ const t = roundTarget\(parseRoute\(location\.hash\)\); const r = t && findRoom\(readRooms\(\), t\.id\); return Boolean\(r && r\.assigned\); \} \}\);/);
-  assert.match(read('js/page-ai.js'), /return Object\.freeze\(\{ get gate\(\) \{ return assignedOpen\(\) \? none : gate; \}, own \}\);/);
+  assert.match(app, /return createPageAI\(store, \{ demo: isDemo, demoAi: SAMPLE_AI_ON, assignedOpen: \(\) => \{ const t = roundTarget\(parseRoute\(location\.hash\)\); const r = t && findRoom\(readRooms\(\), t\.id\); return Boolean\(r && r\.assigned\); \} \}\);/);
+  // CHANGED: the assigned round's empty gate is run now, not matched as text: page-ai.test.mjs 'an assigned round' (was: a
+  // match on `return assignedOpen() ? none : gate`).
   assert.match(app, /\{ const link = takeLink\(ASSIGNED_ROUNDS_ON\); if \(link && env\.assigned\)/, 'a link opened on a running page is taken too');
   assert.match(app, /if \(ASSIGNED_ROUNDS_ON\) \{\n {4}env\.assigned = createAssigned\(env\);/);
   // assert.match(app, /let pendingLink = takeLink\(ASSIGNED_ROUNDS_ON\);/); // CHANGED: the link is taken in <head> (assets/link-boot.js) and handed over at boot
@@ -157,7 +158,7 @@ test('History, its export and the season file leave assigned rounds out', () => 
 
 // Why: the codes reminder must show above the comments on an assigned round's Review screen.
 test('page code: Review shows the codes reminder on an assigned round', () => {
-  assert.equal((read('js/review-screen.js').match(/\.assigned \? `<p class="warn" data-asg-codes>\$\{esc\(CODES_NOTE\)\}<\/p>` : ''/g) || []).length, 2);
+  assert.equal((read('js/review-screen.js').match(/\.assigned \? `<p class="warn" data-asg-codes>\$\{esc\(CODES_NOTE\)\}<\/p>` : ''/g) || []).length, 3); // CHANGED: was 2; the redraw after a new server answer has it too
   assert.equal(CODES_NOTE, 'Use entry codes, not names.');
 });
 

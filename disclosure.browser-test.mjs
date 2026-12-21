@@ -7,6 +7,7 @@ import {tmpdir} from 'node:os';
 import {build as buildDebate} from './build-app.mjs';
 import {build as buildEvents} from './build-events.mjs';
 import {serve} from './events/tools/serve.mjs';
+import { answerAccount, debateRecord, eventsRecord } from './test-caps.mjs';
 const {chromium}=createRequire(import.meta.url)('playwright');
 // Why: removing triangle markers must preserve discoverable controls, keyboard and touch access, and in-progress form values.
 test('content disclosures use plus/minus in built Debate and Events without changing user work', {timeout:120000}, async()=>{
@@ -18,6 +19,8 @@ test('content disclosures use plus/minus in built Debate and Events without chan
   for(const width of [320,390,1440])for(const theme of ['light','dark'])for(const app of ['debate','events']){
    const context=await browser.newContext({viewport:{width,height:900},colorScheme:theme,hasTouch:width<820,serviceWorkers:'block'});
    await context.route('**/api/**',r=>r.fulfill({status:401,json:{}}));
+   // CHANGED: AI is off unless the server allows it, so it does here (was: every API call answers 401).
+   await answerAccount(context,app==='debate'?debateRecord():eventsRecord());
    // CHANGED: the AI tools switch starts off and hides the AI preferences; this check opens them, so it is on.
    await context.addInitScript(()=>localStorage.setItem('policyJudge.settings.v1',JSON.stringify({setupDone:true,recOn:false,theme:'light',aiTools:true})));
    context.on('request',r=>{if(r.method()!=='GET')posts.push(r.method()+' '+r.url());});

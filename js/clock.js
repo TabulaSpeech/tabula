@@ -296,7 +296,7 @@ addEventListener('storage', (e) => {
   renderClock(); renderPrep(); renderSpeeches(); renderRecStrip();
   if (!otherTabWarned) {
     otherTabWarned = true;
-    const noKey = !S.rememberKeys && !Object.keys(keys).length ? ' This tab has no AI key. Paste it here too, or turn on Remember this key in Settings.' : '';
+    const noKey = canSetup() && !S.rememberKeys && !Object.keys(keys).length ? ' This tab has no AI key. Paste it here too, or turn on Remember this key in Settings.' : '';
     toast('Tabula is open in another tab. Use one tab per round. The newest change wins.' + noKey, { key: 'other-tab' });
   }
 });
@@ -349,7 +349,8 @@ addEventListener('pageshow', (e) => { if (e.persisted && takeAiChoice()) followA
   const keys = store.get(L.STORE_KEYS.keys, null) || (() => { try { return JSON.parse(sessionStorage.getItem(L.STORE_KEYS.keys) || 'null'); } catch { return null; } })();
   const hasKey = Boolean(keys && Object.keys(keys).length) || [OAKEY, KEY].some((k) => { try { return Boolean(localStorage.getItem(k)); } catch { return false; } });
   // A saved record with a plan (js/caps.js): that judge's AI ran with no key. A new device has no saved record yet.
-  const plan = Boolean(capsRecord) && L.hasHostedPlan({ mode: 'record', hosted: capsRecord.account.hosted, features: capsRecord.features });
+  const saved = L.parseCaps(store.get(L.STORE_KEYS.caps, null)); // an older version's saved answer: only for this note
+  const plan = Boolean(saved) && L.hasHostedPlan({ mode: 'record', hosted: saved.account.hosted, features: saved.features });
   const step = L.aiToolsNoteStep(S, L.aiUsedBefore({ hasKey, plan, helper: S.helper, recOn: S.recOn, recConsentAt: S.recConsentAt, d2NoteShown: S.d2NoteShown, round: R }));
   if (step) { Object.assign(S, step); saveSettings(); }
 })();

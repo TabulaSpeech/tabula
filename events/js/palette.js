@@ -23,7 +23,7 @@ export function paletteRows(ctx) {
   if (c.undo) rows.push({ id: 'undo', label: c.undo, group: 'Undo', alias: ['undo'], act: 'undo' });
   rows.push({ id: 'go-rooms', label: 'My day', group: 'Go to', alias: ['home', 'today', 'rooms'], hash: routeHash('rooms') });
   rows.push({ id: 'go-history', label: 'History', group: 'Go to', alias: ['table', 'export', 'csv', 'tsv'], hash: routeHash('history') });
-  rows.push({ id: 'go-settings', label: 'Settings', group: 'Go to', alias: ['theme', 'dark', 'light', 'ai'], hash: routeHash('settings') });
+  rows.push({ id: 'go-settings', label: 'Settings', group: 'Go to', alias: ['theme', 'dark', 'light'], hash: routeHash('settings') });
   // The Settings pages (#/settings/<page>). AI is reached from the Settings root, where the gate decides if it shows.
   rows.push({ id: 'go-settings-timer', label: 'Settings: Timer and signals', group: 'Go to', alias: ['vibrate', 'big digits', 'ranks due', 'draw gap', 'starters', 'keys', 'keyboard', 'shortcuts'], hash: routeHash('settings', 'timer') });
   rows.push({ id: 'go-settings-rounds', label: 'Settings: Your rounds', group: 'Go to', alias: ['backup', 'restore', 'offline', 'auto-delete', 'season file', 'wrap up', 'clear'], hash: routeHash('settings', 'rounds') });
