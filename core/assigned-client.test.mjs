@@ -2180,6 +2180,35 @@ each('a clear, then a newer start: the newer run keeps its subscription and the 
   }
 });
 
+// Why: a back-forward return while Turn on alerts waits must not end the tap with nothing: the push setup runs again and registers the meet.
+each('a back-forward return during Turn on alerts runs the push setup again', async (kind) => {
+  const { client, store, w } = rig(kind);
+  w.sub = null;
+  await client.start(); await settle();
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET }); client.outbox.setMeetMine(MEET, true);
+  let grant;
+  w.Notification.requestPermission = () => new Promise((r) => { grant = () => { w.Notification.permission = 'granted'; r('granted'); }; });
+  const going = client.turnOnAlerts(); await settle();
+  w.fire('pageshow', { persisted: true });
+  grant(); await going; for (let i = 0; i < 8; i++) await settle();
+  assert.equal(w.calls.some((c) => c.path === '/api/v1/meets/' + MEET + '/push'), true);
+});
+
+// Why: when the device's subscription cannot be read before a subscribe, a clear must not end it afterwards (it may be the one the device had).
+each('a clear after an unreadable subscription ends nothing', async (kind) => {
+  const { client, store, w } = rig(kind);
+  w.Notification.permission = 'granted';
+  let ended = 0, reads = 0, release;
+  w.sub = { endpoint: 'https://push.example/one', keys: { p256dh: 'p', auth: 'a' }, unsubscribe: async () => { ended++; return true; } };
+  const get = w.reg.pushManager.getSubscription;
+  w.reg.pushManager.getSubscription = async () => { reads++; if (reads === 1) throw new Error('unreadable'); if (reads === 2) await new Promise((r) => { release = r; }); return get(); };
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET }); client.outbox.setMeetMine(MEET, true);
+  const starting = client.start(); await settle(); await settle();
+  client.reset();
+  release(); await starting; await settle(); await settle();
+  assert.equal(ended, 0);
+});
+
 // Why: Clear this device while Turn on alerts waits on the browser must not leave the new subscription, a token or registrations.
 each('a reset during Turn on alerts keeps nothing', async (kind) => {
   const { client, store, w } = rig(kind);

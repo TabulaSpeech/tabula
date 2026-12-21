@@ -1157,6 +1157,25 @@ test('push queue: no answer to a retire stops the run', async () => {
   }
 });
 
+// Why: a refused retire must keep its backoff when another retire goes in the same run, and only an answer (not "offline") starts its 30 days; with no push token, no session check runs for it.
+test('push queue: retire backoff, the 30-day start and no session check without a token', async () => {
+  const store = { m: {}, get(k, d) { return k in this.m ? JSON.parse(this.m[k]) : d; }, set(k, v) { this.m[k] = JSON.stringify(v); } };
+  const delays = []; let refreshes = 0;
+  const answer = { 'https://push.example/P1': 403, 'https://push.example/P0': 204 };
+  const q = A.createPushQueue({ store, key: 'k.push', refresh: async () => { refreshes++; }, pushToken: () => null, deviceToken: () => '', sessionMark: () => 'out',
+    setTimer: (fn, ms) => { delays.push(ms); return delays.length; }, clearTimer: () => {},
+    fetch: async (url, init) => ({ status: answer[JSON.parse(init.body).push_token.endpoint] }) });
+  store.m['k.push'] = JSON.stringify({ queue: [{ id: 1, kind: 'retire', token: 'https://push.example/P1' }, { id: 2, kind: 'retire', token: 'https://push.example/P0' }], last: '', registered: {}, n: 2 });
+  await q.flush(); await settle();
+  assert.deepEqual(q.state().queue.map((x) => x.token), ['https://push.example/P1']);
+  assert.equal(delays.length, 1, 'a timer for the refused retire');
+  assert.equal(refreshes, 0, 'no session check: no push token here');
+  answer['https://push.example/P1'] = 0;
+  store.m['k.push'] = JSON.stringify({ queue: [{ id: 3, kind: 'retire', token: 'https://push.example/P1' }], last: '', registered: {}, n: 3 });
+  await q.flush(); await settle();
+  assert.equal(q.state().queue[0].refusedAt, undefined, 'no answer: the 30 days do not start');
+});
+
 // Why: a retire refused for 30 days must end (the old endpoint is long dead by then), counted from its first refusal, which the item keeps.
 test('push queue: a retire refused for 30 days goes', async () => {
   let t = 1_000_000;

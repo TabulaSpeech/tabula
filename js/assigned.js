@@ -142,13 +142,16 @@ function asgSweep() {
   if (hidden && !kept) { const lost = store.get(ASG_LOST, null); noted = store.set(ASG_LOST, [...(Array.isArray(lost) ? lost : []), { id: oldId, meetId: oldMeet }]) !== false; }
   (hidden && noted ? Promise.resolve() : asgClearDocs(oldId, oldMeet)).finally(() => location.reload());
 }
-// Deletes a round's docs. When that fails, the round is noted as lost (ASG_LOST), so its docs stay out of backups and
-// a later sweep deletes them.
+// Deletes a round's docs. The round is noted as lost (ASG_LOST) first, and the note goes only once the delete worked:
+// a delete that fails, or that a reload cuts short, leaves the note, so the docs stay out of backups. A sweep deletes
+// them once the meet is over or its record is gone.
 function asgClearDocs(id, meetId) {
+  const lost = store.get(ASG_LOST, null), list = Array.isArray(lost) ? lost : [];
+  if (!list.some((x) => x && x.id === id)) store.set(ASG_LOST, [...list, { id, meetId }]);
   return docStore.clearRound(id).then((ok) => {
-    if (ok) return;
-    const lost = store.get(ASG_LOST, null), list = Array.isArray(lost) ? lost : [];
-    if (!list.some((x) => x && x.id === id)) store.set(ASG_LOST, [...list, { id, meetId }]);
+    if (!ok) return;
+    const cur = store.get(ASG_LOST, null);
+    if (Array.isArray(cur)) store.set(ASG_LOST, cur.filter((x) => !(x && x.id === id)));
   });
 }
 

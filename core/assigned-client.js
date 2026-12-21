@@ -268,14 +268,14 @@ export function createAssignedClient(env) {
       pushQ.flush();
     } catch { /* no push here: the call waits */ }
   }
-  // The device's subscription endpoint now ('' with none).
-  async function endpointNow(reg) { try { const s = reg && reg.pushManager ? await reg.pushManager.getSubscription() : null; return s ? pushEndpoint(pushTokenFrom(s)) : ''; } catch { return ''; } }
+  // The device's subscription endpoint now ('' with none; null when it cannot be read).
+  async function endpointNow(reg) { try { const s = reg && reg.pushManager ? await reg.pushManager.getSubscription() : null; return s ? pushEndpoint(pushTokenFrom(s)) : ''; } catch { return null; } }
   // A wait ended after a change (gen): its token is not taken. Only after Clear this device (resets), and only when the
   // wait made a new subscription (not the one the device had before), that subscription ends again (nobody keeps it).
   // Not when a newer run is out (newer) or this page took that endpoint since: a newer start after the clear may get the
   // same subscription.
   function dropFresh(reg, r, before, t, newer) {
-    if (r === resets || newer || !t || pushEndpoint(t) === before || (pushToken && pushEndpoint(pushToken) === pushEndpoint(t))) return;
+    if (r === resets || newer || !t || before === null || pushEndpoint(t) === before || (pushToken && pushEndpoint(pushToken) === pushEndpoint(t))) return;
     try { const pm = reg && reg.pushManager; if (pm) pm.getSubscription().then((s) => s && pushEndpoint(pushTokenFrom(s)) === pushEndpoint(t) && s.unsubscribe()).catch(() => {}); } catch { /* nothing to end */ }
   }
   const DAY_MS = 24 * 60 * 60 * 1000; // every held meet is registered again at least this often
@@ -451,9 +451,12 @@ export function createAssignedClient(env) {
     // The ask starts at once, inside the tap (some browsers refuse an ask that comes after other waits).
     const asked = permission() === 'default' ? w.Notification.requestPermission() : null;
     const g = gen, r = resets, reg = await swReg(), before = await endpointNow(reg);
-    if (g !== gen) return; // changed meanwhile: nothing is asked of the browser
+    // Changed meanwhile: nothing is taken (after a clear, nothing stays). After a back-forward return only, the push
+    // setup runs again for every meet (the person may have allowed alerts by now).
+    const cut = () => { if (r === resets) pushMeets(allMeets()); tell(); };
+    if (g !== gen) { cut(); return; } // nothing is asked of the browser
     const t = await subscribePush({ reg, fetch: net, permission, ask: asked ? () => asked : null });
-    if (g !== gen) { dropFresh(reg, r, before, t, Boolean(subscribing)); return; } // changed meanwhile: nothing is taken (after a clear, nothing stays)
+    if (g !== gen) { dropFresh(reg, r, before, t, Boolean(subscribing)); cut(); return; }
     if (!active()) return; // the page went stale while it waited
     if (t) {
       pushToken = t; adopted = false; pushQ.checkToken(mineOnly(allMeets()), { signedIn: signedIn() });

@@ -1033,7 +1033,7 @@ test('lost-round note: a failed delete keeps it, the next sweep deletes the docs
   assert.deepEqual(errors, []);
 });
 
-// Why: when a round's docs cannot be deleted, the round must be noted as lost, so its docs stay out of backups until a later sweep deletes them.
+// Why: a round's docs must be noted as lost before their delete and stay noted until it worked, so a failed or cut-short delete never lets them into a backup.
 test('a failed docs delete notes the round as lost', async (t) => {
   const { page, errors } = await open(t);
   await page.goto(server.url + '?flags=assignedRounds:on');
@@ -1045,9 +1045,16 @@ test('a failed docs delete notes the round as lost', async (t) => {
     docStore.del = () => Promise.reject(new Error('storage failed'));
     await asgClearDocs('round-x-1', 'meet-0001');
     await asgClearDocs('round-x-1', 'meet-0001'); // noted once
-    docStore.del = del;
-    return store.get('tabula.assignedLost.v1', null);
+    const failed = store.get('tabula.assignedLost.v1', null);
+    await docStore.put({ id: 'doc-y-1', roundId: 'round-y-1', name: 'b.txt' });
+    docStore.del = function (id) { return id === 'doc-y-1' ? new Promise(() => {}) : del.call(this, id); }; // this delete stays out (a reload would cut it short)
+    asgClearDocs('round-y-1', 'meet-0001');
+    const during = store.get('tabula.assignedLost.v1', null);
+    await asgClearDocs('round-x-1', 'meet-0001'); // it works now: the note goes
+    return { failed, during, after: store.get('tabula.assignedLost.v1', null) };
   });
-  assert.deepEqual(out, [{ id: 'round-x-1', meetId: 'meet-0001' }]);
+  assert.deepEqual(out.failed, [{ id: 'round-x-1', meetId: 'meet-0001' }]);
+  assert.deepEqual(out.during, [{ id: 'round-x-1', meetId: 'meet-0001' }, { id: 'round-y-1', meetId: 'meet-0001' }], 'noted before the delete ends');
+  assert.deepEqual(out.after, [{ id: 'round-y-1', meetId: 'meet-0001' }]);
   assert.deepEqual(errors, []);
 });

@@ -871,7 +871,7 @@ export function createPushQueue(o) {
     const tried = new Set(); // retires refused in this run: not sent again before the next one
     do {
       again = false;
-      if (o.refresh) await o.refresh();
+      if (o.refresh && o.pushToken()) await o.refresh(); // with no push token only a retire goes (it sends no session)
       while (st().queue.length && ready() && (!o.active || o.active())) { // a page that went stale stops here
         const e = pick(tried);
         if (!e) break;
@@ -889,13 +889,13 @@ export function createPushQueue(o) {
           const v = st(), item = v.queue.find((x) => x.id === e.id); // an item cleared meanwhile is not written back
           const first = item && Number(item.refusedAt) > 0 ? Number(item.refusedAt) : now();
           if (now() - first < RETIRE_DAYS * DAY) {
-            if (item && !item.refusedAt) { item.refusedAt = first; put(v); }
+            if (item && !item.refusedAt && r.status > 0) { item.refusedAt = first; put(v); } // an answer starts the 30 days
             rtries++; tried.add(e.id);
             if (r.status === 0 || r.status >= 500) break; // no answer or a server error: the next try, later
             continue;
           }
         } else if (!ok && !final(r.status) && e.kind !== 'retire') { tries++; break; }
-        if (e.kind === 'retire') rtries = 0; else tries = 0;
+        if (e.kind !== 'retire') tries = 0; else if (!tried.size) rtries = 0; // a retire refused in this run keeps its backoff
         const v = st();
         v.queue = v.queue.filter((x) => x.id !== e.id);
         if (ok && e.kind === 'meet') v.registered[e.meetId] = r.mark;
