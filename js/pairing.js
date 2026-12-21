@@ -46,6 +46,7 @@ pasteBox.addEventListener('input', renderPasteFound);
 function afterPasteChange() { bindAll(); save(); renderBallotCheck(); renderPasteFound(); }
 
 pasteFill.addEventListener('click', () => {
+  if (R.assigned) return; // an assigned round's teams are the organiser's (js/assigned.js hides this panel)
   const ticked = new Set([...pasteFound.querySelectorAll('input[type="checkbox"]:checked')].map((b) => b.dataset.path));
   const picked = pasteChanges.filter((c) => ticked.has(c.path));
   if (!picked.length) { pasteBox.focus(); return; }
@@ -58,6 +59,7 @@ pasteFill.addEventListener('click', () => {
 });
 
 $('#paste-round-swap').addEventListener('click', async () => {
+  if (R.assigned) return; // an assigned round's sides are the organiser's
   const words = FMT().sides;
   // Ballot points and the winner belong to a side, not a name, so they stay where they are.
   const b = R.ballot || {};

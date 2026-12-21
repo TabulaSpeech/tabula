@@ -14,13 +14,15 @@
 // The room, rank and review routes are aliases of #/round/<id>/judge, /rank and /review: old bookmarks and live rooms
 // keep working. roundTarget gives the one round-and-stage shape for all four.
 // #/practice-feedback is a school-account screen: it exists only while SCHOOL_ACCOUNT_ON is true (account-flags.js).
+// #/meet is My rounds (assigned rounds): it exists only while ASSIGNED_ROUNDS_ON is true (assigned-flags.js).
 // Its student selection is never in the address; an old address with a query still opens it, and the screen clears it.
 // Every events/js file is an ES module with named exports; only app.js boots the page.
 import { SCHOOL_ACCOUNT_ON } from './account-flags.js';
+import { ASSIGNED_ROUNDS_ON } from './assigned-flags.js';
 import { parsePracticeRoute } from '../practice/practice-routes.js';
 
-export const SCREENS = Object.freeze(['rooms', 'setup', 'room', 'rank', 'review', 'round', 'history', 'settings', 'pick', 'start', 'type', 'chamber', 'practice-feedback', 'season']
-  .filter((screen) => SCHOOL_ACCOUNT_ON || screen !== 'practice-feedback'));
+export const SCREENS = Object.freeze(['rooms', 'setup', 'room', 'rank', 'review', 'round', 'history', 'settings', 'pick', 'start', 'type', 'chamber', 'practice-feedback', 'season', 'meet']
+  .filter((screen) => (SCHOOL_ACCOUNT_ON || screen !== 'practice-feedback') && (ASSIGNED_ROUNDS_ON || screen !== 'meet')));
 const WITH_ID = ['room', 'rank', 'review'];
 const ID_RE = /^[A-Za-z0-9_-]{1,40}$/;
 const STAGE_RE = /^[a-z]{1,20}$/;
@@ -34,8 +36,12 @@ const ALIAS_STAGE = Object.freeze({ room: 'judge', rank: 'rank', review: 'review
 
 // The route for a hash: { screen, id } (a round route adds stage, null when the hash names none). Anything unknown
 // (or a room screen with a bad id) is the Rooms list. accountOn is a test seam; the page always uses the switch.
-export function parseRoute(hash, { accountOn = SCHOOL_ACCOUNT_ON } = {}) {
+export function parseRoute(hash, { accountOn = SCHOOL_ACCOUNT_ON, assignedOn = ASSIGNED_ROUNDS_ON } = {}) {
   if (/^#\/practice-feedback(\?|$)/.test(String(hash || ''))) return { screen: accountOn ? 'practice-feedback' : 'rooms', id: null };
+  // #/meet and #/meet/<meet id> (the link page once the token left the address): My rounds
+  // (events/js/assigned-screen.js), only while the switch is on. A link (#/meet/<id>/link/<token>) never reaches here:
+  // app.js takes it out of the address first.
+  { const m = /^#\/meet(?:\/([A-Za-z0-9_-]{4,64}))?$/.exec(String(hash || '')); if (m) return { screen: assignedOn ? 'meet' : 'rooms', id: assignedOn && m[1] ? m[1] : null }; }
   { const practice = parsePracticeRoute(hash); if (practice) return practice; } // #/practice and its views (events/practice/)
   const parts = String(hash || '').replace(/^#\/?/, '').split('/').filter(Boolean);
   if (!parts.length) return { screen: 'rooms', id: null };
@@ -69,6 +75,7 @@ export function routeHash(screen, id) {
   if (screen === 'setup') return id && EVENT_RE.test(id) ? '#/new/' + id : '#/new';
   if (screen === 'chamber') return id && ID_RE.test(id) ? '#/chamber/' + id : '#/chamber';
   if (PLAIN.includes(screen)) return '#/' + screen;
+  if (screen === 'meet') return '#/meet';
   if (screen === 'round' && id) return '#/round/' + id;
   if (screen === 'start' && id && ID_RE.test(id)) return '#/start/' + id;
   if (screen === 'type' && id && EVENT_RE.test(id)) return '#/type/' + id;

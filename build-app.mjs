@@ -97,7 +97,10 @@ export function build(out = join(ROOT, 'dist', 'app'), allow = ALLOW, env = proc
  */
 export function missingRefs(out) {
   const html = ['index.html', 'about.html'].map((f) => readFileSync(join(out, f), 'utf8')).join('\n');
-  const refs = [...html.matchAll(/\b(?:src|href)=["']([^"'#:?]+)["']/g)].map((m) => m[1]);
+  // Also every file the worker (sw.js) loads with importScripts: a missing one stops the worker for everyone.
+  const sw = join(out, 'sw.js');
+  const imports = existsSync(sw) ? [...readFileSync(sw, 'utf8').matchAll(/importScripts\('([^']+)'\)/g)].map((m) => m[1]) : [];
+  const refs = [...[...html.matchAll(/\b(?:src|href)=["']([^"'#:?]+)["']/g)].map((m) => m[1]), ...imports];
   return refs.filter((r) => {
     const p = join(out, r);
     return !(existsSync(p) && (statSync(p).isFile() || existsSync(join(p, 'index.html'))));

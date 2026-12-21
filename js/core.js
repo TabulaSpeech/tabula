@@ -378,6 +378,7 @@ for (const id of ['#pts-min', '#pts-max']) $(id).addEventListener('change', () =
 
 // ---------- round files (.tab) ----------
 async function saveRoundFile(strict) {
+  if (R.assigned) { toast(ASG_STAYS); return; } // an assigned round never leaves the device (js/assigned.js)
   save();
   let docs = [];
   try { docs = await docStore.list(R.id); }
@@ -396,15 +397,19 @@ $('#round-open').addEventListener('change', async (e) => {
   catch (err) { toast('Could not open it: ' + (err.message || err)); return; }
   // A round with docs but no names yet still counts as work worth keeping.
   const oldDocs = await docStore.list(R.id).catch(() => []);
+  // An assigned round is never saved to a file: it is kept on the device (js/assigned.js asgKeepRound), docs and all.
+  const keepAssigned = Boolean(R.assigned);
   if (!L.isRoundEmpty(R) || oldDocs.length) {
     const ok = await ask({
       title: 'Open ' + file.name + '?',
-      body: 'It replaces the round on screen. Tabula downloads the current round first, so you keep a copy.',
+      body: keepAssigned ? 'It replaces the round on screen. The assigned round stays on this device, in My rounds.' : 'It replaces the round on screen. Tabula downloads the current round first, so you keep a copy.',
       buttons: [{ label: 'Cancel', value: false, kind: 'plain' }, { label: 'Open round', value: true, kind: 'primary' }], cancelValue: false,
     });
     if (!ok) return;
-    try { await saveRoundFile(true); }
-    catch { toast('The current round could not be saved first, so nothing was changed.'); return; }
+    if (!keepAssigned) {
+      try { await saveRoundFile(true); }
+      catch { toast('The current round could not be saved first, so nothing was changed.'); return; }
+    }
   }
   // 1. Store the new round's docs. If that fails, take them out again and change nothing.
   try { for (const d of opened.docs) await docStore.put(d); }
@@ -413,25 +418,38 @@ $('#round-open').addEventListener('change', async (e) => {
     toast('The docs in this file could not be stored in this browser, so nothing was changed.');
     return;
   }
-  // 2. Only now stop the clocks, replace the round, then drop the old round's docs.
-  stopAll(); resetting = true;
+  // 2. Only now stop the clocks, then keep an open assigned round (after the clocks stop, so it keeps its time). If it
+  // cannot be kept (storage full), the new docs go again and nothing else changes.
+  stopAll();
+  if (keepAssigned && !(typeof asgKeepRound === 'function' && asgKeepRound())) {
+    for (const d of opened.docs) await docStore.del(d.id).catch(() => {});
+    toast('The assigned round could not be kept, so nothing else was changed. Its clock is paused.');
+    return;
+  }
+  // 3. Replace the round, then drop the old round's docs.
+  resetting = true;
   CQ.clear(); await clipStore.clear().catch(() => {}); // the old round's waiting audio is deleted now
   const oldId = R.id;
-  R = Object.assign(freshRound(), opened.round, { tab: 'flow', started: true, run: null, prepRun: null, programId: null, aiConsent: null }); // a saved file never brings a clock back, another judge's school, nor a yes to use a round
+  R = Object.assign(freshRound(), opened.round, { tab: 'flow', started: true, run: null, prepRun: null, programId: null, assigned: undefined, meet_id: undefined, panel_id: undefined, aiConsent: null }); // a saved file never brings a clock back, another judge's school or assigned round (js/assigned.js), nor a yes to use a round
   L.atomicFlow.migrate(R);
   fitPrepToFormat(); // the file's round keeps its own format (none = an old policy round; unknown ones were refused)
   save();
-  docStore.clearRound(oldId).finally(() => location.reload());
+  (keepAssigned ? Promise.resolve() : docStore.clearRound(oldId)).finally(() => location.reload()); // a kept round keeps its docs
 });
 // Clears the round and starts a new one in fmt (the same format when not given), then reloads the page.
 function startNewRound(fmt) {
-  resetting = true; stopAll();
+  // An assigned round stays on the device, with its docs (js/assigned.js). If it cannot be kept (storage full), nothing
+  // changes: its unsent ballot is never thrown away.
+  stopAll(); // the clocks stop first, so a kept round keeps its time
+  const kept = asgKeepRound();
+  if (R.assigned && !kept) { toast('The assigned round could not be kept, so nothing else was changed. Its clock is paused.'); return; }
+  resetting = true;
   CQ.clear(); clipStore.clear().catch(() => {}); // the old round's waiting audio is deleted now
   const oldId = R.id;
   R = freshRound(R, fmt);
   applyLaunchJudging(R, acctProfile);
   save();
-  docStore.clearRound(oldId).finally(() => location.reload());
+  (kept ? Promise.resolve() : docStore.clearRound(oldId)).finally(() => location.reload());
 }
 const NEW_ROUND_BODY = 'This clears the flow, clocks, docs and any audio not yet transcribed. Saved ballots stay in History.';
 // "New round" is where a judge resets the format for a new tournament or event (docs/design/FORMAT-PICK.md §3): the

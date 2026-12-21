@@ -39,6 +39,10 @@ import { createCrossExView } from './cross-ex-view.js';
 import { createReviewScreen } from './review-screen.js';
 import { createPracticeFeedbackScreen, createPracticeFeedbackLink, takePracticeLink } from './practice-feedback.js';
 import { SCHOOL_ACCOUNT_ON } from './account-flags.js';
+import { ASSIGNED_ROUNDS_ON } from './assigned-flags.js';
+import { createAssigned, takeLink, takeEarlyLink, sweepAssigned, assignedGone, clearAssignedWorker } from './assigned.js';
+import { createAssignedScreen } from './assigned-screen.js';
+import { TEXT as ASSIGNED_TEXT } from '../../core/assigned.js';
 import { createHistoryScreen } from './history-screen.js';
 import { createSettingsScreen } from './settings-screen.js';
 import { createSeasonScreen } from '../season/season-screen.js';
@@ -78,6 +82,13 @@ function dropOldPracticeLink() {
   if (OLD_PRACTICE_LINK.test(location.hash)) history.replaceState(null, '', location.pathname + location.search + '#/');
 }
 if (SCHOOL_ACCOUNT_ON) takePracticeLink(); else dropOldPracticeLink();
+// A one-time link for assigned rounds (#/meet/<id>/link/<token>) leaves the address before anything draws, with the
+// switch on or off. With it on, boot() exchanges it once (events/js/assigned.js).
+// The link left the address in <head> already (assets/link-boot.js); this takes it from there, or from the address.
+const earlyLink = globalThis.TabulaLinkBoot ? globalThis.TabulaLinkBoot.take() : null;
+let pendingLink = earlyLink ? takeEarlyLink(ASSIGNED_ROUNDS_ON, earlyLink) : takeLink(ASSIGNED_ROUNDS_ON);
+// Until boot() takes it, leaving the page or the meet address drops it too (the route listener is added in boot).
+window.addEventListener('hashchange', () => { pendingLink = null; });
 mountAccountNavigation({ el: $('#account-navigation') });
 mountSprite(document); // the Lucide sprite (icons.js): every icon on every screen points into it
 const store = isDemo ? createEventsStore(ui, undefined, { writer }) : createEventsStore(ui);
@@ -136,6 +147,7 @@ async function acquireWriter() {
 }
 writer.onLost(() => { stalePage = true; stopDemo?.(); stopDemo = null; showWaiting(); });
 window.addEventListener('pagehide', () => {
+  pendingLink = null; // a link token never outlives the page
   stalePage = true;
   if (stopCurrent) stopCurrent();
   writer.release();
@@ -186,8 +198,16 @@ function renderHeader(screen) {
   for (const [id, name] of [['#nav-myday', 'rooms'], ['#nav-history', 'history'], ['#nav-settings', 'settings']]) {
     if (screen === name) $(id).setAttribute('aria-current', 'page'); else $(id).removeAttribute('aria-current');
   }
+  // My rounds (#/meet), only while assigned rounds are on (boot() adds the link).
+  const meetNav = $('#nav-meet');
+  if (meetNav) { if (screen === 'meet') meetNav.setAttribute('aria-current', 'page'); else meetNav.removeAttribute('aria-current'); }
 }
 const renderOffline = () => { $('#offline-chip').hidden = navigator.onLine !== false; };
+
+// The page's AI part. assignedOpen: the round on screen is an assigned round (events/js/assigned.js), which has no AI.
+function pageAI() {
+  return createPageAI(store, { assignedOpen: () => { const t = roundTarget(parseRoute(location.hash)); const r = t && findRoom(readRooms(), t.id); return Boolean(r && r.assigned); } });
+}
 
 // The screens share one box (#screen) and these helpers.
 function boot(data) {
@@ -196,10 +216,16 @@ function boot(data) {
     el: $('#screen'), ui, data, store,
     now: () => Date.now(),
     sampleDraft: isDemo ? savedDraft : null,
-    rooms: readRooms,
-    saveRoom: (room) => store.set(ROOMS_KEY, upsertRoom(store.get(ROOMS_KEY, []), room)),
+    // A hidden assigned round (a session change or a gated answer; events/js/assigned.js) is left out: it cannot be opened.
+    // With the switch off every assigned round is left out: nothing watches the session then, so none stays readable.
+    // The rule is the shared client's (visible: not hidden, and this owner's now), the same as Debate's.
+    rooms: () => readRooms().filter((r) => !r.assigned || Boolean(env.assigned && env.assigned.visible(r.assigned.meetId, r.assigned.panelId, r.assigned.owner))),
+    // False once this page lost the writer (or was frozen): its outbox and push queue stop.
+    live: () => !stalePage && writer.isHeld(),
+    // An assigned round the device no longer keeps is never written back (events/js/assigned.js assignedGone).
+    saveRoom: (room) => (assignedGone(store, env.now, room) ? false : store.set(ROOMS_KEY, upsertRoom(store.get(ROOMS_KEY, []), room))),
     go: (screen, id) => { location.hash = routeHash(screen, id); },
-    ai: createPageAI(store), // step E13: the AI gate and the judge's own key (Review screen clean-up, Settings)
+    ai: pageAI(), // step E13: the AI gate and the judge's own key (Review screen clean-up, Settings)
     settings: readSettings,
     saveSettings: (s) => { const saved = store.set(SETTINGS_KEY, s); renderHeader(parseRoute(location.hash).screen); return saved; },
     // Delete a round, with Undo in the toast that puts it back in the same place (EXPERIENCE.md §7; events/js/delete-round.js).
@@ -207,6 +233,13 @@ function boot(data) {
     deleteRound: createDeleteRound({ get: () => store.get(ROOMS_KEY, []), set: (list) => store.set(ROOMS_KEY, list), ui,
       refresh: () => { if (current && current.refresh) current.refresh(); focusIfLost(document, ['#screen-title', '#main']); } }),
     refresh: () => { if (current && current.refresh) current.refresh(); }, // the screen that shows redraws (card-change.js Undo from another screen)
+    // After assigned content was hidden (a session change or a gated answer; events/js/assigned.js): a round on screen
+    // that is now hidden leaves the screen at once (the route sends it home); else the screen redraws.
+    leaveHidden: () => {
+      const t = roundTarget(parseRoute(location.hash));
+      if (t && findRoom(readRooms(), t.id) && !findRoom(env.rooms(), t.id)) { route(); return; }
+      env.refresh();
+    },
     // After a restore: the theme, the header and the screen read the new data.
     reload() {
       if (!writer.isHeld()) { showWaiting(); return; }
@@ -216,6 +249,10 @@ function boot(data) {
     },
   };
   resumeCurrent = () => env.reload();
+  // With the switch on or off: assigned rooms the device must no longer keep go at every start. A failure here never
+  // stops the app from starting (the next start sweeps again).
+  try { sweepAssigned(store, env.now); } catch {}
+  if (!ASSIGNED_ROUNDS_ON) clearAssignedWorker(store);
   env.day = createDayStore({ store, now: env.now });
   env.congressToday = (now) => congressToday(congressIO(store).read(), now); // My day lists today's Congress chambers (S6 keeps them apart)
   const screens = { rooms: createMydayScreen(env), setup: createSetupScreen(env), history: createHistoryScreen(env), settings: createSettingsScreen(env),
@@ -225,6 +262,15 @@ function boot(data) {
   if (SCHOOL_ACCOUNT_ON) screens['practice-feedback'] = createPracticeFeedbackScreen(env);
   screens.season = createSeasonScreen(env); // My season (#/season), reached from History
   screens.practice = createPracticeScreen(env); // Practice on your own (#/practice, events/practice/)
+  // Assigned rounds: My rounds (#/meet) and Submit to organiser on Review. Not made while the switch is off, so the page
+  // calls nothing and shows nothing new.
+  if (ASSIGNED_ROUNDS_ON) {
+    env.assigned = createAssigned(env);
+    screens.meet = createAssignedScreen(env);
+    const nav = $('#nav-myday');
+    if (nav && !$('#nav-meet')) nav.insertAdjacentHTML('afterend', `<a class="b quiet" id="nav-meet" href="#/meet">${ASSIGNED_TEXT.myRounds}</a>`);
+    if (pendingLink) { const link = pendingLink; pendingLink = null; env.assigned.startLink(link); } // the link page: nothing is sent before Continue
+  }
   screens.start = { scope: 'setup', show: (cardId) => screens.setup.show(null, { cardId }), run: (a) => screens.setup.run(a) }; // #/start/<cardId>: setup filled from the card
   // The room workspace's stages are the shipped screens, made once here (only app.js makes screens).
   // Step S4: the F2 cross-ex part under the timer, and the Rate screen for a profile with ranks off (room-workspace.js).
@@ -264,6 +310,10 @@ function boot(data) {
     const no = ++routeNo;
     // The same for an old link opened while the page is already open.
     if (SCHOOL_ACCOUNT_ON) takePracticeLink(); else dropOldPracticeLink();
+    // And for a link to assigned rounds: out of the address, then exchanged once (switch on only).
+    { const link = takeLink(ASSIGNED_ROUNDS_ON); if (link && env.assigned) env.assigned.startLink(link); }
+    // Leaving the link page (any other address) drops the token.
+    if (env.assigned && env.assigned.link() && location.hash !== '#/meet/' + env.assigned.link().meetId) env.assigned.dropLink();
     const r = parseRoute(location.hash);
     if (current && current.hide) current.hide();
     current = null;

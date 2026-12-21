@@ -24,9 +24,10 @@ const eventShort = (ev) => (ev ? ev.short || ev.name : 'Custom');
 const eventName = (ev) => (ev ? ev.name : 'Custom event');
 
 // The rows of the History table, newest first. A broken record (no id or no time) is left out, as on the Rooms list.
-// events: the events registry (core/defs.js).
+// events: the events registry (core/defs.js). An assigned round (events/js/assigned.js) is never in the local History,
+// so it is not in its export or in the season file (season.js) either.
 export function historyRows(rooms, events) {
-  return (rooms || []).filter((r) => r && r.id && Number.isFinite(r.createdAt))
+  return (rooms || []).filter((r) => r && r.id && Number.isFinite(r.createdAt) && !r.assigned)
     .map(migrateRoom)
     .sort((a, b) => b.createdAt - a.createdAt)
     .map((r) => {
@@ -154,6 +155,7 @@ const STATUS_WORD = Object.freeze({ noShow: 'No show', done: 'Done', speaking: '
 // export (the rows that show), in that order. opts: { names, comments } (both false by default: codes only).
 export function exportTable(rooms, events, ids, opts) {
   const o = opts || {};
+  rooms = (rooms || []).filter((r) => !(r && r.assigned)); // never an assigned round (see historyRows)
   const head = ['Date', 'Tournament', 'Round', 'Flight', 'Level', 'Event', 'State', 'Order', 'Code', 'Status', 'Rank'];
   if (o.names) head.push('Name');
   if (o.comments) head.push('Comment');

@@ -4,6 +4,8 @@
 // tournamentSite is the main switch for every part built for text from a tournament site (docs/research/TABROOM.md,
 // Option D). false turns all of them off at once. The "Copy for the tournament ballot" sheet itself is not under it:
 // it came first (spec 4.11) and works for any tournament, so only its new extras (copyTips) are.
+// assignedRounds is the one exception to data-flag: js/assigned.js builds its parts at run time, and only while the
+// flag is on, so nothing of it is in index.html.
 // The ?flags= dev switch can turn a part off anywhere, but can turn a part on only when Tabula runs on this computer
 // (localhost), so a part the owner turned off stays off on the website.
 // One part of logic.js (pure logic, no DOM). logic.js joins the parts into one API.
@@ -15,6 +17,7 @@
     pasteRound: true, // Round card: paste the round from the tournament site, and Swap Aff and Neg
     roundDetails: true, // Round card: room, start time and flight (the paste fills them too)
     copyTips: true, // Copy sheet: word counts, and the low-point-win note for the tournament ballot
+    assignedRounds: false, // "My rounds": rounds an organiser assigns, and Submit to organiser (js/assigned.js). Off until the server is ready.
     demoBuy: false, // the demo's end card: a "Buy a round" button. Off until buying has had full QA and capacity tests.
   });
   // The main switch each flag is under. A flag is on only when it and its main switch are both on.

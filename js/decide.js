@@ -333,7 +333,8 @@ async function downloadBackup(includeKeys, label) {
   try {
     const all = readAllStorage();
     if (includeKeys && !S.rememberKeys && Object.keys(keys).length) all[KEYS] = JSON.stringify(keys); // keys kept for this tab only
-    backup = L.buildBackup(all, await readAllDocs(), { includeKeys });
+    const kept = asgBackupParts(all, await readAllDocs()); // an assigned round and its docs never leave the device (js/assigned.js)
+    backup = L.buildBackup(kept.storage, kept.docs, { includeKeys });
   } catch (err) { S.lastBackupAt = before; saveSettings(); throw err; } // no file made: no backup time either
   download('tabula-' + (label || 'backup') + '-' + stamp() + '.json', JSON.stringify(backup), 'application/json');
   saveSettings(); renderBackup();
@@ -398,11 +399,15 @@ $('#restore-file').addEventListener('change', async (e) => {
     store.replaceAll(STORE_PREFIX, entries);
   };
   const writeDocs = (docs) => docStore.tx('readwrite', (store2) => { store2.clear(); let last = null; for (const d of docs) last = store2.put(d); return last; });
+  // Assigned rounds (js/assigned.js): the open one is kept, the file's round is an ordinary round, their docs stay.
+  let parts;
   try {
+    // An assigned round that cannot be kept stops the restore here, before anything is written.
+    parts = typeof asgRestoreParts === 'function' ? asgRestoreParts(b.storage, b.docs, oldDocs) : { storage: b.storage, docs: b.docs };
     // Docs first, in one all-or-nothing step.
-    await writeDocs(b.docs);
+    await writeDocs(parts.docs);
     // Then the saved data. Keys stay as they are unless the backup carries its own.
-    const entries = Object.assign({}, b.storage);
+    const entries = Object.assign({}, parts.storage);
     if (!hasKeys) for (const k of [KEYS, KEY, OAKEY]) if (oldStorage[k] != null) entries[k] = oldStorage[k];
     // The restored file was a backup: its time counts as the last backup (no reminder for what was just restored).
     if (entries[SETTINGS] != null) entries[SETTINGS] = L.stampRestoredBackup(entries[SETTINGS], b.exportedAt);
@@ -578,6 +583,7 @@ function renderSaveStatus() {
 // store.set does not return. LOG is a policyJudge.* key, so it stays inside debate's names.
 function storeLog(list) { try { localStorage.setItem(LOG, JSON.stringify(list)); return ''; } catch (err) { return L.storageErrorKind(err); } }
 $('#b-save').addEventListener('click', async () => {
+  if (R.assigned) return; // an assigned round never goes into the local History (js/assigned.js)
   const issues = L.checkBallot(R.ballot, { range: ptsRangeNow(), format: FMT() });
   if (issues.length) {
     // "Fix it" gets first focus and goes to the first field with a problem; there is no danger button (spec 2.4 #15).

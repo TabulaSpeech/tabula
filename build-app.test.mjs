@@ -1,9 +1,9 @@
 // Tests for the app builder (build-app.mjs). Run with: node --test
 import test, { before } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { ALLOW, MODES, build, listFiles, versionInfo } from './build-app.mjs';
+import { ALLOW, MODES, build, listFiles, versionInfo, missingRefs } from './build-app.mjs';
 import { tempDir } from './test-temp.mjs';
 
 const tmp = () => join(tempDir('app-'), 'app');
@@ -107,4 +107,14 @@ test('each deploy build in wrangler.app.jsonc is strict and names its mode', () 
   const cfg = JSON.parse(readFileSync(new URL('./wrangler.app.jsonc', import.meta.url), 'utf8').replace(/^\s*\/\/.*$/gm, ''));
   assert.match(cfg.build.command, /&& node build-app\.mjs --strict --mode=prod$/);
   assert.match(cfg.env.staging.build.command, /&& node build-app\.mjs --strict --mode=staging$/);
+});
+
+// Why: a file the worker loads with importScripts that the release lacks stops the worker for everyone, so the build must refuse it as it refuses a missing page file.
+test('missingRefs: a file the worker imports must ship', () => {
+  const out = tempDir('missing-refs');
+  writeFileSync(join(out, 'index.html'), '<html></html>'); writeFileSync(join(out, 'about.html'), '<html></html>');
+  writeFileSync(join(out, 'sw.js'), "importScripts('assets/worker-part.js');");
+  assert.deepEqual(missingRefs(out), ['assets/worker-part.js']);
+  mkdirSync(join(out, 'assets'), { recursive: true }); writeFileSync(join(out, 'assets', 'worker-part.js'), '');
+  assert.deepEqual(missingRefs(out), []);
 });
