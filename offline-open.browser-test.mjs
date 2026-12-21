@@ -174,6 +174,8 @@ test('the flow ribbon keeps actions scoped and speech boundaries visible in both
   try {
     for (const theme of ['light', 'dark']) {
       const ctx = await browser.newContext({ viewport: { width: 1067, height: 805 }, colorScheme: theme });
+      // CHANGED: the AI tools switch starts off and hides the AI flow options this test edits, so it starts on here.
+      await ctx.addInitScript(() => { if (!localStorage.getItem('policyJudge.settings.v1')) localStorage.setItem('policyJudge.settings.v1', JSON.stringify({ aiTools: true })); });
       const page = await ctx.newPage();
       const errors = [];
       page.on('pageerror', (error) => errors.push(error.message));

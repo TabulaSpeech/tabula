@@ -185,7 +185,7 @@ function showTab(id) {
   if (id === 'decide') id = R.lastDecide || 'eval';
   if (id === 'timer') id = 'flow';
   id = L.decideTab(id);
-  if (id === 'eval' && !can('liveEval')) id = 'ballot'; // a removed tab never opens (Analysis stays: its glance and hand map need no AI)
+  if (id === 'eval' && (!can('liveEval') || !toolOn('liveEval'))) id = 'ballot'; // a removed tab (or one not ticked in Settings) never opens (Analysis stays: its glance and hand map need no AI)
   if (!PLACE_OF[id]) id = 'setup';
   const place = PLACE_OF[id];
   R.tab = id; if (place === 'decide') R.lastDecide = id; save();
@@ -242,7 +242,8 @@ function applyPanes() {
     document.documentElement.style.setProperty('--speeches-anchor', Math.max(controls.bottom, header.bottom) + 'px');
   }
 }
-const insightsMode = () => L.insightsMode({ allowed: can('liveEval'), setup: showSetup(), aiReady: ready(), hideRight: Boolean(S.hideRight) });
+// Insights is Live Eval's pane: it shows only while Live Eval's tick in Settings is on (toolOn, js/caps.js).
+const insightsMode = () => L.insightsMode({ allowed: can('liveEval'), ticked: toolOn('liveEval'), setup: showSetup(), aiReady: ready(), hideRight: Boolean(S.hideRight) });
 function focusSpeechTile() { const t = $('#speech-list .sp.run') || $('#speech-list .sp.on'); if (t) t.focus(); }
 function openSpeeches(from) {
   leftOpener = from && from !== document.body && !from.closest('#tab-timer') ? from : null;

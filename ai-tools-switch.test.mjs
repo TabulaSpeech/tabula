@@ -1,0 +1,181 @@
+// WHY: the "AI tools" switch, its four ticks and Transcribe start off, so a first start shows no AI until the person turns it on.
+// These run the real gate rules (logic/caps.js, logic/rules.js), the real boot file (assets/caps-boot.js) and the real
+// preferences code (js/preferences.js) with stubs, against the real page tree (index.html).
+// Run with: node --test
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import vm from 'node:vm';
+import * as preferences from './core/ai-preferences.js';
+
+const require = createRequire(import.meta.url);
+const read = (f) => readFileSync(new URL(f, import.meta.url), 'utf8');
+const { parseHtml, byId, ancestorsAndSelf } = require('./test-html.js');
+const L = require('./logic.js');
+const HTML = read('index.html');
+const ROOT = parseHtml(HTML);
+const FIX = Object.fromEntries(Object.entries(JSON.parse(read('fixtures/platform-v2.json')).fixtures).map(([k, v]) => [k, v.record]));
+const NOW = Date.now();
+const SETTINGS = L.STORE_KEYS.settings;
+const ALL_OFF = [...L.APP_FEATURES, 'any', 'setup', 'invite'];
+const TOOLS = Object.keys(L.AI_TOOLS);
+const ticks = (on) => Object.fromEntries(TOOLS.map((t) => [t, on.includes(t)]));
+
+// Runs assets/caps-boot.js as the page's <head> does, over a stub localStorage. Returns the words it writes.
+function boot(store, search = '') {
+  const attrs = {};
+  const win = { location: { search }, URLSearchParams, localStorage: { getItem: (k) => (k in store ? store[k] : null) }, sessionStorage: { getItem: () => null }, document: { documentElement: { setAttribute: (k, v) => { attrs[k] = v; } } } };
+  win.window = win;
+  vm.createContext(win);
+  vm.runInContext(read('core/policy.js'), win);
+  vm.runInContext(read('logic/caps.js'), win);
+  vm.runInContext(read('assets/caps-boot.js'), win);
+  return { off: (attrs['data-ai-off'] || '').split(' ').filter(Boolean), tools: (attrs['data-ai-tools-off'] || '').split(' ').filter(Boolean) };
+}
+// What the CSS in index.html leaves visible for these words (data-ai, data-ai-setup and data-ai-tool).
+function hidden(id, w) {
+  return ancestorsAndSelf(byId(ROOT, id)).some((n) => (n.attrs['data-ai'] != null && w.off.includes(n.attrs['data-ai']))
+    || ('data-ai-setup' in n.attrs && (w.off.includes('setup') || (n.attrs['data-ai-setup'] === 'invite' && w.off.includes('invite'))))
+    || (n.attrs['data-ai-tool'] != null && w.tools.includes(n.attrs['data-ai-tool'])));
+}
+const AI_CONTROLS = ['rec-on', 'cv-rec-on', 'tr-toggle', 'draft-open', 'live-flow', 'writing-settings', 'audio-card', 'conn-card', 'ins-cta', 'insights', 'tab-eval', 'lens-card', 'impact-card', 'map-card', 'eval-go', 'lens-go', 'impact-go', 'map-go'];
+
+test('a first start shows no AI control, no Transcribe and no Connect AI invite', () => {
+  const w = boot({});
+  assert.deepEqual(w.off, ALL_OFF);
+  assert.deepEqual(w.tools, TOOLS);
+  for (const id of AI_CONTROLS) assert.equal(hidden(id, w), true, id + ' shows on a first start');
+  // The switch itself is not an AI control: it is how a person turns AI on.
+  assert.equal(hidden('ai-tools-on', w), false);
+  assert.equal(L.aiToolsOn(undefined), false);
+  assert.equal(L.aiToolsOn({}), false);
+  assert.equal(L.aiToolsOn({ aiTools: 'true' }), false, 'only an explicit true turns it on');
+  assert.deepEqual(L.aiToolsSettings({}), { aiTools: false, aiTicks: { liveEval: false, lens: false, impact: false, map: false } });
+  assert.deepEqual(L.aiToolsSettings({ aiTools: 1, aiTicks: { lens: 'yes', map: true } }).aiTicks, { liveEval: false, lens: false, impact: false, map: true });
+});
+
+test('turning the switch on shows the controls the gate allows, with today\'s rules', () => {
+  const w = boot({ [SETTINGS]: JSON.stringify({ aiTools: true }) });
+  assert.deepEqual(w.off, [], 'switch on, signed out, no key: today\'s solo app with its invites');
+  for (const id of ['rec-on', 'cv-rec-on', 'tr-toggle', 'draft-open', 'live-flow', 'writing-settings', 'audio-card', 'conn-card']) assert.equal(hidden(id, w), false, id + ' stays hidden with the switch on');
+  // The four tools still wait for their ticks.
+  for (const id of ['insights', 'tab-eval', 'lens-card', 'impact-card', 'map-card']) assert.equal(hidden(id, w), true, id + ' shows with no tick');
+  // A hidden role stays hidden: the switch only ever removes, never adds.
+  const coach = { ...FIX['coach-hidden'], expiresAt: NOW + 86400000 };
+  const school = boot({ [SETTINGS]: JSON.stringify({ aiTools: true, aiTicks: ticks(TOOLS) }), 'tabula.caps.v2': JSON.stringify(coach), 'policyJudge.round.v1': JSON.stringify({ programId: coach.subject.programId }) });
+  assert.deepEqual(school.off, ALL_OFF);
+  assert.deepEqual(school.tools, TOOLS);
+});
+
+test('each tool tick shows only its own tool', () => {
+  const where = { liveEval: ['insights', 'tab-eval'], lens: ['lens-card'], impact: ['impact-card'], map: ['map-card'] };
+  for (const t of TOOLS) {
+    const w = boot({ [SETTINGS]: JSON.stringify({ aiTools: true, aiTicks: ticks([t]) }) });
+    assert.deepEqual(w.tools, TOOLS.filter((x) => x !== t), t);
+    for (const [u, ids] of Object.entries(where)) for (const id of ids) assert.equal(hidden(id, w), u !== t, id + ' with only ' + t + ' ticked');
+    // A tick with the switch off shows nothing.
+    assert.deepEqual(boot({ [SETTINGS]: JSON.stringify({ aiTools: false, aiTicks: ticks([t]) }) }).tools, TOOLS);
+  }
+  // The Live Eval subnav button follows its tick too.
+  const subnav = HTML.match(/<button[^>]*data-tab="eval"[^>]*>/)[0];
+  assert.match(subnav, /data-ai-tool="liveEval"/);
+  // Insights folds away (mode 'none') while Live Eval is not ticked, so the flow takes the width.
+  assert.equal(L.insightsMode({ allowed: true, ticked: false, aiReady: true }), 'none');
+  assert.equal(L.insightsMode({ allowed: true, ticked: true, aiReady: true }), 'open');
+});
+
+test('a record with no liveEval or analysis never shows the four tools, even with every tick on', () => {
+  const base = FIX['judge-self'];
+  const features = { ...base.features };
+  delete features.liveEval; delete features.analysis;
+  const record = { ...base, features, expiresAt: NOW + 86400000 };
+  const gate = L.gateFor({ record: L.parseCaps(record), programId: base.subject.programId, now: NOW, profile: null });
+  const settings = { aiTools: true, aiTicks: ticks(TOOLS) };
+  for (const t of TOOLS) assert.equal(L.toolOn(gate, settings, t), false, t);
+  assert.deepEqual(L.toolOffTokens(gate, settings), TOOLS);
+  assert.equal(L.canUse(gate, 'aiFlow'), true, 'the rest of the record still applies');
+  const w = boot({ [SETTINGS]: JSON.stringify(settings), 'tabula.caps.v2': JSON.stringify(record), 'policyJudge.round.v1': JSON.stringify({ programId: base.subject.programId }) });
+  assert.deepEqual(w.tools, TOOLS);
+  for (const id of ['insights', 'tab-eval', 'lens-card', 'impact-card', 'map-card']) assert.equal(hidden(id, w), true, id);
+  assert.equal(hidden('draft-open', w), false, 'ballot drafting is still allowed by the record');
+});
+
+test('fail closed: a signed-in person with a missing, bad or expired record gets no AI in a solo round until the switch is on', () => {
+  const profile = { programs: [] };
+  const expired = { ...FIX.solo, expiresAt: NOW - 1000 };
+  const cases = { missing: null, bad: '{broken', wrongShape: JSON.stringify({ v: 1 }), expired: JSON.stringify(expired) };
+  for (const [name, raw] of Object.entries(cases)) {
+    const store = { 'tabula.profile.v1': JSON.stringify(profile) };
+    if (raw !== null) store['tabula.caps.v2'] = raw;
+    const off = boot(store);
+    assert.deepEqual(off.off, ALL_OFF, name + ': switch off gives no AI');
+    assert.deepEqual(off.tools, TOOLS, name);
+    const on = boot({ ...store, [SETTINGS]: JSON.stringify({ aiTools: true }) });
+    assert.deepEqual(on.off, [], name + ': switch on gives today\'s solo app');
+    // The same rule the page uses (js/caps.js passes !L.aiToolsOn(...) as off).
+    const record = raw && raw !== '{broken' ? L.parseCaps(JSON.parse(raw)) : null;
+    assert.deepEqual(L.gateFor({ record, profile, programId: null, now: NOW, off: !L.aiToolsOn({}) }), { mode: 'none', features: {} }, name);
+    assert.equal(L.gateFor({ record, profile, programId: null, now: NOW, off: !L.aiToolsOn({ aiTools: true }) }).mode, 'solo', name);
+  }
+  const caps = read('js/caps.js');
+  assert.match(caps, /off: capsOff \|\| !L\.aiToolsOn\(aiSettings\(\)\)/, 'the page passes the switch into the gate');
+});
+
+test('Transcribe starts unticked: a saved tick is cleared once, and the notice shows again', () => {
+  assert.deepEqual(L.recReset({ recOn: true, recConsentAt: 123 }), { recOn: false, recConsentAt: null, recReset: true });
+  assert.deepEqual(L.recReset(undefined), { recOn: false, recConsentAt: null, recReset: true });
+  assert.equal(L.recReset({ recReset: true, recOn: true }), null, 'it runs once: a later tick stays');
+  const after = Object.assign({ recOn: true, recConsentAt: 123 }, L.recReset({ recOn: true }));
+  assert.equal(after.recOn, false);
+  assert.equal(L.needsRecNotice(after), true, 'the notice with its new words shows before the next recording');
+  const rec = read('js/recording.js');
+  assert.match(rec, /\$\('#rec-on'\)\.checked = S\.recOn === true;/);
+  assert.match(read('js/clock.js'), /const reset = L\.recReset\(S\); if \(reset\) \{ Object\.assign\(S, reset\); saveSettings\(\); \}/);
+});
+
+test('the recording notice says the browser may send the audio to its maker, and "Don\'t record" is not the weaker choice', () => {
+  const rec = read('js/recording.js');
+  const at = rec.indexOf("title: 'Before Tabula records'");
+  const notice = rec.slice(at, rec.indexOf('recNoticeOpen = false;', at));
+  assert.match(notice, /your browser may send the audio to the company that makes the browser/);
+  const buttons = notice.match(/buttons: \[(.*)\],/)[1];
+  const kinds = [...buttons.matchAll(/kind: '(\w+)'/g)].map((m) => m[1]);
+  assert.equal(new Set(kinds).size, 1, 'both choices look the same: ' + kinds);
+  assert.ok(buttons.indexOf("Don't record") < buttons.indexOf("'Record'"), '"Don\'t record" comes first');
+  assert.match(notice, /focus: 'no'/);
+  assert.match(notice, /cancelValue: 'no'/);
+});
+
+// Runs js/preferences.js with stubs. shown: the tools toolOn says show; can: the features the gate allows.
+function prefScopes(shownTools, canFeatures) {
+  const mount = { innerHTML: '', querySelector: () => null, addEventListener() {}, removeEventListener() {} };
+  let seen = null;
+  const core = { 'ai-preferences': { ...preferences, preferencesHtml: (o) => { seen = o.scopes.map((s) => s.id); return 'x'; }, bindPreferences: () => () => {} } };
+  const make = new Function('TabulaCore', '$', 'can', 'toolOn', 'S', 'R', 'save', 'saveSettings', read('js/preferences.js') + '\nreturn renderAIPreferences;');
+  make(core, () => mount, (f) => canFeatures.includes(f), (t) => shownTools.includes(t), {}, {}, () => true, () => true)();
+  return seen || [];
+}
+
+test('each tool\'s own preferences hide with their tool', () => {
+  const all = ['aiFlow', 'liveEval', 'analysis', 'ballotDraft'];
+  assert.deepEqual(prefScopes([], all), ['defaults', 'aiFlow', 'ballotDraft'], 'no tick: no Live Eval or Analysis preferences');
+  assert.deepEqual(prefScopes(['liveEval'], all), ['defaults', 'aiFlow', 'liveEval', 'ballotDraft']);
+  for (const t of ['lens', 'impact', 'map']) assert.deepEqual(prefScopes([t], all), ['defaults', 'aiFlow', 'analysis', 'ballotDraft'], t);
+  assert.deepEqual(prefScopes(TOOLS, []), [], 'the gate removes everything: no preferences at all');
+});
+
+test('"Always use AI automatically" stays opt-in only', () => {
+  for (const v of [undefined, null, '', 'ask', 'AUTO', true, 1]) assert.equal(L.roundMode(v), 'ask', String(v));
+  assert.equal(L.roundMode('auto'), 'auto');
+  // Only the person's own click sets it: the toast action and the Settings radio.
+  const sets = [];
+  for (const f of ['js/consent.js', 'js/settings.js', 'js/clock.js', 'js/help.js', 'js/account.js', 'js/limits.js', 'js/ai.js', 'logic/demo.js']) {
+    for (const m of read(f).matchAll(/aiRoundMode\s*=\s*([^;]+);/g)) sets.push(f + ': ' + m[1].trim());
+  }
+  assert.deepEqual(sets.sort(), ["js/consent.js: 'auto'", 'js/settings.js: L.roundMode(S.aiRoundMode)', 'js/settings.js: L.roundMode(e.target.value)'].sort());
+  const consent = read('js/consent.js');
+  assert.match(consent, /action: \{ label: 'Always use AI automatically', run: setAutomatic \}/, 'only the toast button runs setAutomatic');
+  assert.equal([...consent.matchAll(/setAutomatic\b/g)].length, 2, 'setAutomatic is defined once and only the toast calls it');
+  assert.doesNotMatch(HTML, /value="auto"[^>]*checked/, 'the Settings radio does not start on automatic');
+});

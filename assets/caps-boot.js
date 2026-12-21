@@ -15,6 +15,8 @@
   // not known yet here, so on the judge's own computer its invite may show for a moment until the page checks it.
   var keys = read(C.STORE_KEYS.keys);
   if (!keys) { try { keys = JSON.parse(root.sessionStorage.getItem(C.STORE_KEYS.keys) || 'null'); } catch (e) { keys = null; } }
+  // The person's own "AI tools" switch (Settings) is off by default: while it is off, all AI hides, also in a solo round.
+  var settings = read(C.STORE_KEYS.settings);
   var gate = C.gateFor({
     record: C.parseCaps(read(C.STORE_KEYS.caps)),
     profile: profile && Array.isArray(profile.programs) ? profile : null,
@@ -22,7 +24,9 @@
     now: Date.now(),
     // ?ai=off is the dev switch for the Flow-only look. ?caps=<fixture> hides all AI until the fixture loads.
     // An assigned round (js/assigned.js) has no AI at all.
-    off: q.get('ai') === 'off' || q.has('caps') || Boolean(round.assigned),
+    off: q.get('ai') === 'off' || q.has('caps') || Boolean(round.assigned) || !C.aiToolsOn(settings),
   });
   root.document.documentElement.setAttribute('data-ai-off', C.offTokens(gate, Boolean(keys && Object.keys(keys).length)).join(' '));
+  // The four ticked tools (Live Eval, Paradigm Lens, Impact Calculus, Round Map): CSS hides [data-ai-tool] by these words.
+  root.document.documentElement.setAttribute('data-ai-tools-off', C.toolOffTokens(gate, settings).join(' '));
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -53,7 +53,8 @@
   const sameProgram = (a, b) => (a || null) === (b || null);
 
   // The gate for this round or session (the server's gate rule: fail closed). st: { record (cached, may be old), profile (cached
-  // /me/profile), programId (the "Judging for" choice), now, off (a dev switch) }. Checked only at app start and when a
+  // /me/profile), programId (the "Judging for" choice), now, off (a dev switch, or the person's own AI switch while it is
+  // off: then even a solo round shows no AI) }. Checked only at app start and when a
   // round or session starts, never in the middle. Returns { mode, features }:
   //   'record': the record for this round, not expired, is the answer.
   //   'solo':   the solo app (no record for a "Just me" round, or a judge: a judge's own AI is never removed).

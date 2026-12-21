@@ -221,6 +221,21 @@
     if (s.d2Reset) return null;
     return { autoEval: false, liveFlow: false, d2Reset: true };
   }
+  // The "AI tools" switch and its four ticks (Settings), saved with the other settings on this device. Off by default:
+  // only an explicit true turns the switch or a tick on (logic/caps.js aiToolsOn and toolOn read them).
+  function aiToolsSettings(settings) {
+    const s = settings || {};
+    const t = s.aiTicks && typeof s.aiTicks === 'object' ? s.aiTicks : {};
+    return { aiTools: s.aiTools === true, aiTicks: { liveEval: t.liveEval === true, lens: t.lens === true, impact: t.impact === true, map: t.map === true } };
+  }
+  // Transcribe starts unticked. The old default ticked it without a choice, so a saved tick is cleared once for
+  // everyone. The recording notice shows again the next time recording would start, so everyone reads its new words.
+  // Returns the settings fields to change, or null when this already ran.
+  function recReset(settings) {
+    const s = settings || {};
+    if (s.recReset) return null;
+    return { recOn: false, recConsentAt: null, recReset: true };
+  }
   // The one-time note about Live Eval and Live AI flow: the first time AI is ready, never while a clock runs.
   function needsD2Note(o) {
     const s = o || {};
@@ -232,9 +247,10 @@
   // folds to a thin edge with one "Connect AI" link. 'edge-connect' | 'edge-show' (the judge hid it) | 'open'.
   // allowed: can('liveEval') (platform 1B); false gives 'none': no pane, no edge, the grid takes the width.
   // setup: showSetup(); false (the Connect AI invite may not show) also gives 'none' when AI is not ready.
+  // ticked: Live Eval's tick under the "AI tools" switch in Settings (toolOn('liveEval')); false also gives 'none'.
   function insightsMode(o) {
     const x = o || {};
-    if (x.allowed === false) return 'none';
+    if (x.allowed === false || x.ticked === false) return 'none';
     if (!x.aiReady) return x.setup === false ? 'none' : 'edge-connect';
     return x.hideRight ? 'edge-show' : 'open';
   }
@@ -305,7 +321,7 @@
     shortSpeech, viewingLabel, toastMs, leftPaneMode, needsRecNotice, recStripState, beepedElsewhere, NO_AI,
     shouldShowWelcome, classifyAIError, AI_ERROR_TEXT, aiErrorText, AI_ERROR_PREFIX, removeAt,
     restoreAt, askInputState, resolveRememberKeys, splitRestoreKeys, restoreKeysLine, restoreTabKeys,
-    undoSheetDelete, autoEvalDefault, liveFlowDefault, d2Reset, needsD2Note, escTop, TOAST_MAX, toastPlan,
+    undoSheetDelete, autoEvalDefault, liveFlowDefault, d2Reset, needsD2Note, aiToolsSettings, recReset, escTop, TOAST_MAX, toastPlan,
     askFirstFocus, trapNext, insightsMode, resolveTheme, TIP_DELAY_MS, SHEET_TIP_DELAY_MS, tipDelay, tipPlace,
     tipAddsWords, pressStep, ESC_FOCUS_QUIET_MS, tipOnFocus, flowMarks };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

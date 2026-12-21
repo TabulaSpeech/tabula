@@ -54,12 +54,15 @@ function setRecStatus() {
   line.className = el.className.replace('rb-status', 'cv-rec-line');
 }
 setInterval(() => { setRecStatus(); renderRecStrip(); }, 1000);
-// Remember the Transcribe box across refreshes (it was resetting to off).
-$('#rec-on').checked = S.recOn !== false;
+// Remember the Transcribe box across refreshes. It starts unticked: only a saved true ticks it (L.recReset cleared
+// a tick saved under the old default once).
+$('#rec-on').checked = S.recOn === true;
 $('#rec-on').addEventListener('change', (e) => {
   S.recOn = e.target.checked; saveSettings(); recProblem = ''; setRecStatus();
-  // Ticking it while the clock runs starts recording right away; unticking stops it.
+  // Ticking it while the clock runs starts recording right away; unticking stops it. Ticking it with no clock running
+  // shows the recording notice now, not at the start of the next speech.
   if (R.run && e.target.checked && !recWanted) wantRec();
+  else if (!R.run && e.target.checked && can('transcription')) recNoticeOk();
   if (!e.target.checked && recWanted) userStopRec();
   renderRecStrip();
 });
@@ -75,31 +78,39 @@ const MIC_BLOCKED = "The microphone is blocked. Allow it in your browser's site 
 const OFFLINE_SR = 'You are offline. Your browser\'s speech service needs the internet, so words spoken now do not become text. The clock and flow still work.';
 // Recording would start now. The first time on this device, a plain notice asks first. The clock is
 // already running; only the mic waits for the choice.
+// The notice: true when recording may start (the person chose Record now or before), false when not.
+async function recNoticeOk() {
+  if (!L.needsRecNotice(S)) return true;
+  if (recNoticeOpen) return false;
+  recNoticeOpen = true;
+  const v = await ask({
+    title: 'Before Tabula records',
+    body: [
+      "When the speech clock runs, Tabula records from this device's microphone. It turns the speech into text for your flow.",
+      'Audio stays on this device until its text comes back. Then Tabula deletes it.',
+      "To make the text, the audio goes to the speech service you chose in Settings. With the free option, that is your browser's own service, and your browser may send the audio to the company that makes the browser.",
+      "Tell the debaters before you record. Follow your tournament's rules.",
+    ],
+    foot: 'You can change this later in Settings, under Audio.',
+    // CHANGED: both choices look the same, and "Don't record" comes first and gets the first focus, so not recording
+    // is never the weaker-looking choice (was: "Record" primary, with the first focus).
+    buttons: [{ label: "Don't record", value: 'no', kind: 'plain' }, { label: 'Record', value: 'yes', kind: 'plain' }],
+    cancelValue: 'no',
+    focus: 'no',
+  });
+  recNoticeOpen = false;
+  if (v !== 'yes') {
+    $('#rec-on').checked = false; S.recOn = false; saveSettings(); setRecStatus(); renderRecStrip();
+    toast('Recording is off. Tick Transcribe in the round bar to record.');
+    return false;
+  }
+  S.recConsentAt = Date.now(); saveSettings(); renderRecNotice();
+  return true;
+}
 async function wantRec() {
   if (!can('transcription')) return;
   if (L.needsRecNotice(S)) {
-    if (recNoticeOpen) return;
-    recNoticeOpen = true;
-    const v = await ask({
-      title: 'Before Tabula records',
-      body: [
-        "When the speech clock runs, Tabula records from this device's microphone. It turns the speech into text for your flow.",
-        'Audio stays on this device until its text comes back. Then Tabula deletes it.',
-        "To make the text, the audio goes to the speech service you chose in Settings. With the free option, that is your browser's own service.",
-        "Tell the debaters before you record. Follow your tournament's rules.",
-      ],
-      foot: 'You can change this later in Settings, under Audio.',
-      buttons: [{ label: "Don't record", value: 'no', kind: 'plain' }, { label: 'Record', value: 'yes', kind: 'primary' }],
-      cancelValue: 'no',
-      focus: 'yes', // Q-6: the owner chose "Record" for first focus
-    });
-    recNoticeOpen = false;
-    if (v !== 'yes') {
-      $('#rec-on').checked = false; S.recOn = false; saveSettings(); setRecStatus(); renderRecStrip();
-      toast('Recording is off. Tick Transcribe in the round bar to record.');
-      return;
-    }
-    S.recConsentAt = Date.now(); saveSettings(); renderRecNotice();
+    if (!(await recNoticeOk())) return;
     if (!R.run || !$('#rec-on').checked || recWanted) return; // the clock was paused while the notice was open
   }
   startRec();

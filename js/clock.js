@@ -309,5 +309,9 @@ const saveSettings = () => (restoring ? false : store.set(SETTINGS, S));
 // No paid AI call runs by itself (spec 2.7, D2): only an explicit true turns on Live Eval or Live AI flow.
 // Q-2: the old defaults turned both on without a choice, so they are turned off once for everyone (a one-time note says so).
 (() => { const reset = L.d2Reset(S); if (reset) { Object.assign(S, reset); saveSettings(); } })();
+// Transcribe starts unticked: a tick saved under the old default is cleared once (L.recReset).
+(() => { const reset = L.recReset(S); if (reset) { Object.assign(S, reset); saveSettings(); } })();
+// The "AI tools" switch and its four ticks start off; only an explicit true turns one on (js/caps.js reads them).
+Object.assign(S, L.aiToolsSettings(S));
 S.liveFlow = L.liveFlowDefault(S.liveFlow);
 S.autoEval = L.autoEvalDefault(S.autoEval);

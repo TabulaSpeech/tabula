@@ -51,7 +51,9 @@
       }),
       // The welcome, the D2 note and the one-time D2 reset (L.d2Reset) are for the real app; the demo skips them. Live AI flow is on,
       // so the AI flow pass runs as it would in a real round. Auto Live Eval and auto ballot stay off: the steps run them.
-      settings: { setupDone: true, d2NoteShown: true, d2Reset: true, liveFlow: true, autoEval: false, autoBallot: false, recOn: false },
+      // The demo shows the AI tools, so its own switch and ticks are on (the real app starts with them off).
+      settings: { setupDone: true, d2NoteShown: true, d2Reset: true, recReset: true, liveFlow: true, autoEval: false, autoBallot: false, recOn: false,
+        aiTools: true, aiTicks: { liveEval: true, lens: true, impact: true, map: true } },
     };
   }
 

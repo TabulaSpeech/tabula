@@ -62,6 +62,31 @@ function renderConnections() {
   setTimeout(maybeD2Note, 0);
   aiChanged();
 }
+// ---------- the "AI tools" switch and its four ticks (saved on this device with the other settings) ----------
+// Off at first. While it is off, the gate hides all AI (js/caps.js passes off: true). Turning it off takes effect at
+// once; turning it on takes effect at the next round boundary, like any other gate change (the "Judging for" lock).
+function renderAiTools() {
+  const on = L.aiToolsOn(S);
+  $('#ai-tools-on').checked = on;
+  $('#ai-tool-ticks').hidden = !on;
+  document.querySelectorAll('[data-ai-tick]').forEach((b) => { b.checked = S.aiTicks[b.dataset.aiTick] === true; });
+  renderAIPreferences(); // each tool's own preferences show only while that tool shows (js/preferences.js)
+}
+$('#ai-tools-on').addEventListener('change', (e) => {
+  S.aiTools = e.target.checked; saveSettings();
+  const status = $('#ai-tools-status');
+  status.textContent = '';
+  if (S.aiTools && L.judgingLocked(R)) { status.textContent = 'AI tools turn on when the next round starts.'; renderAiTools(); return; }
+  applyCapabilities(); // redraws the gate, the tools, the switch and its ticks
+});
+$('#ai-tool-ticks').addEventListener('change', (e) => {
+  const t = e.target.dataset.aiTick;
+  if (!t) return;
+  S.aiTicks = Object.assign({}, S.aiTicks, { [t]: e.target.checked }); saveSettings();
+  if (R.tab === 'eval' && !toolOn('liveEval')) showTab('ballot');
+  aiChanged(); renderAiTools();
+});
+
 // Insights switches between its edge and the open pane with no reload when AI connects or goes (V9).
 function aiChanged() { writeAiOff(); applyPanes(); renderInsights(); if (R.tab === 'eval') renderEvalStatus(); if (R.tab === 'analysis') renderAnalysis(); if (R.tab === 'ballot') renderDraftPanel(); }
 async function connectKey(raw) {

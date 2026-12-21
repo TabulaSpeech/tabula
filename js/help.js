@@ -164,14 +164,15 @@ async function welcomeWhenKnown(settled) {
 }
 // signedOut: the account server said this judge is signed out (js/account.js acctOut). Then a second quiet line offers
 // Sign in to a judge who bought rounds (WELCOME-COPY.md §8). Offline or on the local helper it is not known, so no line.
+// While the person's "AI tools" switch is off, the welcome still greets a first start, with no "Set it up" link.
+const welcomeWithoutAi = () => !L.aiToolsOn(S);
 async function openWelcome(signedOut) {
-  if (!showSetup()) return; // no own AI to set up (or already set up): no welcome
+  const setup = showSetup();
+  if (!setup && !welcomeWithoutAi()) return; // no own AI to set up (or already set up): no welcome
   // "Start judging" is the one primary button, alone and first. Under it is one quiet help line with a "Set it up" link,
   // the same on every host (spec 2.1, WELCOME-COPY.md §7). Settings explains the ways to get help.
-  const choices = [
-    { label: 'Start judging', value: 'start', kind: 'primary' },
-    { label: 'Set it up', value: 'setup', kind: 'link', desc: 'Want help with your flow and ballot?' },
-  ];
+  const choices = [{ label: 'Start judging', value: 'start', kind: 'primary' }];
+  if (setup) choices.push({ label: 'Set it up', value: 'setup', kind: 'link', desc: 'Want help with your flow and ballot?' });
   if (signedOut === true) choices.push({ label: 'Sign in', value: 'signin', kind: 'link', desc: 'Bought rounds?' });
   // "Start judging", × and Esc all mean the same thing: one click to Flow. cancelValue is the one place that says so,
   // so v is only ever 'start' or 'setup'. A click on the dim layer does nothing.
@@ -196,7 +197,7 @@ $('#live-flow').addEventListener('change', (e) => { S.liveFlow = e.target.checke
 // where to turn them on. It waits while a clock runs, so it never covers the round.
 let booted = false;
 async function maybeD2Note() {
-  if (!can('liveEval') || !can('aiFlow')) return; // its words name both; it never names a removed tool
+  if (!can('liveEval') || !toolOn('liveEval') || !can('aiFlow')) return; // its words name both; it never names a removed or unticked tool
   if (!booted || !L.needsD2Note({ aiReady: aiReady(), shown: S.d2NoteShown, clockRunning: Boolean(R.run) })) return;
   S.d2NoteShown = true; saveSettings();
   const v = await ask({

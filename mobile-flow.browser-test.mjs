@@ -13,7 +13,8 @@ before(async () => { temp = mkdtempSync(join(existsSync('/Volumes/cre-scratch') 
 after(async () => { await browser?.close(); await server?.close(); if (temp) rmSync(temp,{recursive:true,force:true}); });
 async function pageFor(fn, size = { width:390,height:844 }) {
   const context = await browser.newContext({ viewport:size, isMobile:true, hasTouch:true });
-  await context.addInitScript(() => { if (!localStorage.getItem('policyJudge.settings.v1')) localStorage.setItem('policyJudge.settings.v1',JSON.stringify({setupDone:true,tourOffered:true,d2NoteShown:true})); });
+  // CHANGED: the AI tools switch starts off and hides Transcribe and the transcript; these checks use them, so it is on.
+  await context.addInitScript(() => { if (!localStorage.getItem('policyJudge.settings.v1')) localStorage.setItem('policyJudge.settings.v1',JSON.stringify({setupDone:true,tourOffered:true,d2NoteShown:true,aiTools:true})); });
   const page = await context.newPage(), errors=[];
   page.on('pageerror',e => { errors.push(e.message); console.error(e.stack); });
   page.setDefaultTimeout(10000);

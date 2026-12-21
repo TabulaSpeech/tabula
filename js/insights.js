@@ -16,12 +16,12 @@ function scheduleEvalSoon() {
 }
 // An explicit demo run can show the saved sample before the round has any speeches.
 function scheduleEval(savedSample = false) {
-  if (!can('liveEval') || !ready() || resetting || (!L.insightsReady(R, DOCS) && !(savedSample && demoOn))) return;
+  if (!can('liveEval') || !toolOn('liveEval') || !ready() || resetting || (!L.insightsReady(R, DOCS) && !(savedSample && demoOn))) return;
   if (evalBusy) { evalAgain = true; return; }
   runEval();
 }
 async function runEval() {
-  if (!can('liveEval')) return;
+  if (!can('liveEval') || !toolOn('liveEval')) return; // the gate allows it and its tick in Settings is on
   const level = lvl();
   evalBusy = true; evalErr = ''; renderEvalStatus();
   try {
@@ -181,8 +181,10 @@ const errs = { lens: '', impacts: '', map: '' };
 async function askClaude(name, task, schema, opts) {
   return callAI({ feature: 'analysis', system: L.promptsFor(FMT()).analysisSystem, prompt: L.buildAnalysisPrompt(R, DOCS, task, opts), schema, effort: 'medium', reading: schema === L.promptsFor(FMT()).mapSchema ? null : lvl(), hosted: { job: name, extra: opts } });
 }
+// Each analysis tool runs only while its tick in Settings is on and the gate allows analysis.
+const TOOL_OF_JOB = { lens: 'lens', impacts: 'impact', map: 'map' };
 async function runTool(name, task, schema, opts, store) {
-  if (!can('analysis')) return;
+  if (!can('analysis') || !toolOn(TOOL_OF_JOB[name])) return;
   if (!ready()) return toast(noAiText());
   if (busy[name]) return toast('Still working. Try again soon.');
   busy[name] = true; errs[name] = ''; renderAnalysis();
