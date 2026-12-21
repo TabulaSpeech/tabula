@@ -81,9 +81,11 @@ export const TEXT = Object.freeze({
 
 // ---------- the switch and the teams ----------
 // The teams the feature is on for, from a profile read ({ state, profile }, core/assigned-client.js readProfile):
-// each team whose entry has speechSend === true. Anything else (no key, false, signed out, unknown) is none.
+// each team whose entry has speechSend === true. Anything else (no key, a value that is not the boolean true, signed
+// out, unknown) is none. A cached profile is none too, as for practiceSend: only a fresh answer turns a team on (this
+// file never stores the profile; a caller that passes one from storage marks it cached).
 export function teamsFrom(read) {
-  if (!read || read.state !== 'in' || !read.profile || !Array.isArray(read.profile.programs)) return [];
+  if (!read || read.state !== 'in' || read.cached || !read.profile || !Array.isArray(read.profile.programs)) return [];
   return read.profile.programs.filter((p) => p && p.speechSend === true && typeof p.id === 'string' && ID.test(p.id))
     .map((p) => ({ id: p.id, name: typeof p.name === 'string' && p.name.trim() ? p.name.trim().slice(0, 80) : 'Team' }));
 }

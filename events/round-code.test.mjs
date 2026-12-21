@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { loadEventData } from './js/data.js';
 import { teamsFrom, readTeams, codeFrom, codeToSend, roomOptsFromOpen, teamRoom, reopenedRoom, ballotBody, errorText, isOff, roundCall,
-  sweepRoundCodes, takeProgram, createRoundCode, signedInCookie, accountOf, TEXT, CODES_KEY, MARK_FIELD, NO_NAME, ROUND_LABEL, DAY_MS } from './js/round-code.js';
+  sweepRoundCodes, sendByAt, takeProgram, createRoundCode, signedInCookie, accountOf, TEXT, CODES_KEY, MARK_FIELD, NO_NAME, ROUND_LABEL, DAY_MS } from './js/round-code.js';
 import { ROOMS_KEY, DEVICE_ONLY_KEYS, ROUND_CODES_KEY } from './js/store.js';
 import { makeBackup, restoreItems } from './js/settings.js';
 import { sessionMarkOf } from '../core/assigned.js';
@@ -35,6 +35,8 @@ test('teams: only speechSend === true turns a team on; no key, false, 401, 500 a
   assert.deepEqual(teamsFrom({ state: 'in', profile: { programs: [{ id: 'team-0001' }] } }), []);
   assert.deepEqual(teamsFrom({ state: 'in', profile: { programs: [{ id: 'team-0001', speechSend: false }] } }), []);
   assert.deepEqual(teamsFrom({ state: 'in', profile: { programs: [{ id: 'team-0001', speechSend: 'true' }] } }), []);
+  assert.deepEqual(teamsFrom({ state: 'in', profile: { programs: [{ id: 'team-0001', speechSend: 1 }] } }), []);
+  assert.deepEqual(teamsFrom({ state: 'in', cached: true, profile: PROFILE }), [], 'a cached profile is off');
   const answer = (status, body) => async () => ({ status, json: async () => body });
   assert.deepEqual(teamsFrom(await readTeams(answer(200, PROFILE))), [{ id: 'team-0001', name: 'Sample High' }]);
   assert.deepEqual(teamsFrom(await readTeams(answer(401, {}))), []);
@@ -345,4 +347,17 @@ test('page part: an unanswered Send freezes its bytes; Send again sends them; a 
   assert.equal(posts().length, n);
   assert.equal(rc.lineState(other).button, undefined);
   assert.equal(rc.lineState(other).text, TEXT.off);
+});
+
+// Why: the 24 h rule must hold at its edge, or a judge loses the code a moment early or keeps it a moment too long.
+test('24 h rule: one constant; the code is kept at exactly 24 h and goes 1 ms later', () => {
+  assert.equal(DAY_MS, 24 * 60 * 60 * 1000);
+  assert.equal(sendByAt(NOW), NOW + DAY_MS);
+  const room = judged();
+  const at = room.teamRound.at;
+  const store = () => memStore({ [ROOMS_KEY]: [room], [CODES_KEY]: { [room.id]: { code: 'A', uncertain: false } } });
+  const kept = store();
+  assert.equal(sweepRoundCodes(kept, () => at + DAY_MS), 0);
+  const gone = store();
+  assert.equal(sweepRoundCodes(gone, () => at + DAY_MS + 1), 1);
 });
