@@ -164,7 +164,9 @@ test('ballot body: 30 CJK comments of 10,000 characters are refused by bytes and
 test('errorText: every answer for each route; 409 with and without an unanswered try', () => {
   const both = [[0, null, TEXT.reach], [401, {}, TEXT.signedOut], [429, {}, TEXT.tooMany], [403, { error: 'not_your_round' }, TEXT.otherJudge],
     [503, { error: 'speech_rounds_off' }, TEXT.off], [503, { error: 'congress_off' }, TEXT.cantOpen], [503, { error: 'team_data_off' }, TEXT.teamClosed],
-    [503, { error: 'team_data_closed' }, TEXT.teamClosed], [423, { error: 'program_pending_delete' }, TEXT.teamClosed], [404, null, TEXT.off]];
+    [503, { error: 'team_data_closed' }, TEXT.teamClosed], [423, { error: 'program_pending_delete' }, TEXT.teamClosed], [403, { error: 'team_data_not_enabled' }, TEXT.teamClosed],
+    [429, { error: 'too_many_tries' }, TEXT.tooMany], [404, null, TEXT.off]];
+  assert.equal(errorText('open', 400, { error: 'bad_program_id' }), TEXT.couldNotOpen);
   for (const route of ['open', 'send']) for (const [s, b, want] of both) assert.equal(errorText(route, s, b), want, route + ' ' + s);
   assert.equal(errorText('open', 404, { error: 'no_such_round' }), TEXT.noRound);
   assert.equal(errorText('open', 403, { error: 'other' }), TEXT.cannotOpen);
@@ -194,6 +196,8 @@ test('roundCall: one POST with the contract headers, the exact bytes, and a time
   assert.equal(seen.o.body, '{"a":1}');
   assert.ok(seen.o.signal);
   assert.deepEqual(await roundCall('open', '{}', 'a', async () => { throw new Error('offline'); }), { status: 0, body: null });
+  await roundCall('open', '{}', '', async (url, o) => { seen = { url, o }; return { status: 200, json: async () => ({}) }; });
+  assert.equal('x-tabula-account' in seen.o.headers, false, 'no empty account header: the session cookie is the account');
 });
 
 // A store in memory with the app store's get / set / del.
@@ -382,4 +386,25 @@ test('Review summary on a team round: the ballot state, and the reason for rank 
   const { teamRound, ...plain } = room;
   assert.match(commentsStageHtml(plain, view), /goes to every student in the room/, 'a plain room keeps today\'s line');
   assert.doesNotMatch(summaryHtml(plain), /Ballot/);
+});
+
+// Why: a round of any speech event the server can open must open here, or the judge's code fails for that event.
+test('open: every speech event id the server sends opens; Congress does not', () => {
+  for (const id of ['oo', 'inf', 'usx', 'ix', 'di', 'hi', 'duo', 'poi', 'com', 'pro', 'poe', 'exp', 'imp', 'sto', 'osw', 'dec', 'mx', 'pcc']) {
+    const out = roomOptsFromOpen(reply({ event: id, entries: [{ entry: 1, names: id === 'duo' ? ['A Sample', 'B Sample'] : ['A Sample'] }] }), DATA, NOW);
+    assert.equal(out.err, undefined, id);
+    assert.equal(out.opts.teamRound.event, id);
+  }
+  assert.equal(roomOptsFromOpen(reply({ event: 'congress' }), DATA, NOW).err, TEXT.cantOpen);
+});
+
+// Why: the profile may carry no account id; the session cookie is the account on these routes, so the feature must
+// still turn on, and Open must go without an empty account header.
+test('page part: a profile with no account id is still on', async () => {
+  const { id, ...noId } = PROFILE;
+  const win = fakeWin({ cookie: 'tabula_si=1', answers: { '/api/v1/me/profile': () => ({ status: 200, body: noId }) } });
+  const rc = createRoundCode(fakeEnv(memStore()), null, win);
+  await tick(); await tick();
+  assert.equal(id, 'acct-0001-sample');
+  assert.equal(rc.on(), true);
 });

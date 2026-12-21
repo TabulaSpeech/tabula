@@ -47,7 +47,6 @@ export const TEXT = Object.freeze({
   sent: (n, of) => 'Sent to ' + n + ' of ' + of + ' students.',
   uncertainLine: 'Tabula could not confirm the ballot was sent. Send again sends the same ballot.',
   uncertainReload: 'Tabula could not confirm the ballot was sent. Send again to check it before it goes.',
-  reload: 'Tabula could not check your sign-in on this page. Reload the page while online, then send.',
   editsNotSent: 'Changes made after the last try are not sent.',
   noCode: 'Open this round again with its code to send the ballot.',
   late: 'The time to send this ballot has passed. Copy the comments instead.',
@@ -224,7 +223,7 @@ export function errorText(route, status, body, { uncertain = false } = {}) {
   if (status === 403 && c === 'not_your_round') return TEXT.otherJudge;
   if (isOff(status, body)) return TEXT.off;
   if (status === 503 && c === 'congress_off') return TEXT.cantOpen;
-  if ((status === 503 && (c === 'team_data_off' || c === 'team_data_closed')) || (status === 423 && c === 'program_pending_delete')) return TEXT.teamClosed;
+  if ((status === 503 && (c === 'team_data_off' || c === 'team_data_closed')) || (status === 403 && c === 'team_data_not_enabled') || (status === 423 && c === 'program_pending_delete')) return TEXT.teamClosed;
   if (route === 'open') {
     if (status === 404) return TEXT.noRound;
     if (status === 403) return TEXT.cannotOpen;
@@ -243,12 +242,13 @@ export function errorText(route, status, body, { uncertain = false } = {}) {
 // A fetch with the 15 s limit.
 const browserFetch = (url, o) => globalThis.fetch(url, o);
 export const timedFetch = (fetcher = browserFetch) => (url, o) => fetcher(url, { ...o, signal: AbortSignal.timeout(TIMEOUT_MS) });
-// One POST to a speech-round route. body: the JSON text (sent byte for byte). -> { status, body } (status 0 when the
+// One POST to a speech-round route. text: the JSON body (sent byte for byte). account: the profile's account id, sent
+// when known (these routes take the account from the session cookie). -> { status, body } (status 0 when the
 // server could not be reached or took too long).
 export async function roundCall(path, text, account, fetcher = browserFetch) {
   try {
     const res = await timedFetch(fetcher)(BASE + path, { method: 'POST', credentials: 'same-origin', cache: 'no-store', referrerPolicy: 'strict-origin',
-      headers: { 'content-type': 'application/json', 'X-Tabula': '1', 'x-tabula-account': account }, body: text });
+      headers: { 'content-type': 'application/json', 'X-Tabula': '1', ...(account ? { 'x-tabula-account': account } : {}) }, body: text });
     return { status: res.status, body: await res.json().catch(() => null) };
   } catch { return { status: 0, body: null }; }
 }
@@ -297,7 +297,9 @@ export function createRoundCode(env, program = null, win = globalThis) {
   const frozen = new Map(); // roomId -> the exact body text of a try that got no answer
   const lines = new Map(); // roomId -> the last message on the Review line
   let sheet = null;
-  const on = () => teams.length > 0 && Boolean(account) && mark.startsWith(MARK_ACCOUNT);
+  // On: a fresh profile names a team with speechSend, for a known account mark. The session cookie is the account on
+  // these routes (the server contract): the account id is not needed to send.
+  const on = () => teams.length > 0 && mark.startsWith(MARK_ACCOUNT);
   const cookie = () => { try { return signedInCookie(doc.cookie); } catch { return false; } };
   const allRooms = () => store.get(ROOMS_KEY, []) || [];
   const storedMark = () => { const m = readCodes(store)[MARK_FIELD]; return typeof m === 'string' ? m : 'out'; };
@@ -511,8 +513,6 @@ export function createRoundCode(env, program = null, win = globalThis) {
     const roundId = r.teamRound.roundId, by = mark, id = account, item = codeOf(r.id);
     if (!item || busy || offNow) { redraw(); return; }
     if (!cookie()) { lines.set(r.id, TEXT.signedOut); redraw('rc-line'); return; }
-    // No profile read answered on this page (it opened offline): nothing goes without the account the server checks.
-    if (!id) { lines.set(r.id, TEXT.reload); redraw('rc-line'); return; }
     busy = true; lines.set(r.id, TEXT.sending); redraw();
     const res = await roundCall(encodeURIComponent(roundId) + '/ballot', text, id, fetcher);
     busy = false;
