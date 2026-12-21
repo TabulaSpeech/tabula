@@ -157,13 +157,11 @@ const anonDocs = (docs) => docs.map((d) => ({ ...d, name: L.anonymize(d.name, R)
 // kind = 'flow' | 'routine' | 'ballot' | 'decision': sets the output cap; ballot and decision use the mid-tier ("deep") model.
 // docs = only the docs this call needs. The live flow sends one speech's docs; Live Eval, analysis, ballot and
 // decision judge the whole round, so they keep the default (all of them).
-// signal: an AbortSignal from a Stop button (spec 4.5). It is joined to each call's own timeout with AbortSignal.any.
-// Where AbortSignal.any is missing, the call is not cut, but its late reply is thrown away (the caller sees 'stopped').
+// signal: an AbortSignal from a Stop button (spec 4.5). It is joined to each call's own timeout (joinStops), so either
+// one cuts the call and the caller sees 'stopped' or a timeout.
 const STOPPED = () => Object.assign(new Error('Stopped.'), { kind: 'stopped' });
 function withStop(signal, ms) {
-  const t = AbortSignal.timeout(ms);
-  if (!signal) return t;
-  return typeof AbortSignal.any === 'function' ? AbortSignal.any([signal, t]) : t;
+  return joinStops(signal, AbortSignal.timeout(ms));
 }
 // Turning the "AI tools" switch off stops every AI call that is running (js/settings.js applyAiSwitch), so no late
 // answer is written after it. callAI joins this signal with the caller's own Stop.
@@ -171,7 +169,7 @@ let aiOff = new AbortController();
 function stopAI() { aiOff.abort(); aiOff = new AbortController(); }
 function joinStops(...signals) {
   const both = new AbortController();
-  for (const s of signals) if (s) { if (s.aborted) both.abort(); else s.addEventListener('abort', () => both.abort(), { once: true }); }
+  for (const s of signals) if (s) { if (s.aborted) both.abort(s.reason); else s.addEventListener('abort', () => both.abort(s.reason), { once: true }); }
   return both.signal;
 }
 // ---------- hosted AI (the server API's app client contract) ----------

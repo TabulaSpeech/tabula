@@ -240,7 +240,7 @@ function renderRecBadge() {
   const off = !can('transcription');
   $('#audio-waits').hidden = !(q.backlog && (q.held || off));
   $('#audio-waits-set').hidden = !(q.backlog && off);
-  const said = off && q.backlog ? clipMinutes(q) + ' of audio waits. Turn on AI tools to get its text.' : '';
+  const said = off && q.backlog ? clipMinutes(q) + ' of audio waits.' + (S.aiTools ? '' : ' Turn on AI tools to get its text.') : '';
   document.querySelectorAll('.audio-waits-text').forEach((el) => { if (el.textContent !== said) el.textContent = said; });
 }
 
@@ -474,6 +474,7 @@ function blobToBase64(blob) {
 async function transcribeClip(blob, prevText, timeoutMs = 30000, engine = activeEngine) {
   const held = () => Object.assign(new Error(''), { hold: true, retryable: false }); // keep the audio
   if (!can('transcription')) throw held(); // send nothing
+  const stop = aiOff.signal; // turning AI tools off cuts this clip, also while the model is still looked up (js/ai.js stopAI)
   const eng = engine;
   const fail = (msg, retryable) => Object.assign(new Error(msg), { retryable });
   // No key, or a rejected key: pause and keep the audio (err.hold) until the judge fixes it.
@@ -487,8 +488,7 @@ async function transcribeClip(blob, prevText, timeoutMs = 30000, engine = active
     res = await withModel(eng, 'transcribe', (model) => {
       const { url, init } = transcribeRequest(eng, key, model, blob, ext, audio, prevText);
       // A stuck request must not block the clips after it, so give up after the queue's time limit.
-      // Turning AI tools off cuts it too (js/ai.js stopAI).
-      return fetch(url, { ...init, signal: withStop(aiOff.signal, timeoutMs) });
+      return fetch(url, { ...init, signal: withStop(stop, timeoutMs) });
     });
   } catch (err) {
     // A timeout or no connection (fetch network failures are TypeErrors): the clip is kept and tried again.

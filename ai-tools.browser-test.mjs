@@ -568,3 +568,25 @@ test('turning the switch on keeps it, and its ticks, on screen', { timeout: 6000
     if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/on2-' + width + '.png' });
   }, { width });
 });
+
+// WHY: on slow wifi the model lookup can take seconds; the debaters' audio must not leave the device after "off".
+test('off while the model is looked up sends no audio and no prompt, also in a browser with no AbortSignal.any', { timeout: 60000 }, async () => {
+  for (const noAny of [false, true]) await withPage(ALL_ON, async (page) => {
+    if (noAny) await page.evaluate(() => { AbortSignal.any = undefined; });
+    const provider = await heldProvider(page);
+    const urls = [];
+    page.on('request', (r) => { if (/api\.openai\.com/.test(r.url()) && r.method() === 'POST') urls.push(r.url()); });
+    await page.evaluate(() => {
+      S.modelChoice.openai = {}; S.models.openai = {}; activeEngine = 'openai'; window.__done = false;
+      queueClip(new Blob([new Uint8Array(4000)], { type: 'audio/wav' }), '1AC', true, false, 30);
+      runDraft({ picks: draftGroupsNow().map((g) => g.id) }).then(() => { window.__done = true; });
+    });
+    await provider.wait(2); // both wait for the model list
+    await switchOff(page);
+    await provider.answer({ data: [{ id: 'gpt-5-mini' }, { id: 'gpt-4o-transcribe' }] });
+    await page.waitForFunction(() => window.__done && CQ.state().held);
+    await page.waitForTimeout(200);
+    assert.deepEqual(urls, []);
+    assert.equal(await page.evaluate(() => CQ.state().backlog), 1, 'the audio is kept');
+  });
+});
