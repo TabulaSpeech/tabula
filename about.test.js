@@ -75,7 +75,7 @@ test('About privacy text matches how the app stores keys', () => {
   //   assert.match(about, /Remember this key/);
   //   assert.match(about, /until you close the tab/);
   // CHANGED: a key kept for one tab only is gone, and a person the server allows can use theirs (was: "it is still in this browser as plain text. Nothing uses it now").
-  assert.match(about, /If you saved a key in Tabula before, it may still be in this browser as plain text\. AI is not available, so Tabula does not use the key\. You can remove it in Settings\./);
+  assert.match(about, /If you saved a key in Tabula before, it may still be in this browser as plain text\. You can remove it in Settings\./);
   assert.doesNotMatch(about, /There is no Tabula account/, 'the app has a sign-in');
   assert.match(index, /id="saved-keys"/);
   assert.match(index, /id="remember-keys"/);

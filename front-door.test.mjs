@@ -85,8 +85,11 @@ test('the Settings Sign in button goes where the top-bar Sign in goes', () => {
 // the next account check a minute later; the paradigm save that finds the same must do the same.
 test('acctSignedOut shows the Sign in at once', () => {
   let profile = 'x';
-  const run = new Function('applyProfile', 'let acctOut = false;\n' + fnSource(account, 'acctSignedOut') + '\nacctSignedOut();\nreturn acctOut;');
-  const out = run((p) => { profile = p; });
+  // CHANGED: the page also closes AI here, so the function gets clearCaps too (was: applyProfile only).
+  let closed = 0;
+  const run = new Function('applyProfile', 'clearCaps', 'let acctOut = false;\n' + fnSource(account, 'acctSignedOut') + '\nacctSignedOut();\nreturn acctOut;');
+  const out = run((p) => { profile = p; }, () => { closed++; });
+  assert.equal(closed, 1, 'AI is off for a signed-out judge');
   assert.equal(out, true);
   assert.equal(profile, null);
   assert.match(account, /if \(res\.status === 401\) \{ acctSignedOut\(\); return/);

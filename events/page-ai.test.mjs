@@ -12,6 +12,7 @@ import { eventsRecord } from '../test-caps.mjs';
 const P = globalThis.TabulaCore.policy;
 const box = (init = {}) => { const m = new Map(Object.entries(init)); return { m, get length() { return m.size; }, key: (i) => [...m.keys()][i], getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: (k) => m.delete(k) }; };
 const MSG = cleanupMessages({ id: 'r1', entries: [{ id: 'e1', code: 'A12', order: 1, status: 'done', comment: 'a comment' }] }, { name: 'Original Oratory' }, ['e1']);
+const realTimeout = globalThis.setTimeout;
 const flush = async () => { for (let i = 0; i < 8; i++) await new Promise((r) => setImmediate(r)); };
 
 // A page with a stored key. answer(url): what the account server does (a Response-like object, or a throw).
@@ -22,6 +23,7 @@ async function page(t, answer, { search = '', demo = false, demoAi = false, assi
   const globals = {
     location: { search }, navigator: net, sessionStorage: box(), document: { hidden: false, addEventListener: (n, f) => { onDoc[n] = f; } },
     addEventListener: (n, f) => { on[n] = f; }, setInterval: () => 0,
+    setTimeout: (f, ms) => { const timer = realTimeout(f, ms); timer.unref(); return timer; }, // the page's timer for a running-out answer must not hold the test process
     fetch: async (url) => { calls.push(String(url)); if (String(url).startsWith('/api/v1/')) return answer(url); return { ok: true, status: 200, json: async () => ({ data: [{ id: 'gpt-6-mini' }], output_text: '{"comments":[]}' }), text: async () => '' }; },
   };
   const old = Object.fromEntries(Object.keys(globals).map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]));
@@ -68,6 +70,20 @@ for (const [name, answer] of Object.entries(NO)) for (const search of ['', '?ai=
     assert.ok(p.local.m.has(KEYS_KEY), 'the key stays stored');
   });
 }
+
+// Why: a judge must not keep AI, or see its buttons, after the server's answer ran out.
+test('an answer that runs out closes AI, tells the screen and asks again', async (t) => {
+  let answer = ok(eventsRecord({ expiresAt: Date.now() + 300 }));
+  const p = await page(t, () => answer);
+  assert.equal(p.ai.gate.mode, 'record');
+  answer = ok({}, 401);
+  await new Promise((r) => realTimeout(r, 500)); await flush();
+  assert.equal(p.ai.gate.mode, 'none');
+  assert.equal(p.changes(), 2, 'on, then off');
+  assert.equal(p.calls.length, 2, 'it asked again');
+  await p.tryAll();
+  assert.deepEqual(p.providers(), []);
+});
 
 // Why: a tournament room loses its internet and gets it back. AI must close at once, and come back only with a new yes.
 test('offline closes AI at once; back online asks again', async (t) => {
