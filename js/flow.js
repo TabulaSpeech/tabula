@@ -163,7 +163,8 @@ function renderFlow() {
   $('#flow-tools').hidden = true;
   $('#flow-tools').replaceChildren();
   $('#flow').classList.remove('item-flow');
-  if (aiView()) return renderAIFlow();
+  drawnAiView = aiView();
+  if (drawnAiView) return renderAIFlow();
   const f = R.flows[R.flowIdx] || R.flows[0];
   $('#flow-tabs').innerHTML = viewToggle() + R.flows.map((x, i) => sheetTab(x.name, `data-i="${i}"`, i === R.flowIdx)).join('')
     + '<button data-act="add">+ Sheet</button><button data-act="rename">Rename</button>'
@@ -211,7 +212,7 @@ function sheetLearnLink(name) {
 const aiView = () => R.flowView === 'ai' && can('aiFlow');
 function viewToggle() {
   if (!can('aiFlow')) return ''; // no AI flow: no one-tab view switch
-  return `<button data-view="mine" class="${R.flowView !== 'ai' ? 'on' : ''}">My flow</button><button data-view="ai" class="ai-action${R.flowView === 'ai' ? ' on' : ''}">${TabulaCore['ai-mark'].aiMark()}AI flow</button><span class="tab-gap"></span>`;
+  return `<button data-view="mine" data-ai="aiFlow" class="${R.flowView !== 'ai' ? 'on' : ''}">My flow</button><button data-view="ai" data-ai="aiFlow" class="ai-action${R.flowView === 'ai' ? ' on' : ''}">${TabulaCore['ai-mark'].aiMark()}AI flow</button><span class="tab-gap" data-ai="aiFlow"></span>`;
 }
 let aiIdx = 0;
 function agoText(t) {
@@ -442,6 +443,16 @@ $('#flow').addEventListener('click', (e) => {
 });
 // Do not redraw the AI flow under the judge's cursor; redraw when they leave the cell instead.
 let flowRedrawPending = false;
+// The AI gate changed. While the judge works in their own flow, it is not rebuilt, so the cursor and the words stay: the
+// AI parts carry data-ai and hide by CSS at once, and parts that open show at the next redraw.
+let drawnAiView = false;
+function redrawFlowForAI(quiet) {
+  const at = document.activeElement;
+  if (!quiet || drawnAiView || aiView() || !at || at === document.body || !at.closest('#tab-flow')) return renderFlow();
+  const label = document.querySelector('label[for="flow-note-length"]');
+  if (label) label.textContent = can('aiFlow') ? 'AI note length' : 'Note length';
+  const doc = $('#flow-doc-ai'); if (doc) doc.hidden = !can('aiFlow');
+}
 function redrawAIFlowSafely() {
   if (document.activeElement && document.activeElement.dataset && document.activeElement.dataset.aicol != null) { flowRedrawPending = true; return; }
   renderFlow();

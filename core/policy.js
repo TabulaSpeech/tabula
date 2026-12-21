@@ -127,7 +127,7 @@
   // `plainBody` (the words with no AI, used when that feature is off). AI-POLICY §3b R3.
   function visibleTourSteps(steps, can) {
     return (steps || []).filter((st) => !st.feature || can(st.feature))
-      .map((st) => (st.mentions && !can(st.mentions) ? Object.assign({}, st, { body: st.plainBody }) : st));
+      .map((st) => (st.mentions && !can(st.mentions) ? Object.assign({}, st, { title: st.plainTitle || st.title, body: st.plainBody }) : st));
   }
 
   // The one-time notice for a saved key in a program that hides all of the app's AI for this person (AI-POLICY §6c):

@@ -99,6 +99,7 @@ test('submitLineHtml: Submit to organiser, then the receipt, the moved words or 
 // Why: no AI on an assigned round, and no new screen or call while the switch is off. These lines are the wiring.
 test('page code: an assigned round gets a gate with nothing on; nothing assigned is made while the switch is off', () => {
   const app = read('js/app.js');
+  // CHANGED: the call also passes demo and demoAi (was: assignedOpen only). The assignedOpen rule is the same.
   assert.match(app, /return createPageAI\(store, \{ demo: isDemo, demoAi: SAMPLE_AI_ON, assignedOpen: \(\) => \{ const t = roundTarget\(parseRoute\(location\.hash\)\); const r = t && findRoom\(readRooms\(\), t\.id\); return Boolean\(r && r\.assigned\); \} \}\);/);
   // CHANGED: the assigned round's empty gate is run now, not matched as text: page-ai.test.mjs 'an assigned round' (was: a
   // match on `return assignedOpen() ? none : gate`).

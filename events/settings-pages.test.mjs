@@ -130,6 +130,7 @@ function rig(aiAllowed = true) {
     el: { get innerHTML() { return html; }, set innerHTML(v) { html = v; }, addEventListener() {}, removeEventListener() {}, querySelector: (s) => (html.includes('id="' + s.slice(1) + '"') ? node(s) : null), appendChild() {} },
     ui: { toast() {} }, now: () => Date.UTC(2026, 10, 30), store,
     settings: () => ({ theme: 'system', drawGapMin: 7 }), saveSettings() {},
+    // CHANGED: "AI allowed" is a server record now (was: gateFor({ record: null, off: false }), which no longer allows AI).
     ai: { gate: aiAllowed ? eventsGate() : policy.gateFor({ record: null, now: 0, off: true }), own: { hasKey: () => false, providerName: () => '' } },
     reload() {},
   };

@@ -307,6 +307,74 @@ test('Speech Events, signed in and allowed, then the next answer says off: AI cl
   } finally { await context.close(); }
 });
 
+// WHY: the answer belongs to one person and one round. When either changes, a judge's words must not go out under the old
+// yes while the page waits for the new answer.
+const SCHOOL = 'school_12345678';
+const profileOf = (displayName, programs) => ({ displayName, paradigm: '', programs });
+const JUDGE = [{ id: SCHOOL, name: 'Example School', role: 'judge' }];
+async function allowed(fn, { programs = JUDGE, clock = false, record = () => debateRecord() } = {}) {
+  const state = { profile: { json: profileOf('Judge A', programs) }, caps: { json: record() }, asked: [], calls: [] };
+  const d = await open('debate', { caps: (r) => { state.asked.push(r.request().url()); return state.caps ? r.fulfill(state.caps) : undefined; }, storage: DEBATE_SEED(), clock });
+  try {
+    await d.context.route('**/api/v1/me/profile*', (r) => r.fulfill(state.profile));
+    await d.context.route('https://api.openai.com/**', (r) => { state.calls.push(r.request().method()); return r.fulfill({ json: {}, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' } }); });
+    await d.page.reload(); await d.page.locator('#start-flow').click(); await d.page.evaluate(() => acctBoot);
+    assert.equal(await d.page.evaluate(() => can('analysis')), true, 'AI is on at first');
+    await fn(d.page, state);
+    assert.deepEqual(d.errors, []);
+  } finally { await d.context.close(); }
+}
+async function closed(page, state, why) {
+  assert.equal(await page.evaluate(() => AI_DOOR.allows({ feature: 'any', own: false })), false, why + ': the door');
+  const calls = state.calls.length;
+  await page.evaluate(() => { window.__heard.length = 0; });
+  assert.deepEqual(await pushDebate(page), [], why + ': no microphone or speech service');
+  assert.equal(state.calls.length, calls, why + ': no request');
+  await page.evaluate(() => showTab('analysis'));
+  assert.deepEqual(await aiWords(page), [], why + ': no AI word');
+}
+test('Debate, "Judging for" changes: AI is off until the answer for that school is here', { timeout: 60000 }, () => allowed(async (page, state) => {
+  state.caps = null;
+  await page.evaluate(() => showTab('setup'));
+  await page.locator('select[data-judging]:visible').first().selectOption(SCHOOL);
+  await closed(page, state, 'the new answer is on its way');
+}));
+test('Debate, the session ended elsewhere and a save says so: AI is off at once', { timeout: 60000 }, () => allowed(async (page, state) => {
+  state.profile = { status: 401, json: {} };
+  await page.evaluate(() => putParadigm('My paradigm'));
+  await closed(page, state, 'signed out');
+}));
+test('Debate, another person signed in: the first one\'s answer is not used', { timeout: 60000 }, () => allowed(async (page, state) => {
+  state.profile = { json: profileOf('Judge B', JUDGE) }; state.caps = null;
+  await page.evaluate(() => { refreshProfile(); });
+  await page.waitForFunction(() => acctProfile && acctProfile.displayName === 'Judge B');
+  await closed(page, state, 'the second person has no answer yet');
+}));
+test('Debate, the school left the account: its answer ends, and the page asks for the judge\'s own round', { timeout: 60000 }, () => allowed(async (page, state) => {
+  await page.evaluate(() => showTab('setup'));
+  state.caps = { json: debateRecord({ subject: { role: 'judge', programId: SCHOOL, managed: false } }) };
+  await page.locator('select[data-judging]:visible').first().selectOption(SCHOOL);
+  await page.waitForFunction(() => can('analysis'));
+  state.profile = { json: profileOf('Judge A', []) }; state.caps = null;
+  const asked = state.asked.length;
+  await page.evaluate(() => putParadigm('My paradigm'));
+  assert.equal(await count(state.asked, asked + 1), asked + 1, 'it asks again');
+  assert.doesNotMatch(state.asked.at(-1), /programId=school/);
+  await closed(page, state, 'the own round has no answer yet');
+}));
+test('Debate, the answer runs out during a recording: the recording stops and the page asks again', { timeout: 60000 }, () => allowed(async (page, state) => {
+  await page.evaluate(() => { S.trEngine = 'browser'; });
+  await page.locator('#t-start').click();
+  await page.waitForFunction(() => window.__heard.includes('speech'));
+  state.caps = null;
+  const asked = state.asked.length;
+  await page.clock.fastForward(61000);
+  await page.waitForFunction(() => !recWanted);
+  assert.equal(await page.evaluate(() => window.__heard.at(-1)), 'speech stopped');
+  assert.equal(await count(state.asked, asked + 1), asked + 1);
+  await closed(page, state, 'the answer ran out');
+}, { clock: true, record: () => debateRecord({ expiresAt: Date.now() + 60000 }) }));
+
 // WHY: work a judge already has must not vanish with the tools: it opens, prints and exports. The key can be taken away.
 test('Debate with AI off keeps saved work readable, printable and in the backup, and the key can be removed', { timeout: 90000 }, async () => {
   for (const width of [375, 1280]) {
@@ -339,12 +407,95 @@ test('Debate with AI off keeps saved work readable, printable and in the backup,
         await row.locator(`[data-prov-del="${name}"]`).waitFor({ state: 'detached' });
       }
       assert.equal(await row.isVisible(), false);
+      await page.evaluate(() => showTab('log')); // the row is on History
+      assert.equal(await page.locator('#backup-card').isVisible(), true);
       assert.equal(await page.locator('#backup-keys-row').isVisible(), false);
       assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('policyJudge.keys.v1') || '{}')), {});
       assert.equal(await page.evaluate(() => R.transcripts['1AC']), 'SAVED WORDS');
       assert.deepEqual(aiRequests(requests), []); assert.deepEqual(errors, []);
     } finally { await context.close(); }
   }
+});
+// WHY: a judge with nothing saved should not meet a choice about keys, transcripts or AI notes in the backup, the print
+// dialog or the page tours.
+test('Debate with AI off and nothing saved: backup, print and tours name no AI', { timeout: 60000 }, async () => {
+  for (const width of [375, 1280]) {
+    const { context, page, errors } = await open('debate', { caps: answer(401, {}), storage: { 'policyJudge.settings.v1': { setupDone: true, tourOffered: true } }, width, signedIn: false });
+    try {
+      await page.locator('#start-flow').click();
+      await page.evaluate(() => showTab('log'));
+      assert.equal(await page.locator('#backup-card').isVisible(), true);
+      for (const id of ['#backup-keys-row']) assert.equal(await page.locator(id).isVisible(), false, id);
+      await page.evaluate(() => { showTab('ballot'); openPrintDialog(); });
+      await page.locator('#print-go').waitFor();
+      for (const id of ['#print-tr', '#print-ai']) assert.equal(await page.locator(id).isVisible(), false, id);
+      assert.deepEqual(await aiWords(page), []);
+      const words = await page.evaluate(() => Object.values(TOURS.TOURS).flatMap((t) => L.visibleTourSteps(t.steps, () => false)).map((s) => s.title + ' ' + s.body).join('\n'));
+      assert.doesNotMatch(words, new RegExp(WORDS.source, 'i'));
+      assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+  }
+});
+// WHY: weak Wi-Fi drops and returns during a speech. If that moves the cursor, the judge's words are lost, and a space
+// bar press lands on the page and pauses the speech clock.
+for (const [who, signedIn, answers] of [['no account', false, answer(401, {})], ['AI allowed', true, 'yes']]) {
+  test('Debate, the connection drops and returns while the judge types (' + who + '): cursor, words and clock stay', { timeout: 90000 }, async () => {
+    const { context, page, errors } = await open('debate', { caps: (r) => (answers === 'yes' ? r.fulfill({ json: debateRecord() }) : answers(r)), storage: signedIn ? DEBATE_SEED() : { 'policyJudge.settings.v1': { setupDone: true, tourOffered: true } }, signedIn });
+    try {
+      await page.locator('#start-flow').click(); await page.evaluate(() => acctBoot);
+      assert.equal(await page.evaluate(() => can('aiFlow')), signedIn);
+      await page.locator('#t-start').click();
+      const box = page.locator('#tab-flow textarea:visible').first();
+      await box.click(); await page.keyboard.type('No impact');
+      let text = 'No impact';
+      for (const event of ['offline', 'online', 'tab return', 'a failed answer']) {
+        await page.evaluate((e) => {
+          if (e === 'tab return') { acctCheckedAt = 0; document.dispatchEvent(new Event('visibilitychange')); }
+          else if (e === 'a failed answer') clearCaps();
+          else dispatchEvent(new Event(e));
+        }, event);
+        await page.waitForTimeout(300);
+        await page.keyboard.type(' or x'); text += ' or x';
+        assert.equal(await page.evaluate(() => document.activeElement.value), text, event);
+        assert.equal(await page.evaluate(() => Boolean(R.run)), true, event + ': the clock runs');
+        // The AI parts of the flow go at once all the same.
+        if (event === 'offline') assert.deepEqual(await page.locator('#flow-tabs [data-view="ai"]:visible, #ai-flow-status:visible, #flow-doc-ai:visible').count(), 0);
+      }
+      await page.waitForFunction((t) => JSON.stringify(R).includes(t), text);
+      assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+  });
+}
+// WHY: one bad answer from the server must not end AI for the rest of the round for a judge who is allowed to use it.
+test('both apps ask again after one failed check, and an old failure does not undo a newer yes', { timeout: 90000 }, async () => {
+  let bad = false, asked = 0;
+  const reply = (record) => (r) => { asked++; return bad ? r.fulfill({ status: 500, json: {} }) : r.fulfill({ json: record() }); };
+  const d = await open('debate', { caps: reply(debateRecord), storage: DEBATE_SEED(), clock: true });
+  try {
+    await d.page.evaluate(() => acctBoot); assert.equal(await d.page.evaluate(() => can('analysis')), true);
+    bad = true; await d.page.clock.fastForward(5 * 60000 + 1000);
+    await d.page.waitForFunction(() => !can('analysis'));
+    bad = false; await d.page.clock.fastForward(5 * 60000 + 1000);
+    await d.page.waitForFunction(() => can('analysis'));
+    // The first profile question answers last, with an error.
+    let late, first = true;
+    await d.context.route('**/api/v1/me/profile*', (r) => { if (first) { first = false; late = r; return undefined; } return r.fulfill({ json: { displayName: 'Test Judge', paradigm: '', programs: [] } }); });
+    await d.page.evaluate(() => { window.__old = refreshProfile(); });
+    while (!late) await d.page.waitForTimeout(20);
+    await d.page.evaluate(() => refreshProfile());
+    await late.fulfill({ status: 500, json: {} }); await d.page.evaluate(() => window.__old);
+    assert.equal(await d.page.evaluate(() => can('analysis')), true, 'the newer yes stays');
+  } finally { await d.context.close(); }
+  const { storage } = eventsSeed();
+  asked = 0;
+  const e = await open('events', { caps: reply(eventsRecord), storage, clock: true });
+  try {
+    assert.equal(await count({ get length() { return asked; } }, 1), 1);
+    bad = true; await e.page.clock.fastForward(5 * 60000 + 1000);
+    assert.equal(await count({ get length() { return asked; } }, 2), 2);
+    bad = false; await e.page.waitForTimeout(200); await e.page.clock.fastForward(5 * 60000 + 1000);
+    assert.equal(await count({ get length() { return asked; } }, 3), 3, 'it asks again after the failure');
+  } finally { await e.context.close(); }
 });
 // WHY: a key nobody can see or remove would stay on a shared computer.
 test('Speech Events with AI off shows the saved key and removes it', { timeout: 60000 }, async () => {

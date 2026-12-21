@@ -71,7 +71,7 @@
     const d = data || { nodes: [], edges: [] };
     const own = (n) => n.user || n.edited;
     const linked = new Set((d.edges || []).filter((e) => e.user).flatMap((e) => [String(e.from), String(e.to)]));
-    const nodes = (d.nodes || []).filter((n) => own(n) || linked.has(String(n.id))).map((n) => (own(n) ? n : Object.assign({}, n, { status: 'open' })));
+    const nodes = (d.nodes || []).filter((n) => n && (own(n) || linked.has(String(n.id)))).map((n) => (own(n) ? n : Object.assign({}, n, { status: 'open' })));
     const ids = new Set(nodes.map((n) => String(n.id)));
     const edges = (d.edges || []).filter((e) => e.user && ids.has(String(e.from)) && ids.has(String(e.to)));
     return Object.assign({}, d, { nodes, edges });

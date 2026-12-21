@@ -7,16 +7,17 @@ import { readFileSync, readdirSync } from 'node:fs';
 
 const read = (f) => readFileSync(new URL(f, import.meta.url), 'utf8');
 const dir = (d) => readdirSync(new URL(d, import.meta.url)).filter((f) => /\.m?js$/.test(f) && !/test/.test(f)).map((f) => d + f);
-const FILES = ['app.js', 'keys.js', 'tour.js', 'logic.js', 'providers.js', ...dir('js/'), ...dir('logic/'), ...dir('core/'), ...dir('assets/'), ...dir('events/js/'), ...dir('events/js/help/'), ...dir('events/practice/'), ...dir('events/sample-guide/')];
+const FILES = ['app.js', 'keys.js', 'tour.js', 'logic.js', 'providers.js', ...dir('js/'), ...dir('logic/'), ...dir('core/'), ...dir('assets/'), ...dir('events/js/'), ...dir('events/js/help/'), ...dir('events/practice/'), ...dir('events/sample-guide/'), 'sw.js', 'events/sw.js', 'learn/check.js'];
 const code = (src) => src.split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
 // Everything that can start a request, speech recognition or a provider's client.
-const WAYS = /(?<![\w.$])(?:window\.|globalThis\.|self\.|w\.|o\.|root\.)?fetch\(|sendBeacon\(|new (?:XMLHttpRequest|WebSocket|EventSource|Anthropic|SR|SpeechRecognition|webkitSpeechRecognition)\b|\brec\.start\(\)|getUserMedia\(L\./g;
+const WAYS = /(?<![\w.$])(?:window\.|globalThis\.|self\.|w\.|o\.|root\.)?fetch\(|sendBeacon\(|new (?:XMLHttpRequest|WebSocket|EventSource|Anthropic|SR|SpeechRecognition|webkitSpeechRecognition)\b|\brec\.start\(\)|getUserMedia\(L\.|new (?:Image|Worker|SharedWorker)\(|\b(?:window|globalThis|self)\.fetch\b(?!\()|= *fetch *[;,)]/g;
 
 // The known ones, as file: count. The account, assigned-round and practice files talk only to this site's own /api/v1, and
 // the last group is the door itself with the files behind it. A new entry here must say which.
 const KNOWN = {
   // Not AI: this site's account, rounds, documents and own files.
   'js/account.js': 2, 'js/docs.js': 1, 'js/judging.js': 1, 'core/assigned-client.js': 2, 'core/assigned.js': 4, 'assets/assigned-sw.js': 1, 'events/js/app.js': 1,
+  'events/js/practice-feedback.js': 1, 'sw.js': 2, 'events/sw.js': 1,
   // caps.js: the door's own fetch, the question to the account server, and the local fixture file.
   'js/caps.js': 3,
   // page-ai.js: the question to the account server, and the fetch ai-key.js uses inside the door.

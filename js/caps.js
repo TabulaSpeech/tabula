@@ -48,9 +48,15 @@ function capsGateNow(own = true) {
 const can = (f) => L.canUse(capsGate, f);
 // offered(f): the server allows this person feature f now, also while their own switch is off. offered(): any of them.
 const offered = (f) => { const g = capsGateNow(false); return f ? L.canUse(g, f) : L.APP_FEATURES.some((x) => L.canUse(g, x)); };
-// The one door for AI and transcription requests. It asks the live rule each time, not the drawn gate, so a record that
-// ran out, a lost connection or a demo page stops the request even before the page is drawn again.
-const AI_DOOR = L.createAiDoor({ gate: () => (demoOn || capsFixture ? null : capsGate.mode === 'record' ? capsGate : null), online: () => navigator.onLine !== false });
+// The one door for AI and transcription requests. It asks the live rule each time and the drawn gate too (which may be
+// narrower mid-round), so a record that ran out or is for another round, a lost connection or a demo page stops the
+// request even before the page is drawn again.
+function doorGate() {
+  if (demoOn || capsFixture || capsGate.mode !== 'record') return null;
+  const now = capsGateNow();
+  return now.mode === 'record' ? L.narrowGate(now, capsGate) : null;
+}
+const AI_DOOR = L.createAiDoor({ gate: doorGate, online: () => navigator.onLine !== false });
 // need: { feature, own } (core/policy.js createAiDoor). run() makes the request. Not allowed: a quiet "stopped" error.
 const aiRequest = (need, run) => AI_DOOR.start(need, run);
 // The same for one fetch. It is async, so a refusal is a rejected promise, like a failed fetch.
@@ -91,21 +97,30 @@ function writeAiOff() {
 
 // Take the newest answer, then redraw what is built in code. A tool that just closed stops at once: the recording ends,
 // running AI calls are cut, and no late answer is written.
-function applyCapabilities() {
+let drawnGate = '';
+// quiet: a new answer from the server. When it changes nothing, nothing is redrawn, so a judge who types keeps the cursor.
+function applyCapabilities(quiet = false) {
   const was = capsGate;
   capsGate = capsGateNow();
   if (L.judgingLocked(R) && !demoOn) {
     capsGate = capsSwitchWaits ? L.gateFor(null) : L.narrowGate(capsGate, capsLast && capsLast.round === R.id ? capsLast.gate : null);
   }
   if (L.APP_FEATURES.some((f) => L.canUse(was, f) && !can(f))) {
-    if (recWanted && !can('transcription')) { recCut = recSpeechId; userStopRec(); }
+    if (recWanted && !can('transcription')) {
+      recCut = recSpeechId;
+      if (rec) { try { rec.abort(); } catch {} } // abort, not stop: words the speech service still holds are dropped
+      userStopRec();
+    }
     stopAI();
     // A message about a tool that is gone would send the judge to settings that no longer show.
     if (!offered()) { ['ai-flow', 'ai-eval', 'hosted-link'].forEach(dismissToast); $('#toasts-polite').textContent = ''; }
   }
+  const drawn = JSON.stringify([capsGate.mode, Object.keys(capsGate.features || {}).sort(), capsGate.aiSetup === true, capsGate.hosted === true, capsGateNow().mode]);
+  if (quiet && drawn === drawnGate) { maybeKeyNotice(capsRecord && capsRecord.subject.programId); refreshLimits(); return; }
+  drawnGate = drawn;
   aiChanged(); // writes data-ai-off, then the panes, Insights, Live Eval, Analysis and the draft panel
   drawDrawer(); renderTranscript(); // js/flow.js
-  if (R.tab === 'flow') renderFlow();
+  if (R.tab === 'flow') redrawFlowForAI(quiet); // js/flow.js
   if (R.tab === 'eval' && !toolOn('liveEval')) showTab('ballot');
   renderAiTools(); // the switch and its ticks in Settings (js/settings.js)
   maybeKeyNotice(capsRecord && capsRecord.subject.programId); // js/settings.js
@@ -114,22 +129,29 @@ function applyCapabilities() {
   if (L.APP_FEATURES.some((f) => !L.canUse(was, f) && can(f))) resumeAI(); // js/recording.js
 }
 // The server answered, or did not. A record: this round's gate. null: no usable answer, so everything is off.
+let capsEnds = 0;
 function takeCaps(record) {
   capsRecord = record;
+  // The moment the answer runs out, AI closes, a running recording too, and the page asks again.
+  clearTimeout(capsEnds);
+  const left = record ? record.expiresAt - Date.now() : 0;
+  if (left > 0) capsEnds = setTimeout(() => { if (capsRecord && !(capsRecord.expiresAt > Date.now())) { clearCaps(); refreshCaps(R.programId); } }, Math.min(left + 1, 2 ** 31 - 1));
   store.del(L.STORE_KEYS.caps); // older versions saved the answer; a saved answer never counts now
   const gate = capsGateNow(false);
   if (gate.mode === 'record') {
     const last = capsLast && capsLast.round === R.id && L.judgingLocked(R) ? capsLast.gate : null;
     capsLast = { round: R.id, gate: L.narrowGate(gate, last) };
   }
-  applyCapabilities();
+  applyCapabilities(true);
 }
 
 // Reads the record for the round's school (or own round). Called at app start and sign-in (js/account.js), and when
 // "Judging for" changes before the lock (js/judging.js). New rounds reload the page, so they start here too.
 let capsAsk = 0;
+let capsRetry = false; // the last question got no usable answer: ask again at the next check
 async function refreshCaps(programId) {
   if (capsFixtureName || demoOn) return; // a dev fixture stands in for the server
+  dropStaleCaps(); // the answer on the page is for another round: off while the new one is on its way
   const ask = ++capsAsk;
   const req = L.capsRequest(programId);
   let out;
@@ -138,16 +160,20 @@ async function refreshCaps(programId) {
     out = L.capsOutcome(res.status, await res.json().catch(() => null));
   } catch { out = { state: 'unknown' }; }
   if (ask !== capsAsk) return; // a newer question is out, or the person signed out
+  capsRetry = out.state === 'unknown';
   if (out.state === 'notMember') { takeCaps(null); dropJudging(); return; }
   takeCaps(out.state === 'in' ? out.record : null);
 }
 // Signed out, no answer from the account server, or offline: all AI is off at once.
 function clearCaps() { capsAsk++; takeCaps(null); }
+// The answer on the page does not count any more (another round, another school): off at once, before a new answer.
+function dropStaleCaps() { if (capsRecord && capsGateNow(false).mode !== 'record') clearCaps(); }
 addEventListener('offline', clearCaps); // back online, js/account.js asks again
 // A page kept by the browser's Back button has an old answer: off until the server answers again.
 addEventListener('pageshow', (e) => { if (e.persisted) { clearCaps(); refreshProfile(); } });
 // While some AI is on, ask again every few minutes, so a tool the server turned off closes in an open tab too.
-setInterval(() => { if (capsRecord && offered()) refreshCaps(R.programId); }, 5 * 60000);
+// After a failed check it asks again too, so one bad answer does not end AI for the rest of the round.
+setInterval(() => { if (capsRetry && acctProfile) refreshProfile(); else if (capsRecord && offered()) refreshCaps(R.programId); }, 5 * 60000);
 
 // ?caps=<fixture>: the dev and test switch, on localhost only. fixtures/platform-v2.json is a copy of the server API's platform contract file
 // (made by the real resolver; each fixture is { note, record }). It is only in the repo, never in the hosted build.

@@ -237,7 +237,7 @@ Plus a browser check (the DOM test; no new packages): with `?ai=off`, no id from
 - **"Off" applies at once (changed 2026-12-21, rule 0).** A recording ends, a running call is cut, no late answer is written, and the controls go. Before, the app waited for the next round boundary.
 - **The server applies "off" at once** for hosted calls, so no credit is spent from the moment the admin saves.
 - **What the user sees if a hosted call is refused mid-round:** the AI part stops quietly. It shows its last result, with no error and no new run. At the round boundary it is removed.
-- **"On" changes** also wait for the boundary, so a tool does not appear mid-speech.
+- **"On" changes** also wait for the boundary, so a tool does not appear mid-speech. The first answer for a round that is already open, and an answer after a failed check, count at once.
 
 ### 6b. Offline (changed 2026-12-21, rule 0)
 

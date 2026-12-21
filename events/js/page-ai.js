@@ -33,8 +33,13 @@ export function createPageAI(store, { assignedOpen = () => false, demo = false, 
   const live = () => policy.gateFor({ record, live: Boolean(record) && online(), programId: null, now: Date.now(), off: off || assignedOpen() });
   const words = () => { const g = policy.gateFor({ record, live: Boolean(record), programId: null, now: Date.now(), off }); return JSON.stringify([g.mode, Object.keys(g.features).sort(), g.aiSetup === true, g.hosted === true]); };
   let shown = words();
+  let ends = 0, retry = false;
   function take(next) {
     record = next;
+    // The moment the answer runs out, AI closes and the page asks again.
+    clearTimeout(ends);
+    const left = next ? next.expiresAt - Date.now() : 0;
+    if (left > 0) ends = setTimeout(() => { if (record && !(record.expiresAt > Date.now())) { close(); ask(); } }, Math.min(left + 1, 2 ** 31 - 1));
     if (words() === shown) return;
     shown = words();
     for (const fn of [...listeners]) fn();
@@ -51,14 +56,16 @@ export function createPageAI(store, { assignedOpen = () => false, demo = false, 
       const res = await fetch(req.url, { ...req.init, signal: AbortSignal.timeout(ASK_TIMEOUT_MS) });
       out = policy.capsOutcome(res.status, await res.json().catch(() => null), { product: PRODUCT, featureKeys: FEATURES });
     } catch { out = { state: 'unknown' }; }
-    if (mine === asked) take(out.state === 'in' ? out.record : null);
+    if (mine !== asked) return;
+    retry = out.state === 'unknown' && (retry || Boolean(record)); // it answered before: ask again at the next check
+    take(out.state === 'in' ? out.record : null);
   }
   if (!off) {
     addEventListener('online', ask);
     addEventListener('offline', close);
     addEventListener('pageshow', (e) => { if (e.persisted) { close(); ask(); } }); // the Back button brings an old page
     document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - askedAt > 60000) ask(); }); // signed in or out in another tab
-    setInterval(() => { if (record) ask(); }, RECHECK_MS);
+    setInterval(() => { if (record || retry) ask(); }, RECHECK_MS);
     ask();
   }
   const door = policy.createAiDoor({ gate: live, online }); // never the example's gate

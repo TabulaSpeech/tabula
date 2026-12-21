@@ -104,6 +104,7 @@
   button.b.primary:disabled, button.b.primary[aria-disabled="true"], button.b.quiet:disabled, button.b.quiet[aria-disabled="true"],
   button.b.danger:disabled, button.b.danger[aria-disabled="true"] { background: var(--sunk); color: var(--text-3); border-color: var(--border); cursor: not-allowed; }
   .row { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; }
+  .row[hidden] { display: none; }
   .row.nowrap { flex-wrap: nowrap; }
   .aff { color: var(--aff); } .neg { color: var(--neg); }
   .muted { color: var(--text-3); font-size: var(--fs-2); }
