@@ -32,7 +32,10 @@ test('room review uses the existing provider route with scrubbed evidence, a str
   assert.equal(result.comparisons[0].evidence[0].id, 'e1');
   const call = p.calls.at(-1), body = JSON.parse(call.init.body);
   assert.equal(new URL(call.url).hostname, 'api.openai.com'); assert.equal(body.model, 'gpt-6-mini'); assert.equal(body.max_output_tokens, 4000);
-  assert.equal(body.text.format.strict, true); assert.ok(body.text.format.schema.properties.order);
+  // CHANGED 2026-12-20 because the review no longer suggests an order; the judge owns the ranks. Old line:
+  // assert.equal(body.text.format.strict, true); assert.ok(body.text.format.schema.properties.order);
+  assert.equal(body.text.format.strict, true); assert.equal(body.text.format.schema.properties.order, undefined);
+  assert.deepEqual(body.text.format.schema.required, ['comparisons', 'gaps']);
   assert.doesNotMatch(call.init.body, /Ana|Diaz|Ben|Lee|A12|B7|PRIVATE-ROOM|Private secret/);
 });
 

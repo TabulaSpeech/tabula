@@ -55,7 +55,7 @@ Known names, codes, titles and authors are scrubbed from selected text, custom r
 Preferences use the existing app settings storage and backup/restore paths. They contain no AI keys. Speech Events continues to use its existing own-key path; this change adds no hosted access. The team settings have no new drafting feature or student-data access.
 # Speech Events room review (2026-11-25)
 
-Review has one compact green-star **Compare the room** action. It opens an in-flow review, with **Suggest an order** inside. There is no insertion, acceptance, copy-to-ballot or rank-writing action. The judge changes final ranks on Rank. Closing or leaving discards the review.
+Review has one compact green-star **Compare the room** action. It opens an in-flow review with **Compare again** inside. The review never suggests an order: the judge owns the ranks. There is no insertion, acceptance, copy-to-ballot or rank-writing action. The judge changes final ranks on Rank. Closing or leaving discards the review.
 
 This is a separate task from feedback editing. It uses the `analysis` gate and the existing own-key setup gate at the UI and request boundaries. It adds no hosted task, new provider path, team settings access or student edition access. General feedback editing still cannot judge or rank.
 
@@ -63,6 +63,6 @@ The request contains only finished speakers' original public notes (a human publ
 
 Judging priorities live in Settings under the collapsed **Room comparison** section. Event criteria take priority. Feedback wording preferences never change judging criteria. Only tournament-permitted use is appropriate.
 
-Every comparative point requires exact quotes from at least two supplied speakers. Quote references are validated against the sent notes; unknown speakers, fabricated quotes, incomplete/duplicate orderings, unsolicited orders and a first place barred by the recorded overtime rule are rejected. The review exposes each quote and the full original public notes. These checks validate references; the judge must still assess the reasoning.
+Every comparative point requires exact quotes from at least two supplied speakers. Quote references are validated against the sent notes; unknown speakers, fabricated quotes, one-speaker points and any reply that contains an order are rejected. The review exposes each quote and the full original public notes. These checks validate references; the judge must still assess the reasoning.
 
-Missing or unfinished speakers appear as coverage gaps. Suggested order requires every present speaker finished with public notes, and a rank-enabled profile. No-shows are excluded. The model can decline an order when notes do not support it. It must not reward note volume, infer identity or invent observations, scores or certainty. Changed source notes, criteria, priorities or eligibility invalidate a waiting or displayed review. Closing, navigation and Escape cancel work and discard late replies. Results are transient and never enter exports or ballot copy.
+Missing or unfinished speakers appear as coverage gaps. No-shows are excluded. The prompt (`room-comparison.v2.js`) has no order mode and its schema has no order field. The model must not reward note volume, infer identity or invent observations, scores or certainty. Changed source notes, criteria, priorities or eligibility invalidate a waiting or displayed review. Closing, navigation and Escape cancel work and discard late replies. Results are transient and never enter exports or ballot copy.

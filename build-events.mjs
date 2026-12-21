@@ -28,7 +28,7 @@ const ROOT = dirname(fileURLToPath(import.meta.url));
 // Repo paths (files or folders) the events page needs. Each lands at outPath(path).
 export const ALLOW = [
   'events/_headers', 'events/index.html', 'events/app.css', 'events/install.css', 'events/sw.js', 'events/sw-files.js', 'events/published.json',
-  'events/js', 'events/congress', 'events/defs', 'events/profiles', 'events/prompts',
+  'events/js', 'events/congress', 'events/defs', 'events/profiles', 'events/prompts/cleanup.v1.js', 'events/prompts/rewrite.v2.js', 'events/prompts/room-comparison.v2.js', 'events/prompts/spelling.v1.js',
   'events/season/season.js', 'events/season/season-screen.js', 'events/season/season.css',
   'events/practice',
   'events/comment-kit/kit.js', 'events/comment-kit/kit-view.js', 'events/comment-kit/kit-data.js', 'events/comment-kit/kit.css',

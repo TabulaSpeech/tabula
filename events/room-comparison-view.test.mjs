@@ -23,25 +23,31 @@ function setup({ gate = SOLO, hasKey = true, connection = true } = {}) {
 }
 
 // Why: the quiet entry point must not expose a row of ranking options before the judge asks for a review.
-test('one compact action starts comparison directly and keeps the order action inside the result', async () => {
+test('one compact action starts comparison directly and keeps Compare again inside the result', async () => {
   const p = setup();
   assert.equal(p.c.panel(), ''); assert.match(p.c.button(), /Compare the room/);
   assert.match(p.c.button(), /aria-expanded="false"/); assert.doesNotMatch(p.c.button(), /Suggest an order/);
   const pending = p.click('compare'); assert.equal(p.log.calls.length, 1);
   assert.match(p.c.panel(), /Comparing the recorded notes/); assert.match(p.c.button(), /aria-expanded="true"/);
   p.answer(); await pending;
-  const html = p.c.panel(); assert.match(html, /Suggest an order/); assert.match(html, /Notes behind this/);
+  // CHANGED 2026-12-20 because the review no longer suggests an order; the judge owns the ranks. Old line:
+  // const html = p.c.panel(); assert.match(html, /Suggest an order/); assert.match(html, /Notes behind this/);
+  const html = p.c.panel(); assert.doesNotMatch(html, /Suggest an order|data-vact="room-order"/); assert.match(html, /Compare again/); assert.match(html, /Notes behind this/);
   assert.match(html, /Read full public notes/); assert.match(html, /Clear reasoning\. Rushed ending\./);
   assert.doesNotMatch(html, /Private jacket|An AI rewrite|Use this|Apply ranks|Accept/);
 });
 
-// Why: comparing or suggesting an order must never change the ballot, its copy marks or final ranks.
-test('comparison and optional ordering are read-only across success and close', async () => {
+// Why: comparing, comparing again or a stale order action must never change the ballot, its copy marks or final ranks.
+test('comparison is read-only across success, compare again and close; an order action does nothing', async () => {
   const p = setup(), before = structuredClone(p.room());
   let pending = p.click('compare'); p.answer(); await pending;
-  pending = p.click('order'); assert.equal(p.log.calls[1].msg.mode, 'order');
-  p.answer({ ...result(), order: [{ id: 'e1', text: 'Clear reasoning.', evidence: [{ id: 'e1', quote: 'Clear reasoning' }] }, { id: 'e2', text: 'Steady pace.', evidence: [{ id: 'e2', quote: 'Steady pace' }] }] }); await pending;
-  assert.match(p.c.panel(), /Suggested order/); assert.match(p.c.panel(), /Change any final ranks yourself/);
+  // CHANGED 2026-12-20 because the review no longer suggests an order; the judge owns the ranks. Old lines:
+  // pending = p.click('order'); assert.equal(p.log.calls[1].msg.mode, 'order');
+  // p.answer({ ...result(), order: [{ id: 'e1', text: 'Clear reasoning.', evidence: [{ id: 'e1', quote: 'Clear reasoning' }] }, { id: 'e2', text: 'Steady pace.', evidence: [{ id: 'e2', quote: 'Steady pace' }] }] }); await pending;
+  // assert.match(p.c.panel(), /Suggested order/); assert.match(p.c.panel(), /Change any final ranks yourself/);
+  assert.equal(p.click('order'), undefined); assert.equal(p.log.calls.length, 1);
+  pending = p.click('compare'); assert.equal(p.log.calls[1].msg.mode, 'compare'); p.answer(); await pending;
+  assert.doesNotMatch(p.c.panel(), /Suggested order|Change any final ranks yourself/); assert.match(p.c.panel(), /Reasoning differs/);
   p.click('close'); assert.equal(p.c.panel(), '');
   assert.deepEqual(p.room(), before); assert.equal(p.log.saves, 0);
 });
@@ -91,21 +97,27 @@ test('connection is requested only on action and canceled setup sends nothing', 
   const q = setup({ hasKey: false }); const pending = q.click('compare'); await q.tick(); assert.equal(q.log.calls.length, 1); q.answer(); await pending;
 });
 
-// Why: a sparse room may be compared, but it must not receive a complete order based on missing evidence.
-test('missing notes are visible and order requests are blocked before connection or transport', async () => {
+// Why: a sparse room may be compared, but it must not receive an order based on missing evidence.
+test('missing notes are visible and an order action sends nothing', async () => {
   const p = setup(); p.room().entries.push({ id: 'e3', code: 'C3', status: 'waiting', order: 3, notes: '' });
   const pending = p.click('compare'); p.answer(); await pending;
   assert.match(p.c.panel(), /C3: speech not finished/); assert.doesNotMatch(p.c.panel(), /data-vact="room-order"/);
-  await p.click('order'); assert.equal(p.log.calls.length, 1); assert.match(p.c.panel(), /every speech/);
+  // CHANGED 2026-12-20 because the review no longer suggests an order; the judge owns the ranks. Old line:
+  // await p.click('order'); assert.equal(p.log.calls.length, 1); assert.match(p.c.panel(), /every speech/);
+  await p.click('order'); assert.equal(p.log.calls.length, 1); assert.doesNotMatch(p.c.panel(), /every speech|Suggested order/);
 });
 
-// Why: failures and a refused ordering must leave a clear recovery path without changing the ballot.
-test('errors and declined orders stay review-only with a retry action', async () => {
+// Why: failures must leave a clear recovery path without changing the ballot.
+test('errors stay review-only with a retry action', async () => {
   const p = setup(), before = structuredClone(p.room()); let pending = p.click('compare');
   p.fail(Object.assign(new Error('Cleanup failed'), { kind: 'offline' })); await pending;
   assert.match(p.c.panel(), /offline/); assert.doesNotMatch(p.c.panel(), /Cleanup failed/);
-  pending = p.click('order'); p.answer(); await pending;
-  assert.match(p.c.panel(), /No complete order suggested/); assert.deepEqual(p.room(), before);
+  assert.match(p.c.panel(), /Try again/);
+  // CHANGED 2026-12-20 because the review no longer suggests an order; the judge owns the ranks. Old lines:
+  // pending = p.click('order'); p.answer(); await pending;
+  // assert.match(p.c.panel(), /No complete order suggested/); assert.deepEqual(p.room(), before);
+  pending = p.click('compare'); p.answer(); await pending;
+  assert.match(p.c.panel(), /Reasoning differs/); assert.doesNotMatch(p.c.panel(), /order suggested/); assert.deepEqual(p.room(), before);
 });
 
 // Why: provider text and student notes are untrusted HTML even when references are valid.

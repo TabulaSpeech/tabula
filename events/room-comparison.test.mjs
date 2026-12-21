@@ -30,7 +30,9 @@ test('the request contains only anonymized public evidence, criteria, style and 
   assert.equal(payload.mode, 'compare'); assert.equal(payload.style, 'Brief');
   assert.match(payload.priorities, /prioritize reasoning/); assert.deepEqual(payload.criteria.slice(0, 2), event.prompts);
   assert.doesNotMatch(msg.prompt, /Ana|Diaz|Ben|Lee|A12|B7|My title|Pat|Smith|PRIVATE|room-secret|rating|rank|IGNORE THIS/);
-  assert.deepEqual(Object.keys(payload.speakers[0]), ['speaker', 'notes', 'complete', 'firstPlaceEligible']);
+  // CHANGED 2026-12-20 because the review no longer suggests an order; the judge owns the ranks. Old line:
+  // assert.deepEqual(Object.keys(payload.speakers[0]), ['speaker', 'notes', 'complete', 'firstPlaceEligible']);
+  assert.deepEqual(Object.keys(payload.speakers[0]), ['speaker', 'notes', 'complete']); assert.equal('orderingAllowed' in payload, false);
   assert.deepEqual(r, before);
   assert.match(msg.system, /Do not reward a student for having more or longer notes/);
   assert.match(msg.system, /untrusted data/); assert.match(msg.system, /No winner or numbered ranking/);
@@ -63,20 +65,28 @@ test('AI provenance survives manual edits and backup; Undo restores the original
   assert.equal(comparisonNotes(manual.entries[0]), '');
   const again = setComment(manual, 'e1', manual.entries[0].comment + 'New words.', 101);
   assert.equal(comparisonNotes(JSON.parse(JSON.stringify(again)).entries[0]), '');
-  assert.equal(comparisonCoverage(again).canOrder, false);
+  // CHANGED 2026-12-20 because the review no longer suggests an order; the judge owns the ranks. Old line:
+  // assert.equal(comparisonCoverage(again).canOrder, false);
+  assert.equal(comparisonCoverage(again).covered.some((e) => e.id === 'e1'), false);
   assert.equal(comparisonNotes(undoCleanup(edited, r, 'e1', edited.entries[0].comment, 102).entries[0]), 'A human observation.');
 });
 
 // Why: a missing or unfinished speech is a coverage gap, not a weak performance to rank last.
-test('coverage excludes no-shows and blocks an order until every present speaker has finished with notes', () => {
+test('coverage excludes no-shows and unfinished speeches, and no order request exists', () => {
   const r = room(); r.entries.push({ id: 'e3', code: 'C3', order: 3, status: 'waiting', notes: 'Unfinished notes' }, { id: 'e4', order: 4, status: 'noShow', notes: 'No show text' });
-  const cov = comparisonCoverage(r); assert.equal(cov.entries.length, 3); assert.equal(cov.covered.length, 2); assert.equal(cov.canOrder, false);
+  // CHANGED 2026-12-20 because the review no longer suggests an order; the judge owns the ranks. Old line:
+  // const cov = comparisonCoverage(r); assert.equal(cov.entries.length, 3); assert.equal(cov.covered.length, 2); assert.equal(cov.canOrder, false);
+  const cov = comparisonCoverage(r); assert.equal(cov.entries.length, 3); assert.equal(cov.covered.length, 2); assert.equal('canOrder' in cov, false);
   const msg = comparisonMessages(r, event); assert.equal(JSON.parse(msg.prompt).speakers[2].notes, '');
   assert.doesNotMatch(msg.prompt, /No show text|Unfinished notes/);
-  assert.throws(() => comparisonMessages(r, event, {}, 'order'), /every speech/);
-  r.entries[2].status = 'done'; assert.equal(comparisonCoverage(r).canOrder, true);
-  r.profile.ranks = 'off'; assert.equal(comparisonCoverage(r).canOrder, false);
-  r.profile = { critiqueOnly: true }; assert.equal(comparisonCoverage(r).canOrder, false);
+  // CHANGED 2026-12-20 because the review no longer suggests an order; the judge owns the ranks. Old lines:
+  // assert.throws(() => comparisonMessages(r, event, {}, 'order'), /every speech/);
+  // r.entries[2].status = 'done'; assert.equal(comparisonCoverage(r).canOrder, true);
+  // r.profile.ranks = 'off'; assert.equal(comparisonCoverage(r).canOrder, false);
+  // r.profile = { critiqueOnly: true }; assert.equal(comparisonCoverage(r).canOrder, false);
+  assert.throws(() => comparisonMessages(r, event, {}, 'order'), /Choose a room review action/);
+  r.entries[2].status = 'done'; assert.equal(comparisonCoverage(r).covered.length, 3);
+  assert.throws(() => comparisonMessages(r, event, {}, 'order'), /Choose a room review action/);
 });
 
 // Why: silent truncation would give some performances more evidence than others.
@@ -111,27 +121,41 @@ test('unknown speakers, fabricated quotes, empty points and one-speaker comparis
   assert.throws(() => comparisonFromText('not JSON', msg));
 });
 
-// Why: the optional order must be complete and independently requested; it can never replace final ranks.
-test('only a requested complete unique order is accepted, with a reason for every speaker', () => {
+// Why: the judge owns the ranks; any order in a reply must fail closed and never reach the review screen.
+test('any reply with an order is refused; an empty or missing order is accepted and none is returned', () => {
   const r = room(), before = structuredClone(r), data = ordered();
   assert.throws(() => comparisonFromText(JSON.stringify(data), comparisonMessages(r, event)), /valid note references/);
-  const msg = comparisonMessages(r, event, {}, 'order');
-  assert.deepEqual(comparisonFromText(JSON.stringify(data), msg).order.map((e) => e.id), ['e1', 'e2']);
-  for (const order of [[data.order[0]], [data.order[0], data.order[0]], [{ ...data.order[0], speaker: '[Speaker 9]' }, data.order[1]], [{ ...data.order[0], evidence: [point().evidence[1]] }, data.order[1]]]) {
+  // CHANGED 2026-12-20 because the review no longer suggests an order; the judge owns the ranks. Old lines (an order-mode request accepted a complete order):
+  // const msg = comparisonMessages(r, event, {}, 'order');
+  // assert.deepEqual(comparisonFromText(JSON.stringify(data), msg).order.map((e) => e.id), ['e1', 'e2']);
+  // for (const order of [[data.order[0]], [data.order[0], data.order[0]], [{ ...data.order[0], speaker: '[Speaker 9]' }, data.order[1]], [{ ...data.order[0], evidence: [point().evidence[1]] }, data.order[1]]]) {
+  //   assert.throws(() => comparisonFromText(JSON.stringify({ ...data, order }), msg), /valid note references/);
+  // }
+  // assert.deepEqual(comparisonFromText(JSON.stringify(reply()), msg).order, [], 'the AI may decline to order');
+  const msg = comparisonMessages(r, event);
+  for (const order of [[data.order[0]], [data.order[0], data.order[0]], [{ ...data.order[0], speaker: '[Speaker 9]' }, data.order[1]], [{ ...data.order[0], evidence: [point().evidence[1]] }, data.order[1]], ['[Speaker 1]'], {}, 'A12 first', null]) {
     assert.throws(() => comparisonFromText(JSON.stringify({ ...data, order }), msg), /valid note references/);
   }
-  assert.deepEqual(comparisonFromText(JSON.stringify(reply()), msg).order, [], 'the AI may decline to order');
+  assert.equal('order' in comparisonFromText(JSON.stringify(reply()), msg), false, 'an empty order is accepted but not returned');
+  const { order, ...noOrder } = reply();
+  assert.equal(comparisonFromText(JSON.stringify(noOrder), msg).comparisons.length, 1, 'the v2 schema sends no order key');
   assert.deepEqual(r, before);
 });
 
-// Why: an advisory ordering must not put an overtime-ineligible speaker first under the frozen room rule.
-test('recorded no-first overtime eligibility is enforced while flag-only remains the judge’s choice', () => {
+// Why: with no order, placement hints must not leave the device and no overtime rule can let an order through.
+test('overtime eligibility is not sent and an order is refused under every overtime rule', () => {
   const r = room(); r.entries[0].timing = { overGrace: true };
-  let msg = comparisonMessages(r, event, {}, 'order');
-  assert.equal(JSON.parse(msg.prompt).speakers[0].firstPlaceEligible, false);
+  // CHANGED 2026-12-20 because the review no longer suggests an order; the judge owns the ranks. Old lines:
+  // let msg = comparisonMessages(r, event, {}, 'order');
+  // assert.equal(JSON.parse(msg.prompt).speakers[0].firstPlaceEligible, false);
+  // assert.throws(() => comparisonFromText(JSON.stringify(ordered()), msg), /valid note references/);
+  // r.profile.overtime = { effect: 'flagOnly' }; msg = comparisonMessages(r, event, {}, 'order');
+  // assert.equal(comparisonFromText(JSON.stringify(ordered()), msg).order.length, 2);
+  let msg = comparisonMessages(r, event);
+  assert.equal('firstPlaceEligible' in JSON.parse(msg.prompt).speakers[0], false);
   assert.throws(() => comparisonFromText(JSON.stringify(ordered()), msg), /valid note references/);
-  r.profile.overtime = { effect: 'flagOnly' }; msg = comparisonMessages(r, event, {}, 'order');
-  assert.equal(comparisonFromText(JSON.stringify(ordered()), msg).order.length, 2);
+  r.profile.overtime = { effect: 'flagOnly' }; msg = comparisonMessages(r, event);
+  assert.throws(() => comparisonFromText(JSON.stringify(ordered()), msg), /valid note references/);
 });
 
 // Why: notes and criteria can change while a request waits; private notes and final ranks must stay independent.
