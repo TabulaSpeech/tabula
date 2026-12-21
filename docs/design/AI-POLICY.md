@@ -11,6 +11,7 @@ Related: `docs/STUDENT-EDITION.md` (§1e judging tools, §5a coach controls, §1
 ## 0. The rules in one screen
 
 0. **AI is off unless the server allows it (owner, 2026-12-21).** This rule comes before every other rule in this file. The judge apps show no AI and send no AI or transcription request unless a live answer from the server allows it for this person now. That covers a judge's own key and own plan too. No answer, an error, an old saved answer, signed out and offline all mean off. When any policy that covers the judge says off, all of that judge's rounds are off. Sections 1a, 2d, 6a to 6c and 8 are changed to match.
+   **To bring AI back:** the hosted pages' security headers (`_headers`, `events/_headers`) also block the AI providers and the microphone. A yes from the server alone would show own-key tools and Transcribe that cannot work. So open the headers in the same release as the server's yes, never after it.
 1. **A policy can only remove a feature. It never adds one.** No admin can turn on a tool that the edition or a tournament rule forbids.
 2. **Removed means gone.** No greyed-out button, no lock badge, no "ask your admin", no empty hole. The app looks as if the feature was never made.
 3. **The round never needs the server.** The clock, flow and ballot work offline with any policy. A missing policy only turns AI off, so it never blocks the clock, flow or ballot.
