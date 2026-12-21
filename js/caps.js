@@ -115,7 +115,8 @@ function applyCapabilities(quiet = false) {
     // A message about a tool that is gone would send the judge to settings that no longer show.
     if (!offered()) { ['ai-flow', 'ai-eval', 'hosted-link'].forEach(dismissToast); $('#toasts-polite').textContent = ''; }
   }
-  const drawn = JSON.stringify([capsGate.mode, Object.keys(capsGate.features || {}).sort(), capsGate.aiSetup === true, capsGate.hosted === true, capsGateNow().mode]);
+  // The drawn gate, the live one, and what the server offers while the person's own switch is off (it shows the switch).
+  const drawn = JSON.stringify([capsGate, capsGateNow(), capsGateNow(false)].map((g) => [g.mode, Object.keys(g.features || {}).sort(), g.aiSetup === true, g.hosted === true]));
   if (quiet && drawn === drawnGate) { maybeKeyNotice(capsRecord && capsRecord.subject.programId); refreshLimits(); return; }
   drawnGate = drawn;
   aiChanged(); // writes data-ai-off, then the panes, Insights, Live Eval, Analysis and the draft panel
