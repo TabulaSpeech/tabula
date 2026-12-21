@@ -107,7 +107,7 @@
   // Before a hosted call: 'go' (send it), 'ask' (ask the judge first) or 'off' (the judge said "Not this round").
   // selfPaid: the judge's own rounds pay for this feature (a school that pays never asks). round: the server's state for
   // THIS round, or null. consent: the round's answer ('yes' | 'no' | undefined). Once the server's round is past
-  // 'open', the round is used: never ask. roundsLeft 0: no question; the server refuses with the Buy rounds message.
+  // 'open', the round is used: never ask. roundsLeft 0: no question; the server refuses and says so.
   function consentStep({ mode, selfPaid, round, consent, roundsLeft } = {}) {
     if (!selfPaid) return 'go';
     if (round && round.state !== 'open') return 'go';

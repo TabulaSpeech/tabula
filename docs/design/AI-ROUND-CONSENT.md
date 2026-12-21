@@ -34,15 +34,15 @@ Two choices, as radio rows with one help line each (Mobbin cue: Fresha "Transfer
   It shows once (`S.autoOfferShown`).
 - "Not this round": no AI call goes out in that round. The bottom bar shows "AI is off for this round." with a
   **Turn on AI** button, which sets `R.aiConsent = 'yes'`.
-- No rounds left: no question. The call goes to the server, which refuses with the existing "Buy rounds" message.
+- No rounds left: no question. The call goes to the server, which refuses and says the account is out of rounds.
 - Several AI calls at once (for example, live flow and Live Eval) share one question.
 
 ## 3. Rounds left, always clear
 - Source: `roundsLeft` on `GET /api/v1/ai/round/limits` (server). Null means
   unknown: the app then shows no number, never 0.
 - **Top bar pill** (Mobbin cue: Railway "23 days or $4.88 left"): "5 rounds left". A click opens Settings.
-  At 0 it reads "No rounds left" and the click opens the Buy rounds page.
-- **Settings, "AI rounds" card** (Mobbin cues: Ferndesk and Stitch usage blocks): the big number, a "Buy rounds" link,
+  At 0 it reads "No rounds left" and the click opens the account page.
+- **Settings, "AI rounds" card** (Mobbin cues: Ferndesk and Stitch usage blocks): the big number, a "See your account" link,
   and the setting.
 - Refreshed at app start, at each round boundary, and after the round's AI starts (when the state becomes `active`).
 

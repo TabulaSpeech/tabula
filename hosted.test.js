@@ -115,14 +115,15 @@ test('readSse and sseStep: events split across chunks, the done frame, and the e
 });
 
 // Why: each server refusal needs a different reaction (the server API's error table). A wrong mapping shows an
-// error for a policy change that must be quiet, blocks a judge whose own key would work, or hides the Buy rounds link.
+// error for a policy change that must be quiet, blocks a judge whose own key would work, or hides the account link.
 test('hostedError: what the app does with each server refusal', () => {
   const e = (s, c) => L.hostedError(s, c);
   assert.deepEqual([e(401, 'signed_out').signOut, e(401, 'signed_out').fallback], [true, true]);
   assert.equal(e(402, 'no_credits').link.url, 'https://tabulaspeech.com/account/');
-  assert.equal(e(402, 'no_credits').link.label, 'Buy rounds');
+  // CHANGED: the app no longer tells a judge to buy. Old: link label 'Buy rounds' (here and for plan_required below).
+  assert.equal(e(402, 'no_credits').link.label, 'See your account');
   assert.equal(e(402, 'no_credits').fallback, false, 'out of rounds: no silent switch to a paid key');
-  assert.equal(e(402, 'plan_required').link.label, 'Buy rounds');
+  assert.equal(e(402, 'plan_required').link.label, 'See your account');
   assert.equal(e(402, 'round_cap').kind, 'roundCap');
   assert.equal(e(402, 'day_cap').kind, 'dayCap');
   assert.deepEqual([e(403, 'billing_hold').kind, e(403, 'billing_hold').fallback], ['billingHold', true]);
@@ -244,14 +245,16 @@ test('hosted item flow leaves page-only documents out while evaluation can use t
   assert.match(JSON.parse(w.calls[1].init.body).state.docs, /Temporary evidence\./);
 });
 
-// Why: a judge out of rounds must see plain words and a way to buy more, and must not be switched to a paid key in
+// Why: a judge out of rounds must see plain words and a way to their account, and must not be switched to a paid key in
 // silence. Without the link, a judge who bought nothing yet has no path to the buy page from the round.
-test('callAI out of credits: a plain error and a Buy rounds link to the account page', async () => {
+test('callAI out of credits: a plain error and a link to the account page', async () => {
   const w = world({ g: gate(record(ALL_SCHOOL, true)), ownKey: true, answers: [refusal(402, 'no_credits')] });
   await assert.rejects(w.callAI(EVAL_CALL), (err) => err.message === L.HOSTED_TEXT.noCredits && err.hosted === 'noCredits');
   assert.equal(w.calls.length, 1, 'no fallback call to the own key');
   assert.equal(w.toasts.length, 1);
-  assert.equal(w.toasts[0].o.action.label, 'Buy rounds');
+  // CHANGED: the app no longer tells a judge to buy. Old: 'Buy rounds'.
+  assert.equal(w.toasts[0].o.action.label, 'See your account');
+  assert.equal(w.toasts[0].msg, 'Tabula AI cannot run on this account now.');
   w.toasts[0].o.action.run();
   assert.deepEqual(w.opened, ['https://tabulaspeech.com/account/']);
 });
@@ -419,7 +422,7 @@ test('resumedRound clears only a pause; roundAfterRefusal follows the server', (
 
 // Why: a test purchase on the staging site must open the staging account page (Stripe test mode). A link to the live
 // page from staging would take a tester's real card; a staging link in production would send real buyers to a test page.
-test('the Buy rounds link follows the site the app runs on', async () => {
+test('the account link follows the site the app runs on', async () => {
   assert.equal(L.accountUrl('debate.tabulaspeech.com'), 'https://tabulaspeech.com/account/');
   assert.equal(L.accountUrl('debate.tabulaspeech.dev'), 'https://tabulaspeech.dev/account/');
   assert.equal(L.accountUrl('localhost:8765'), 'https://tabulaspeech.com/account/', 'anything else: production');
@@ -565,4 +568,12 @@ test('saved preferences reach hosted and helper requests with safe tool scope', 
   own.S.aiPreferences = { defaults: { mode: 'off' } };
   await own.callAI({ ...EVAL_CALL, schema: null });
   assert.doesNotMatch(own.calls[2].init.body, /OPTIONAL USER PREFERENCES/);
+});
+
+// Why: a judge in the middle of a round needs to know what still works; other words on the ballot screen are only in the way.
+test('no app text tells a judge to buy', () => {
+  assert.equal(L.HOSTED_TEXT.noCredits, 'You are out of rounds. The clock, flow and ballot still work.');
+  assert.equal(L.HOSTED_TEXT.planRequired, 'This account has no rounds. The clock, flow and ballot still work.');
+  const page = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8').replace(/<(style|script)[\s\S]*?<\/\1>|<!--[\s\S]*?-->|<[^>]+>/g, ' ');
+  for (const t of [...Object.values(L.HOSTED_TEXT), ...Object.values(L.DEMO_CTA), page]) assert.doesNotMatch(t, /\b(buy|bought|purchase|see plans)\b/i);
 });

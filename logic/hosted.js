@@ -166,8 +166,8 @@
   const HOSTED_TEXT = {
     quiet: '', // policyOff or a duplicate call: nothing is shown
     signedOut: 'You are signed out of Tabula, so your rounds cannot be used. Sign in again to use them.',
-    noCredits: 'You are out of rounds. Buy more to use AI again. The clock, flow and ballot still work.',
-    planRequired: 'This account has no rounds yet. Buy rounds to use AI. The clock, flow and ballot still work.',
+    noCredits: 'You are out of rounds. The clock, flow and ballot still work.',
+    planRequired: 'This account has no rounds. The clock, flow and ballot still work.',
     dayCap: 'You reached the daily AI limit. The round goes on without AI.',
     roundCap: 'This round reached its AI limit. The round goes on without AI.',
     ageRequired: 'Add your date of birth on your Tabula account page to use AI. The clock, flow and ballot still work.',
@@ -197,7 +197,7 @@
   function hostedError(status, code, account, signin) {
     const out = (kind, more) => Object.assign({ kind, text: HOSTED_TEXT[kind], retryable: false, fallback: false, quiet: false, signOut: false, link: null }, more);
     const page = account || BUY_URL;
-    const buy = { label: 'Buy rounds', url: page };
+    const see = { label: 'See your account', url: page };
     const s = Number(status) || 0;
     const c = String(code || '');
     if (c === 'policyOff' || c === 'duplicate_call') return out('quiet', { quiet: true }); // policy off: stop quietly; duplicate: the first answer stands
@@ -210,11 +210,11 @@
     if (s === 402) {
       if (c === 'round_cap') return out('roundCap');
       if (c === 'day_cap') return out('dayCap');
-      if (c === 'plan_required') return out('planRequired', { fallback: true, link: buy });
+      if (c === 'plan_required') return out('planRequired', { fallback: true, link: see });
       // Age rules (the server's age rule, Terms §3): age_required = no date of birth yet.
       if (c === 'age_required') return out('ageRequired', { fallback: true, link: { label: 'Open account', url: page } });
       if (c === 'parent_consent_required') return out('parentConsent', { fallback: true });
-      return out('noCredits', { link: buy });
+      return out('noCredits', { link: see });
     }
     if (s === 403 && c === 'age_hold') {
       // The under-13 hold (per the server API contracts and the buy-first spec): the account may only sign out. Neutral words in
