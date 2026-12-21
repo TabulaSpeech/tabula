@@ -1129,6 +1129,38 @@ test('push queue: a retire item stays on a 4xx other than 404 or 410', async () 
   }
 });
 
+// Why: a retire item that keeps getting a 4xx must never stop the meet-free and per-meet calls behind it, nor keep the worker record "pending".
+test('push queue: a refused retire item moves behind the other calls, which still go', async () => {
+  const store = { m: {}, get(k, d) { return k in this.m ? JSON.parse(this.m[k]) : d; }, set(k, v) { this.m[k] = JSON.stringify(v); } };
+  const calls = [], pend = [];
+  const q = A.createPushQueue({ store, key: 'k.push', refresh: async () => {}, pushToken: () => sub('P2'), deviceToken: () => 'D1'.padEnd(20, 'x'), sessionMark: () => 'out',
+    setTimer: () => 0, clearTimer: () => {}, changed: (p) => pend.push(p),
+    fetch: async (url, init) => { const b = JSON.parse(init.body); calls.push(b.retire ? 'retire' : url); return { status: b.retire ? 400 : 204 }; } });
+  store.m['k.push'] = JSON.stringify({ queue: [{ id: 1, kind: 'retire', token: 'https://push.example/P1' }], last: '', registered: {}, n: 1 });
+  q.changedSession(['meet-0001']); await settle(); await settle();
+  assert.deepEqual(calls.filter((c) => c !== 'retire'), ['/api/v1/meets/push', '/api/v1/meets/meet-0001/push']);
+  assert.deepEqual(q.state().queue.map((x) => x.kind), ['retire'], 'the retire item stays');
+  assert.equal(q.pending(), false, 'a waiting retire is not a waiting registration');
+  assert.equal(pend.at(-1), false);
+});
+
+// Why: each old endpoint needs its own retire; a refused older one must not stop a newer change from being retired, and the number kept is bounded.
+test('push queue: one retire item per old endpoint, at most four', () => {
+  const { q, store } = pushRig();
+  store.m['k.push'] = JSON.stringify({ queue: [], last: '', registered: {}, n: 0 });
+  for (const n of [1, 2, 2, 3, 4, 5]) q.add({ kind: 'retire', token: 'https://push.example/P' + n });
+  assert.deepEqual(q.state().queue.map((x) => x.token), ['https://push.example/P5', 'https://push.example/P4', 'https://push.example/P3', 'https://push.example/P2']);
+});
+
+// Why: a per-meet call that may no longer go must be dropped even while per-meet calls are held, or it waits for nothing and keeps the record "pending".
+test('push queue: while held, a per-meet call that may not go is still dropped', async () => {
+  const store = { m: {}, get(k, d) { return k in this.m ? JSON.parse(this.m[k]) : d; }, set(k, v) { this.m[k] = JSON.stringify(v); } };
+  const q = A.createPushQueue({ store, key: 'k.push', refresh: async () => {}, pushToken: () => sub('P1'), deviceToken: () => 'D1'.padEnd(20, 'x'), sessionMark: () => 'out',
+    setTimer: () => 0, clearTimer: () => {}, holdMeets: () => true, canSend: () => false, fetch: async () => ({ status: 204 }) });
+  q.meets(['meet-0001']); await settle(); await settle();
+  assert.deepEqual(q.state().queue, []);
+});
+
 // Why: while a push token is not yet key-checked, per-meet calls wait; the meet-free and retire calls still go.
 test('push queue: holdMeets keeps per-meet calls waiting, not the meet-free call', async () => {
   let hold = true;

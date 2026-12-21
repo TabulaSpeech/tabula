@@ -2029,11 +2029,15 @@ each('an adopted old-key subscription that cannot be replaced is dropped', async
 
 // Why: per-meet calls queued by any path must wait while the push token is only adopted (not key-checked), so no meet is bound to an endpoint the server may not reach.
 each('per-meet calls from any path wait while the token is only adopted', async (kind) => {
-  const { client, state, w } = rig(kind);
+  const { client, state, store, w } = rig(kind);
   await client.start(); await settle();
   as(state, client, P('A')); await settle(); await settle(); await settle(); // adopted for the meet-free call
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET }); client.outbox.setMeetMine(MEET, true); // a meet that may go
   client.pushQ.meets([MEET]); await settle(); await settle(); // another path queues a per-meet call
-  assert.equal(w.calls.some((c) => c.path === '/api/v1/meets/' + MEET + '/push'), false);
+  // assert.equal(w.calls.some((c) => c.path === '/api/v1/meets/' + MEET + '/push'), false); // CHANGED: the meet may go (device token, this app's kind), so only the hold stops it; it goes after the key check
+  assert.equal(w.calls.some((c) => c.path === '/api/v1/meets/' + MEET + '/push'), false, 'held while adopted');
+  await client.start(); await settle(); await settle(); await settle(); // the key check (same key): the hold ends
+  assert.equal(w.calls.some((c) => c.path === '/api/v1/meets/' + MEET + '/push'), true, 'sent after the key check');
 });
 
 // Why: a new mark seen with no check (another page, the app's own profile) must clear the worker record's session, or the worker could fetch on the old account's check.
@@ -2047,6 +2051,79 @@ each('a new mark clears the worker record\'s session', async (kind) => {
     client.sessionSeen(P('B')); await new Promise((r) => setTimeout(r, 5));
     assert.deepEqual([rec.last.sessionOk, rec.last.checkedAt], [false, 0]);
   } finally { globalThis.indexedDB = had; }
+});
+
+// Why: a new mark written by another page must stop this page's worker record from saying the old account's session is live, also when this page's next check gets no answer.
+each('a new mark from another page clears the worker record\'s session', async (kind) => {
+  const { client, state, store, w } = rig(kind);
+  const rec = recordIdb(); const had = globalThis.indexedDB; globalThis.indexedDB = rec.idb;
+  try {
+    as(state, client, P('A')); await client.liveCheck(); await new Promise((r) => setTimeout(r, 5));
+    assert.equal(rec.last.sessionOk, true);
+    state.profile = { state: 'unknown' }; // this page's checks get no answer
+    store.set(KEYS.session, { mark: 'in:other' }); w.fire('storage', { key: KEYS.session }); await settle(); await settle();
+    client.worker(); await new Promise((r) => setTimeout(r, 5));
+    assert.deepEqual([rec.last.sessionOk, rec.last.checkedAt], [false, 0]);
+  } finally { globalThis.indexedDB = had; }
+});
+
+// Why: a return from the back-forward cache, or Clear this device, while a subscribe waits must never end the subscription the device already had (the server still sends to it).
+each('a change during a subscribe keeps the device\'s existing subscription', async (kind) => {
+  for (const change of ['pageshow', 'reset']) {
+    let release, ended = 0;
+    const { client, store, w } = rig(kind, { server: { '/push/key': () => new Promise((r) => { release = () => r({ status: 200, body: { key: Buffer.from(Uint8Array.from({ length: 65 }, (_, i) => (i ? i : 4))).toString('base64url') } }); }) } });
+    w.Notification.permission = 'granted';
+    w.sub = { endpoint: 'https://push.example/one', keys: { p256dh: 'p', auth: 'a' }, unsubscribe: async () => { ended++; return true; } };
+    store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET }); client.outbox.setMeetMine(MEET, true);
+    const starting = client.start(); await settle(); await settle();
+    if (change === 'pageshow') w.fire('pageshow', { persisted: true }); else client.reset();
+    release(); await starting; await settle(); await settle();
+    assert.equal(ended, 0, change + ': the existing subscription stays');
+  }
+});
+
+// Why: a subscription made while the page returned from the back-forward cache is the device's own (nothing was cleared), so it must not be ended.
+each('a back-forward return during a subscribe keeps the new subscription', async (kind) => {
+  const { client, store, w } = rig(kind);
+  w.sub = null; w.Notification.permission = 'granted';
+  let release, ended = 0;
+  w.reg.pushManager.subscribe = () => new Promise((r) => { release = () => { w.sub = { endpoint: 'https://push.example/late', keys: { p256dh: 'p', auth: 'a' }, unsubscribe: async () => { ended++; w.sub = null; return true; } }; r(w.sub); }; });
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET }); client.outbox.setMeetMine(MEET, true);
+  const starting = client.start(); await settle(); await settle();
+  w.fire('pageshow', { persisted: true });
+  release(); await starting; await settle(); await settle();
+  assert.equal(ended, 0);
+});
+
+// Why: Clear this device while the existing subscription is being read for the meet-free call must leave no push token and send nothing with it.
+each('a reset while a subscription is adopted takes nothing', async (kind) => {
+  const { client, state, w } = rig(kind);
+  await client.start(); await settle();
+  let release = null;
+  const getReg = w.navigator.serviceWorker.getRegistration;
+  w.navigator.serviceWorker.getRegistration = () => new Promise((r) => { release = () => r(w.reg); });
+  as(state, client, P('A')); await settle(); // the meet-free call waits; the subscription is read
+  client.reset();
+  w.navigator.serviceWorker.getRegistration = getReg;
+  if (release) release();
+  await settle(); await settle(); await settle();
+  assert.equal(w.calls.some((c) => c.path === '/api/v1/meets/push'), false);
+});
+
+// Why: after Clear this device, a new start must subscribe afresh, not wait on the subscribe that was out before the clear.
+each('a reset during a subscribe lets the next start subscribe again', async (kind) => {
+  const { client, store, w } = rig(kind);
+  w.sub = null; w.Notification.permission = 'granted';
+  let release;
+  w.reg.pushManager.subscribe = () => new Promise((r) => { release = () => r(null); });
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET }); client.outbox.setMeetMine(MEET, true);
+  const first = client.start(); await settle(); await settle();
+  client.reset();
+  w.reg.pushManager.subscribe = async () => { w.sub = { endpoint: 'https://push.example/new', keys: { p256dh: 'p', auth: 'a' } }; return w.sub; };
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET }); client.outbox.setMeetMine(MEET, true);
+  const second = client.start(); await settle(); await settle(); await settle();
+  assert.equal(w.calls.some((c) => c.path === '/api/v1/meets/' + MEET + '/push'), true, 'the new start registered the meet');
+  release(); await first; await second;
 });
 
 // Why: Clear this device while Turn on alerts waits on the browser must not leave the new subscription, a token or registrations.

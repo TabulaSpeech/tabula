@@ -774,24 +774,28 @@ export function createOutbox(o) {
     if (n) { put(all); changed(); flush(); }
     return n;
   }
-  return Object.freeze({ items, find, submit, nextSeq, prune, setMeetEnd, setMeetMine, setMeetSeen, setMeetRow, meetRow, reown, isMine, expire, pruneMeets, isGone, meetsOver, release, flush, online, schedule });
+  return Object.freeze({ items, find, submit, nextSeq, prune, setMeetEnd, setMeetMine, setMeetSeen, setMeetRow, meetRow, reown, isMine, expire, pruneMeets, isGone, meetsOver, hasMeet: (id) => Object.prototype.hasOwnProperty.call(meets(), id), release, flush, online, schedule });
 }
 
 // ---------- push registration queue ----------
 // Every registration is an intent in a durable queue, sent in order and retried until the server answers 2xx (a final 4xx
-// drops it; the retire item is dropped only on 404 or 410, the endpoint gone), also after the page was closed. The queue holds no credentials: at send time the client refreshes its session
+// drops it; the retire item is dropped only on 404 or 410, the endpoint gone; another 4xx moves it behind the other
+// items), also after the page was closed. The queue holds no credentials: at send time the client refreshes its session
 // (o.refresh()), and attaches the current push token and, for a per-meet call only, that meet's current device token.
 // Items: { kind: 'free' } (the meet-free call, on every sign-in and sign-out, before any per-meet call),
-// { kind: 'meet', meetId }, and { kind: 'retire', token } (the old push token's endpoint after a change; the only item that
-// stores a value; it stays first and no newer call replaces it). A newer meet-free call replaces every older item
+// { kind: 'meet', meetId }, and { kind: 'retire', token } (an old push token's endpoint after a change; the only item that
+// stores a value; it is added first, one per endpoint, and no newer call replaces it). A newer meet-free call replaces every older item
 // except the retire item. o: { store, key, fetch, refresh(), pushToken(), deviceToken(meetId), sessionMark(),
 // changed(pending) (optional), lock(fn) (optional, one page at a time), active() (optional, false on a stale page),
 // canSend(item) (optional: a per-meet call may still go at send time), tokenDead(meetId) (optional: 401 device_invalid),
 // holdMeets() (optional: true while per-meet calls must wait, e.g. a push token not yet key-checked), setTimer,
 // clearTimer }
+const RETIRE_MAX = 4;
 export function createPushQueue(o) {
   const st = () => { const v = o.store.get(o.key, null); return v && typeof v === 'object' && Array.isArray(v.queue) ? v : { queue: [], last: '', registered: {}, n: 0 }; };
-  const put = (v) => { o.store.set(o.key, v); if (o.changed) o.changed(v.queue.length > 0); };
+  // pending: a registration of this device waits (a retire of an old endpoint does not count: it changes no alert here).
+  const waits = (v) => v.queue.some((x) => x.kind !== 'retire');
+  const put = (v) => { o.store.set(o.key, v); if (o.changed) o.changed(waits(v)); };
   let busy = false, again = false, timer = null, tries = 0, inflight = 0;
   // An item already out (inflight) does not count: a new intent after it goes too, with the tokens of its own send time.
   const has = (q, e) => q.some((x) => x.id !== inflight && x.kind === e.kind && (e.kind !== 'meet' || x.meetId === e.meetId));
@@ -801,7 +805,12 @@ export function createPushQueue(o) {
     if (o.active && !o.active()) return; // a page that may no longer write queues nothing
     const v = st();
     if (e.kind === 'retire') {
-      if (!v.queue.some((x) => x.kind === 'retire')) v.queue.unshift({ id: nextId(v), kind: 'retire', token: e.token });
+      // One item per old endpoint (an older one still refused stays too); at most RETIRE_MAX, the oldest goes first.
+      if (!v.queue.some((x) => x.kind === 'retire' && x.token === e.token)) {
+        v.queue.unshift({ id: nextId(v), kind: 'retire', token: e.token });
+        const old = v.queue.filter((x) => x.kind === 'retire').slice(RETIRE_MAX).map((x) => x.id);
+        if (old.length) v.queue = v.queue.filter((x) => !old.includes(x.id));
+      }
     } else if (e.kind === 'free') {
       v.queue = v.queue.filter((x) => x.kind === 'retire').concat([{ id: nextId(v), kind: 'free' }]);
     } else if (!has(v.queue, e)) v.queue.push({ id: nextId(v), kind: 'meet', meetId: e.meetId });
@@ -831,7 +840,7 @@ export function createPushQueue(o) {
       return { status: res.status, mark: sent, token, error: body && typeof body.error === 'string' ? body.error : '' };
     } catch { return { status: 0, mark: sent, token }; }
   }
-  // Any 4xx answer but 408 and 429 is final: the item goes, so it does not stop the items after it. 401 too: a call with
+  // Any 4xx answer but 408 and 429 is final: the item goes (a retire moves back), so it does not stop the items after it. 401 too: a call with
   // no usable session never works later, and a session change queues every call again.
   const final = (s) => s >= 400 && s < 500 && s !== 408 && s !== 429;
   // The retire item keeps the old token until the server took it: only 404 or 410 (that endpoint is gone) end it.
@@ -855,18 +864,28 @@ export function createPushQueue(o) {
     do {
       again = false;
       if (o.refresh) await o.refresh();
-      while (st().queue.length && ready() && !held() && (!o.active || o.active())) { // a page that went stale stops here
+      while (st().queue.length && ready() && (!o.active || o.active())) { // a page that went stale stops here
         const e = st().queue[0];
         // o.canSend(item) (optional): a per-meet call is checked again at send time (the meet may have lost its owner
-        // since it was queued); one that may not go is dropped.
+        // since it was queued); one that may not go is dropped (also while held, so it does not wait for nothing).
         if (e.kind === 'meet' && o.canSend && !o.canSend(e)) { const v = st(); v.queue = v.queue.filter((x) => x.id !== e.id); put(v); continue; }
+        if (held()) break;
         inflight = e.id;
         const r = await send(e);
         // 401 device_invalid on a per-meet call: the meet's device token is dead (o.tokenDead drops it).
         if (e.kind === 'meet' && r.status === 401 && r.error === 'device_invalid' && o.tokenDead) o.tokenDead(e.meetId);
         inflight = 0;
         const ok = r.status >= 200 && r.status < 300;
-        if (!ok && !finalFor(e, r.status)) { tries++; break; }
+        if (!ok && !finalFor(e, r.status)) {
+          tries++;
+          // A retire refused with another 4xx stays, but behind the other calls (it carries its own token), so it never
+          // stops them; with only retire calls left, the queue waits for the next try.
+          if (e.kind === 'retire' && final(r.status)) {
+            const v = st(); v.queue = v.queue.filter((x) => x.id !== e.id).concat([e]); put(v);
+            if (v.queue.some((x) => x.kind !== 'retire')) continue;
+          }
+          break;
+        }
         tries = 0;
         const v = st();
         v.queue = v.queue.filter((x) => x.id !== e.id);
@@ -880,7 +899,7 @@ export function createPushQueue(o) {
   }
   // A small field of the record (e.g. fullAt: when every held meet was last queued again).
   function stamp(field, value) { if (o.active && !o.active()) return; const v = st(); v[field] = value; put(v); }
-  return Object.freeze({ state: st, add, changedSession, meets, unregistered, checkToken, flush, stamp, pending: () => st().queue.length > 0 });
+  return Object.freeze({ state: st, add, changedSession, meets, unregistered, checkToken, flush, stamp, pending: () => waits(st()) });
 }
 
 // ---------- hide and show ----------

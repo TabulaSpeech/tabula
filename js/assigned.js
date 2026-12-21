@@ -108,13 +108,14 @@ function asgSweep() {
     if (round && round.id) docStore.clearRound(round.id);
   }
   if (changed) store.set(ASG_DRAFTS, drafts);
-  // A hidden round that could not be kept: its docs go with its meet (2 days after it ends), and so does the note.
+  // A hidden round that could not be kept: its docs go with its meet (2 days after it ends), and so does the note. A
+  // note whose meet record is already gone (a delete that failed before) is tried again at each sweep.
   const lostNow = store.get(ASG_LOST, null);
   if (Array.isArray(lostNow) && lostNow.length) {
     const over = new Set(asgOutbox.meetsOver());
-    const ended = lostNow.filter((x) => x && over.has(x.meetId));
+    const ended = lostNow.filter((x) => x && (over.has(x.meetId) || !asgOutbox.hasMeet(x.meetId)));
     // Each note goes only once its docs are gone (a failed delete keeps the note, so they stay out of backups).
-    if (ended.length) Promise.all(ended.map((x) => docStore.clearRound(x.id).then(() => x.id, () => null))).then((ids) => {
+    if (ended.length) Promise.all(ended.map((x) => docStore.clearRound(x.id).then((ok) => (ok ? x.id : null), () => null))).then((ids) => {
       const done = new Set(ids.filter(Boolean));
       const cur = store.get(ASG_LOST, null);
       if (done.size && Array.isArray(cur)) store.set(ASG_LOST, cur.filter((x) => !(x && done.has(x.id))));

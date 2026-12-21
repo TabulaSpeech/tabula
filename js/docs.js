@@ -37,7 +37,8 @@ const docStore = {
   async list(roundId) { return ((await this.tx('readonly', (st) => st.getAll())) || []).filter((d) => d.roundId === roundId); },
   put(doc) { if (restoring) return Promise.resolve(); return this.tx('readwrite', (st) => st.put(doc)); }, // no stray writes during a restore
   del(id) { return this.tx('readwrite', (st) => st.delete(id)); },
-  async clearRound(roundId) { try { for (const d of await this.list(roundId)) await this.del(d.id); } catch {} },
+  // -> true once the round has no docs here, false when a step failed (callers that need to know check it).
+  async clearRound(roundId) { try { for (const d of await this.list(roundId)) await this.del(d.id); return true; } catch { return false; } },
 };
 
 // One storage step on a store of the app's database. Never let a stuck browser database freeze the app:

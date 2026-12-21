@@ -30,7 +30,7 @@
 //       document, crypto, setTimeout, clearTimeout, AbortSignal }; the real window by default)
 import { meetIdOk, tokenOk, TEXT, TRY_AGAIN, roundsRequest, acceptRequest, checkInRequest, acceptOutcome, checkInOutcome, roundsOutcome,
   createOutbox, createPushQueue, createHideState, createLinkPage, meetsRequest, meetIdsFrom, meetHash, pastedLink, writeWorkerState,
-  closeMeetNotifications, subscribePush, subscriptionKeyOk, pushTokenFrom, sessionMarkOf, sessionChanged, clearWorker, DEVICE_HEADER, meetKindsFrom, MARK_ACCOUNT, shortHash } from './assigned.js';
+  closeMeetNotifications, subscribePush, subscriptionKeyOk, pushTokenFrom, pushEndpoint, sessionMarkOf, sessionChanged, clearWorker, DEVICE_HEADER, meetKindsFrom, MARK_ACCOUNT, shortHash } from './assigned.js';
 
 // The one profile route both apps read (GET /api/v1/me/profile, same origin): only a 401 is signed out; any other
 // answer but a 200 with an object is unknown. -> { state, profile }
@@ -151,9 +151,11 @@ export function createAssignedClient(env) {
   let roundsSeq = null, loadAgain = false, loading = false, waiting = 0;
   let rounds = null, roundsMeet = null, statement = null, message = '', note = '', busy = false; // roundsMeet: whose list
   let link = null, linkMsg = ''; // the link page: the token lives only in link, in memory
-  let pushToken = null, canPush = false, sessionOk = false, checkedAt = 0, gen = 0; // checkedAt: the last live "in" answer
-  // The worker record's session: the last answered check (no answer keeps it; an "out" answer or a new mark clears it).
-  let recordOk = false, recordAt = 0;
+  // resets counts Clear this device only (gen counts it too).
+  let pushToken = null, canPush = false, sessionOk = false, gen = 0, resets = 0;
+  // The worker record's session: the last answered check (no answer keeps it; an "out" answer clears it), for the mark
+  // it was made with (recordMark): with another mark stored now (this page or another one), the record says no session.
+  let recordOk = false, recordAt = 0, recordMark = null;
   // adopted: the push token came from the existing subscription with no key check (adoptSubscription); the first meet
   // of this app's kind still runs the full check, and per-meet calls wait for it (holdMeets).
   let subscribing = null, adopted = false;
@@ -222,7 +224,7 @@ export function createAssignedClient(env) {
   function worker() {
     if (!env.on) return pushOffOnce(store, K.push, env.workerScope, w.navigator);
     if (!live()) return Promise.resolve(false); // a page that lost the right to write never writes its old session there
-    return writeWorkerState({ pending: pushQ.pending(), signedIn: signedIn(), sessionOk: recordOk, checkedAt: recordAt, devices: devices() }, env.workerScope);
+    return writeWorkerState({ pending: pushQ.pending(), signedIn: signedIn(), sessionOk: recordOk && recordMark === lastMark(), checkedAt: recordMark === lastMark() ? recordAt : 0, devices: devices() }, env.workerScope);
   }
   // Push registration: intents in a durable queue, sent with the refreshed session, the push token and each meet's own
   // device token as they are at send time.
@@ -253,11 +255,12 @@ export function createAssignedClient(env) {
   // device's existing subscription is read (no subscribe, no ask), so the call can go. With none, nothing is sent.
   async function adoptSubscription() {
     if (pushToken || !active() || !pushQ.state().queue.some((x) => x.kind === 'free')) return;
+    const g = gen; // a reset or a return from the back-forward cache while this waits: nothing is taken
     try {
       const reg = await swReg();
       const sub = reg && reg.pushManager ? await reg.pushManager.getSubscription() : null;
       const t = sub ? pushTokenFrom(sub) : null;
-      if (!t || pushToken || !active()) return;
+      if (!t || pushToken || !active() || g !== gen) return;
       pushToken = t; adopted = true;
       pushQ.checkToken(mineOnly(allMeets()), { signedIn: signedIn() });
       pushQ.flush();
@@ -265,24 +268,32 @@ export function createAssignedClient(env) {
   }
   // The device's push subscription, or a new one when the person already allowed alerts (never an ask): only when the
   // device holds a meet of this app's kind. Then the queue goes.
-  // A subscription made while Clear this device ran: it ends again (nobody keeps it).
-  function dropFresh(reg) { try { const pm = reg && reg.pushManager; if (pm) pm.getSubscription().then((s) => s && s.unsubscribe()).catch(() => {}); } catch { /* nothing to end */ } }
+  // The device's subscription endpoint now ('' with none).
+  async function endpointNow(reg) { try { const s = reg && reg.pushManager ? await reg.pushManager.getSubscription() : null; return s ? pushEndpoint(pushTokenFrom(s)) : ''; } catch { return ''; } }
+  // A wait ended after a change (gen): its token is not taken. Only after Clear this device (resets), and only when the
+  // wait made a new subscription (not the one the device had before), that subscription ends again (nobody keeps it).
+  function dropFresh(reg, r, before, t) {
+    if (r === resets || !t || pushEndpoint(t) === before) return;
+    try { const pm = reg && reg.pushManager; if (pm) pm.getSubscription().then((s) => s && pushEndpoint(pushTokenFrom(s)) === pushEndpoint(t) && s.unsubscribe()).catch(() => {}); } catch { /* nothing to end */ }
+  }
   const DAY_MS = 24 * 60 * 60 * 1000; // every held meet is registered again at least this often
   function ensurePush() {
     if ((pushToken && !adopted) || !active()) return Promise.resolve(pushToken);
-    if (!subscribing) subscribing = (async () => {
+    if (!subscribing) { const q = subscribing = (async () => {
       if (!mineOnly(allMeets()).length) return null;
-      const g = gen; // a reset (Clear this device) while this waits: its result is dropped
+      const g = gen, r = resets; // a reset (Clear this device) or a back-forward return while this waits: dropped
       const reg = await swReg();
       canPush = Boolean(reg && reg.pushManager);
       if (!canPush || g !== gen) return null;
+      const before = await endpointNow(reg);
       const t = await subscribePush({ reg, fetch: net, permission, ask: null });
-      if (g !== gen) { if (t) dropFresh(reg); return null; } // cleared meanwhile: a subscription made now does not stay
+      if (g !== gen) { dropFresh(reg, r, before, t); return null; } // a subscription made for a cleared device does not stay
       if (!active()) return null; // the page went stale while it waited: it keeps and queues nothing
       if (!t && adopted) { // no better token: the adopted one stays, unless the device no longer has it or it has an old key
         const still = reg.pushManager ? await reg.pushManager.getSubscription().catch(() => null) : null;
-        if (!still || (await subscriptionKeyOk(still, net)) === false) pushToken = null;
-        if (g !== gen) return null;
+        const drop = !still || (await subscriptionKeyOk(still, net)) === false;
+        if (g !== gen) return null; // changed meanwhile: a newer token here is not touched
+        if (drop) pushToken = null;
         adopted = false; // checked as far as it can be now: not again for each call
         if (pushToken) pushQ.flush();
         tell();
@@ -294,7 +305,7 @@ export function createAssignedClient(env) {
       if (pushToken) pushQ.flush();
       tell();
       return pushToken;
-    })().finally(() => { subscribing = null; });
+    })().finally(() => { if (subscribing === q) subscribing = null; }); } // a reset drops it at once (a new one may start)
     return subscribing;
   }
 
@@ -316,7 +327,7 @@ export function createAssignedClient(env) {
     if (changed || was !== mark) store.set(K.session, { mark });
     // A new mark: no live session counts until a check sees it (a live check sets it again right after this call), so
     // no account ballot goes on an older check's word (the app's own profile call may be a late one).
-    if (was !== mark) { sessionOk = false; liveMark = null; checkedLast = -Infinity; recordOk = false; recordAt = 0; }
+    if (was !== mark) { sessionOk = false; liveMark = null; checkedLast = -Infinity; recordOk = false; recordAt = 0; recordMark = null; }
     worker();
     // First sight on this device, signed in to an account: its meets and the meet-free call, as after a sign-in.
     // A list the page could not load yet (no owner before this answer) loads now.
@@ -375,8 +386,7 @@ export function createAssignedClient(env) {
       // The app's own path must have taken the new mark; if it did not (it failed, or skipped it), take it here.
       if (lastMark() !== sessionMarkOf(profile)) sessionSeen(profile);
       sessionOk = out.state === 'in';
-      checkedAt = sessionOk ? env.now() : 0;
-      recordOk = sessionOk; recordAt = checkedAt;
+      recordOk = sessionOk; recordAt = sessionOk ? env.now() : 0; recordMark = lastMark();
       checkedLast = env.now(); // this check saw the new mark (sessionSeen cleared the time for an older check's word)
       const was = liveMark;
       liveMark = lastMark() || null;
@@ -434,9 +444,9 @@ export function createAssignedClient(env) {
     if (!alertsOffer() || busy) return;
     // The ask starts at once, inside the tap (some browsers refuse an ask that comes after other waits).
     const asked = permission() === 'default' ? w.Notification.requestPermission() : null;
-    const g = gen, reg = await swReg();
+    const g = gen, r = resets, reg = await swReg(), before = await endpointNow(reg);
     const t = await subscribePush({ reg, fetch: net, permission, ask: asked ? () => asked : null });
-    if (g !== gen) { if (t) dropFresh(reg); return; } // cleared meanwhile (Clear this device): nothing stays
+    if (g !== gen) { dropFresh(reg, r, before, t); return; } // changed meanwhile: nothing is taken (after a clear, nothing stays)
     if (!active()) return; // the page went stale while it waited
     if (t) {
       pushToken = t; adopted = false; pushQ.checkToken(mineOnly(allMeets()), { signedIn: signedIn() });
@@ -719,7 +729,7 @@ export function createAssignedClient(env) {
   function reset() {
     if (link) link.drop();
     link = null; linkMsg = ''; rounds = null; roundsMeet = null; statement = null; message = ''; note = '';
-    pushToken = null; adopted = false; sessionOk = false; checkedAt = 0; recordOk = false; recordAt = 0; liveMark = null; gen++;
+    pushToken = null; adopted = false; sessionOk = false; recordOk = false; recordAt = 0; recordMark = null; liveMark = null; subscribing = null; gen++; resets++;
     tell();
   }
 
