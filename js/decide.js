@@ -679,10 +679,12 @@ $('#print-x').addEventListener('click', () => printDlg.close());
 $('#print-cancel').addEventListener('click', () => printDlg.close());
 function currentPrintModel(opts) {
   const o = opts || {};
-  const lens = R.analysis.lens[L.lensKey(R.ai.paradigm || 'policymaker', myParadigm()) + (lvl() === 'expert' ? '' : '|' + lvl())];
-  const imp = LV().impacts && LV().impacts.data;
+  // A saved AI answer prints only while its tool shows (its tick under the AI tools switch, and the gate); else it prints
+  // as a missing answer does.
+  const lens = toolOn('lens') ? R.analysis.lens[L.lensKey(R.ai.paradigm || 'policymaker', myParadigm()) + (lvl() === 'expert' ? '' : '|' + lvl())] : null;
+  const imp = toolOn('impact') ? LV().impacts && LV().impacts.data : null;
   const km = L.keyMoments(shownMapData(), FMT()).map((k) => k.text).join('\n'); // the judge's own cards while the Round Map AI tick is off (js/insights.js)
-  return L.printModel(R, { ...o, range: ptsRangeNow(), liveEval: LV().liveEval && LV().liveEval.data,
+  return L.printModel(R, { ...o, range: ptsRangeNow(), liveEval: toolOn('liveEval') ? LV().liveEval && LV().liveEval.data : null,
     analysis: [['Paradigm Lens', lens && lens.data ? lens.data.rfd : ''], ['Impact Calculus', imp ? [imp.weighing_done, imp.comparison].filter(Boolean).join('\n\n') : ''], ['Key moments', km]] });
 }
 // The shared print sheet (core/sheets.js), from debate's print model.

@@ -203,3 +203,25 @@ test('with the switch off, the ballot key moments show only the judge\'s own car
     assert.doesNotMatch(km, /Drawn by AI/);
   });
 });
+
+test('with the switch off, the ballot printout has no saved Paradigm Lens, Impact Calculus or Live Eval answer', { timeout: 60000 }, async () => {
+  const saved = () => {
+    const key = L.lensKey(R.ai.paradigm || 'policymaker', myParadigm()) + (lvl() === 'expert' ? '' : '|' + lvl());
+    R.analysis.lens[key] = { data: { rfd: 'SAVED LENS ANSWER' }, at: Date.now() };
+    LV().impacts = { data: { weighing_done: 'SAVED IMPACT ANSWER', comparison: 'SAVED IMPACT COMPARISON' }, at: Date.now() };
+    LV().liveEval = { data: { leaning: 'SAVED LIVE EVAL', summary: 'SAVED LIVE EVAL', issues: [], needs: {}, feedback: [] }, at: Date.now() };
+    showTab('ballot');
+    return JSON.stringify(currentPrintModel({ aiNotes: true }));
+  };
+  await withPage(SEEN, async (page) => {
+    const model = await page.evaluate(saved);
+    assert.doesNotMatch(model, /SAVED LENS ANSWER|SAVED IMPACT|SAVED LIVE EVAL/);
+  });
+  // The same saved answers print while the switch and their ticks are on.
+  await withPage({ ...SEEN, aiTools: true, aiTicks: { liveEval: true, lens: true, impact: true, map: true } }, async (page) => {
+    const model = await page.evaluate(saved);
+    assert.match(model, /SAVED LENS ANSWER/);
+    assert.match(model, /SAVED IMPACT ANSWER/);
+    assert.match(model, /SAVED LIVE EVAL/);
+  });
+});
