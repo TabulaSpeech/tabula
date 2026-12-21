@@ -114,7 +114,7 @@
         detail: 'The decision is always yours. Rewrite the reason and speaker feedback until they say exactly what you mean.' },
       { id: 'end', place: 'ballot', title: DEMO_CTA.title,
         body: 'Keep exploring here, or choose “Tabula website” to see what Tabula offers.',
-        detail: 'This tour is free. In a real round, Tabula AI on your own account uses one round from your balance. Choose “Check my rounds” to see your balance.' },
+        detail: 'This tour is free. In a real round, Tabula AI uses one round from your balance, unless your school covers it. Choose “Check my rounds” to see your balance.' },
     );
     return steps;
   }
