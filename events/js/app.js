@@ -42,6 +42,7 @@ import { SCHOOL_ACCOUNT_ON } from './account-flags.js';
 import { ASSIGNED_ROUNDS_ON } from './assigned-flags.js';
 import { createAssigned, takeLink, takeEarlyLink, sweepAssigned, assignedGone, clearAssignedWorker } from './assigned.js';
 import { createAssignedScreen } from './assigned-screen.js';
+import { createRoundCode, sweepRoundCodes, takeProgram } from './round-code.js';
 import { TEXT as ASSIGNED_TEXT } from '../../core/assigned.js';
 import { createHistoryScreen } from './history-screen.js';
 import { createSettingsScreen } from './settings-screen.js';
@@ -82,6 +83,7 @@ function dropOldPracticeLink() {
   if (OLD_PRACTICE_LINK.test(location.hash)) history.replaceState(null, '', location.pathname + location.search + '#/');
 }
 if (SCHOOL_ACCOUNT_ON) takePracticeLink(); else dropOldPracticeLink();
+const launchProgram = takeProgram(); // ?program=<id> leaves the address before the first render (round-code.js)
 // A one-time link for assigned rounds (#/meet/<id>/link/<token>) leaves the address before anything draws, with the
 // switch on or off. With it on, boot() exchanges it once (events/js/assigned.js).
 // The link left the address in <head> already (assets/link-boot.js); this takes it from there, or from the address.
@@ -206,7 +208,7 @@ const renderOffline = () => { $('#offline-chip').hidden = navigator.onLine !== f
 
 // The page's AI part. assignedOpen: the round on screen is an assigned round (events/js/assigned.js), which has no AI.
 function pageAI() {
-  return createPageAI(store, { assignedOpen: () => { const t = roundTarget(parseRoute(location.hash)); const r = t && findRoom(readRooms(), t.id); return Boolean(r && r.assigned); } });
+  return createPageAI(store, { assignedOpen: () => { const t = roundTarget(parseRoute(location.hash)); const r = t && findRoom(readRooms(), t.id); return Boolean(r && (r.assigned || r.teamRound)); } });
 }
 
 // The screens share one box (#screen) and these helpers.
@@ -219,7 +221,7 @@ function boot(data) {
     // A hidden assigned round (a session change or a gated answer; events/js/assigned.js) is left out: it cannot be opened.
     // With the switch off every assigned round is left out: nothing watches the session then, so none stays readable.
     // The rule is the shared client's (visible: not hidden, and this owner's now), the same as Debate's.
-    rooms: () => readRooms().filter((r) => !r.assigned || Boolean(env.assigned && env.assigned.visible(r.assigned.meetId, r.assigned.panelId, r.assigned.owner))),
+    rooms: () => readRooms().filter((r) => !r.assigned || Boolean(env.assigned && env.assigned.visible(r.assigned.meetId, r.assigned.panelId, r.assigned.owner))).filter((r) => !r.teamRound || Boolean(env.roundCode && env.roundCode.visible(r))),
     // False once this page lost the writer (or was frozen): its outbox and push queue stop.
     live: () => !stalePage && writer.isHeld(),
     // An assigned round the device no longer keeps is never written back (events/js/assigned.js assignedGone).
@@ -252,8 +254,10 @@ function boot(data) {
   // With the switch on or off: assigned rooms the device must no longer keep go at every start. A failure here never
   // stops the app from starting (the next start sweeps again).
   try { sweepAssigned(store, env.now); } catch {}
+  try { sweepRoundCodes(store, env.now); } catch {}
   if (!ASSIGNED_ROUNDS_ON) clearAssignedWorker(store);
   env.day = createDayStore({ store, now: env.now });
+  env.roundCode = isDemo ? null : createRoundCode(env, launchProgram); // a team round opened with a code: calls nothing without the sign-in cookie
   env.congressToday = (now) => congressToday(congressIO(store).read(), now); // My day lists today's Congress chambers (S6 keeps them apart)
   const screens = { rooms: createMydayScreen(env), setup: createSetupScreen(env), history: createHistoryScreen(env), settings: createSettingsScreen(env),
     pick: createPickerScreen(env), type: createTypeScreen(env), chamber: createChamberScreen(env) };

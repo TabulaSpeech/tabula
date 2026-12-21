@@ -28,8 +28,9 @@ export const ASSIGNED_PUSH_KEY = PREFIX + 'assignedPush.v1'; // core/assigned.js
 export const ASSIGNED_HIDDEN_KEY = PREFIX + 'assignedHidden.v1'; // core/assigned.js createHideState
 export const ASSIGNED_SESSION_KEY = PREFIX + 'assignedSession.v1'; // { mark }: the signed-in state last seen (a hash of account_mark)
 export const ASSIGNED_LISTED_KEY = PREFIX + 'assignedListed.v1'; // the meets GET /meets lists for the signed-in account
+export const ROUND_CODES_KEY = PREFIX + 'roundCodes.v1'; // events/js/round-code.js: { [roomId]: { code, uncertain }, '@mark': the last session mark }, device only
 export const DEVICE_ONLY_KEYS = Object.freeze([ASSIGNED_DEVICE_KEY, ASSIGNED_OUTBOX_KEY, ASSIGNED_MEET_KEY, ASSIGNED_ACCEPTED_KEY, ASSIGNED_MEETS_KEY,
-  ASSIGNED_PUSH_KEY, ASSIGNED_HIDDEN_KEY, ASSIGNED_SESSION_KEY, ASSIGNED_LISTED_KEY]);
+  ASSIGNED_PUSH_KEY, ASSIGNED_HIDDEN_KEY, ASSIGNED_SESSION_KEY, ASSIGNED_LISTED_KEY, ROUND_CODES_KEY]);
 // The keys that hold a judge's work. The first good save of one of them is the moment to ask the browser to keep the
 // data: by then there is something worth keeping, and the page has finished loading.
 const WORK_KEYS = Object.freeze([ROOMS_KEY, CARDS_KEY, PREFIX + 'congress.v1']);

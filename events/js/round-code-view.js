@@ -1,0 +1,40 @@
+// Speech Events: the HTML of a team round opened with a code (events/js/round-code.js): the folded "Open a round with a
+// code" on My day, the line on the Review screen, and the send sheet's body and buttons. Pure: text in, HTML text out.
+// Styles: round-code.css (tokens only). No primary fill here: the screens keep their one main action.
+import { escapeHtml as esc } from '../../core/sheets.js';
+import { foldSummaryHtml } from './fold.js';
+import { icon } from './icons.js';
+
+// The fold on My day, below the day's cards. Closed until the judge opens it. A team picker only with 2 or more teams.
+// s: { open, teams: [{ id, name }], team, code, msg, busy, text }
+export function foldHtml(s) {
+  const t = s.text;
+  const pick = s.teams.length > 1 ? `<label class="field" for="rc-team">${esc(t.team)}<select id="rc-team">${s.teams.map((x) => `<option value="${esc(x.id)}"${x.id === s.team ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>` : '';
+  return `<details class="fold rc-fold" id="rc-fold"${s.open ? ' open' : ''}>${foldSummaryHtml(esc(t.fold))}
+    <form class="rc-form" id="rc-form" novalidate>${pick}
+      <label class="field" for="rc-code">${esc(t.code)}<input id="rc-code" name="code" value="${esc(s.code || '')}" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="40" aria-describedby="rc-msg"></label>
+      <button class="b" type="submit" id="rc-open"${s.busy ? ' aria-disabled="true"' : ''}>${esc(t.open)}</button>
+      <p class="rc-msg" id="rc-msg" role="status" aria-live="polite">${esc(s.msg || '')}</p>
+    </form></details>`;
+}
+
+// The Review screen's line for a team round. st: { text, button, done, ok, busy }. Never a primary button. After an answer focus moves to the line (data-key rc-line), so it is read. Only a
+// ballot the server took (ok) gets the done tint and check; an ended code or a ballot already there is plain text.
+export function lineHtml(st, t) {
+  if (st.done) return `<div class="review-submit-line rc-line${st.ok ? ' is-done' : ''}"><p tabindex="-1" data-key="rc-line" data-rc-line>${st.ok ? icon('circle-check') : ''}<span>${esc(st.text)}</span></p></div>`;
+  return `<div class="review-submit-line rc-line"><p tabindex="-1" data-key="rc-line" data-rc-line>${esc(st.text)}</p>${st.button ? `<button class="b" type="button" data-vact="rc-send" data-key="rc-send"${st.busy ? ' aria-disabled="true"' : ''}>${esc(st.button)}</button>` : ''}</div>`;
+}
+
+// The send sheet's body. s: { count: { n, of }, showName, err, text }
+export function sheetBodyHtml(s) {
+  const t = s.text;
+  return `<div class="rc-sheet-body">
+    <p>${esc(t.about(s.count.n, s.count.of))}</p>
+    <p>${esc(t.own)}</p>
+    <p class="muted">${esc(t.only)}</p>
+    <label class="rc-check" for="rc-show-name"><input type="checkbox" id="rc-show-name"${s.showName ? ' checked' : ''}> ${esc(t.showName)}</label>
+    <p class="rc-final">${esc(t.final)}</p>
+    ${s.err ? `<p class="form-err" role="alert">${esc(s.err)}</p>` : ''}
+  </div>`;
+}
+export const sheetFootHtml = (t) => `<div class="rc-sheet-acts"><button class="b quiet" type="button" data-rc="not-now">${esc(t.notNow)}</button><button class="b primary" type="button" data-rc="send">${esc(t.sendButton)}</button></div>`;

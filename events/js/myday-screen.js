@@ -260,6 +260,7 @@ export function createMydayScreen(env) {
     const chip = Boolean(env.store) && backupChipDue({ kept, standalone: isStandalone(), dismissedDay: env.store.get(KEEP_BANNER_KEY, null), now: env.now(),
       hasWork: lastChangeAt(rounds, cards, cong) > 0, lastBackupAt: env.store.get(BACKUP_AT_KEY, null) }) ? backupChipHtml() : '';
     env.el.innerHTML = mydayHtml(model, day, env.data.events, env.now(), chambers, null, reminder, chip);
+    if (env.roundCode) env.roundCode.mountFold(env.el); // the folded "Open a round with a code" (round-code.js), only while it is on
     makeMenus();
     focusItem(focusKey);
   }

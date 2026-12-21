@@ -1,0 +1,348 @@
+// Why: a wrong ballot body sends a private note, a name or another entry's rank to a student.
+// Speech Events: a team round opened with a code (events/js/round-code.js). Fictional data only. Run with: node --test
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import { loadEventData } from './js/data.js';
+import { teamsFrom, readTeams, codeFrom, codeToSend, roomOptsFromOpen, teamRoom, reopenedRoom, ballotBody, errorText, isOff, roundCall,
+  sweepRoundCodes, takeProgram, createRoundCode, signedInCookie, accountOf, TEXT, CODES_KEY, MARK_FIELD, NO_NAME, ROUND_LABEL, DAY_MS } from './js/round-code.js';
+import { ROOMS_KEY, DEVICE_ONLY_KEYS, ROUND_CODES_KEY } from './js/store.js';
+import { makeBackup, restoreItems } from './js/settings.js';
+import { sessionMarkOf } from '../core/assigned.js';
+
+const read = (f) => readFileSync(new URL(f, import.meta.url), 'utf8');
+const DATA = await loadEventData(async (p) => JSON.parse(read(p)));
+const NOW = Date.parse('2026-12-21T15:00:00Z');
+let seq = 0;
+const mk = (p) => (p || '') + 'id' + (++seq);
+const reply = (o = {}) => ({ id: 'round-0001', at: NOW, event: 'oo', ballotCount: 3, studentCount: 4,
+  entries: [{ entry: 1, names: ['Avery Sample'] }, { entry: 2, names: ['Blake Sample'] }, { entry: 4, names: ['Casey Sample'] }], ...o });
+const PROFILE = { id: 'acct-0001-sample', account_mark: 'm'.repeat(32), programs: [{ id: 'team-0001', name: 'Sample High', speechSend: true }] };
+const MARK = sessionMarkOf(PROFILE);
+// A room from a reply, with ranks and comments as a judge would give them.
+function judged(o = {}) {
+  const out = roomOptsFromOpen(reply(o.reply), DATA, NOW);
+  const room = teamRoom(out.opts, 'team-0001', MARK, mk);
+  room.entries = room.entries.map((e, i) => ({ ...e, rank: String(i + 1), comment: 'Comment ' + e.code + '.', privateNote: 'SENTINEL-PRIVATE', tags: ['SENTINEL-TAG'], commentSource: 'SENTINEL-SOURCE' }));
+  room.reasonForRank = 'SENTINEL-REASON';
+  room.tournament = 'SENTINEL-TOURNAMENT';
+  return room;
+}
+
+// Why: the feature is off for every answer but a 200 whose team entry says speechSend true.
+test('teams: only speechSend === true turns a team on; no key, false, 401, 500 and a timeout are off', async () => {
+  assert.deepEqual(teamsFrom({ state: 'in', profile: PROFILE }), [{ id: 'team-0001', name: 'Sample High' }]);
+  assert.deepEqual(teamsFrom({ state: 'in', profile: { programs: [{ id: 'team-0001' }] } }), []);
+  assert.deepEqual(teamsFrom({ state: 'in', profile: { programs: [{ id: 'team-0001', speechSend: false }] } }), []);
+  assert.deepEqual(teamsFrom({ state: 'in', profile: { programs: [{ id: 'team-0001', speechSend: 'true' }] } }), []);
+  const answer = (status, body) => async () => ({ status, json: async () => body });
+  assert.deepEqual(teamsFrom(await readTeams(answer(200, PROFILE))), [{ id: 'team-0001', name: 'Sample High' }]);
+  assert.deepEqual(teamsFrom(await readTeams(answer(401, {}))), []);
+  assert.deepEqual(teamsFrom(await readTeams(answer(500, PROFILE))), []);
+  const timeout = async (url, o) => { assert.ok(o.signal, 'the read has a time limit'); throw Object.assign(new Error('timeout'), { name: 'TimeoutError' }); };
+  assert.deepEqual(await readTeams(timeout), { state: 'unknown' });
+  assert.deepEqual(teamsFrom(await readTeams(timeout)), []);
+  assert.equal(accountOf(PROFILE), 'acct-0001-sample');
+  assert.equal(accountOf({ id: 'x' }), '');
+  assert.equal(signedInCookie('a=1; tabula_si=1'), true);
+  assert.equal(signedInCookie('tabula_si=0; x_tabula_si=1'), false);
+});
+
+// Why: a pasted code with spaces, dashes or a link must open the right round, and two codes must open none.
+test('codeFrom: 8 code characters, or two runs of 4 split by a hyphen or a space', () => {
+  assert.equal(codeFrom('kqxwmrtz'), 'KQXWMRTZ');
+  assert.equal(codeFrom('KQXW-MRTZ'), 'KQXWMRTZ');
+  assert.equal(codeFrom('KQXW MRTZ'), 'KQXWMRTZ');
+  assert.equal(codeFrom('Code: KQXW-MRTZ.'), 'KQXWMRTZ');
+  assert.equal(codeFrom('KQXW--MRTZ'), '');
+  assert.equal(codeFrom('KQXWMRTZ and HJKMNPQR'), '');
+  assert.equal(codeFrom('KQXWMRT0'), '', '0 is not a code character');
+  assert.equal(codeFrom(''), '');
+  assert.equal(codeToSend('ABCD1234'), 'ABCD1234', '8 other characters go as typed, so the server can answer');
+  assert.equal(codeToSend('abc'), '');
+});
+
+// Why: the room must hold the round's entries as the server numbers them, so each result reaches its own student.
+test('open: gaps, Duo names, missing names, 30 entries, place, and the events that cannot open', () => {
+  const out = roomOptsFromOpen(reply({ place: 'Room 214' }), DATA, NOW);
+  const room = teamRoom(out.opts, 'team-0001', MARK, mk);
+  assert.deepEqual(room.entries.map((e) => e.code), ['1', '2', '4']);
+  assert.deepEqual(Object.values(room.teamRound.map), [1, 2, 4]);
+  assert.equal(room.round, ROUND_LABEL);
+  assert.equal(out.opts.place, 'Room 214');
+  assert.equal(roomOptsFromOpen(reply(), DATA, NOW).opts.place, '', 'no place, no label');
+  assert.deepEqual(Object.keys(room.teamRound).sort(), ['at', 'count', 'event', 'map', 'owner', 'programId', 'roundId']);
+  assert.deepEqual(room.teamRound.count, { n: 3, of: 4 });
+  assert.equal(JSON.stringify(room.teamRound).includes('Sample'), false, 'no names in the mark');
+  const duo = teamRoom(roomOptsFromOpen(reply({ event: 'duo', entries: [{ entry: 1, names: ['Avery Sample', null] }, { entry: 2, names: [null, null] }] }), DATA, NOW).opts, 'team-0001', MARK, mk);
+  assert.match(duo.entries[0].name, /Avery Sample/);
+  assert.match(duo.entries[0].name, new RegExp(NO_NAME));
+  assert.equal(duo.entries[1].name.split(NO_NAME).length - 1, 2, 'both performers of the pair read the line');
+  const solo = teamRoom(roomOptsFromOpen(reply({ entries: [{ entry: 3, names: [null] }] }), DATA, NOW).opts, 'team-0001', MARK, mk);
+  assert.equal(solo.entries[0].name, NO_NAME);
+  const thirty = Array.from({ length: 30 }, (_, i) => ({ entry: i + 1, names: ['Student ' + (i + 1)] }));
+  const big = teamRoom(roomOptsFromOpen(reply({ entries: thirty }), DATA, NOW).opts, 'team-0001', MARK, mk);
+  assert.equal(big.entries.length, 30);
+  assert.equal(roomOptsFromOpen(reply({ entries: [...thirty, { entry: 31, names: ['x'] }] }), DATA, NOW).err, TEXT.couldNotOpen);
+  assert.equal(roomOptsFromOpen(reply({ event: 'congress' }), DATA, NOW).err, TEXT.cantOpen);
+  assert.equal(roomOptsFromOpen(reply({ event: 'not-an-event' }), DATA, NOW).err, TEXT.cantOpen);
+  assert.equal(roomOptsFromOpen(reply({ entries: [{ entry: 1, names: [] }, { entry: 1, names: [] }] }), DATA, NOW).err, TEXT.couldNotOpen);
+  assert.equal(roomOptsFromOpen(reply({ at: '2026-12-21T15:00:00Z' }), DATA, NOW).opts.teamRound.at, NOW, 'an ISO time reads the same');
+});
+
+// Why: a second Open of the same round must reuse the room and keep what the judge typed, with the map of the round now.
+test('open again: the same round keeps the judge\'s work; a number that left goes and a new one comes', () => {
+  const room = judged();
+  const again = reopenedRoom(room, roomOptsFromOpen(reply({ entries: [{ entry: 1, names: ['Avery Sample'] }, { entry: 4, names: ['Casey Sample'] }, { entry: 5, names: ['Drew Sample'] }] }), DATA, NOW).opts);
+  assert.equal(again.id, room.id);
+  assert.deepEqual(Object.values(again.teamRound.map).sort(), [1, 4, 5]);
+  assert.equal(again.entries.find((e) => again.teamRound.map[e.id] === 1).comment, 'Comment 1.');
+  assert.equal(again.entries.find((e) => again.teamRound.map[e.id] === 5).comment, null);
+  assert.equal(again.entries.length, 3);
+});
+
+// Why: only the program, the code, one result per entry and showName may leave the device.
+test('ballot body: exact keys; no private note, tag, name, reason, source, title, tournament or round id', () => {
+  const room = judged();
+  room.title = 'SENTINEL-TITLE';
+  room.entries[0].name = 'SENTINEL-NAME';
+  room.entries[0].title = 'SENTINEL-PIECE';
+  const out = ballotBody(room, { programId: 'team-0001', code: 'KQXWMRTZ', showName: false });
+  assert.deepEqual(Object.keys(out.body).sort(), ['code', 'programId', 'results', 'showName']);
+  for (const r of out.body.results) assert.deepEqual(Object.keys(r).sort(), ['comment', 'entry', 'rank']);
+  assert.deepEqual(out.body.results, [{ entry: 1, rank: 1, comment: 'Comment 1.' }, { entry: 2, rank: 2, comment: 'Comment 2.' }, { entry: 4, rank: 3, comment: 'Comment 4.' }]);
+  for (const s of ['SENTINEL', 'Sample', 'round-0001', room.id, room.entries[0].id]) assert.equal(out.text.includes(s), false, s);
+  assert.equal(out.bytes, new TextEncoder().encode(out.text).length);
+  assert.equal(ballotBody(room, { programId: 'team-0001', code: 'KQXWMRTZ', showName: true }).body.showName, true);
+});
+
+// Why: a judge may recode an entry on the room screen; the result must still reach the student the server numbered.
+test('ballot body: results go by the map, never by the room codes; an added or removed entry is refused', () => {
+  const room = judged();
+  room.entries[0] = { ...room.entries[0], code: '4' };
+  room.entries[2] = { ...room.entries[2], code: '1' };
+  assert.deepEqual(ballotBody(room, { programId: 'p', code: 'c' }).body.results.map((r) => [r.entry, r.comment]), [[1, 'Comment 1.'], [2, 'Comment 2.'], [4, 'Comment 4.']]);
+  assert.equal(ballotBody({ ...room, entries: room.entries.slice(1) }, {}).err, TEXT.changed);
+  assert.equal(ballotBody({ ...room, entries: [...room.entries, { ...room.entries[0], id: 'e-new' }] }, {}).err, TEXT.changed);
+});
+
+// Why: a rank the server cannot read, or a no show with a rank, would give a student the wrong place.
+test('ballot body: no-show and unranked send null; ranks run 1..k; a long comment is refused', () => {
+  const room = judged();
+  room.entries[1] = { ...room.entries[1], status: 'noShow', rank: '2' };
+  room.entries[2] = { ...room.entries[2], rank: '2' };
+  assert.deepEqual(ballotBody(room, {}).body.results.map((r) => r.rank), [1, null, 2]);
+  room.entries[2] = { ...room.entries[2], rank: '' };
+  assert.deepEqual(ballotBody(room, {}).body.results.map((r) => r.rank), [1, null, null]);
+  room.entries[2] = { ...room.entries[2], rank: '3' };
+  assert.equal(ballotBody(room, {}).err, TEXT.ranks, 'a gap');
+  room.entries[2] = { ...room.entries[2], rank: '1' };
+  assert.equal(ballotBody(room, {}).err, TEXT.ranks, 'a tie');
+  room.entries[2] = { ...room.entries[2], rank: '2', comment: 'x'.repeat(10001) };
+  assert.equal(ballotBody(room, {}).err, TEXT.tooLongOne(4));
+  room.entries[2] = { ...room.entries[2], comment: '  ' + 'x'.repeat(10000) + '  ' };
+  assert.equal(ballotBody(room, {}).body.results[2].comment.length, 10000, 'trimmed first');
+});
+
+// Why: the server refuses more than 1 MiB of JSON; 30 long comments in a wide script pass the character check.
+test('ballot body: 30 CJK comments of 10,000 characters are refused by bytes and the comments are named', () => {
+  const thirty = Array.from({ length: 30 }, (_, i) => ({ entry: i + 1, names: ['S' + i] }));
+  const room = teamRoom(roomOptsFromOpen(reply({ entries: thirty }), DATA, NOW).opts, 'team-0001', MARK, mk);
+  // CJK characters outside the basic plane: 4 bytes each in UTF-8, so 30 x 10,000 is over 1 MiB.
+  room.entries = room.entries.map((e, i) => ({ ...e, rank: String(i + 1), comment: '\u{20000}'.repeat(10000) }));
+  const one = teamRoom(roomOptsFromOpen(reply({ entries: [{ entry: 1, names: ['S'] }] }), DATA, NOW).opts, 'team-0001', MARK, mk);
+  one.entries[0] = { ...one.entries[0], rank: '1', comment: '\u{20000}'.repeat(10000) };
+  assert.equal(ballotBody(one, {}).err, undefined, 'one such comment is 10,000 characters and fits');
+  const out = ballotBody(room, { programId: 'team-0001', code: 'KQXWMRTZ' });
+  assert.match(out.err, /^This ballot is too large to send\. Shorten the comments for entries [\d, ]+ and \d+\.$/);
+});
+
+// Why: the judge must read why a call failed, and never be told a ballot went when it may not have.
+test('errorText: every answer for each route; 409 with and without an unanswered try', () => {
+  const both = [[0, null, TEXT.reach], [401, {}, TEXT.signedOut], [429, {}, TEXT.tooMany], [403, { error: 'not_your_round' }, TEXT.otherJudge],
+    [503, { error: 'speech_rounds_off' }, TEXT.off], [503, { error: 'congress_off' }, TEXT.cantOpen], [503, { error: 'team_data_off' }, TEXT.teamClosed],
+    [503, { error: 'team_data_closed' }, TEXT.teamClosed], [423, { error: 'program_pending_delete' }, TEXT.teamClosed], [404, null, TEXT.off]];
+  for (const route of ['open', 'send']) for (const [s, b, want] of both) assert.equal(errorText(route, s, b), want, route + ' ' + s);
+  assert.equal(errorText('open', 404, { error: 'no_such_round' }), TEXT.noRound);
+  assert.equal(errorText('open', 403, { error: 'other' }), TEXT.cannotOpen);
+  assert.equal(errorText('open', 409, {}), TEXT.hasBallot);
+  assert.equal(errorText('open', 400, {}), TEXT.couldNotOpen);
+  assert.equal(errorText('send', 404, { error: 'no_such_round' }), TEXT.ended);
+  assert.equal(errorText('send', 403, {}), TEXT.cannotSend);
+  assert.equal(errorText('send', 409, { error: 'already_judged' }), 'This round already has a ballot. Nothing was sent.');
+  assert.equal(errorText('send', 409, { error: 'already_judged' }, { uncertain: true }), 'This round already has a ballot. If you sent it a moment ago, it went through.');
+  assert.equal(errorText('send', 400, { error: 'bad_ballot' }), TEXT.roundChanged);
+  assert.equal(errorText('send', 400, {}), TEXT.couldNotSend);
+  assert.equal(isOff(404, { error: 'no_such_round' }), false);
+  assert.equal(isOff(404, {}), true);
+});
+
+// Why: the server checks the account and the origin on every call; a wrong header lets a call through as someone else.
+test('roundCall: one POST with the contract headers, the exact bytes, and a time limit; status 0 when it fails', async () => {
+  let seen = null;
+  const r = await roundCall('open', '{"a":1}', 'acct-0001-sample', async (url, o) => { seen = { url, o }; return { status: 200, json: async () => ({ ok: true }) }; });
+  assert.deepEqual(r, { status: 200, body: { ok: true } });
+  assert.equal(seen.url, '/api/v1/practice/speech-rounds/open');
+  assert.equal(seen.o.method, 'POST');
+  assert.equal(seen.o.credentials, 'same-origin');
+  assert.equal(seen.o.cache, 'no-store');
+  assert.equal(seen.o.referrerPolicy, 'strict-origin');
+  assert.deepEqual(seen.o.headers, { 'content-type': 'application/json', 'X-Tabula': '1', 'x-tabula-account': 'acct-0001-sample' });
+  assert.equal(seen.o.body, '{"a":1}');
+  assert.ok(seen.o.signal);
+  assert.deepEqual(await roundCall('open', '{}', 'a', async () => { throw new Error('offline'); }), { status: 0, body: null });
+});
+
+// A store in memory with the app store's get / set / del.
+const memStore = (init = {}) => { const m = new Map(Object.entries(init)); return { get: (k, d) => (m.has(k) ? structuredClone(m.get(k)) : d), set: (k, v) => (m.set(k, structuredClone(v)), true), del: (k) => m.delete(k), m }; };
+
+// Why: a team round names students; it must never ride in a backup file, and a restore must not bring one back.
+test('backup: no team round, code item, name, round id or team id; restore keeps the device\'s own', () => {
+  const room = judged();
+  room.entries[0].name = 'SENTINEL-NAME';
+  const plain = { id: 'r-plain', entries: [], round: 'Round 1' };
+  const saved = { [ROOMS_KEY]: JSON.stringify([plain, room]), [CODES_KEY]: JSON.stringify({ [room.id]: { code: 'KQXWMRTZ', uncertain: false } }) };
+  const file = makeBackup(saved, { includeKeys: true, now: '2026-12-21T10:00:00Z' });
+  const text = JSON.stringify(file);
+  for (const s of ['SENTINEL-NAME', 'round-0001', 'team-0001', 'KQXWMRTZ', 'teamRound']) assert.equal(text.includes(s), false, s);
+  assert.ok(text.includes('r-plain'));
+  assert.ok(DEVICE_ONLY_KEYS.includes(ROUND_CODES_KEY));
+  const otherRoom = { ...judged(), id: 'r-from-file' };
+  const items = restoreItems(saved, { storage: { [ROOMS_KEY]: JSON.stringify([{ id: 'r-old' }, otherRoom]), [CODES_KEY]: '{"x":1}' }, includesKeys: false });
+  const ids = JSON.parse(items[ROOMS_KEY]).map((r) => r.id);
+  assert.deepEqual(ids, ['r-old', room.id], 'the file\'s team round never comes in; the device keeps its own');
+  assert.equal(items[CODES_KEY], saved[CODES_KEY]);
+});
+
+// Why: a code must not outlive its round on a shared device, and no timer may run for it.
+test('sweep: code items 24 h past the round, or of a room no longer here, go at start', () => {
+  const room = judged();
+  const late = { ...judged(), id: 'r-late', teamRound: { ...judged().teamRound, at: NOW - DAY_MS - 1 } };
+  const store = memStore({ [ROOMS_KEY]: [room, late], [CODES_KEY]: { [room.id]: { code: 'A', uncertain: false }, 'r-late': { code: 'B', uncertain: false }, 'r-gone': { code: 'C', uncertain: true }, [MARK_FIELD]: MARK } });
+  assert.equal(sweepRoundCodes(store, () => NOW), 2);
+  assert.deepEqual(Object.keys(store.get(CODES_KEY)).sort(), [MARK_FIELD, room.id].sort());
+});
+
+// Why: a team id must not stay in the address, history or a shared link.
+test('takeProgram: ?program= leaves the address and is kept in memory', () => {
+  let to = null;
+  const id = takeProgram({ href: 'https://x.test/events/?program=team-0001#/' }, { state: null, replaceState: (a, b, url) => { to = url; } });
+  assert.equal(id, 'team-0001');
+  assert.equal(to, '/events/#/');
+  assert.equal(takeProgram({ href: 'https://x.test/events/#/' }, { replaceState: () => assert.fail('no change') }), null);
+});
+
+// A fake window: cookie, network log and listeners.
+function fakeWin({ cookie = '', answers = {} } = {}) {
+  const calls = [], listeners = {};
+  const doc = { cookie, visibilityState: 'visible', activeElement: null, addEventListener: (t, f) => { (listeners[t] = listeners[t] || []).push(f); } };
+  return { calls, listeners, document: doc, navigator: { onLine: true },
+    addEventListener: (t, f) => { (listeners[t] = listeners[t] || []).push(f); },
+    fetch: async (url, o) => { calls.push({ url, o }); const a = (answers[url] || (() => ({ status: 404, body: {} })))(o); return { status: a.status, json: async () => a.body }; } };
+}
+const fakeEnv = (store) => ({ store, now: () => NOW, data: DATA, ui: { toast() {} }, refresh() {}, leaveHidden() {}, rooms: () => store.get(ROOMS_KEY, []),
+  saveRoom: (r) => store.set(ROOMS_KEY, [...store.get(ROOMS_KEY, []).filter((x) => x.id !== r.id), r]), go() {} });
+const tick = () => new Promise((r) => setTimeout(r, 0));
+
+// Why: with no sign-in the page must call nothing new; the server is the only switch.
+test('page part: no cookie, no request; a profile without the key is off; with it on, only the owner sees the round', async () => {
+  const off = fakeWin();
+  const a = createRoundCode(fakeEnv(memStore()), null, off);
+  await tick();
+  assert.equal(off.calls.length, 0);
+  assert.equal(a.on(), false);
+  const noKey = fakeWin({ cookie: 'tabula_si=1', answers: { '/api/v1/me/profile': () => ({ status: 200, body: { ...PROFILE, programs: [{ id: 'team-0001' }] } }) } });
+  const b = createRoundCode(fakeEnv(memStore()), null, noKey);
+  await tick(); await tick();
+  assert.equal(noKey.calls.length, 1);
+  assert.equal(b.on(), false);
+  const yes = fakeWin({ cookie: 'tabula_si=1', answers: { '/api/v1/me/profile': () => ({ status: 200, body: PROFILE }) } });
+  const store = memStore();
+  const c = createRoundCode(fakeEnv(store), null, yes);
+  await tick(); await tick();
+  assert.equal(c.on(), true);
+  assert.equal(c.visible(judged()), true);
+  assert.equal(c.visible({ ...judged(), teamRound: { ...judged().teamRound, owner: 'in:a1:other' } }), false);
+  assert.equal(store.get(CODES_KEY)[MARK_FIELD], MARK, 'the device keeps the last mark, for a page opened offline');
+});
+
+// Why: only one module may reach the network for this feature, and it must not borrow the debate app's code.
+test('source: no fetch outside the adapter; no import from the repo root js/', () => {
+  for (const f of readdirSync(new URL('./js/', import.meta.url)).filter((f) => f.startsWith('round-code'))) {
+    const src = read('js/' + f);
+    assert.doesNotMatch(src, /from '\.\.\/\.\.\/js\//, f);
+    const calls = src.match(/\bfetch\s*\(/g) || [];
+    assert.equal(calls.length, f === 'round-code.js' ? 1 : 0, f);
+  }
+  const src = read('js/round-code.js');
+  const adapter = src.slice(src.indexOf('// ---------- the network adapter'), src.indexOf('// ---------- the code items'));
+  assert.match(adapter, /\bfetch\s*\(/);
+  const rest = src.replace(adapter, '');
+  assert.equal(rest.match(/\bfetch\s*\(|\bfetcher\(/g), null, 'only the adapter calls out');
+});
+
+// Why: on a shared device, a page opened offline after a sign-out must not show the last account's students.
+test('page part: a missing cookie stores the signed-out mark; a later offline start shows no one else\'s round', async () => {
+  const room = judged();
+  const store = memStore({ [ROOMS_KEY]: [room], [CODES_KEY]: { [room.id]: { code: 'A', uncertain: false }, [MARK_FIELD]: MARK } });
+  const gone = fakeWin();
+  const a = createRoundCode(fakeEnv(store), null, gone);
+  assert.equal(a.visible(room), false);
+  assert.equal(store.get(CODES_KEY)[MARK_FIELD], 'out');
+  const offline = fakeWin({ cookie: 'tabula_si=1' });
+  offline.fetch = async () => { throw new Error('offline'); };
+  const b = createRoundCode(fakeEnv(store), null, offline);
+  await tick(); await tick();
+  assert.equal(b.visible(room), false);
+  assert.equal(offline.calls.length, 0);
+  const fresh = memStore();
+  createRoundCode(fakeEnv(fresh), null, fakeWin({ cookie: 'tabula_si=1', answers: { '/api/v1/me/profile': () => ({ status: 200, body: { ...PROFILE, programs: [] } }) } }));
+  await tick(); await tick();
+  assert.equal(fresh.get(CODES_KEY), undefined, 'nothing new is stored for a judge who never used it');
+});
+
+// Why: one ballot must go once, with the account the server checks, and never while the server says the feature is off.
+test('page part: an unanswered Send freezes its bytes; Send again sends them; a double tap sends once; off stops Send', async () => {
+  const room = judged();
+  const store = memStore({ [ROOMS_KEY]: [room], [CODES_KEY]: { [room.id]: { code: 'KQXWMRTZ', uncertain: false } } });
+  let answer = () => { throw new Error('no answer'); };
+  const win = fakeWin({ cookie: 'tabula_si=1', answers: { '/api/v1/me/profile': () => ({ status: 200, body: PROFILE }) } });
+  const base = win.fetch;
+  win.fetch = async (url, o) => (url.endsWith('/ballot') ? (win.calls.push({ url, o }), (() => { const a = answer(); return { status: a.status, json: async () => a.body }; })()) : base(url, o));
+  const rc = createRoundCode(fakeEnv(store), null, win);
+  await tick(); await tick();
+  const text = ballotBody(room, { programId: 'team-0001', code: 'KQXWMRTZ', showName: false }).text;
+  // A first Send goes from the sheet (browser test); here the body goes straight to the send step.
+  await rc._sendForTest(room, text);
+  const posts = () => win.calls.filter((c) => c.url.endsWith('/ballot'));
+  assert.equal(posts().length, 1);
+  assert.equal(posts()[0].o.headers['x-tabula-account'], 'acct-0001-sample');
+  assert.equal(store.get(CODES_KEY)[room.id].uncertain, true);
+  assert.equal(rc._frozen(room.id), text);
+  // An edit after the try is not sent; the line says so.
+  const edited = { ...room, entries: room.entries.map((e, i) => (i ? e : { ...e, comment: 'Changed later.' })) };
+  store.set(ROOMS_KEY, [edited]);
+  assert.match(rc.lineState(edited).text, /Changes made after the last try are not sent\.$/);
+  // Send again, tapped twice: one request, the same bytes.
+  answer = () => ({ status: 200, body: { ok: true, sentCount: 3, studentCount: 4 } });
+  rc.sendClick(edited, () => {}); rc.sendClick(edited, () => {});
+  for (let i = 0; i < 5; i++) await tick();
+  assert.equal(posts().length, 2);
+  assert.equal(posts()[1].o.body, text);
+  assert.deepEqual(store.get(ROOMS_KEY)[0].teamRound.sent, { n: 3, of: 4 });
+  // A late 409 never overwrites a recorded success.
+  answer = () => ({ status: 409, body: { error: 'already_judged' } });
+  await rc._sendForTest(store.get(ROOMS_KEY)[0], text);
+  assert.deepEqual(store.get(ROOMS_KEY)[0].teamRound.sent, { n: 3, of: 4 });
+  // Off: after a 503 speech_rounds_off, no more requests and no button.
+  const other = { ...judged(), id: 'r-other' };
+  store.set(ROOMS_KEY, [...store.get(ROOMS_KEY), other]);
+  const all = store.get(CODES_KEY); all['r-other'] = { code: 'KQXWMRTZ', uncertain: false }; store.set(CODES_KEY, all);
+  answer = () => ({ status: 503, body: { error: 'speech_rounds_off' } });
+  await rc._sendForTest(other, text);
+  const n = posts().length;
+  await rc._sendForTest(other, text);
+  assert.equal(posts().length, n);
+  assert.equal(rc.lineState(other).button, undefined);
+  assert.equal(rc.lineState(other).text, TEXT.off);
+});

@@ -171,3 +171,27 @@ export function budgetFor(screen, rounds) {
   if ('perExtraRound' in b) return b.base + b.perExtraRound * Math.max(0, rounds - 1);
   return b.base + b.perSpeaker * (screen.speakers || 0);
 }
+
+// A team round opened with a code (events/js/round-code.js), for its own report-only check in
+// round-code.browser-test.mjs: 'review-team' (4 entries, 1 no show) and the same room as a plain room. owner: the
+// session mark the page will read. Fictional data only.
+export function roundCodeSeed(DATA, now, owner) {
+  let n = 0;
+  const makeId = (prefix) => prefix + 'rcs' + (++n);
+  const oo = DATA.events.get('oo'), district = DATA.profiles.get('nsda-district');
+  const make = () => {
+    const r = createRoom({ event: oo, profile: district, entries: [1, 2, 3, 4].map((k) => ({ code: String(k), name: 'Example Student ' + k })), round: 'Practice round', now: now - 30 * MIN, makeId });
+    r.entries = r.entries.map((e, i) => (i === 2 ? Object.assign({}, e, { status: 'noShow' }) : Object.assign(spoke(e, 480, 'Clear structure; slow the close.'), { rank: String(i < 2 ? i + 1 : 3) })));
+    r.state = 'ranking';
+    r.orderSet = true;
+    return r;
+  };
+  const plain = make(), team = make();
+  team.teamRound = { roundId: 'round-dens-0001', programId: 'team-dens-0001', event: 'oo', at: now - 30 * MIN, owner,
+    map: Object.fromEntries(team.entries.map((e) => [e.id, Number(e.code)])), count: { n: 3, of: 3 } };
+  return { rooms: [plain, team], plain, team,
+    screens: [
+      { name: 'review-plain', hash: '#/round/' + plain.id + '/review', ready: '#review-status' },
+      { name: 'review-team', hash: '#/round/' + team.id + '/review', ready: '#review-status' },
+    ] };
+}

@@ -100,8 +100,8 @@ export function withSetting(settings, key, value) {
 // to the version that wrote it. It is left out when not known; readBackup never needs it (older files have none).
 // The assigned-round keys (store.js DEVICE_ONLY_KEYS) never go in a backup, even with includeKeys: they belong to this device.
 // Assigned rounds (rooms with assigned) never go in a backup either: they leave the device only to the organiser.
-const withoutAssigned = (raw) => { try { const v = JSON.parse(raw); return Array.isArray(v) ? JSON.stringify(v.filter((r) => !(r && r.assigned))) : raw; } catch { return raw; } };
-const onlyAssigned = (raw) => { try { const v = JSON.parse(raw); return Array.isArray(v) ? v.filter((r) => r && r.assigned) : []; } catch { return []; } };
+const withoutAssigned = (raw) => { try { const v = JSON.parse(raw); return Array.isArray(v) ? JSON.stringify(v.filter((r) => !(r && (r.assigned || r.teamRound)))) : raw; } catch { return raw; } };
+const onlyAssigned = (raw) => { try { const v = JSON.parse(raw); return Array.isArray(v) ? v.filter((r) => r && (r.assigned || r.teamRound)) : []; } catch { return []; } };
 export const makeBackup = (saved, { includeKeys = false, now, release } = {}) =>
   buildBackup(Object.fromEntries(Object.entries(saved || {}).filter(([k]) => !DEVICE_ONLY_KEYS.includes(k)).map(([k, v]) => [k, k === ROOMS_KEY ? withoutAssigned(v) : v])), { prefix: PREFIX, app: BACKUP_APP, secretKeys: [KEYS_KEY], includeSecrets: includeKeys, now,
     extra: typeof release === 'string' && release ? { release } : {} });
@@ -168,7 +168,7 @@ export function restoreItems(current, backup) {
   if (typeof items[ROOMS_KEY] === 'string' || (current && typeof current[ROOMS_KEY] === 'string')) {
     const mine = onlyAssigned(current && current[ROOMS_KEY]);
     let fromFile = [];
-    try { const v = JSON.parse(items[ROOMS_KEY] || '[]'); fromFile = Array.isArray(v) ? v.filter((r) => !(r && r.assigned)) : []; } catch { fromFile = []; }
+    try { const v = JSON.parse(items[ROOMS_KEY] || '[]'); fromFile = Array.isArray(v) ? v.filter((r) => !(r && (r.assigned || r.teamRound))) : []; } catch { fromFile = []; }
     if (typeof items[ROOMS_KEY] === 'string' || mine.length) items[ROOMS_KEY] = JSON.stringify([...fromFile, ...mine]);
   }
   return items;

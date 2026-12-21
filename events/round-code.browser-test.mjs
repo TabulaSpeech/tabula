@@ -1,0 +1,310 @@
+// Why: a judge with sending off must see today's screens, and one ballot must go once.
+// Speech Events: a team round opened with a code, in the real built app with a fake server (context.route). Fictional
+// data only. The server is the switch: the profile's speechSend says on.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, extname } from 'node:path';
+import { build } from '../build-events.mjs';
+import { loadEventData } from './js/data.js';
+import { sessionMarkOf } from '../core/assigned.js';
+import { roundCodeSeed } from './density-seed.mjs';
+
+const { chromium } = createRequire(import.meta.url)('playwright');
+const ORIGIN = 'https://events.tabulaspeech.dev';
+const MIME = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.json': 'application/json', '.woff2': 'font/woff2', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' };
+const DATA = await loadEventData(async (p) => JSON.parse(readFileSync(new URL(p, import.meta.url))));
+const CODE = 'KQXWMRTZ';
+const teamA = { id: 'team-0001', name: 'Sample High', role: 'judge', speechSend: true };
+const PROFILE_A = { id: 'acct-0001-sample', account_mark: 'a'.repeat(32), programs: [teamA] };
+const PROFILE_B = { id: 'acct-0002-sample', account_mark: 'b'.repeat(32), programs: [teamA] };
+const NO_KEY = { id: 'acct-0001-sample', account_mark: 'a'.repeat(32), programs: [{ id: 'team-0001', name: 'Sample High', role: 'judge' }] };
+const OPEN = { id: 'round-0001', at: Date.now() - 10 * 60 * 1000, event: 'oo', ballotCount: 3, studentCount: 4,
+  entries: [{ entry: 1, names: ['Avery Sample'] }, { entry: 2, names: ['Blake Sample'] }, { entry: 4, names: [null] }] };
+
+let temp = null, out = null;
+function built() { if (!out) { temp = mkdtempSync(join(tmpdir(), 'events-round-code-')); out = build(join(temp, 'out')); } return out; }
+test.after(() => { if (temp) rmSync(temp, { recursive: true, force: true }); });
+
+// answers: { profile(), open(body), ballot(body, n) } -> { status, body } or 'abort'. calls: every /api/ request.
+async function fixture(t, { width = 1280, cookie = true, answers = {} } = {}) {
+  const dir = built();
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const mobile = width < 820;
+  const context = await browser.newContext({ serviceWorkers: 'block', viewport: { width, height: 844 }, isMobile: mobile, hasTouch: mobile });
+  if (cookie) await context.addCookies([{ name: 'tabula_si', value: '1', url: ORIGIN }]);
+  const calls = [], errors = [];
+  const a = { profile: () => ({ status: 200, body: PROFILE_A }), open: () => ({ status: 200, body: OPEN }), ballot: () => ({ status: 200, body: { ok: true, sentCount: 3, studentCount: 4 } }), ...answers };
+  context.on('page', (page) => page.on('pageerror', (e) => errors.push(e.message)));
+  await context.route('**/*', async (route) => {
+    const req = route.request(), url = new URL(req.url());
+    if (url.origin !== ORIGIN) return route.fulfill({ contentType: 'text/html', body: '<h1>Elsewhere</h1>' });
+    if (url.pathname.startsWith('/api/')) {
+      const call = { method: req.method(), path: url.pathname, headers: req.headers(), raw: req.postData() };
+      calls.push(call);
+      const name = url.pathname === '/api/v1/me/profile' ? 'profile' : url.pathname.endsWith('/open') ? 'open' : url.pathname.endsWith('/ballot') ? 'ballot' : null;
+      const res = name ? a[name](call, calls.filter((c) => c.path === call.path).length) : { status: 404, body: {} };
+      if (res === 'abort') return route.abort('connectionreset');
+      return route.fulfill({ status: res.status, json: res.body });
+    }
+    const file = join(dir, url.pathname === '/' ? 'index.html' : url.pathname);
+    if (!existsSync(file)) return route.fulfill({ status: 404, body: '' });
+    return route.fulfill({ contentType: MIME[extname(file)] || 'application/octet-stream', body: readFileSync(file) });
+  });
+  const page = await context.newPage();
+  page.setDefaultTimeout(10000);
+  return { page, context, calls, errors, answers: a };
+}
+const ready = (page) => page.locator('html[data-ready="true"]').waitFor();
+const rooms = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('tabulaEvents.rooms.v1') || '[]'));
+const codes = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('tabulaEvents.roundCodes.v1') || '{}'));
+async function openRound(page, code = 'kqxw-mrtz') {
+  await page.goto(ORIGIN + '/#/');
+  await ready(page);
+  if (!(await page.locator('#rc-fold').evaluate((d) => d.open))) await page.locator('#rc-fold > summary').click();
+  await page.locator('#rc-code').fill(code);
+  await page.locator('#rc-open').click();
+  await page.waitForFunction(() => /^#\/round\//.test(location.hash));
+  return page.evaluate(() => location.hash.split('/')[2]);
+}
+// The judge marks entry 2 a no show and ranks the others (as the room and Rank screens save them), then opens Review.
+async function judgeAndReview(page, id) {
+  await page.evaluate((rid) => {
+    const list = JSON.parse(localStorage.getItem('tabulaEvents.rooms.v1'));
+    const r = list.find((x) => x.id === rid);
+    for (const e of r.entries) {
+      if (e.code === '2') { e.status = 'noShow'; continue; }
+      e.status = 'done'; e.rank = e.code === '4' ? '1' : '2'; e.notes = 'Fictional comment ' + e.code + '.'; e.privateNote = 'SENTINEL-PRIVATE'; e.tags = ['SENTINEL-TAG'];
+    }
+    r.reasonForRank = 'SENTINEL-REASON';
+    r.state = 'review';
+    localStorage.setItem('tabulaEvents.rooms.v1', JSON.stringify(list));
+  }, id);
+  await page.goto(ORIGIN + '/#/round/' + id + '/review');
+  await page.reload();
+  await ready(page);
+  await page.locator('[data-rc-line]').waitFor();
+}
+const EXPECTED = JSON.stringify({ programId: 'team-0001', code: CODE, results: [{ entry: 1, rank: 2, comment: 'Fictional comment 1.' }, { entry: 2, rank: null, comment: '' }, { entry: 4, rank: 1, comment: 'Fictional comment 4.' }], showName: false });
+async function sendFromSheet(page) {
+  await page.locator('[data-vact="rc-send"]').click();
+  await page.locator('.rc-sheet').waitFor();
+  await page.locator('[data-rc="send"]').click();
+}
+const ballots = (calls) => calls.filter((c) => c.path.endsWith('/ballot'));
+
+test('switch off: no cookie makes no request and no fold; a profile without the key makes one request and no fold', async (t) => {
+  const none = await fixture(t, { cookie: false });
+  await none.page.goto(ORIGIN + '/#/');
+  await ready(none.page);
+  await none.page.waitForTimeout(400);
+  assert.deepEqual(none.calls, []);
+  assert.equal(await none.page.locator('#rc-fold').count(), 0);
+  const noKey = await fixture(t, { answers: { profile: () => ({ status: 200, body: NO_KEY }) } });
+  await noKey.page.goto(ORIGIN + '/#/');
+  await ready(noKey.page);
+  await noKey.page.waitForTimeout(400);
+  assert.deepEqual(noKey.calls.map((c) => c.method + ' ' + c.path), ['GET /api/v1/me/profile']);
+  assert.equal(await noKey.page.locator('#rc-fold').count(), 0);
+  assert.deepEqual([...none.errors, ...noKey.errors], []);
+});
+
+test('switch on: the fold is closed; open, no show, rank and send: the body is exact and goes once', async (t) => {
+  const { page, calls, errors } = await fixture(t);
+  await page.goto(ORIGIN + '/#/');
+  await ready(page);
+  await page.locator('#rc-fold').waitFor();
+  assert.equal(await page.locator('#rc-fold').evaluate((d) => d.open), false, 'closed by default');
+  const id = await openRound(page);
+  const open = calls.find((c) => c.path.endsWith('/open'));
+  assert.equal(open.raw, JSON.stringify({ programId: 'team-0001', code: CODE }));
+  assert.equal(open.headers['x-tabula-account'], 'acct-0001-sample');
+  assert.equal(open.headers['x-tabula'], '1');
+  const room = (await rooms(page)).find((r) => r.id === id);
+  assert.deepEqual(room.entries.map((e) => [e.code, e.name]), [['1', 'Avery Sample'], ['2', 'Blake Sample'], ['4', 'No longer on the team']]);
+  assert.equal(room.round, 'Practice round');
+  assert.equal(JSON.stringify(room.teamRound).includes(CODE), false, 'no code in the room');
+  assert.deepEqual((await codes(page))[id], { code: CODE, uncertain: false });
+  await judgeAndReview(page, id);
+  assert.match(await page.locator('[data-rc-line]').textContent(), /^Send by /);
+  await page.locator('[data-vact="rc-send"]').click();
+  const sheet = page.locator('.rc-sheet');
+  await sheet.waitFor();
+  for (const line of ['About 3 of 4 students get this ballot.', 'Each student gets only their own rank and comment.', 'Only ranks and comments are sent. Your reason for rank and private notes stay here.',
+    'Nothing is sent until you press Send. You can\'t take it back after you send.']) await sheet.getByText(line, { exact: true }).waitFor();
+  assert.equal(await page.locator('#rc-show-name').isChecked(), false);
+  await page.locator('[data-rc="send"]').click();
+  await page.locator('[data-rc-line]', { hasText: 'Sent to 3 of 4 students.' }).waitFor();
+  assert.equal(ballots(calls).length, 1);
+  assert.equal(ballots(calls)[0].path, '/api/v1/practice/speech-rounds/round-0001/ballot');
+  assert.equal(ballots(calls)[0].raw, EXPECTED);
+  assert.equal(ballots(calls)[0].headers['x-tabula-account'], 'acct-0001-sample');
+  assert.equal(await page.locator('[data-vact="rc-send"]').count(), 0, 'no second Send');
+  assert.equal((await codes(page))[id], undefined, 'the code goes after a 200');
+  assert.deepEqual(errors, []);
+});
+
+test('no answer, then Send again: the same bytes and one 200; after a reload a 409 says it may have gone', async (t) => {
+  const { page, calls, errors } = await fixture(t, { answers: { ballot: (c, n) => (n === 1 ? 'abort' : { status: 200, body: { ok: true, sentCount: 9, studentCount: 4 } }) } });
+  const id = await openRound(page);
+  await judgeAndReview(page, id);
+  await sendFromSheet(page);
+  await page.locator('[data-vact="rc-send"]', { hasText: 'Send again' }).waitFor();
+  assert.equal((await codes(page))[id].uncertain, true);
+  // An edit after the try is not sent; the line says so.
+  await page.evaluate((rid) => { const l = JSON.parse(localStorage.getItem('tabulaEvents.rooms.v1')); l.find((x) => x.id === rid).entries[0].notes = 'Changed later.'; localStorage.setItem('tabulaEvents.rooms.v1', JSON.stringify(l)); }, id);
+  await page.locator('[data-vact="rc-send"]').click();
+  await page.locator('[data-rc-line]', { hasText: 'Sent to 4 of 4 students.' }).waitFor(); // never more than the count
+  assert.equal(ballots(calls).length, 2);
+  assert.equal(ballots(calls)[1].raw, ballots(calls)[0].raw, 'the same bytes');
+  assert.equal(ballots(calls)[1].raw, EXPECTED);
+
+  const two = await fixture(t, { answers: { ballot: (c, n) => (n === 1 ? 'abort' : { status: 409, body: { error: 'already_judged' } }) } });
+  const id2 = await openRound(two.page);
+  await judgeAndReview(two.page, id2);
+  await sendFromSheet(two.page);
+  await two.page.locator('[data-vact="rc-send"]', { hasText: 'Send again' }).waitFor();
+  await two.page.reload();
+  await ready(two.page);
+  await two.page.locator('[data-vact="rc-send"]', { hasText: 'Send again' }).click();
+  await two.page.locator('.rc-sheet').waitFor(); // after a reload the judge confirms again
+  await two.page.locator('[data-rc="send"]').click();
+  await two.page.locator('[data-rc-line]', { hasText: 'This round already has a ballot. If you sent it a moment ago, it went through.' }).waitFor();
+  assert.equal(await two.page.evaluate(() => document.activeElement?.dataset.key), 'rc-line', 'focus moves to the answer');
+  assert.equal(ballots(two.calls)[1].raw, EXPECTED, 'rebuilt from the room after the reload');
+  assert.deepEqual([...errors, ...two.errors], []);
+});
+
+test('Undo after Open removes the card, the room and the code', async (t) => {
+  const { page, errors } = await fixture(t);
+  const id = await openRound(page);
+  await page.locator('#toasts').getByRole('button', { name: /Undo/ }).click();
+  await page.waitForFunction(() => location.hash === '#/' || location.hash === '');
+  assert.equal((await rooms(page)).some((r) => r.id === id), false);
+  assert.equal((await codes(page))[id], undefined);
+  const cards = await page.evaluate(() => JSON.parse(localStorage.getItem('tabulaEvents.cards.v1') || '[]'));
+  assert.equal(cards.some((c) => c.roundId === id), false);
+  assert.deepEqual(errors, []);
+});
+
+test('session change: another account sees no names and cannot send; the same account sees the round again', async (t) => {
+  let who = PROFILE_A;
+  const { page, context, calls, errors } = await fixture(t, { answers: { profile: () => ({ status: 200, body: who }) } });
+  const id = await openRound(page);
+  await page.goto(ORIGIN + '/#/');
+  await ready(page);
+  await page.getByText('Practice round').first().waitFor();
+  const flip = async () => {
+    await context.clearCookies();
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await context.addCookies([{ name: 'tabula_si', value: '1', url: ORIGIN }]);
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  };
+  who = PROFILE_B;
+  await flip();
+  await page.waitForFunction(() => !document.querySelector('#screen').textContent.includes('Practice round'));
+  const parked = await page.evaluate(() => JSON.parse(localStorage.getItem('tabulaEvents.cards.v1') || '[]'));
+  assert.equal(parked.some((c) => c.roundId === id), false, 'the card waits in the hidden room');
+  assert.equal((await codes(page))[id], undefined, 'the code item goes');
+  await page.goto(ORIGIN + '/#/round/' + id + '/review');
+  await page.waitForFunction(() => location.hash === '#/');
+  assert.equal(await page.locator('body').getByText('Avery Sample').count(), 0);
+  assert.equal(await page.locator('[data-vact="rc-send"]').count(), 0);
+  who = PROFILE_A;
+  await flip();
+  await page.getByText('Practice round').first().waitFor();
+  assert.equal(ballots(calls).length, 0);
+  assert.deepEqual(errors, []);
+});
+
+test('switch off at Send (503) keeps the ballot and hides the fold; a code that ended (404) says so', async (t) => {
+  const off = await fixture(t, { answers: { ballot: () => ({ status: 503, body: { error: 'speech_rounds_off' } }) } });
+  const id = await openRound(off.page);
+  await judgeAndReview(off.page, id);
+  await sendFromSheet(off.page);
+  await off.page.locator('[data-rc-line]', { hasText: 'Sending is off right now. The ballot stays on this device.' }).waitFor();
+  await off.page.locator('#nav-myday').click();
+  await off.page.locator('#md-start').waitFor();
+  assert.equal(await off.page.locator('#rc-fold').count(), 0);
+  const ended = await fixture(t, { answers: { ballot: () => ({ status: 404, body: { error: 'no_such_round' } }) } });
+  const id2 = await openRound(ended.page);
+  await judgeAndReview(ended.page, id2);
+  await sendFromSheet(ended.page);
+  await ended.page.locator('[data-rc-line]', { hasText: 'This code has ended. Ask the coach to type the ballot.' }).waitFor();
+  assert.equal(await ended.page.locator('[data-vact="rc-send"]').count(), 0);
+  assert.equal(await ended.page.locator('[data-vact="copy"]').count() > 0, true, 'copying keeps working');
+  assert.deepEqual([...off.errors, ...ended.errors], []);
+});
+
+test('offline: Open needs a connection; Send keeps the ballot on the device', async (t) => {
+  const { page, context, calls, errors } = await fixture(t);
+  await page.goto(ORIGIN + '/#/');
+  await ready(page);
+  await page.locator('#rc-fold > summary').click();
+  await context.setOffline(true);
+  await page.locator('#rc-code').fill(CODE);
+  await page.locator('#rc-open').click();
+  await page.locator('#rc-msg', { hasText: 'You are offline. Opening a round needs a connection.' }).waitFor();
+  await context.setOffline(false);
+  const id = await openRound(page);
+  await judgeAndReview(page, id);
+  await context.setOffline(true);
+  await sendFromSheet(page);
+  await page.locator('[data-rc-line]', { hasText: 'The ballot stays on this device. Send it when you are back online.' }).waitFor();
+  assert.equal(ballots(calls).length, 0);
+  assert.deepEqual(errors, []);
+});
+
+for (const width of [390, 1280]) {
+  test(`?program= leaves the address and picks the team; the fold fits at ${width} px`, async (t) => {
+    const two = { ...PROFILE_A, programs: [teamA, { id: 'team-0002', name: 'Other Sample', role: 'coach', speechSend: true }] };
+    const { page, errors } = await fixture(t, { width, answers: { profile: () => ({ status: 200, body: two }) } });
+    await page.goto(ORIGIN + '/?program=team-0002#/');
+    await ready(page);
+    assert.equal(await page.evaluate(() => location.search), '');
+    await page.locator('#rc-fold > summary').click();
+    assert.equal(await page.locator('#rc-team').inputValue(), 'team-0002');
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no sideways scroll');
+    for (const sel of ['#rc-fold > summary', '#rc-code', '#rc-team', '#rc-open']) {
+      const b = await page.locator(sel).boundingBox();
+      assert.ok(b.x >= 0 && b.x + b.width <= width, sel + ' on screen');
+      if (width < 820) assert.ok(b.height >= 44, sel + ' is 44 px tall: ' + b.height);
+    }
+    assert.deepEqual(errors, []);
+  });
+}
+
+// Report-only (as density.browser-test.mjs): the controls on My day in three states, and Review of a team round beside
+// the same room as a plain room.
+const countControls = (page) => page.evaluate(() => [...document.querySelectorAll('#screen a[href], #screen button, #screen input, #screen select, #screen textarea, #screen summary')]
+  .filter((el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && !el.closest('details:not([open]) > :not(summary)'); }).length);
+test('density (report-only): My day gains one closed summary; Review of a team round is no busier than a plain room', async (t) => {
+  const counts = {};
+  for (const [state, opts] of [['no cookie', { cookie: false }], ['no key', { answers: { profile: () => ({ status: 200, body: NO_KEY }) } }], ['on', {}]]) {
+    const { page } = await fixture(t, opts);
+    await page.goto(ORIGIN + '/#/');
+    await ready(page);
+    await page.waitForTimeout(400);
+    counts[state] = await countControls(page);
+  }
+  const { page } = await fixture(t);
+  const seed = roundCodeSeed(DATA, Date.now(), sessionMarkOf(PROFILE_A));
+  await page.goto(ORIGIN + '/#/');
+  await ready(page);
+  await page.evaluate((list) => localStorage.setItem('tabulaEvents.rooms.v1', JSON.stringify(list)), seed.rooms);
+  for (const s of seed.screens) {
+    await page.goto(ORIGIN + '/' + s.hash);
+    await page.reload();
+    await ready(page);
+    await page.locator(s.ready).waitFor();
+    await page.waitForTimeout(300);
+    counts[s.name] = await countControls(page);
+  }
+  t.diagnostic(JSON.stringify(counts));
+  assert.equal(counts['no cookie'], counts['no key']);
+  assert.equal(counts.on, counts['no cookie'] + 1);
+  assert.ok(counts['review-team'] <= counts['review-plain'], JSON.stringify(counts));
+});
