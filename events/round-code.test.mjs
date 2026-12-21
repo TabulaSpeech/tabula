@@ -493,3 +493,58 @@ test('page part: Send only while this round\'s own team is on; an offline start 
   await off.rc._sendForTest(room, text);
   assert.equal(off.win.calls.filter((c) => c.url.endsWith('/ballot')).length, 0, 'an offline start sends nothing');
 });
+
+// Why: a sent team round must never read as "All copied" or as still open, and an unanswered try must not read as
+// "not sent" while the line says it may have gone.
+test('team round states: History shows the ballot state; an unanswered try reads Not confirmed', async () => {
+  const { historyRows } = await import('./js/history.js');
+  const room = judged();
+  const sent = { ...room, state: 'done', teamRound: { ...room.teamRound, sent: { n: 3, of: 4 } } };
+  const there = { ...room, state: 'done', teamRound: { ...room.teamRound, sent: { n: null, of: 4 } } };
+  const rows = historyRows([sent, { ...there, id: 'r-there' }], DATA.events);
+  assert.deepEqual(rows.map((r) => r.state).sort(), ['Already has a ballot', 'Ballot sent']);
+  assert.equal(rows.some((r) => /copied/i.test(r.state)), false);
+  const unsure = { ...room, teamRound: { ...room.teamRound, uncertain: true } };
+  assert.match(summaryHtml(unsure), /pill caution[^>]*>[^<]*(<[^>]*>)*Not confirmed/);
+  assert.doesNotMatch(summaryHtml(unsure), /Ballot not sent/);
+});
+
+// Why: on a team round Send ballot is the one main step; a filled Copy or "Not copied" cues pull the judge away from it.
+test('Review comments on a team round: no Not copied cue, no primary Copy, Send is the primary; a plain room is unchanged', async () => {
+  const { commentsStageHtml, saveStageHtml, nextCopy } = await import('./js/review-screen.js');
+  const { lineHtml } = await import('./js/round-code-view.js');
+  const room = judged();
+  const view = { order: 'speaking', editing: null };
+  const team = commentsStageHtml(room, view);
+  assert.doesNotMatch(team, /Not copied/);
+  assert.doesNotMatch(team, /class="b primary/);
+  assert.doesNotMatch(saveStageHtml(room, nextCopy(room, [])), /b primary/, 'Save as PDF waits until the ballot is sent');
+  assert.match(lineHtml({ text: 'Send by Mon', button: 'Send ballot' }, TEXT, room.id), /class="b primary" type="button" data-vact="rc-send"/);
+  const { teamRound, ...plain } = room;
+  const p = commentsStageHtml({ ...plain, ranksCopiedAt: NOW }, view); // ranks copied: the next copy is a comment
+  assert.match(p, /Not copied/);
+  assert.match(p, /class="b primary/);
+});
+
+// Why: a ballot that went while another account signed in must close its card, or the judge later sees a sent round
+// still asking to be marked submitted.
+test('page part: a 200 that lands after an account change submits the parked card', async () => {
+  const room = { ...judged(), cardId: 'c-team' };
+  const store = memStore({ [ROOMS_KEY]: [room], [CARDS_KEY]: [{ id: 'c-team', roundId: room.id, round: 'Practice round' }], [CODES_KEY]: { [room.id]: { code: 'KQXWMRTZ', uncertain: false }, [MARK_FIELD]: MARK } });
+  const win = fakeWin({ cookie: 'tabula_si=1', answers: { '/api/v1/me/profile': () => ({ status: 200, body: PROFILE }) } });
+  const base = win.fetch;
+  win.fetch = async (url, o) => {
+    if (!url.endsWith('/ballot')) return base(url, o);
+    win.document.cookie = ''; // the judge signs out in another tab while the ballot is out
+    for (const f of win.listeners.visibilitychange || []) f();
+    return { status: 200, json: async () => ({ ok: true, sentCount: 3, studentCount: 4 }) };
+  };
+  const rc = createRoundCode(fakeEnv(store), null, win);
+  await tick(); await tick();
+  await rc._sendForTest(room, ballotBody(room, { programId: 'team-0001', code: 'KQXWMRTZ' }).text);
+  const after = store.get(ROOMS_KEY)[0];
+  assert.equal(after.state, 'done');
+  assert.deepEqual(after.teamRound.sent, { n: 3, of: 4 });
+  assert.ok(Number.isFinite(after.teamRound.card.submittedAt), 'the parked card is submitted');
+  assert.equal(store.get(CARDS_KEY).some((c) => c.id === 'c-team'), false, 'the card waits in the hidden room');
+});

@@ -10,6 +10,7 @@
 import { roomEvent, present } from './room.js';
 import { STATE_LABEL, dayOf } from './rooms.js';
 import { ROOM_WORDS } from './state-words.js';
+import { teamStatusText } from './round-code-view.js';
 import { familyOf } from './data.js';
 import { questionOf } from './question.js';
 import { ballotComment } from './comments.js';
@@ -45,8 +46,9 @@ export function historyRows(rooms, events) {
         eventName: eventName(ev),
         family: familyOf(ev) || 'custom',
         entries: (r.entries || []).length,
-        state: STATE_LABEL[r.state] || STATE_LABEL.setup,
-        stateId: Object.prototype.hasOwnProperty.call(ROOM_WORDS, r.state) ? r.state : 'setup',
+        // A team round (round-code.js) shows its ballot state, never "All copied".
+        state: r.teamRound ? teamStatusText(r) : STATE_LABEL[r.state] || STATE_LABEL.setup,
+        stateId: r.teamRound ? 'team' : Object.prototype.hasOwnProperty.call(ROOM_WORDS, r.state) ? r.state : 'setup',
         commentsOpen: commentsOpen(r),
         questions: list.filter((e) => questionOf(e)).length + ' of ' + list.length,
       };

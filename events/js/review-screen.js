@@ -32,7 +32,8 @@ import { teamStatusText, teamStatusTone, TEAM_REASON_HINT, TEAM_RANKS_NOTE } fro
 // (or the ranks are blocked: then the blocker's "Back to Rank" is the primary). Pure: list is the cards as shown.
 export function nextCopy(room, list) {
   if (hasRanksStage(room) && ranksProblems(room).length) return '';
-  if (hasRanksStage(room) && !room.ranksCopiedAt && !room.teamRound) return 'ranks'; // a team round sends its ranks
+  if (room.teamRound) return ''; // a team round: Send ballot is the main step, every Copy is secondary
+  if (hasRanksStage(room) && !room.ranksCopiedAt) return 'ranks';
   // A no-show's comment can be copied, but it never holds the room open (ballot.js markCopied), so it is never the next step.
   const card = list.find((c) => !c.noShow && c.comment.trim() && !c.copied);
   if (card) return card.id;
@@ -158,11 +159,13 @@ export function commentsStageHtml(room, view) {
   const title = reasonLabel(room.profile);
   const next = nextCopy(room, list);
   const reasonOn = showsReason(room, view.editing);
-  return `<section class="review-stage" aria-labelledby="stage2"><h2 id="stage2" tabindex="-1">${hasRanksStage(room) ? '2. ' : ''}Comments</h2>
+  const html = `<section class="review-stage" aria-labelledby="stage2"><h2 id="stage2" tabindex="-1">${hasRanksStage(room) ? '2. ' : ''}Comments</h2>
     <ol class="review-rows">${list.map((c) => cardRowHtml(c, next, view.ai && !c.noShow ? (view.ai(c) || {}).button : '')).join('')}
     ${reasonOn ? rowHtml('reason', `<span class="rr-reason"><span>${title}</span></span>`, '', reason, Boolean(room.reasonCopiedAt), title.toLowerCase(), next, '', 'No ' + title.toLowerCase() + ' yet.') : ''}</ol>
     ${reasonOn ? `<p class="muted review-hint">${room.teamRound ? esc(TEAM_REASON_HINT(title)) : `The ${title.toLowerCase()} goes to every student in the room.`}</p>` : ''}
   </section>`;
+  // A team round has no copy step: no "Not copied" cue on its rows (a Copied cue still shows what was copied).
+  return room.teamRound ? html.split(statusPillHtml('', 'Not copied')).join('') : html;
 }
 
 // The top of the screen: the status pill and one line of checks (what is still open, if anything).
@@ -215,7 +218,7 @@ export function menuItems(room, order) {
 // comments are copied the judge sees one clear next step. The rounds live only on this device; a PDF is a copy that
 // lasts. next: nextCopy(room, cards as shown).
 export function saveStageHtml(room, next) {
-  const ready = next === '' && !(hasRanksStage(room) && ranksProblems(room).length);
+  const ready = next === '' && !(hasRanksStage(room) && ranksProblems(room).length) && !(room.teamRound && !room.teamRound.sent); // a team round's Send stays the one primary until sent
   // "All copied." only when something was copied (a room with nothing typed has nothing to copy).
   const copied = Boolean(room.ranksCopiedAt || room.reasonCopiedAt || (room.entries || []).some((e) => e && e.commentCopiedAt));
   return `<section class="review-stage review-save" aria-labelledby="stage-save"><h2 id="stage-save">${hasRanksStage(room) ? '3. ' : ''}Save a copy</h2>

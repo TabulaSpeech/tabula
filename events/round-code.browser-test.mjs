@@ -235,6 +235,19 @@ test('no answer, then Send again: the same bytes and one 200; after a reload a 4
   assert.deepEqual([...errors, ...two.errors], []);
 });
 
+// Why: the "Round opened." Undo deletes the whole round; no other message may carry that Undo.
+test('Open again while the opened toast shows: the removed-entries toast has no Undo', async (t) => {
+  const fewer = { ...OPEN, entries: OPEN.entries.filter((e) => e.entry !== 4) };
+  const { page, errors } = await fixture(t, { answers: { open: (c, n) => ({ status: 200, body: n === 1 ? OPEN : fewer }) } });
+  const id = await openRound(page);
+  assert.equal(await openRound(page), id);
+  const note = page.locator('#toasts .toast, #toasts > *', { hasText: 'Removed here because the coach took them out of the round: entry 4.' }).first();
+  await note.waitFor();
+  assert.equal(await note.getByRole('button', { name: /Undo/ }).count(), 0, 'no Undo on this message');
+  assert.equal((await rooms(page)).some((r) => r.id === id), true);
+  assert.deepEqual(errors, []);
+});
+
 // Why: a code typed by mistake must leave no round, card or code on the device.
 test('Undo after Open removes the card, the room and the code', async (t) => {
   const { page, errors } = await fixture(t);

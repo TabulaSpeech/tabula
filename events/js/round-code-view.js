@@ -18,12 +18,13 @@ export function foldHtml(s) {
     </form></details>`;
 }
 
-// The Review screen's line for a team round. st: { text, button, done, ok, busy }. Never a primary button. After an answer focus moves to the line (data-key rc-line), so it is read. Only a
+// The Review screen's line for a team round. st: { text, button, done, ok, busy }. Send is the screen's one primary
+// button while the ballot is not sent (a team round has no copy step). After an answer focus moves to the line (data-key rc-line), so it is read. Only a
 // ballot the server took (ok) gets the done tint and check; an ended code or a ballot already there is plain text.
 export function lineHtml(st, t, roomId = '') {
   const room = roomId ? ` data-rc-room="${esc(roomId)}"` : '';
   if (st.done) return `<div class="review-submit-line rc-line${st.ok ? ' is-done' : ''}"${room}><p tabindex="-1" data-key="rc-line" data-rc-line>${st.ok ? icon('circle-check') : ''}<span>${esc(st.text)}</span></p></div>`;
-  return `<div class="review-submit-line rc-line"${room}><p tabindex="-1" data-key="rc-line" data-rc-line>${esc(st.text)}</p>${st.button ? `<button class="b" type="button" data-vact="rc-send" data-key="rc-send"${st.busy ? ' aria-disabled="true"' : ''}>${esc(st.button)}</button>` : ''}</div>`;
+  return `<div class="review-submit-line rc-line"${room}><p tabindex="-1" data-key="rc-line" data-rc-line>${esc(st.text)}</p>${st.button ? `<button class="b primary" type="button" data-vact="rc-send" data-key="rc-send"${st.busy ? ' aria-disabled="true"' : ''}>${esc(st.button)}</button>` : ''}</div>`;
 }
 
 // The send sheet's body. s: { count: { n, of }, showName, err, text }
@@ -45,6 +46,7 @@ export function teamStatusText(room) {
   const t = room && room.teamRound;
   if (!t) return '';
   if (t.sent) return t.sent.n == null ? 'Already has a ballot' : 'Ballot sent';
+  if (t.uncertain) return 'Not confirmed'; // a try got no answer: the ballot may have gone
   return t.ended ? 'Code ended' : 'Ballot not sent';
 }
 // The line under the ranks on a team round: the ranks go with the ballot (there is nothing to copy).
@@ -53,4 +55,4 @@ export const TEAM_RANKS_NOTE = 'These ranks go with the ballot. Each student see
 export const TEAM_REASON_HINT = (title) => 'Your ' + String(title || 'reason for rank').toLowerCase() + ' stays on this device. It is not sent.';
 // The tone of that state's pill: done when sent, in progress while not sent, neutral when the round is closed another
 // way (a code that ended, a ballot already there), so a finished round never looks open.
-export const teamStatusTone = (room) => { const w = teamStatusText(room); return w === 'Ballot sent' ? 'ok' : w === 'Ballot not sent' ? 'live' : ''; };
+export const teamStatusTone = (room) => { const w = teamStatusText(room); return w === 'Ballot sent' ? 'ok' : w === 'Ballot not sent' ? 'live' : w === 'Not confirmed' ? 'caution' : ''; };

@@ -12,6 +12,7 @@
 import { createRoom, present, entryCap, DEFAULT_PROFILE, MAX_ENTRIES_LIMIT } from './room.js';
 import { noShows } from './ballot.js';
 import { ROOM_MAX, submitCard } from './cards.js';
+import { CARD_TOAST_KEY } from './card-change.js';
 import { ballotComment } from './comments.js';
 import { ROUND_CODES_KEY, ROOMS_KEY, CARDS_KEY } from './store.js';
 import { readProfile } from '../../core/assigned-client.js';
@@ -20,6 +21,10 @@ import { foldHtml, lineHtml as lineViewHtml, sheetBodyHtml, sheetFootHtml } from
 import { openSheet } from '../../core/sheet.js';
 
 export const CODES_KEY = ROUND_CODES_KEY;
+// Toast keys. core/ui.js reuses a toast with the same key and keeps its first action, so the Undo of "Round opened."
+// has a key of its own: no other message can show that Undo.
+export const UNDO_KEY = 'round-code-undo';
+export const NOTE_KEY = 'round-code-note';
 // The stored value: { [roomId]: { code, uncertain } }, plus MARK_FIELD: the session mark last read on this device, so a
 // page opened offline still shows the judge's own rounds (and no one else's).
 export const MARK_FIELD = '@mark';
@@ -54,7 +59,7 @@ export const TEXT = Object.freeze({
   earlierMay: 'The earlier try may have gone.',
   noAnswer: 'No answer from the server. The ballot may have gone. Send again to check.',
   uncertainLine: 'Tabula could not confirm the ballot was sent. Send again sends the same ballot.',
-  uncertainReload: 'Tabula could not confirm the ballot was sent. Send again to check it before it goes.',
+  uncertainReload: 'Tabula could not confirm the ballot was sent. Send again. Tabula then checks if the ballot already went.',
   editsNotSent: 'Changes made after the last try are not sent.',
   noCode: 'Open this round again with its code to send the ballot.',
   late: 'The time to send this ballot has passed. Copy the comments instead.',
@@ -64,7 +69,7 @@ export const TEXT = Object.freeze({
   tooBig: (list) => 'This ballot is too large to send. Shorten the comments for ' + list + '.',
   cantOpen: 'This round can\'t open in this app yet.',
   notSaved: 'The round was not saved. The device storage is full or blocked.',
-  left: (list) => 'No longer in this round, so removed here: ' + list + '.',
+  left: (list) => 'Removed here because the coach took them out of the round: ' + list + '.',
   notHere: 'This round is not open for this account. Sign in with the account that opened it.',
   // The server's answers (errorText).
   reach: 'Could not reach the server. Nothing was sent.',
@@ -431,7 +436,7 @@ export function createRoundCode(env, program = null, win = globalThis) {
     if (r.status !== 200 || !r.body || typeof r.body !== 'object') {
       const text = errorText('open', r.status, r.body);
       if (isOff(r.status, r.body)) { // the fold hides; the toast says why, and focus goes to the screen title
-        teams = []; offNow = true; msg = ''; env.ui.toast(text, { key: 'round-code' }); env.refresh();
+        teams = []; offNow = true; msg = ''; env.ui.toast(text, { key: NOTE_KEY }); env.refresh();
         // Covers screens whose refresh keeps focus: the fold (and its button) is gone, so focus moves to the title.
         const title = doc.getElementById('screen-title'); if (title) title.focus();
         return;
@@ -452,7 +457,7 @@ export function createRoundCode(env, program = null, win = globalThis) {
       // The new code is kept; a frozen body holds the old one, so it goes. An unanswered try stays uncertain, so a 409
       // still reads "it went through", and Send again builds the body again with the new code.
       if (!kept.teamRound.sent) { setCode(kept.id, { code, uncertain: Boolean(was && was.uncertain) }); frozen.delete(kept.id); }
-      if (gone.length) env.ui.toast(TEXT.left(gone.join(', ')), { key: 'round-code' });
+      if (gone.length) env.ui.toast(TEXT.left(gone.join(', ')), { key: NOTE_KEY });
       lines.delete(kept.id);
       say(fold, ''); typed = ''; foldOpen = false;
       env.go('round', kept.id);
@@ -470,14 +475,15 @@ export function createRoundCode(env, program = null, win = globalThis) {
     say(fold, ''); typed = ''; foldOpen = false;
     env.go('round', room.id);
     const cardId = link.card ? link.card.id : null;
-    env.ui.toast(TEXT.opened, { key: 'round-code', action: { label: 'Undo', name: 'Undo: open round', run: () => undoOpen(room.id, cardId) } });
+    env.ui.toast(TEXT.opened, { key: UNDO_KEY, action: { label: 'Undo', name: 'Undo: open round', run: () => undoOpen(room.id, cardId) } });
   }
   // Undo after Open: the card, the room and the code item go. The server keeps its own record; the code still works.
   function undoOpen(roomId, cardId) {
     store.set(ROOMS_KEY, allRooms().filter((r) => !(r && r.id === roomId)));
     if (cardId) store.set(CARDS_KEY, (store.get(CARDS_KEY, []) || []).filter((c) => !(c && c.id === cardId)));
     dropCode(store, roomId); frozen.delete(roomId); lines.delete(roomId);
-    env.ui.toast(TEXT.undone, { key: 'round-code' });
+    if (env.ui.dismissToast) env.ui.dismissToast(UNDO_KEY);
+    env.ui.toast(TEXT.undone, { key: NOTE_KEY });
     if (String((win.location && win.location.hash) || '').includes(roomId)) env.go('rooms'); else after();
   }
 
@@ -556,7 +562,9 @@ export function createRoundCode(env, program = null, win = globalThis) {
     // No answer, or a server error with no known code: the ballot may have gone. The exact bytes wait for Send again.
     // A 200 that is not { ok: true } is read the same way.
     if (res.status === 0 || (res.status === 200 && !took) || (res.status >= 500 && !KNOWN_5XX.has(res.body && res.body.error))) {
-      frozen.set(r.id, text); setCode(r.id, { code: item.code, uncertain: true }); lines.set(r.id, TEXT.noAnswer); redraw('rc-line'); return;
+      frozen.set(r.id, text); setCode(r.id, { code: item.code, uncertain: true }); lines.set(r.id, TEXT.noAnswer);
+      if (!now.teamRound.uncertain) env.saveRoom({ ...now, teamRound: { ...now.teamRound, uncertain: true } }); // the Review pills read it
+      redraw('rc-line'); return;
     }
     const uncertain = Boolean(item && item.uncertain);
     if (took) {
@@ -577,9 +585,14 @@ export function createRoundCode(env, program = null, win = globalThis) {
   // The round is done with the server: the code item and any frozen body go; the room keeps the outcome.
   // closed: the server took the ballot, so the round is done and its card submitted (as "Mark submitted" does, with
   // no Undo: a sent ballot cannot come back).
+  // A card parked in a hidden room (another account now) is submitted there, so it comes back closed. A waiting
+  // "Mark submitted" Undo goes, so it cannot open a sent round again.
   function finish(room, mark2, closed = false) {
-    env.saveRoom({ ...room, ...(closed ? { state: 'done' } : {}), teamRound: { ...room.teamRound, ...mark2 } });
+    const { uncertain, ...t } = room.teamRound;
+    const parked = closed && t.card && !t.card.submittedAt ? { card: submitCard(t.card, env.now()) } : {};
+    env.saveRoom({ ...room, ...(closed ? { state: 'done' } : {}), teamRound: { ...t, ...mark2, ...parked } });
     if (closed && env.day && room.cardId) { const card = env.day.card(room.cardId); if (card && !card.submittedAt) env.day.saveCard(submitCard(card, env.now())); }
+    if (closed && env.ui.dismissToast) env.ui.dismissToast(CARD_TOAST_KEY);
     dropCode(store, room.id); frozen.delete(room.id); lines.delete(room.id);
   }
   // A definite refusal after an earlier try that got no answer: only this try is known not to have gone.
