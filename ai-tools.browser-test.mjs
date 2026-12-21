@@ -583,10 +583,29 @@ test('off while the model is looked up sends no audio and no prompt, also in a b
     });
     await provider.wait(2); // both wait for the model list
     await switchOff(page);
-    await provider.answer({ data: [{ id: 'gpt-5-mini' }, { id: 'gpt-4o-transcribe' }] });
+    await provider.answer({ data: [{ id: 'gpt-5-mini' }, { id: 'whisper-1' }] });
     await page.waitForFunction(() => window.__done && CQ.state().held);
     await page.waitForTimeout(200);
     assert.deepEqual(urls, []);
     assert.equal(await page.evaluate(() => CQ.state().backlog), 1, 'the audio is kept');
   });
 });
+
+// WHY: a judge who taps the switch off and on again would lose the words of the clip that was being sent.
+test('a quick off and on keeps the clip that was cut and gets its text', { timeout: 60000 }, () => withPage(ALL_ON, async (page) => {
+  const provider = await heldProvider(page);
+  await page.evaluate(() => {
+    R.started = false; R.transcripts = {}; S.modelChoice.openai = {}; S.models.openai = {}; activeEngine = 'openai';
+    queueClip(new Blob([new Uint8Array(4000)], { type: 'audio/wav' }), '1AC', true, false, 30);
+  });
+  await provider.wait(1); // the clip waits for the model list
+  await switchOff(page);
+  await page.locator('#ai-tools-on').check();
+  assert.equal(await page.evaluate(() => can('transcription')), true, 'the switch is on again at once');
+  const end = Date.now() + 20000;
+  while (Date.now() < end && !(await page.evaluate(() => R.transcripts['1AC']))) {
+    await provider.answer({ data: [{ id: 'whisper-1' }], text: 'we affirm' });
+    await page.waitForTimeout(100);
+  }
+  assert.match(await page.evaluate(() => R.transcripts['1AC'] || ''), /we affirm/i);
+}));

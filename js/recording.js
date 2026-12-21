@@ -477,6 +477,8 @@ async function transcribeClip(blob, prevText, timeoutMs = 30000, engine = active
   const stop = aiOff.signal; // turning AI tools off cuts this clip, also while the model is still looked up (js/ai.js stopAI)
   const eng = engine;
   const fail = (msg, retryable) => Object.assign(new Error(msg), { retryable });
+  // Cut by "off": keep the audio. If AI tools are already on again, the queue tries the clip again.
+  const cut = () => { if (!can('transcription')) throw held(); if (stop.aborted) throw fail('AI tools were turned off.', true); };
   // No key, or a rejected key: pause and keep the audio (err.hold) until the judge fixes it.
   if (!keys[eng] && eng !== 'browser') throw Object.assign(fail('The ' + ((P.PROVIDERS[eng] || {}).short || eng) + ' key is not connected in this tab. Connect it in Settings.', false), { hold: true });
   const key = keys[eng];
@@ -492,10 +494,11 @@ async function transcribeClip(blob, prevText, timeoutMs = 30000, engine = active
     });
   } catch (err) {
     // A timeout or no connection (fetch network failures are TypeErrors): the clip is kept and tried again.
-    throw can('transcription') ? asAIError(err, eng) : held();
+    cut();
+    throw asAIError(err, eng);
   }
   const j = await res.json().catch(() => ({}));
-  if (!can('transcription')) throw held(); // AI turned off while it ran: write nothing
+  cut(); // AI turned off while it ran: write nothing
   // Rejected key: pause and keep the audio (hold). Busy or broken for a moment (408, 429, 5xx): try again.
   // Anything else (400, 413...: bad audio): this clip will not work.
   if (!res.ok) throw httpAIError(res.status, j, eng);
