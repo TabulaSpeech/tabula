@@ -42,7 +42,7 @@ const eventsSeed = () => {
 };
 
 // caps(route): how the account server answers the question about AI. signedIn: what it says about the person. Everything the page asks for is kept in `requests`.
-async function open(app, { caps, storage, width = 1280, query = '', offline = false, signedIn = true }) {
+async function open(app, { caps, storage, width = 1280, query = '', offline = false, signedIn = true, clock = false }) {
   const context = await browser.newContext({ viewport: { width, height: 900 }, serviceWorkers: 'block', acceptDownloads: true });
   const requests = [], errors = [];
   await context.route((url) => url.hostname !== SITE, (r) => r.fulfill({ status: 200, json: {}, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' } }));
@@ -58,11 +58,12 @@ async function open(app, { caps, storage, width = 1280, query = '', offline = fa
     if (!sessionStorage.getItem('test-seeded')) { for (const [k, v] of Object.entries(storage)) localStorage.setItem(k, JSON.stringify(v)); sessionStorage.setItem('test-seeded', '1'); }
     if (offline) Object.defineProperty(navigator, 'onLine', { get: () => false });
     window.__heard = [];
-    window.SpeechRecognition = window.webkitSpeechRecognition = class { start() { window.__heard.push('speech'); } stop() {} abort() {} };
+    window.SpeechRecognition = window.webkitSpeechRecognition = class { start() { window.__heard.push('speech'); setTimeout(() => this.onstart?.(), 0); } stop() { window.__heard.push('speech stopped'); setTimeout(() => this.onend?.(), 0); } abort() { this.stop(); } };
     if (navigator.mediaDevices) navigator.mediaDevices.getUserMedia = async () => { window.__heard.push('microphone'); throw new Error('no microphone in this test'); };
     const beacon = navigator.sendBeacon.bind(navigator); navigator.sendBeacon = (u, b) => { window.__heard.push('beacon ' + u); return beacon(u, b); };
   }, { storage, offline });
   const page = await context.newPage();
+  if (clock) await page.clock.install();
   page.on('pageerror', (e) => errors.push(e.message));
   page.setDefaultTimeout(15000);
   await page.goto(HOST + '/' + query);
@@ -241,6 +242,69 @@ test('the same Speech Events calls are refused at the door when the server says 
     assert.deepEqual(await pushEvents(e.page), ['off', 'off', 'off']);
     assert.deepEqual(aiRequests(e.requests), []);
   } finally { await e.context.close(); }
+});
+
+// The off answer in the server's own shape: the same record with no features, no own-key setup and a life of one hour.
+const offAnswer = (rec) => ({ ...rec, features: {}, aiSetup: false, issuedAt: Date.now(), expiresAt: Date.now() + 3600e3 });
+const count = async (list, n) => { for (let i = 0; i < 100 && list.length < n; i++) await new Promise((ok) => setTimeout(ok, 50)); return list.length; };
+// WHY: when the server turns AI off, a judge's open page must obey without a reload: the microphone and a running call end,
+// and nothing that comes back late lands in the round. The page finds out by its own next question, five minutes later.
+test('Debate, signed in and allowed, then the next answer says off: AI closes in the open page, recording and a call stop', { timeout: 90000 }, async () => {
+  let say = debateRecord();
+  const asked = [];
+  const { context, page, errors } = await open('debate', { caps: (r) => { asked.push(1); return r.fulfill({ json: say }); }, storage: DEBATE_SEED(), clock: true });
+  try {
+    const started = [], ended = [], held = [];
+    await context.route('https://api.openai.com/**', (r) => { if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' } }); started.push(1); held.push(r); });
+    page.on('requestfailed', (r) => { if (r.url().startsWith('https://api.openai.com/')) ended.push(1); });
+    await page.locator('#start-flow').click(); await page.evaluate(() => acctBoot);
+    await page.evaluate(() => { S.trEngine = 'browser'; }); // the browser's own speech service, faked above
+    await page.locator('#t-start').click();
+    await page.waitForFunction(() => window.__heard.includes('speech'));
+    assert.equal(await page.evaluate(() => recWanted), true, 'the recording runs');
+    await page.evaluate(() => { R.transcripts['1AC'] = 'The plan solves the harms.'; window.__late = null; runTool('impacts', L.IMPACT_TASK, L.IMPACT_SCHEMA, null, (v) => { window.__late = v; }); });
+    assert.equal(await count(started, 1), 1, 'a call runs');
+    say = offAnswer(debateRecord());
+    const before = asked.length;
+    await page.clock.fastForward(5 * 60000 + 1000);
+    assert.ok(await count(asked, before + 1) > before, 'the page asked again by itself');
+    await page.waitForFunction(() => !recWanted);
+    assert.equal(await page.evaluate(() => window.__heard.at(-1)), 'speech stopped');
+    assert.equal(await count(ended, 1), 1, 'the running call is cut');
+    for (const r of held) await r.fulfill({ json: { output_text: '{"net":"aff","impacts":[]}' }, headers: { 'access-control-allow-origin': '*' } }).catch(() => {});
+    await page.waitForTimeout(300);
+    assert.equal(await page.evaluate(() => window.__late), null, 'no late answer');
+    for (const tab of ['flow', 'analysis', 'ballot', 'ai']) { await page.evaluate((t) => showTab(t), tab); assert.deepEqual(await aiWords(page), [], tab); }
+    const calls = started.length;
+    await pushDebate(page);
+    assert.equal(started.length, calls, 'no new call');
+    assert.equal(await page.evaluate(() => window.__heard.at(-1)), 'speech stopped', 'no new recording');
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+test('Speech Events, signed in and allowed, then the next answer says off: AI closes in the open page and a call stops', { timeout: 90000 }, async () => {
+  let say = eventsRecord();
+  const asked = [], { seed, storage } = eventsSeed();
+  const { context, page, errors } = await open('events', { caps: (r) => { asked.push(1); return r.fulfill({ json: say }); }, storage: { ...storage, 'tabulaEvents.aiKeys.v1': { openai: KEY }, 'tabulaEvents.aiModels.v1': { openai: 'm' } }, clock: true, query: seed.screens.find((x) => x.name === 'review').hash });
+  try {
+    const started = [], ended = [], held = [];
+    await context.route('https://api.openai.com/**', (r) => { if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' } }); started.push(1); held.push(r); });
+    page.on('requestfailed', (r) => { if (r.url().startsWith('https://api.openai.com/')) ended.push(1); });
+    await page.locator('[data-vact="clean"]').first().click();
+    assert.equal(await count(started, 1), 1, 'a call runs');
+    say = offAnswer(eventsRecord());
+    const before = asked.length;
+    await page.clock.fastForward(5 * 60000 + 1000);
+    assert.ok(await count(asked, before + 1) > before, 'the page asked again by itself');
+    await page.locator('[data-vact="clean"]').first().waitFor({ state: 'detached' });
+    assert.equal(await count(ended, 1), 1, 'the running call is cut');
+    for (const r of held) await r.fulfill({ json: {}, headers: { 'access-control-allow-origin': '*' } }).catch(() => {});
+    await page.waitForTimeout(300);
+    assert.equal(await page.locator('[data-clean-panel]').count(), 0);
+    assert.deepEqual(await aiWords(page), []);
+    assert.equal(started.length, 1, 'no new call');
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
 });
 
 // WHY: work a judge already has must not vanish with the tools: it opens, prints and exports. The key can be taken away.
