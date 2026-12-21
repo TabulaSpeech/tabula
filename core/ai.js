@@ -64,8 +64,7 @@ function versionScore(id) {
   const m = String(id).replace(/[-.@]\d{6,}/g, '').match(/(\d+)(?:[.-](\d+))?(?:[.-](\d+))?/);
   return m ? (+m[1]) * 1e6 + (+(m[2] || 0)) * 1e3 + (+(m[3] || 0)) : 0;
 }
-// Cost rules for bring-your-own-key use. A round makes dozens of AI calls, so the model choice sets the bill:
-// Opus for every call was about $19 a round; a small model is about $0.25.
+// Cost rules for bring-your-own-key use. A round makes dozens of AI calls, so the small model is the default.
 // 'ai'   = every routine call: the small, cheap model.
 // 'deep' = the few calls that write a whole result (for example a decision draft): a mid-tier model.
 // Premium models are picked only when the judge chooses one in Settings.
