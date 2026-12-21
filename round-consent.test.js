@@ -145,7 +145,7 @@ test('roundConsent: Not this round blocks every call in the round without asking
 });
 
 // Why: judges who chose automatic, school-paid judges, rounds already in use, and judges with no rounds left (the
-// server's Buy rounds refusal says it) must never see the question.
+// server's refusal says it) must never see the question.
 test('roundConsent: no question when automatic, when a school pays, or when the round is in use', async () => {
   for (const w of [world({ mode: 'auto' }), world({ mode: 'ask', features: ALL_SCHOOL }), world({ mode: 'ask', round: ROUND('active') }), world({ mode: 'ask', roundsLeft: 0 })]) {
     assert.equal(await w.roundConsent('aiFlow'), true);

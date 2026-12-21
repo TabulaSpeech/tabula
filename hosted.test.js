@@ -246,7 +246,7 @@ test('hosted item flow leaves page-only documents out while evaluation can use t
 });
 
 // Why: a judge out of rounds must see plain words and a way to their account, and must not be switched to a paid key in
-// silence. Without the link, a judge who bought nothing yet has no path to the buy page from the round.
+// silence. Without the link, the judge has no path from the round to their account page.
 test('callAI out of credits: a plain error and a link to the account page', async () => {
   const w = world({ g: gate(record(ALL_SCHOOL, true)), ownKey: true, answers: [refusal(402, 'no_credits')] });
   await assert.rejects(w.callAI(EVAL_CALL), (err) => err.message === L.HOSTED_TEXT.noCredits && err.hosted === 'noCredits');
@@ -571,7 +571,7 @@ test('saved preferences reach hosted and helper requests with safe tool scope', 
 });
 
 // Why: a judge in the middle of a round needs to know what still works; other words on the ballot screen are only in the way.
-test('no app text tells a judge to buy', () => {
+test('the refusal words, the demo links and the page never tell a judge to buy', () => {
   assert.equal(L.HOSTED_TEXT.noCredits, 'You are out of rounds. The clock, flow and ballot still work.');
   assert.equal(L.HOSTED_TEXT.planRequired, 'This account has no rounds. The clock, flow and ballot still work.');
   const page = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8').replace(/<(style|script)[\s\S]*?<\/\1>|<!--[\s\S]*?-->|<[^>]+>/g, ' ');

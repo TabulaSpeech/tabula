@@ -16,9 +16,9 @@ const { chromium } = createRequire(import.meta.url)('playwright');
 // A name is checked only when the guide writes it with this exact case, so "edit, move or link" (verbs) is not a
 // control name, while "Open Flow options" is. Undo, Pause and Resume are left out on purpose: they show only after an
 // action (a removal, or while a speech plays), so the guide may describe them before they are on screen.
-// CHANGED: 'Learn more' was 'See plans'; the app no longer tells a judge to buy.
+// CHANGED: 'Tabula website' was 'See plans'; the app no longer tells a judge to buy.
 const DEBATE_NAMES = ['+ Entry', 'Flow options', 'Flow tools', '⋯', '↪', 'Flow Check', 'Draft', 'Draft with AI', 'Run', 'Respond',
-  'Extend', 'Extend or cross-apply', 'Begin', 'Ready', 'Details', 'Live Eval', 'Analysis', 'Learn more', 'Check my rounds', 'Watch speech'];
+  'Extend', 'Extend or cross-apply', 'Begin', 'Ready', 'Details', 'Live Eval', 'Analysis', 'Tabula website', 'Check my rounds', 'Watch speech'];
 const EVENTS_NAMES = ['⋯', 'Speaker details', 'Speaker view', 'Room options', 'Save as PDF', 'Copy', 'Copy all', 'Print', 'Use this',
   'Keep mine', 'Strength', 'Tags', 'Sentence starters', 'My day', 'My season', 'Congress', 'Back to judge view', 'Play speech',
   'Try the timer', 'Show me', 'Skip to practice'];

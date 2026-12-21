@@ -8,11 +8,11 @@
   const part = (name) => (typeof module !== 'undefined' && module.exports ? require('./' + name + '.js') : root.PolicyLogicParts[name]);
   const { formatFields, labelOf } = part('format');
 
-  // The links at the end. "Learn more" opens the page about Tabula AI (L.plansUrl). The account link shows only when
+  // The links at the end. "Tabula website" opens L.plansUrl. The account link shows only when
   // the demoBuy flag is on (logic/flags.js, off).
   const DEMO_CTA = Object.freeze({
     title: 'Judge your own round',
-    plans: 'Learn more',
+    plans: 'Tabula website',
     buy: 'See your account',
   });
 
@@ -113,7 +113,7 @@
         body: 'Insert the parts you want, then edit the ballot in your own words.',
         detail: 'The decision is always yours. Rewrite the reason and speaker feedback until they say exactly what you mean.' },
       { id: 'end', place: 'ballot', title: DEMO_CTA.title,
-        body: 'Keep exploring here, or choose “Learn more” to read about Tabula AI.',
+        body: 'Keep exploring here, or choose “Tabula website” to see what Tabula offers.',
         detail: 'This tour is free. In a real round, Tabula AI on your own account uses one round from your balance. Choose “Check my rounds” to see your balance.' },
     );
     return steps;
