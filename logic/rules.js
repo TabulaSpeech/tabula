@@ -238,19 +238,19 @@
   }
   // The one-time note for a device that used AI before the AI tools switch existed: the switch now starts off, so its
   // AI tools are hidden until the person turns them on. o: { hasKey (a saved key), helper (the saved helper check),
-  // recOn, recConsentAt (the saved Transcribe tick and the "Record" choice, read before recReset clears them),
+  // plan (a saved record with a plan), recOn, recConsentAt (the saved Transcribe tick and the "Record" choice, read before recReset clears them),
   // d2NoteShown (that note shows only once AI is ready), round (the saved round) }. Keys may live in one tab only and
   // Transcribe was ticked with nothing saved, so what the AI wrote and those two choices count too.
   function aiUsedBefore(o) {
     const x = o || {};
-    if (x.hasKey || x.recOn === true || x.recConsentAt || x.d2NoteShown) return true;
+    if (x.hasKey || x.plan || x.recOn === true || x.recConsentAt || x.d2NoteShown) return true;
     if (x.helper && typeof x.helper === 'object' && Object.values(x.helper).some(Boolean)) return true;
     const r = x.round || {};
     const a = r.analysis || {};
     if (a.lens && Object.keys(a.lens).length) return true; // a saved Paradigm Lens answer
     if ((r.aiFlows || []).some((s) => s && Object.keys(s.parts || {}).length)) return true; // a saved AI flow
     if (((a.map && a.map.data && a.map.data.nodes) || []).some((n) => n && !n.user)) return true; // a card the AI drew
-    return Object.values(r.byLevel || {}).some((v) => Boolean(v && (v.liveEval || v.impacts))); // a saved Live Eval or Impact Calculus answer
+    return Object.values(r.byLevel || {}).some((v) => Boolean(v && (v.liveEval || v.impacts || v.ballotDraft))); // a saved Live Eval, Impact Calculus or ballot draft answer
   }
   // Decided once, on the first start with the switch: 'due' (show the note once) or 'none' (a new device: never).
   // Returns the settings fields to change, or null when this already ran.

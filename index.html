@@ -1341,6 +1341,21 @@
 </section>
 
 <section class="tab" id="tab-ai">
+  <div class="card" id="ai-tools-card">
+    <h2>AI tools</h2>
+    <label class="row check-row"><input type="checkbox" role="switch" id="ai-tools-on" aria-describedby="ai-tools-help"> AI tools</label>
+    <p class="muted field-help" id="ai-tools-help">Off at first. While it is off, Tabula shows no AI tools and no Transcribe box. The clock, flow and ballot always work. After a round's first speech, turning it on applies at the next round or when the page reloads.</p>
+    <fieldset class="ai-tool-ticks" id="ai-tool-ticks" hidden>
+      <legend class="muted">Show these tools</legend>
+      <label class="row check-row" data-ai="liveEval"><input type="checkbox" data-ai-tick="liveEval"> Live Eval</label>
+      <label class="row check-row" data-ai="analysis"><input type="checkbox" data-ai-tick="lens"> Paradigm Lens</label>
+      <label class="row check-row" data-ai="analysis"><input type="checkbox" data-ai-tick="impact"> Impact Calculus</label>
+      <label class="row check-row" data-ai="analysis"><input type="checkbox" data-ai-tick="map"> Round Map with AI <span class="muted">(the hand-drawn map always shows)</span></label>
+    </fieldset>
+    <p id="ai-tools-status" class="status-line" role="status" aria-live="polite"></p>
+    <div id="audio-waits-set" hidden><div class="row mt-2"><span class="audio-waits-text"></span><button class="b small" type="button" data-discard-audio>Discard waiting audio</button></div></div>
+    <div id="saved-keys" hidden></div>
+  </div>
   <div class="card" id="conn-card" data-ai-setup>
     <div class="row card-head">
       <h2>Connect AI</h2>
@@ -1368,21 +1383,6 @@
       </div>
       <div id="sub-body" class="muted"></div>
     </div>
-  </div>
-  <div class="card" id="ai-tools-card">
-    <h2>AI tools</h2>
-    <label class="row check-row"><input type="checkbox" role="switch" id="ai-tools-on" aria-describedby="ai-tools-help"> AI tools</label>
-    <p class="muted field-help" id="ai-tools-help">Off at first. While it is off, Tabula shows no AI tools and no Transcribe box. The clock, flow and ballot always work. After a round's first speech, turning it on applies at the next round or when the page reloads.</p>
-    <fieldset class="ai-tool-ticks" id="ai-tool-ticks" hidden>
-      <legend class="muted">Show these tools</legend>
-      <label class="row check-row" data-ai="liveEval"><input type="checkbox" data-ai-tick="liveEval"> Live Eval</label>
-      <label class="row check-row" data-ai="analysis"><input type="checkbox" data-ai-tick="lens"> Paradigm Lens</label>
-      <label class="row check-row" data-ai="analysis"><input type="checkbox" data-ai-tick="impact"> Impact Calculus</label>
-      <label class="row check-row" data-ai="analysis"><input type="checkbox" data-ai-tick="map"> Round Map with AI <span class="muted">(the hand-drawn map always shows)</span></label>
-    </fieldset>
-    <p id="ai-tools-status" class="status-line" role="status" aria-live="polite"></p>
-    <div id="audio-waits-set" hidden><div class="row mt-2"><span class="audio-waits-text"></span><button class="b small" type="button" data-discard-audio>Discard waiting audio</button></div></div>
-    <div id="saved-keys" hidden></div>
   </div>
   <div class="card" id="audio-card" data-ai="transcription">
     <h2>Audio</h2>

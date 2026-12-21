@@ -586,6 +586,7 @@ test('the speech action row and round bar keep a 320px page from scrolling sidew
 test('the Home link note shows only under Judging for, and only when there is a choice',async()=>{
   for (const signedIn of [true,false]) {
     const context=await browser.newContext({viewport:{width:375,height:812},isMobile:true,hasTouch:true,colorScheme:'dark'});
+    // CHANGED: aiToolsNote added, as at the top of this file (was: no aiToolsNote).
     await context.addInitScript(() => { if (!localStorage.getItem('policyJudge.settings.v1')) localStorage.setItem('policyJudge.settings.v1',JSON.stringify({setupDone:true,tourOffered:true,d2NoteShown:true,aiToolsNote:'shown',theme:'dark'})); });
     await context.route('**/api/v1/**',route=>{
       const path=new URL(route.request().url()).pathname;

@@ -240,7 +240,7 @@ function renderRecBadge() {
   const off = !can('transcription');
   $('#audio-waits').hidden = !(q.backlog && (q.held || off));
   $('#audio-waits-set').hidden = !(q.backlog && off);
-  const said = off && q.backlog ? clipMinutes(q) + ' of audio waits for its text.' : '';
+  const said = off && q.backlog ? clipMinutes(q) + ' of audio waits. Turn on AI tools to get its text.' : '';
   document.querySelectorAll('.audio-waits-text').forEach((el) => { if (el.textContent !== said) el.textContent = said; });
 }
 
@@ -472,7 +472,8 @@ function blobToBase64(blob) {
 // Sends one audio clip to the chosen provider and returns the words.
 // Errors say if trying again could help (err.retryable): a timeout or a lost connection can; a rejected key cannot.
 async function transcribeClip(blob, prevText, timeoutMs = 30000, engine = activeEngine) {
-  if (!can('transcription')) throw Object.assign(new Error(''), { hold: true, retryable: false }); // keep the audio, send nothing
+  const held = () => Object.assign(new Error(''), { hold: true, retryable: false }); // keep the audio
+  if (!can('transcription')) throw held(); // send nothing
   const eng = engine;
   const fail = (msg, retryable) => Object.assign(new Error(msg), { retryable });
   // No key, or a rejected key: pause and keep the audio (err.hold) until the judge fixes it.
@@ -486,14 +487,15 @@ async function transcribeClip(blob, prevText, timeoutMs = 30000, engine = active
     res = await withModel(eng, 'transcribe', (model) => {
       const { url, init } = transcribeRequest(eng, key, model, blob, ext, audio, prevText);
       // A stuck request must not block the clips after it, so give up after the queue's time limit.
-      return fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
+      // Turning AI tools off cuts it too (js/ai.js stopAI).
+      return fetch(url, { ...init, signal: withStop(aiOff.signal, timeoutMs) });
     });
   } catch (err) {
     // A timeout or no connection (fetch network failures are TypeErrors): the clip is kept and tried again.
-    throw asAIError(err, eng);
+    throw can('transcription') ? asAIError(err, eng) : held();
   }
   const j = await res.json().catch(() => ({}));
-  if (!can('transcription')) throw Object.assign(new Error(''), { hold: true, retryable: false }); // AI turned off while it ran: keep the audio, write nothing
+  if (!can('transcription')) throw held(); // AI turned off while it ran: write nothing
   // Rejected key: pause and keep the audio (hold). Busy or broken for a moment (408, 429, 5xx): try again.
   // Anything else (400, 413...: bad audio): this clip will not work.
   if (!res.ok) throw httpAIError(res.status, j, eng);

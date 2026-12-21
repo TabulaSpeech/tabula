@@ -356,6 +356,7 @@ test('link page: link_invalid, then Ask for a new link sends only the token, the
 test('iPhone: Copy the link copies the full link on the tap only; the paste field exchanges it once', async (t) => {
   const iphone = await browser.newContext({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1', viewport: { width: 390, height: 800 }, serviceWorkers: 'block' });
   t.after(() => iphone.close());
+  // CHANGED: aiToolsNote added, as at the top of this file (was: no aiToolsNote).
   await iphone.addInitScript(() => { localStorage.setItem('policyJudge.settings.v1', JSON.stringify({ setupDone: true, tourOffered: true, d2NoteShown: true, aiToolsNote: 'shown' })); window.__copied = []; navigator.clipboard.writeText = async (x) => { window.__copied.push(x); }; });
   const calls = [];
   await iphone.route('**/api/v1/meets/**', (route) => { calls.push(new URL(route.request().url()).pathname); return route.fulfill({ status: 403, json: { error: 'statement_required', statement: STATEMENT } }); });

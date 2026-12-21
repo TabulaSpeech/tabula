@@ -180,7 +180,7 @@ async function openWelcome(signedOut) {
   if (v === 'start') return startJudging();
   if (v === 'signin') { location.href = L.signinUrl(location.host); return; } // setupDone stays unset: a judge who does not finish sign-in still gets the welcome
   S.setupDone = true; saveSettings(); showTab('ai'); setTimeout(offerTour, 400);
-  // The setup area is the first card on the AI tab (the key field and, on localhost, the subscription box). Focus on the
+  // The setup area is on the AI tab, under the AI tools switch (the key field and, on localhost, the subscription box). Focus on the
   // key field keeps the card's heading in view; an explicit scroll put the heading under the sticky top bar.
   setTimeout(() => $('#key-paste').focus(), 0);
 }

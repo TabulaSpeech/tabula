@@ -125,7 +125,9 @@ test('"Set it up" opens Settings at the setup area with the cursor in the key fi
   const tab = html.indexOf('<section class="tab" id="tab-ai">');
   const start = html.indexOf('<div class="card" id="conn-card"'), end = html.indexOf('<div class="card" id="audio-card"');
   assert.ok(tab > 0 && start > tab && end > start, 'the setup card or the card after it is gone');
-  assert.ok(!html.slice(tab, start).includes('class="card'), 'the setup card is not the first card on the AI tab');
+  // CHANGED: the AI tools switch comes first, so turning it on does not push the switch and its ticks off screen. The
+  // setup card is next. (Was: no card at all before it.)
+  assert.deepEqual([...html.slice(tab, start).matchAll(/class="card" id="([^"]+)"/g)].map((m) => m[1]), ['ai-tools-card'], 'the setup card does not come right after the AI tools switch');
   const card = html.slice(start, end);
   assert.match(card, /id="key-paste"/, 'the key field is not in the setup area');
   assert.match(card, /id="sub-box"/, 'the subscription box is not in the setup area');

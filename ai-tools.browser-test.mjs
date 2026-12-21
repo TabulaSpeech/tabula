@@ -35,6 +35,7 @@ const visibleAi = (page) => page.evaluate(() => [...document.querySelectorAll('[
 // CHANGED: d2NoteShown now counts as "used AI before", so the one-time AI tools note is seen here too (was: no aiToolsNote).
 const SEEN = { setupDone: true, tourOffered: true, d2NoteShown: true, aiToolsNote: 'shown' };
 
+// WHY: a judge who never asked for AI must not meet it on their first round.
 test('a first start shows no AI control, and the welcome has no "Set it up" link', { timeout: 60000 }, async () => {
   await withPage(null, async (page) => {
     const dialog = page.locator('#ask');
@@ -55,6 +56,7 @@ test('a first start shows no AI control, and the welcome has no "Set it up" link
   });
 });
 
+// WHY: a judge must not start recording debaters because of an old default.
 test('Transcribe is unticked after the one-time reset', { timeout: 60000 }, async () => {
   await withPage({ ...SEEN, aiTools: true, recOn: true, recConsentAt: 1 }, async (page) => {
     await page.locator('#rec-on').waitFor();
@@ -72,6 +74,7 @@ test('Transcribe is unticked after the one-time reset', { timeout: 60000 }, asyn
   });
 });
 
+// WHY: a judge must get the tools they ticked, and no others.
 test('turning the switch on shows the controls, and each tick shows only its own tool and preferences', { timeout: 60000 }, async () => {
   await withPage(SEEN, async (page) => {
     await page.evaluate(() => showTab('ai'));
@@ -114,6 +117,7 @@ test('turning the switch on shows the controls, and each tick shows only its own
   });
 });
 
+// WHY: a judge must know where the audio goes before the first recording.
 test('ticking Transcribe shows the notice: the browser may send the audio to its maker, with two equal choices', { timeout: 60000 }, async () => {
   await withPage({ ...SEEN, aiTools: true }, async (page) => {
     await page.locator('#rec-on').check();
@@ -128,6 +132,7 @@ test('ticking Transcribe shows the notice: the browser may send the audio to its
   });
 });
 
+// WHY: the microphone must not stay on after a judge says no AI.
 test('turning the switch off during a recording stops the microphone', { timeout: 60000 }, async () => {
   await withPage({ ...SEEN, aiTools: true, recOn: true, recReset: true, recConsentAt: 1 }, async (page) => {
     await page.locator('#rec-on').waitFor();
@@ -140,6 +145,7 @@ test('turning the switch off during a recording stops the microphone', { timeout
   });
 });
 
+// WHY: a judge's own map must work with no AI.
 test('with the switch off, the hand-drawn Round Map works and no Run button shows', { timeout: 60000 }, async () => {
   await withPage(SEEN, async (page) => {
     await page.evaluate(() => {
@@ -162,6 +168,7 @@ test('with the switch off, the hand-drawn Round Map works and no Run button show
   });
 });
 
+// WHY: a judge whose AI tools hide needs one word why, once; a new judge does not.
 test('a device that used AI before sees the AI tools note once; a new device never does', { timeout: 60000 }, async () => {
   // CHANGED: the note says that each tool needs a tick and that Transcribe is unticked. Old value: 'AI tools are now off until you turn them on. Settings > AI tools.'
   const WORDS = 'AI tools are now off. To use them, turn on AI tools in Settings, then tick each tool you want. Transcribe is unticked too.';
@@ -192,6 +199,7 @@ test('a device that used AI before sees the AI tools note once; a new device nev
   }
 });
 
+// WHY: AI's view of the round must not reach a ballot the judge wants free of AI.
 test('with the switch off, the ballot key moments show only the judge\'s own cards', { timeout: 60000 }, async () => {
   await withPage(SEEN, async (page) => {
     const km = await page.evaluate(() => {
@@ -208,6 +216,7 @@ test('with the switch off, the ballot key moments show only the judge\'s own car
   });
 });
 
+// WHY: old AI text must not print on a ballot the judge wants free of AI.
 test('with the switch off, the ballot printout has no saved Paradigm Lens, Impact Calculus or Live Eval answer', { timeout: 60000 }, async () => {
   const saved = () => {
     const key = L.lensKey(R.ai.paradigm || 'policymaker', myParadigm()) + (lvl() === 'expert' ? '' : '|' + lvl());
@@ -273,6 +282,7 @@ test('no other running AI call writes its answer after AI tools go off', { timeo
     liveEval: [() => runEval(), { summary: 'AI', issues: [], feedback: [] }, () => LV().liveEval],
     lens: [() => runTool('lens', L.LENS_TASK, L.LENS_SCHEMA, { paradigm: 'x' }, (v) => { R.analysis.lens.x = v; }), { winner: 'aff', rfd: 'AI' }, () => R.analysis.lens.x],
     impact: [() => runTool('impacts', L.IMPACT_TASK, L.IMPACT_SCHEMA, null, (v) => { LV().impacts = v; }), { net: 'aff', impacts: [] }, () => LV().impacts],
+    flow: [() => { S.liveFlow = true; R.itemFlow = {}; return runFlow('1AC', false); }, { sheets: [{ sheet: 'Case', brief: 'AI', standard: 'AI', detailed: 'AI' }] }, () => (R.aiFlows || []).length],
     map: [() => runTool('map', L.MAP_TASK, L.promptsFor(FMT()).mapSchema, null, (v) => { R.analysis.map = v; }), { nodes: [], edges: [] }, () => R.analysis.map],
   };
   for (const [name, [run, answer, written]] of Object.entries(jobs)) {
@@ -316,7 +326,7 @@ test('audio that waits when AI tools go off stays, says so, and can be deleted',
     const waits = page.locator(width === 375 ? '#audio-waits-set' : '#audio-waits');
     if (width !== 375) { assert.equal(await page.locator('#audio-waits-set').isVisible(), true); await page.evaluate(() => showTab('flow')); }
     assert.equal(await page.locator('#rec-on').isVisible(), false);
-    await waits.getByText('30 s of audio waits for its text.', { exact: true }).waitFor();
+    await waits.getByText('30 s of audio waits. Turn on AI tools to get its text.', { exact: true }).waitFor();
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'no sideways scroll');
     if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/waits-' + width + '.png' });
     await waits.getByRole('button', { name: 'Discard waiting audio', exact: true }).click();
@@ -487,4 +497,74 @@ test('the draft panel offers Live Eval feedback only while Live Eval is ticked',
     assert.equal(n, liveEval ? 1 : 0);
     assert.equal(await page.locator('#dp-feedback').isVisible(), liveEval);
   });
+});
+
+// WHY: a forgotten tab on an old copy of the round would wipe the decision the judge just typed in the other tab.
+test('a tab that follows "off" never saves its older round over the newer one', { timeout: 60000 }, async () => {
+  for (const state of ['eval', 'aiView', 'drafting', 'recording']) await withPage(ALL_ON, async (page) => {
+    const other = await page.context().newPage();
+    await other.goto(server.url);
+    await other.evaluate(() => acctBoot);
+    const provider = await heldProvider(other);
+    await other.evaluate((s) => {
+      window.__done = s !== 'drafting';
+      if (s === 'eval') showTab('eval');
+      if (s === 'aiView') { showTab('flow'); R.flowView = 'ai'; save(); }
+      if (s === 'drafting') runAutoRefillLike();
+      if (s === 'recording') { R.run = { id: '1AC', endAt: Date.now() + 60000, rec: true }; recWanted = true; recSpeechId = '1AC'; }
+      function runAutoRefillLike() { runDraft({ picks: draftGroupsNow().map((g) => g.id) }).then(() => { window.__done = true; }); }
+    }, state);
+    if (state === 'drafting') await provider.wait();
+    await page.evaluate(() => { R.ballot.rfd = 'MY REASON FOR DECISION'; save(); });
+    await switchOff(page);
+    await other.waitForFunction(() => !can('ballotDraft') && window.__done);
+    await other.waitForTimeout(200);
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('policyJudge.round.v1')).ballot.rfd), 'MY REASON FOR DECISION', state);
+  });
+});
+
+// WHY: the last seconds of a speech must not leave the device after the judge said no AI.
+test('turning AI tools off during a recording sends no new request', { timeout: 60000 }, async () => {
+  for (const loud of [true, false]) await withPage(ALL_ON, async (page) => {
+    const provider = await heldProvider(page);
+    const waiting = await page.evaluate((on) => {
+      S.liveFlow = true; activeEngine = 'openai'; recWanted = true; recSpeechId = '1AC';
+      const node = { port: {}, disconnect() {} };
+      stream = { speechId: '1AC', ctx: { close: async () => {} }, src: { disconnect() {} }, node, sr: 16000, pending: [new Float32Array(32000).fill(on ? 0.2 : 0)], pendingLen: 32000, fresh: 32000, first: true, got: 32000 };
+      showTab('ai'); $('#ai-tools-on').click();
+      return CQ.state().backlog;
+    }, loud);
+    await page.waitForTimeout(400);
+    assert.equal(provider.asked, 0, loud ? 'the last clip was sent' : 'an AI flow call was sent');
+    assert.equal(waiting, loud ? 1 : 0, 'the last clip is kept on the device');
+    assert.equal(await page.evaluate(() => recWanted || flowBusy), false);
+  });
+});
+
+// WHY: a judge with a plan has no key on the device, so their AI tools would hide with no word about it.
+test('a device with a saved plan sees the note', { timeout: 60000 }, async () => {
+  const now = Date.now(), pay = { payer: 'self' };
+  const plan = { v: 2, product: 'debate', edition: 'judge', aiSetup: true, subject: { role: 'judge', programId: null, managed: false },
+    features: { ballotDraft: pay }, account: { plan: 'paid', hosted: true }, issuedAt: now, expiresAt: now + 3600e3 };
+  const context = await browser.newContext({ serviceWorkers: 'block' });
+  try {
+    await context.route('**/api/**', (r) => r.abort());
+    await context.addInitScript((rec) => { localStorage.setItem('tabula.caps.v2', rec); localStorage.setItem('policyJudge.settings.v1', JSON.stringify({ setupDone: true, tourOffered: true })); }, JSON.stringify(plan));
+    const page = await context.newPage();
+    await page.goto(server.url);
+    await page.locator('#ask').getByText('AI tools are now off.', { exact: false }).waitFor({ timeout: 10000 });
+  } finally { await context.close(); }
+});
+
+// WHY: the note tells the judge to tick each tool; the switch and the ticks must be on screen when they turn it on.
+test('turning the switch on keeps it, and its ticks, on screen', { timeout: 60000 }, async () => {
+  for (const width of [375, 1280]) await withPage(SEEN, async (page) => {
+    await page.evaluate(() => showTab('ai'));
+    const y = () => page.locator('#ai-tools-on').evaluate((n) => Math.round(n.getBoundingClientRect().top));
+    const before = await y();
+    await page.locator('#ai-tools-on').check();
+    assert.equal(await y(), before, 'the switch did not move');
+    assert.equal(await page.locator('[data-ai-tick="map"]').evaluate((n) => n.getBoundingClientRect().bottom < innerHeight), true);
+    if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/on2-' + width + '.png' });
+  }, { width });
 });

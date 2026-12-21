@@ -150,10 +150,12 @@ L.atomicFlow.migrate(R);
 const bootSaved = store.set(STORE, R);
 // While a backup is being restored, nothing may write the old in-memory data back.
 let restoring = false;
+// While this tab only follows another tab's "AI tools" choice (js/clock.js), it must not write its older round either.
+let followingTab = false;
 // The ballot bar shows if the last save worked (spec 4.1): the time, or why it did not.
 let lastSave = bootSaved ? { at: Date.now(), err: '' } : { at: 0, err: storageWarned || 'blocked' };
 const save = () => {
-  if (restoring) return false;
+  if (restoring || followingTab) return false;
   const ok = store.set(STORE, R);
   lastSave = ok ? { at: Date.now(), err: '' } : { at: lastSave.at, err: storageWarned || 'blocked' };
   if (R.tab === 'ballot') renderSaveStatus();

@@ -87,9 +87,9 @@ function renderSavedKeys() {
 $('#saved-keys').addEventListener('click', (e) => { const b = e.target.closest('[data-prov-del]'); if (b) removeKey(b.dataset.provDel); });
 // The switch or a tick changed, here or in another open tab (js/clock.js).
 function applyAiSwitch() {
-  // Off: stop the AI calls that are running (js/ai.js), and a recording, so the microphone is not left on behind the
-  // hidden Transcribe box.
-  if (!S.aiTools) { stopAI(); if (recWanted) userStopRec(); }
+  // Off: close the gate first, so stopping sends nothing new. Then stop a recording, so the microphone is not left on
+  // behind the hidden Transcribe box, and the AI calls that are running (js/ai.js).
+  if (!S.aiTools) { capsGate = capsGateNow(); if (recWanted) userStopRec(); stopAI(); }
   // On, after the round's first speech: the gate itself waits for the next round (the "Judging for" lock).
   if (S.aiTools && L.judgingLocked(R)) { if (R.tab === 'eval' && !toolOn('liveEval')) showTab('ballot'); aiChanged(); renderAiTools(); }
   else applyCapabilities(); // redraws the gate, the tools, the switch and its ticks

@@ -137,6 +137,7 @@ async function runDraft({ picks, redraft, text }) {
     });
     if (resetting) return null;
     LV(level).ballotDraft = { data, at: Date.now(), through: L.speechesSoFar(R) };
+    save(); // only an answer is saved: a stopped or failed draft changed nothing
     return data;
   } catch (err) {
     if (err && err.kind === 'stopped') draftUi.stopped = true;
@@ -144,7 +145,7 @@ async function runDraft({ picks, redraft, text }) {
     return null;
   } finally {
     draftUi.busy = false; draftUi.ctrl = null; draftUi.busyText = '';
-    save(); renderDraftPanel();
+    renderDraftPanel();
   }
 }
 async function startDraft() {

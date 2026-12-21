@@ -41,6 +41,7 @@ function hidden(id, w) {
 }
 const AI_CONTROLS = ['rec-on', 'cv-rec-on', 'tr-toggle', 'draft-open', 'live-flow', 'writing-settings', 'audio-card', 'conn-card', 'ins-cta', 'insights', 'tab-eval', 'lens-card', 'impact-card', 'eval-go', 'lens-go', 'impact-go', 'map-go', 'map-status'];
 
+// WHY: a judge who never asked for AI must not meet it on their first round.
 test('a first start shows no AI control, no Transcribe and no Connect AI invite', () => {
   const w = boot({});
   assert.deepEqual(w.off, ALL_OFF);
@@ -55,6 +56,7 @@ test('a first start shows no AI control, no Transcribe and no Connect AI invite'
   assert.deepEqual(L.aiToolsSettings({ aiTools: 1, aiTicks: { lens: 'yes', map: true } }).aiTicks, { liveEval: false, lens: false, impact: false, map: true });
 });
 
+// WHY: a judge who turns AI on must get it, and a school that says no must still win.
 test('turning the switch on shows the controls the gate allows, with today\'s rules', () => {
   const w = boot({ [SETTINGS]: JSON.stringify({ aiTools: true }) });
   assert.deepEqual(w.off, [], 'switch on, signed out, no key: today\'s solo app with its invites');
@@ -68,12 +70,14 @@ test('turning the switch on shows the controls the gate allows, with today\'s ru
   assert.deepEqual(school.tools, TOOLS);
 });
 
+// WHY: a visitor to the demo would see an empty app.
 test('the staged demo shows its AI tools from the first paint', () => {
   const w = boot({}, '?demo=policy', {});
   assert.deepEqual(w.off, []);
   assert.deepEqual(w.tools, []);
 });
 
+// WHY: a judge who picked one tool would get others they did not ask for.
 test('each tool tick shows only its own tool', () => {
   const where = { liveEval: ['insights', 'tab-eval'], lens: ['lens-card'], impact: ['impact-card'], map: ['map-go', 'map-status'] };
   for (const t of TOOLS) {
@@ -91,6 +95,7 @@ test('each tool tick shows only its own tool', () => {
   assert.equal(L.insightsMode({ allowed: true, ticked: true, aiReady: true }), 'open');
 });
 
+// WHY: a tick must never give a judge a tool their school took away.
 test('a record with no liveEval or analysis never shows the four tools, even with every tick on', () => {
   const base = FIX['judge-self'];
   const features = { ...base.features };
@@ -107,6 +112,7 @@ test('a record with no liveEval or analysis never shows the four tools, even wit
   assert.equal(hidden('draft-open', w), false, 'ballot drafting is still allowed by the record');
 });
 
+// WHY: a broken account answer must not turn AI on for a judge who left it off.
 test('fail closed: a signed-in person with a missing, bad or expired record gets no AI in a solo round until the switch is on', () => {
   const profile = { programs: [] };
   const expired = { ...FIX.solo, expiresAt: NOW - 1000 };
@@ -130,6 +136,7 @@ test('fail closed: a signed-in person with a missing, bad or expired record gets
   assert.match(caps, /off: capsOff \|\| \(own && !L\.aiToolsOn\(aiSettings\(\)\)\)/, 'the page passes the switch into the gate');
 });
 
+// WHY: a judge must not start recording debaters because of an old default.
 test('Transcribe starts unticked: a saved tick is cleared once, and the notice shows again', () => {
   assert.deepEqual(L.recReset({ recOn: true, recConsentAt: 123 }), { recOn: false, recConsentAt: null, recReset: true });
   assert.deepEqual(L.recReset(undefined), { recOn: false, recConsentAt: null, recReset: true });
@@ -142,6 +149,7 @@ test('Transcribe starts unticked: a saved tick is cleared once, and the notice s
   assert.match(read('js/clock.js'), /const reset = L\.recReset\(S\); if \(reset\) \{ Object\.assign\(S, reset\); saveSettings\(\); \}/);
 });
 
+// WHY: a judge must know where the audio goes, and not be nudged into recording.
 test('the recording notice says the browser may send the audio to its maker, and "Don\'t record" is not the weaker choice', () => {
   const rec = read('js/recording.js');
   const at = rec.indexOf("title: 'Before Tabula records'");
@@ -165,6 +173,7 @@ function prefScopes(shownTools, canFeatures) {
   return seen || [];
 }
 
+// WHY: settings for a hidden tool confuse a judge.
 test('each tool\'s own preferences hide with their tool', () => {
   const all = ['aiFlow', 'liveEval', 'analysis', 'ballotDraft'];
   assert.deepEqual(prefScopes([], all), ['defaults', 'aiFlow', 'ballotDraft'], 'no tick: no Live Eval or Analysis preferences');
@@ -173,6 +182,7 @@ test('each tool\'s own preferences hide with their tool', () => {
   assert.deepEqual(prefScopes(TOOLS, []), [], 'the gate removes everything: no preferences at all');
 });
 
+// WHY: a judge's bought rounds must not be used without their yes.
 test('"Always use AI automatically" stays opt-in only', () => {
   for (const v of [undefined, null, '', 'ask', 'AUTO', true, 1]) assert.equal(L.roundMode(v), 'ask', String(v));
   assert.equal(L.roundMode('auto'), 'auto');
@@ -188,6 +198,7 @@ test('"Always use AI automatically" stays opt-in only', () => {
   assert.doesNotMatch(HTML, /value="auto"[^>]*checked/, 'the Settings radio does not start on automatic');
 });
 
+// WHY: a judge whose AI tools hide needs one word why; a new judge does not.
 test('the one-time AI tools note is due only on a device that used AI before', () => {
   // CHANGED: the old words did not say that each tool also needs a tick, or that Transcribe is unticked.
   // Old value: 'AI tools are now off until you turn them on. Settings > AI tools.'
@@ -212,7 +223,7 @@ test('the one-time AI tools note is due only on a device that used AI before', (
 // WHY: a judge whose key lived in one tab and who pressed "Record" lost their AI tools with no word about it.
 test('the note also counts "Record", the live-updates note, saved AI flows and AI-drawn map cards', () => {
   const map = (nodes) => ({ round: { analysis: { lens: {}, map: { data: { nodes } } } } });
-  for (const used of [{ recConsentAt: 123 }, { d2NoteShown: true }, { round: { aiFlows: [{ name: 'Case', parts: { '1AC': {} } }] } },
+  for (const used of [{ plan: true }, { round: { byLevel: { expert: { ballotDraft: { data: {} } } } } }, { recConsentAt: 123 }, { d2NoteShown: true }, { round: { aiFlows: [{ name: 'Case', parts: { '1AC': {} } }] } },
     map([{ id: 'a1' }]), map([{ id: 'a1', edited: true }, { id: 'u1', user: true }])]) {
     assert.equal(L.aiUsedBefore(used), true, JSON.stringify(used));
   }
@@ -231,6 +242,7 @@ test('a link the judge drew to an AI card keeps showing, without the AI\'s statu
   assert.equal(data.nodes[0].status, 'dropped', 'the saved map is not changed');
 });
 
+// WHY: a judge's own map must work with no AI, and show no AI cards.
 test('with the Round Map tick off, the hand map stays and only what the AI drew hides', () => {
   const data = { nodes: [{ id: 'a1', label: 'AI card' }, { id: 'a2', label: 'edited', edited: true }, { id: 'u1', label: 'mine', user: true }],
     edges: [{ from: 'a1', to: 'u1', kind: 'answers' }, { from: 'u1', to: 'a2', kind: 'answers', user: true }, { from: 'a2', to: 'u1', kind: 'extends' }] };
