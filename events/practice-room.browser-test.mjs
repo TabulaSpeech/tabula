@@ -158,7 +158,9 @@ test('practice: a reload mid-run resumes; Space starts and stops; a signal shows
   await page.getByRole('button', { name: 'Set limit' }).click();
   assert.match(await page.locator('#pr-sub').innerText(), /of 1:30/);
   await page.evaluate(() => document.activeElement && document.activeElement.blur());
+  const beforeStart = await page.evaluate(() => Date.now());
   await page.keyboard.press('Space');
+  const afterStart = await page.evaluate(() => Date.now());
   assert.equal(await page.locator('#pr-word').innerText(), 'Running');
   await page.clock.runFor(30400);
   assert.equal(await page.locator('#pr-chip').innerText(), 'Show 1');
@@ -167,8 +169,20 @@ test('practice: a reload mid-run resumes; Space starts and stops; a signal shows
   await page.locator('html[data-ready="true"]').waitFor();
   await page.locator('#pr-timer').waitFor();
   assert.equal(await page.locator('#pr-word').innerText(), 'Running', 'the clock runs on after a reload');
-  await page.clock.runFor(5000);
-  assert.match(await page.locator('#pr-digits').innerText(), /^0:3[56]$/);
+  // CHANGED: the page's test clock also moves with real time, so a slow reload on a busy machine added seconds and the old
+  // fixed range failed though the app was right. The digits must now match the page's own clock, stopped while they are
+  // read. Old lines:
+  //   await page.clock.runFor(5000);
+  //   assert.match(await page.locator('#pr-digits').innerText(), /^0:3[56]$/);
+  const stopAt = await page.evaluate(() => Date.now()) + 5000;
+  await page.clock.pauseAt(stopAt);
+  await page.clock.runFor(200); // one more clock tick, so the digits are of this moment
+  const digits = await page.locator('#pr-digits').innerText(), seconds = Number(digits.split(':')[0]) * 60 + Number(digits.split(':')[1]);
+  const readAt = await page.evaluate(() => Date.now());
+  const least = Math.floor((readAt - afterStart - 200) / 1000), most = Math.floor((readAt - beforeStart) / 1000);
+  assert.ok(least >= 35, 'the run is at least 35 seconds long: ' + least);
+  assert.ok(seconds >= least && seconds <= most, `the digits ${digits} are the page's own time, ${least} to ${most} seconds`);
+  await page.clock.resume();
   // The sticky bar shows once the card is out of view.
   await page.evaluate(() => { document.body.style.paddingBottom = '2000px'; window.scrollTo(0, 1200); });
   await page.locator('#pr-mini.is-on').waitFor();
