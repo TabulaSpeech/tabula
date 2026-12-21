@@ -111,7 +111,7 @@ async function sendFromSheet(page) {
 const ballots = (calls) => calls.filter((c) => c.path.endsWith('/ballot'));
 
 // Why: until release the ship switch is off; a signed-in judge must see today's screens and the page must call nothing new.
-test('ship switch off: a signed-in page with speechSend on makes no new request, shows no fold, and leaves ?program= alone', async (t) => {
+test('ship switch off: a signed-in page with speechSend on makes no new request, shows no fold, and leaves the address alone', async (t) => {
   const off = await fixture(t, { on: false });
   await off.page.goto(ORIGIN + '/?program=team-0001#/');
   await ready(off.page);
@@ -307,7 +307,22 @@ test('switch off at Send (503) keeps the ballot and hides the fold; a code that 
   assert.deepEqual([...off.errors, ...ended.errors], []);
 });
 
-// Why: judges lose signal in school halls; nothing may be lost or sent in the background.
+// Why: if the server turns sending off while the judge opens a round, the judge must be told why the fold went away.
+test('Open while sending turns off (503): a toast says so, the fold hides, focus goes to the title', async (t) => {
+  const { page, errors } = await fixture(t, { answers: { open: () => ({ status: 503, body: { error: 'speech_rounds_off' } }) } });
+  await page.goto(ORIGIN + '/#/');
+  await ready(page);
+  await page.locator('#rc-fold > summary').click();
+  await page.locator('#rc-code').fill(CODE);
+  await page.locator('#rc-open').click();
+  await page.locator('#toasts', { hasText: 'Sending is off right now. The ballot stays on this device.' }).waitFor();
+  await page.waitForFunction(() => !document.querySelector('#rc-fold'));
+  assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.id), 'screen-title');
+  assert.equal((await rooms(page)).some((r) => r.teamRound), false, 'no room');
+  assert.deepEqual(errors, []);
+});
+
+// Why: judges often lose signal; nothing may be lost or sent in the background.
 test('offline: Open needs a connection; Send keeps the ballot on the device', async (t) => {
   const { page, context, calls, errors } = await fixture(t);
   await page.goto(ORIGIN + '/#/');

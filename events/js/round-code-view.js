@@ -51,3 +51,6 @@ export function teamStatusText(room) {
 export const TEAM_RANKS_NOTE = 'These ranks go with the ballot. Each student sees only their own rank.';
 // The note under the reason for rank on a team round: it is not sent (the send sheet says the same).
 export const TEAM_REASON_HINT = (title) => 'Your ' + String(title || 'reason for rank').toLowerCase() + ' stays on this device. It is not sent.';
+// The tone of that state's pill: done when sent, in progress while not sent, neutral when the round is closed another
+// way (a code that ended, a ballot already there), so a finished round never looks open.
+export const teamStatusTone = (room) => { const w = teamStatusText(room); return w === 'Ballot sent' ? 'ok' : w === 'Ballot not sent' ? 'live' : ''; };

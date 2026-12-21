@@ -23,7 +23,7 @@ import { mountReviewKit } from '../comment-kit/kit-view.js';
 import { findCard, cancelledCard, roundCard, markSubmitted } from './card-change.js';
 import { dayOf } from './rooms.js';
 import { submitLineHtml as assignedLineHtml, CODES_NOTE } from './assigned.js';
-import { teamStatusText, TEAM_REASON_HINT, TEAM_RANKS_NOTE } from './round-code-view.js';
+import { teamStatusText, teamStatusTone, TEAM_REASON_HINT, TEAM_RANKS_NOTE } from './round-code-view.js';
 
 // A met check is a check circle, an open one an empty circle (§5.3: icons, not the "✓" and "○" characters); the word
 // and the hidden "(not yet)" carry the meaning.
@@ -72,7 +72,7 @@ export function ranksStageHtml(room) {
     ? `<div class="problems caution" role="status"><h3>${statusPillHtml('caution', 'Not ready', 'circle-alert')} Fix these before you ${team ? 'send' : 'copy the ' + word}</h3><ul>${problems.map((p) => `<li>${esc(p)}</li>`).join('')}</ul><a class="b primary" href="#/rank/${encodeURIComponent(room.id)}">${icon('chevron-left')}Back to ${back}</a></div>` : '';
   return `<section class="review-stage ballot-preview" aria-labelledby="stage1">
     <div class="preview-head"><h2 id="stage1">1. ${ranked ? 'Ranks' : 'Ratings'} to submit</h2>
-      ${team ? statusPillHtml(teamStatusText(room) === 'Ballot sent' ? 'ok' : 'live', teamStatusText(room), teamStatusText(room) === 'Ballot sent' ? 'circle-check' : '', 'id="ranks-state"') : sent ? statusPillHtml('ok', 'Copied', 'circle-check', 'id="ranks-state"') : statusPillHtml('caution', 'Not sent', 'circle', 'id="ranks-state"')}${copyBtn}</div>
+      ${team ? statusPillHtml(teamStatusTone(room), teamStatusText(room), teamStatusText(room) === 'Ballot sent' ? 'circle-check' : '', 'id="ranks-state"') : sent ? statusPillHtml('ok', 'Copied', 'circle-check', 'id="ranks-state"') : statusPillHtml('caution', 'Not sent', 'circle', 'id="ranks-state"')}${copyBtn}</div>
     <p class="muted">${team ? esc(TEAM_RANKS_NOTE) : 'Enter ranks first. Ranks lock on submit. Comments stay open.'}</p>
     ${fix}${table}</section>`;
 }
@@ -175,7 +175,7 @@ export function checksLine(room) {
 export function summaryHtml(room) {
   const ok = !checklist(room).some((c) => !c.ok);
   // A team round (round-code.js) says whether its ballot was sent, not whether ranks were copied.
-  if (room.teamRound) return `<div class="review-summary">${teamStatusText(room) === 'Ballot sent' ? statusPillHtml('ok', teamStatusText(room), 'circle-check', 'id="review-status"') : statusPillHtml('live', teamStatusText(room), '', 'id="review-status"')}
+  if (room.teamRound) return `<div class="review-summary">${statusPillHtml(teamStatusTone(room), teamStatusText(room), teamStatusTone(room) === 'ok' ? 'circle-check' : '', 'id="review-status"')}
     <p class="review-checks${/All checks met/.test(checksLine(room)) ? ' is-ok' : ''}" id="review-checks">${checksLine(room)}</p></div>`;
   return `<div class="review-summary">${room.state === 'done' ? statusPillHtml('ok', statusText(room), 'circle-check', 'id="review-status"') : statusPillHtml('live', statusText(room), '', 'id="review-status"')}
     <p class="review-checks${ok ? ' is-ok' : ''}" id="review-checks">${checksLine(room)}</p></div>

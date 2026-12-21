@@ -243,7 +243,7 @@ export function errorText(route, status, body, { uncertain = false } = {}) {
   if (status === 404) return TEXT.ended;
   if (status === 403) return TEXT.cannotSend;
   if (status === 409) return c !== 'already_judged' ? TEXT.other : uncertain ? TEXT.hasBallotUncertain : TEXT.hasBallotSure;
-  if (status === 400) return c === 'bad_ballot' ? TEXT.roundChanged : TEXT.couldNotSend;
+  if (status === 400) return c === 'bad_ballot' ? TEXT.roundChanged : c === 'bad_program_id' ? TEXT.other : TEXT.couldNotSend;
   return TEXT.other;
 }
 
@@ -432,6 +432,7 @@ export function createRoundCode(env, program = null, win = globalThis) {
       const text = errorText('open', r.status, r.body);
       if (isOff(r.status, r.body)) { // the fold hides; the toast says why, and focus goes to the screen title
         teams = []; offNow = true; msg = ''; env.ui.toast(text, { key: 'round-code' }); env.refresh();
+        // Covers screens whose refresh keeps focus: the fold (and its button) is gone, so focus moves to the title.
         const title = doc.getElementById('screen-title'); if (title) title.focus();
         return;
       }

@@ -73,6 +73,7 @@ test('open: gaps, Duo names, missing names, 30 entries, place, and the events th
   assert.equal(room.round, ROUND_LABEL);
   assert.equal(out.opts.place, 'Room 214');
   assert.equal(roomOptsFromOpen(reply(), DATA, NOW).opts.place, '', 'no place, no label');
+  assert.equal(roomOptsFromOpen(reply({ place: 'P'.repeat(60) }), DATA, NOW).opts.place, 'P'.repeat(40), 'the place is cut at the card room limit (40)');
   assert.deepEqual(Object.keys(room.teamRound).sort(), ['at', 'count', 'event', 'map', 'owner', 'programId', 'roundId']);
   assert.deepEqual(room.teamRound.count, { n: 3, of: 4 });
   assert.equal(JSON.stringify(room.teamRound).includes('Sample'), false, 'no names in the mark');
@@ -183,6 +184,7 @@ test('errorText: every answer for each route; 409 with and without an unanswered
   assert.equal(errorText('send', 409, { error: 'other' }), TEXT.other, 'only already_judged reads as a ballot already there');
   assert.equal(errorText('send', 400, { error: 'bad_ballot' }), TEXT.roundChanged);
   assert.equal(errorText('send', 400, {}), TEXT.couldNotSend);
+  assert.equal(errorText('send', 400, { error: 'bad_program_id' }), TEXT.other, 'not a ranks or length problem');
   assert.equal(isOff(404, { error: 'no_such_round' }), false);
   assert.equal(isOff(404, {}), true);
 });
@@ -385,6 +387,8 @@ test('Review summary on a team round: the ballot state, and the reason for rank 
   assert.doesNotMatch(top, /Ranks not sent/);
   assert.match(summaryHtml({ ...room, teamRound: { ...room.teamRound, sent: { n: 3, of: 4 } } }), /Ballot sent/);
   assert.match(summaryHtml({ ...room, teamRound: { ...room.teamRound, ended: true } }), /Code ended/);
+  for (const t of [{ ended: true }, { sent: { n: null, of: 4 } }]) assert.doesNotMatch(summaryHtml({ ...room, teamRound: { ...room.teamRound, ...t } }), /pill[^"]*live/, 'a closed round never looks in progress');
+  assert.match(summaryHtml(room), /pill[^"]*live/);
   const view = { order: 'speaking', editing: null };
   const stage = commentsStageHtml(room, view);
   assert.match(stage, /Your reason for rank stays on this device\. It is not sent\./);
