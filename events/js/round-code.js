@@ -2,7 +2,8 @@
 // the round opens as a normal room (the event, the entries in speaking order, the time). The judge times, ranks and
 // comments as in any room. On Review, the judge sends one ballot: each student gets only their own rank and comment.
 // The server is the switch: the feature is on only for a team whose profile entry says speechSend true. While it is
-// off, the page draws what it draws today and calls nothing new. With no sign-in cookie the page makes no request.
+// off, the page draws what it draws today. Calls: with no sign-in cookie, none; with the cookie, one profile read at
+// page load (how the page learns the switch), and again only when the cookie comes back after it was gone.
 // The builders at the top are pure (Node tests call them). roundCall is the one network adapter of this feature: every
 // request goes through it (the profile read too). createRoundCode does the storage and the page part; the HTML is in
 // round-code-view.js. The routes, shapes and error codes are the server contract's.
@@ -45,6 +46,8 @@ export const TEXT = Object.freeze({
   final: 'Nothing is sent until you press Send. You can\'t take it back after you send.',
   notNow: 'Not now', sendButton: 'Send',
   sent: (n, of) => 'Sent to ' + n + ' of ' + of + ' students.',
+  noAnswer: 'No answer from the server. The ballot may have gone. Send again to check.',
+  sentUnread: 'Sent. Tabula could not read how many students got it.',
   uncertainLine: 'Tabula could not confirm the ballot was sent. Send again sends the same ballot.',
   uncertainReload: 'Tabula could not confirm the ballot was sent. Send again to check it before it goes.',
   editsNotSent: 'Changes made after the last try are not sent.',
@@ -170,8 +173,9 @@ export function reopenedRoom(room, opts) {
 }
 
 // ---------- the ballot ----------
-// Characters as a person counts them (code points): a character outside the basic plane is one, not two.
-export const charCount = (s) => [...s].length;
+// Characters as the server counts them (the server contract): JS string length after trim, in UTF-16 units. An emoji
+// or a character outside the basic plane counts as two.
+export const charCount = (s) => s.length;
 const rankOf = (e) => (e.rank == null || e.rank === '' ? null : Number(e.rank));
 const listWords = (nums) => (nums.length === 1 ? 'entry ' + nums[0] : 'entries ' + nums.slice(0, -1).join(', ') + ' and ' + nums[nums.length - 1]);
 
@@ -212,6 +216,8 @@ export function ballotBody(room, { programId, code, showName } = {}) {
 }
 
 // ---------- the server's answers ----------
+// True when the server took this round's ballot (a count, or a 200 whose count could not be read).
+export const sentOk = (t) => Boolean(t && t.sent && (t.sent.n != null || t.sent.unread));
 // True when an answer says the feature is off: 503 speech_rounds_off, or a 404 that is not "no such round".
 export const isOff = (status, body) => { const c = body && body.error; return (status === 503 && c === 'speech_rounds_off') || (status === 404 && c !== 'no_such_round'); };
 // The line for an answer. route: 'open' | 'send'. uncertain: the last Send of this round did not get an answer.
@@ -423,7 +429,9 @@ export function createRoundCode(env, program = null, win = globalThis) {
       const gone = kept.entries.filter((e) => !next.entries.some((x) => x.id === e.id)).map((e) => 'entry ' + kept.teamRound.map[e.id]);
       env.saveRoom(next);
       const was = codeOf(kept.id);
-      if (!kept.teamRound.sent && !kept.teamRound.ended) setCode(kept.id, { code, uncertain: Boolean(was && was.uncertain) });
+      // A round whose code ended takes the new code (the coach gave one); a ballot already sent needs none.
+      if (kept.teamRound.ended && !kept.teamRound.sent) { const { ended, ...rest } = next.teamRound; env.saveRoom({ ...next, teamRound: rest }); }
+      if (!kept.teamRound.sent) setCode(kept.id, { code, uncertain: Boolean(was && was.uncertain) });
       if (gone.length) env.ui.toast(TEXT.left(gone.join(', ')), { key: 'round-code' });
       lines.delete(kept.id);
       say(fold, ''); typed = ''; foldOpen = false;
@@ -457,7 +465,7 @@ export function createRoundCode(env, program = null, win = globalThis) {
   // What the line shows for a room: { text, button, done }.
   function lineState(r) {
     const t = r.teamRound;
-    if (t.sent) return t.sent.n == null ? { text: lines.get(r.id) || TEXT.hasBallot, done: true } : { text: TEXT.sent(t.sent.n, t.sent.of), done: true, ok: true };
+    if (t.sent) return t.sent.unread ? { text: TEXT.sentUnread, done: true, ok: true } : t.sent.n == null ? { text: lines.get(r.id) || TEXT.hasBallot, done: true } : { text: TEXT.sent(t.sent.n, t.sent.of), done: true, ok: true };
     if (t.ended) return { text: TEXT.ended, done: true };
     const item = codeOf(r.id);
     if (!item) return { text: env.now() > sendByAt(t.at) ? TEXT.late : TEXT.noCode };
@@ -520,12 +528,15 @@ export function createRoundCode(env, program = null, win = globalThis) {
     if (!now) return;
     // Another account now: only a ballot the server took is recorded (the room is hidden; its code is gone already).
     if (by !== mark) { if (res.status === 200 && !now.teamRound.sent) finish(now, { sent: { n: Math.min(whole(res.body && res.body.sentCount) ? res.body.sentCount : 0, now.teamRound.count.of), of: now.teamRound.count.of } }); redraw(); return; }
-    if (now.teamRound.sent && now.teamRound.sent.n != null) { redraw(); return; } // a success already recorded stays
-    if (res.status === 0) { frozen.set(r.id, text); setCode(r.id, { code: item.code, uncertain: true }); lines.set(r.id, TEXT.reach); redraw('rc-line'); return; }
+    if (sentOk(now.teamRound)) { redraw(); return; } // a success already recorded stays
+    // No answer, or a server error with no known code: the ballot may have gone. The exact bytes wait for Send again.
+    if (res.status === 0 || (res.status >= 500 && !KNOWN_5XX.has(res.body && res.body.error))) {
+      frozen.set(r.id, text); setCode(r.id, { code: item.code, uncertain: true }); lines.set(r.id, TEXT.noAnswer); redraw('rc-line'); return;
+    }
     const uncertain = Boolean(item && item.uncertain);
     if (res.status === 200) { // a 200 means the server took the ballot
-      const of = now.teamRound.count.of, sentCount = whole(res.body.sentCount) ? res.body.sentCount : 0;
-      finish(now, { sent: { n: Math.min(sentCount, of), of } });
+      const of = now.teamRound.count.of;
+      finish(now, { sent: res.body && whole(res.body.sentCount) ? { n: Math.min(res.body.sentCount, of), of } : { n: null, of, unread: true } });
     } else if (res.status === 409) {
       finish(now, { sent: { n: null, of: now.teamRound.count.of } });
       lines.set(r.id, errorText('send', 409, res.body, { uncertain }));
@@ -537,6 +548,8 @@ export function createRoundCode(env, program = null, win = globalThis) {
     }
     redraw('rc-line');
   }
+  // The server's error codes on a 5xx that are an answer (not a failure the ballot may have gone through).
+  const KNOWN_5XX = new Set(['speech_rounds_off', 'congress_off', 'team_data_off', 'team_data_closed']);
   // The round is done with the server: the code item and any frozen body go; the room keeps the outcome.
   function finish(room, mark2) {
     env.saveRoom({ ...room, teamRound: { ...room.teamRound, ...mark2 } });

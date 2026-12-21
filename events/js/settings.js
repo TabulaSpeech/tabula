@@ -172,6 +172,10 @@ export function restoreItems(current, backup) {
     let fromFile = [];
     try { const v = JSON.parse(items[ROOMS_KEY] || '[]'); fromFile = Array.isArray(v) ? v.filter((r) => !(r && (r.assigned || r.teamRound))) : []; } catch { fromFile = []; }
     if (typeof items[ROOMS_KEY] === 'string' || mine.length) items[ROOMS_KEY] = JSON.stringify([...fromFile, ...mine]);
+    // The ballot cards of the device's own team rounds stay too (a backup never holds them; round-code.js).
+    const teamIds = new Set(mine.filter((r) => r.teamRound).map((r) => r.id));
+    if (teamIds.size) { const list = (raw) => { try { const v = JSON.parse(raw || '[]'); return Array.isArray(v) ? v : []; } catch { return []; } };
+      items[CARDS_KEY] = JSON.stringify([...list(items[CARDS_KEY]).filter((c) => !(c && teamIds.has(c.roundId))), ...list(current && current[CARDS_KEY]).filter((c) => c && teamIds.has(c.roundId))]); }
   }
   return items;
 }

@@ -17,10 +17,11 @@ const ORIGIN = 'https://events.tabulaspeech.dev';
 const MIME = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.json': 'application/json', '.woff2': 'font/woff2', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' };
 const DATA = await loadEventData(async (p) => JSON.parse(readFileSync(new URL(p, import.meta.url))));
 const CODE = 'KQXWMRTZ';
-const teamA = { id: 'team-0001', name: 'Sample High', role: 'judge', speechSend: true };
-const PROFILE_A = { id: 'acct-0001-sample', account_mark: 'a'.repeat(32), programs: [teamA] };
-const PROFILE_B = { id: 'acct-0002-sample', account_mark: 'b'.repeat(32), programs: [teamA] };
-const NO_KEY = { id: 'acct-0001-sample', account_mark: 'a'.repeat(32), programs: [{ id: 'team-0001', name: 'Sample High', role: 'judge' }] };
+const teamA = { id: 'team-0001', name: 'Sample High', role: 'judge', practiceSend: false, speechSend: true };
+// The server's profile shape: no top-level id; account_mark names the account.
+const PROFILE_A = { displayName: 'Sample Judge', paradigm: '', account_mark: 'a'.repeat(32), programs: [teamA] };
+const PROFILE_B = { displayName: 'Other Judge', paradigm: '', account_mark: 'b'.repeat(32), programs: [teamA] };
+const NO_KEY = { displayName: 'Sample Judge', paradigm: '', account_mark: 'a'.repeat(32), programs: [{ id: 'team-0001', name: 'Sample High', role: 'judge', practiceSend: false }] };
 const OPEN = { id: 'round-0001', at: Date.now() - 10 * 60 * 1000, event: 'oo', ballotCount: 3, studentCount: 4,
   entries: [{ entry: 1, names: ['Avery Sample'] }, { entry: 2, names: ['Blake Sample'] }, { entry: 4, names: [null] }] };
 
@@ -121,7 +122,7 @@ test('switch on: the fold is closed; open, no show, rank and send: the body is e
   const id = await openRound(page);
   const open = calls.find((c) => c.path.endsWith('/open'));
   assert.equal(open.raw, JSON.stringify({ programId: 'team-0001', code: CODE }));
-  assert.equal(open.headers['x-tabula-account'], 'acct-0001-sample');
+  assert.equal('x-tabula-account' in open.headers, false, 'the session cookie is the account; no empty header');
   assert.equal(open.headers['x-tabula'], '1');
   const room = (await rooms(page)).find((r) => r.id === id);
   assert.deepEqual(room.entries.map((e) => [e.code, e.name]), [['1', 'Avery Sample'], ['2', 'Blake Sample'], ['4', 'No longer on the team']]);
@@ -141,7 +142,7 @@ test('switch on: the fold is closed; open, no show, rank and send: the body is e
   assert.equal(ballots(calls).length, 1);
   assert.equal(ballots(calls)[0].path, '/api/v1/practice/speech-rounds/round-0001/ballot');
   assert.equal(ballots(calls)[0].raw, EXPECTED);
-  assert.equal(ballots(calls)[0].headers['x-tabula-account'], 'acct-0001-sample');
+  assert.equal('x-tabula-account' in ballots(calls)[0].headers, false);
   assert.equal(await page.locator('[data-vact="rc-send"]').count(), 0, 'no second Send');
   assert.equal((await codes(page))[id], undefined, 'the code goes after a 200');
   assert.deepEqual(errors, []);
@@ -236,6 +237,14 @@ test('switch off at Send (503) keeps the ballot and hides the fold; a code that 
   await ended.page.locator('[data-rc-line]', { hasText: 'This code has ended. Ask the coach to type the ballot.' }).waitFor();
   assert.equal(await ended.page.locator('[data-vact="rc-send"]').count(), 0);
   assert.equal(await ended.page.locator('[data-vact="copy"]').count() > 0, true, 'copying keeps working');
+  // The coach gives a new code: Open again reaches the same room, and Send is back.
+  ended.answers.ballot = () => ({ status: 200, body: { ok: true, sentCount: 3, studentCount: 4 } });
+  const again = await openRound(ended.page, 'HJKM-NPQR');
+  assert.equal(again, id2, 'the same room');
+  await ended.page.goto(ORIGIN + '/#/round/' + id2 + '/review');
+  await ended.page.locator('[data-vact="rc-send"]').waitFor();
+  assert.match(await ended.page.locator('[data-rc-line]').textContent(), /^Send by /);
+  assert.equal((await rooms(ended.page)).filter((r) => r.teamRound).length, 1, 'no second room');
   assert.deepEqual([...off.errors, ...ended.errors], []);
 });
 

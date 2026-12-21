@@ -23,7 +23,7 @@ import { mountReviewKit } from '../comment-kit/kit-view.js';
 import { findCard, cancelledCard, roundCard, markSubmitted } from './card-change.js';
 import { dayOf } from './rooms.js';
 import { submitLineHtml as assignedLineHtml, CODES_NOTE } from './assigned.js';
-import { teamStatusText, TEAM_REASON_HINT } from './round-code-view.js';
+import { teamStatusText, TEAM_REASON_HINT, TEAM_RANKS_NOTE } from './round-code-view.js';
 
 // A met check is a check circle, an open one an empty circle (§5.3: icons, not the "✓" and "○" characters); the word
 // and the hidden "(not yet)" carry the meaning.
@@ -32,7 +32,7 @@ import { teamStatusText, TEAM_REASON_HINT } from './round-code-view.js';
 // (or the ranks are blocked: then the blocker's "Back to Rank" is the primary). Pure: list is the cards as shown.
 export function nextCopy(room, list) {
   if (hasRanksStage(room) && ranksProblems(room).length) return '';
-  if (hasRanksStage(room) && !room.ranksCopiedAt) return 'ranks';
+  if (hasRanksStage(room) && !room.ranksCopiedAt && !room.teamRound) return 'ranks'; // a team round sends its ranks
   // A no-show's comment can be copied, but it never holds the room open (ballot.js markCopied), so it is never the next step.
   const card = list.find((c) => !c.noShow && c.comment.trim() && !c.copied);
   if (card) return card.id;
@@ -63,16 +63,17 @@ export function ranksStageHtml(room) {
   const notRanked = layerOf(room.profile).ranks === 'topN' ? notRankedText(room.profile) : '';
   const overCell = (r) => (r.overTime ? statusPillHtml('err', OVER_GRACE_PILL) : '<span class="sr-only">No</span>');
   const table = `<table class="ranks-table"><thead><tr><th>Code</th>${ranked ? '<th>Rank</th>' : ''}${rated ? '<th>Rating</th>' : ''}${rubric ? '<th>Rubric</th>' : ''}<th>Over time</th></tr></thead><tbody>${rows.map((r) => `<tr><td class="code">${esc(r.code)}</td>${ranked ? `<td class="preview-rank">${r.rank ? esc(r.rank) : notRanked ? `<span class="muted preview-out">${esc(notRanked)}</span>` : '–'}</td>` : ''}${rated ? `<td>${r.rating ? esc(r.rating) : statusPillHtml('caution', 'No rating')}</td>` : ''}${rubric ? `<td>${esc(rubricLine(r.rubric))}</td>` : ''}<td>${overCell(r)}</td></tr>`).join('')}${noShowRows(noShows, [ranked, rated, rubric].filter(Boolean).length)}</tbody></table>`;
-  const copyBtn = problems.length ? ''
+  const team = Boolean(room.teamRound); // a team round (round-code.js): the ranks go with the ballot, nothing to copy
+  const copyBtn = problems.length || team ? ''
     : `<button class="${sent ? 'b quiet' : 'b primary'}" type="button" data-vact="copy" data-what="ranks" data-key="copy-ranks">${copyLabel(false, sent ? 'Copy ' + word + ' again' : 'Copy ' + word)}</button>`;
   // Top 10 #7: a blocked copy says "Not ready" in a caution box above the table, and "Back to Rank" (or Rate) is the
   // screen's one primary.
   const fix = problems.length
-    ? `<div class="problems caution" role="status"><h3>${statusPillHtml('caution', 'Not ready', 'circle-alert')} Fix these before you copy the ${word}</h3><ul>${problems.map((p) => `<li>${esc(p)}</li>`).join('')}</ul><a class="b primary" href="#/rank/${encodeURIComponent(room.id)}">${icon('chevron-left')}Back to ${back}</a></div>` : '';
+    ? `<div class="problems caution" role="status"><h3>${statusPillHtml('caution', 'Not ready', 'circle-alert')} Fix these before you ${team ? 'send' : 'copy the ' + word}</h3><ul>${problems.map((p) => `<li>${esc(p)}</li>`).join('')}</ul><a class="b primary" href="#/rank/${encodeURIComponent(room.id)}">${icon('chevron-left')}Back to ${back}</a></div>` : '';
   return `<section class="review-stage ballot-preview" aria-labelledby="stage1">
     <div class="preview-head"><h2 id="stage1">1. ${ranked ? 'Ranks' : 'Ratings'} to submit</h2>
-      ${sent ? statusPillHtml('ok', 'Copied', 'circle-check', 'id="ranks-state"') : statusPillHtml('caution', 'Not sent', 'circle', 'id="ranks-state"')}${copyBtn}</div>
-    <p class="muted">Enter ranks first. Ranks lock on submit. Comments stay open.</p>
+      ${team ? statusPillHtml(teamStatusText(room) === 'Ballot sent' ? 'ok' : 'live', teamStatusText(room), teamStatusText(room) === 'Ballot sent' ? 'circle-check' : '', 'id="ranks-state"') : sent ? statusPillHtml('ok', 'Copied', 'circle-check', 'id="ranks-state"') : statusPillHtml('caution', 'Not sent', 'circle', 'id="ranks-state"')}${copyBtn}</div>
+    <p class="muted">${team ? esc(TEAM_RANKS_NOTE) : 'Enter ranks first. Ranks lock on submit. Comments stay open.'}</p>
     ${fix}${table}</section>`;
 }
 
@@ -166,15 +167,16 @@ export function commentsStageHtml(room, view) {
 
 // The top of the screen: the status pill and one line of checks (what is still open, if anything).
 export function checksLine(room) {
-  // "Reason for rank written" not met reads "no reason for rank".
-  const open = checklist(room).filter((c) => !c.ok).map((c) => (/ written$/.test(c.label) ? 'no ' + c.label.replace(/ written$/, '').toLowerCase() : c.label));
+  // "Reason for rank written" not met reads "no reason for rank". A team round does not send the reason, so it is not
+  // an open item there.
+  const open = checklist(room).filter((c) => !c.ok && !(room.teamRound && / written$/.test(c.label))).map((c) => (/ written$/.test(c.label) ? 'no ' + c.label.replace(/ written$/, '').toLowerCase() : c.label));
   return open.length ? `${icon('circle')}<span>Still open: ${esc(open.join(' · '))}</span>` : `${icon('circle-check')}<span>All checks met.</span>`;
 }
 export function summaryHtml(room) {
   const ok = !checklist(room).some((c) => !c.ok);
   // A team round (round-code.js) says whether its ballot was sent, not whether ranks were copied.
-  if (room.teamRound) return `<div class="review-summary">${room.teamRound.sent && room.teamRound.sent.n != null ? statusPillHtml('ok', teamStatusText(room), 'circle-check', 'id="review-status"') : statusPillHtml('live', teamStatusText(room), '', 'id="review-status"')}
-    <p class="review-checks${ok ? ' is-ok' : ''}" id="review-checks">${checksLine(room)}</p></div>`;
+  if (room.teamRound) return `<div class="review-summary">${teamStatusText(room) === 'Ballot sent' ? statusPillHtml('ok', teamStatusText(room), 'circle-check', 'id="review-status"') : statusPillHtml('live', teamStatusText(room), '', 'id="review-status"')}
+    <p class="review-checks${/All checks met/.test(checksLine(room)) ? ' is-ok' : ''}" id="review-checks">${checksLine(room)}</p></div>`;
   return `<div class="review-summary">${room.state === 'done' ? statusPillHtml('ok', statusText(room), 'circle-check', 'id="review-status"') : statusPillHtml('live', statusText(room), '', 'id="review-status"')}
     <p class="review-checks${ok ? ' is-ok' : ''}" id="review-checks">${checksLine(room)}</p></div>
     ${hasRanksStage(room) ? '' : '<p class="muted review-note">Comments only. No ranks to submit.</p>'}`;

@@ -43,8 +43,10 @@ export const sheetFootHtml = (t) => `<div class="rc-sheet-acts"><button class="b
 export function teamStatusText(room) {
   const t = room && room.teamRound;
   if (!t) return '';
-  if (t.sent) return t.sent.n == null ? 'Already has a ballot' : 'Ballot sent';
+  if (t.sent) return t.sent.n == null && !t.sent.unread ? 'Already has a ballot' : 'Ballot sent';
   return t.ended ? 'Code ended' : 'Ballot not sent';
 }
+// The line under the ranks on a team round: the ranks go with the ballot (there is nothing to copy).
+export const TEAM_RANKS_NOTE = 'These ranks go with the ballot. Each student sees only their own rank.';
 // The note under the reason for rank on a team round: it is not sent (the send sheet says the same).
 export const TEAM_REASON_HINT = (title) => 'Your ' + String(title || 'reason for rank').toLowerCase() + ' stays on this device. It is not sent.';

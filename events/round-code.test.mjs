@@ -18,7 +18,8 @@ let seq = 0;
 const mk = (p) => (p || '') + 'id' + (++seq);
 const reply = (o = {}) => ({ id: 'round-0001', at: NOW, event: 'oo', ballotCount: 3, studentCount: 4,
   entries: [{ entry: 1, names: ['Avery Sample'] }, { entry: 2, names: ['Blake Sample'] }, { entry: 4, names: ['Casey Sample'] }], ...o });
-const PROFILE = { id: 'acct-0001-sample', account_mark: 'm'.repeat(32), programs: [{ id: 'team-0001', name: 'Sample High', speechSend: true }] };
+// The server's profile shape: no top-level id; account_mark names the account.
+const PROFILE = { displayName: 'Sample Judge', paradigm: '', account_mark: 'm'.repeat(32), programs: [{ id: 'team-0001', name: 'Sample High', role: 'judge', practiceSend: false, speechSend: true }] };
 const MARK = sessionMarkOf(PROFILE);
 // A room from a reply, with ranks and comments as a judge would give them.
 function judged(o = {}) {
@@ -45,7 +46,8 @@ test('teams: only speechSend === true turns a team on; no key, false, 401, 500 a
   const timeout = async (url, o) => { assert.ok(o.signal, 'the read has a time limit'); throw Object.assign(new Error('timeout'), { name: 'TimeoutError' }); };
   assert.deepEqual(await readTeams(timeout), { state: 'unknown' });
   assert.deepEqual(teamsFrom(await readTeams(timeout)), []);
-  assert.equal(accountOf(PROFILE), 'acct-0001-sample');
+  assert.equal(accountOf(PROFILE), '', 'the server profile has no account id');
+  assert.equal(accountOf({ id: 'acct-0001-sample' }), 'acct-0001-sample');
   assert.equal(accountOf({ id: 'x' }), '');
   assert.equal(signedInCookie('a=1; tabula_si=1'), true);
   assert.equal(signedInCookie('tabula_si=0; x_tabula_si=1'), false);
@@ -147,17 +149,22 @@ test('ballot body: no-show and unranked send null; ranks run 1..k; a long commen
   assert.equal(ballotBody(room, {}).body.results[2].comment.length, 10000, 'trimmed first');
 });
 
-// Why: the server refuses more than 1 MiB of JSON; 30 long comments in a wide script pass the character check.
-test('ballot body: 30 CJK comments of 10,000 characters are refused by bytes and the comments are named', () => {
+// Why: the server counts each comment in UTF-16 units after trim and refuses more than 1 MiB of JSON; a comment the
+// device lets through must never come back as a refused ballot.
+test('ballot body: comments count in UTF-16 units; 30 long comments that escape in JSON are refused by bytes', () => {
+  const one = teamRoom(roomOptsFromOpen(reply({ entries: [{ entry: 1, names: ['S'] }] }), DATA, NOW).opts, 'team-0001', MARK, mk);
+  const withComment = (c) => ({ ...one, entries: [{ ...one.entries[0], rank: '1', comment: c }] });
+  assert.equal(ballotBody(withComment('\u{20000}'.repeat(5000)), {}).err, undefined, '5,000 characters outside the basic plane are 10,000 units: at the edge');
+  assert.equal(ballotBody(withComment('\u{20000}'.repeat(5000) + 'x'), {}).err, TEXT.tooLongOne(1));
+  assert.equal(ballotBody(withComment('\u{20000}'.repeat(10000)), {}).err, TEXT.tooLongOne(1), 'an emoji or such a character counts as two');
   const thirty = Array.from({ length: 30 }, (_, i) => ({ entry: i + 1, names: ['S' + i] }));
   const room = teamRoom(roomOptsFromOpen(reply({ entries: thirty }), DATA, NOW).opts, 'team-0001', MARK, mk);
-  // CJK characters outside the basic plane: 4 bytes each in UTF-8, so 30 x 10,000 is over 1 MiB.
-  room.entries = room.entries.map((e, i) => ({ ...e, rank: String(i + 1), comment: '\u{20000}'.repeat(10000) }));
-  const one = teamRoom(roomOptsFromOpen(reply({ entries: [{ entry: 1, names: ['S'] }] }), DATA, NOW).opts, 'team-0001', MARK, mk);
-  one.entries[0] = { ...one.entries[0], rank: '1', comment: '\u{20000}'.repeat(10000) };
-  assert.equal(ballotBody(one, {}).err, undefined, 'one such comment is 10,000 characters and fits');
-  const out = ballotBody(room, { programId: 'team-0001', code: 'KQXWMRTZ' });
-  assert.match(out.err, /^This ballot is too large to send\. Shorten the comments for entries [\d, ]+ and \d+\.$/);
+  const fill = (c) => ({ ...room, entries: room.entries.map((e, i) => ({ ...e, rank: String(i + 1), comment: c })) });
+  const cjk = ballotBody(fill('漢'.repeat(10000)), { programId: 'team-0001', code: 'KQXWMRTZ' });
+  assert.equal(cjk.err, undefined, '30 CJK comments of 10,000 are about 900 KB: they fit');
+  assert.ok(cjk.bytes < 1048576 && cjk.bytes > 900000, String(cjk.bytes));
+  const escaped = ballotBody(fill('\u0001'.repeat(10000)), { programId: 'team-0001', code: 'KQXWMRTZ' });
+  assert.match(escaped.err, /^This ballot is too large to send\. Shorten the comments for entries [\d, ]+ and \d+\.$/);
 });
 
 // Why: the judge must read why a call failed, and never be told a ballot went when it may not have.
@@ -220,6 +227,8 @@ test('backup: no team round, code item, name, round id or team id; restore keeps
   const items = restoreItems(saved, { storage: { [ROOMS_KEY]: JSON.stringify([{ id: 'r-old' }, otherRoom]), [CODES_KEY]: '{"x":1}' }, includesKeys: false });
   const ids = JSON.parse(items[ROOMS_KEY]).map((r) => r.id);
   assert.deepEqual(ids, ['r-old', room.id], 'the file\'s team round never comes in; the device keeps its own');
+  const cards = JSON.parse(restoreItems(saved, { storage: { [ROOMS_KEY]: '[]', [CARDS_KEY]: JSON.stringify([{ id: 'c-file', roundId: 'r-file' }]) }, includesKeys: false })[CARDS_KEY]).map((c) => c.id);
+  assert.deepEqual(cards, ['c-file', 'c-team'], 'the device keeps the cards of its own team rounds');
   assert.equal(items[CODES_KEY], saved[CODES_KEY]);
 });
 
@@ -325,7 +334,7 @@ test('page part: an unanswered Send freezes its bytes; Send again sends them; a 
   await rc._sendForTest(room, text);
   const posts = () => win.calls.filter((c) => c.url.endsWith('/ballot'));
   assert.equal(posts().length, 1);
-  assert.equal(posts()[0].o.headers['x-tabula-account'], 'acct-0001-sample');
+  assert.equal('x-tabula-account' in posts()[0].o.headers, false, 'no empty account header');
   assert.equal(store.get(CODES_KEY)[room.id].uncertain, true);
   assert.equal(rc._frozen(room.id), text);
   // An edit after the try is not sent; the line says so.
@@ -401,10 +410,51 @@ test('open: every speech event id the server sends opens; Congress does not', ()
 // Why: the profile may carry no account id; the session cookie is the account on these routes, so the feature must
 // still turn on, and Open must go without an empty account header.
 test('page part: a profile with no account id is still on', async () => {
-  const { id, ...noId } = PROFILE;
-  const win = fakeWin({ cookie: 'tabula_si=1', answers: { '/api/v1/me/profile': () => ({ status: 200, body: noId }) } });
+  assert.equal('id' in PROFILE, false);
+  const win = fakeWin({ cookie: 'tabula_si=1', answers: { '/api/v1/me/profile': () => ({ status: 200, body: PROFILE }) } });
   const rc = createRoundCode(fakeEnv(memStore()), null, win);
   await tick(); await tick();
-  assert.equal(id, 'acct-0001-sample');
   assert.equal(rc.on(), true);
+  const el = { querySelector: () => null, insertAdjacentHTML(_, html) { this.html = html; } };
+  try { rc.mountFold(el); } catch { /* the fake has no DOM for the listeners; the HTML was drawn first */ }
+  assert.match(el.html, /Open a round with a code/, 'the fold draws');
+});
+
+// Why: a dropped answer or a server failure may hide a ballot that went; the judge must not read "Nothing was sent".
+test('page part: no answer or a 5xx with no known code is uncertain; a 200 with no body counts as sent', async () => {
+  const room = judged();
+  const store = memStore({ [ROOMS_KEY]: [room], [CODES_KEY]: { [room.id]: { code: 'KQXWMRTZ', uncertain: false } } });
+  let answer = () => ({ status: 502, body: null });
+  const win = fakeWin({ cookie: 'tabula_si=1', answers: { '/api/v1/me/profile': () => ({ status: 200, body: PROFILE }) } });
+  const base = win.fetch;
+  win.fetch = async (url, o) => (url.endsWith('/ballot') ? (() => { const a = answer(); return { status: a.status, json: async () => { if (a.body === null) throw new Error('no json'); return a.body; } }; })() : base(url, o));
+  const rc = createRoundCode(fakeEnv(store), null, win);
+  await tick(); await tick();
+  const text = ballotBody(room, { programId: 'team-0001', code: 'KQXWMRTZ' }).text;
+  await rc._sendForTest(room, text);
+  assert.equal(store.get(CODES_KEY)[room.id].uncertain, true);
+  assert.equal(rc._frozen(room.id), text);
+  assert.equal(rc.lineState(room).text, TEXT.noAnswer);
+  answer = () => ({ status: 200, body: null });
+  await rc._sendForTest(room, text);
+  const after = store.get(ROOMS_KEY)[0];
+  assert.deepEqual(rc.lineState(after), { text: TEXT.sentUnread, done: true, ok: true });
+  assert.equal(errorText('send', 0, null), TEXT.reach, 'the table text stays for Open');
+});
+
+// Why: on a team round the ranks go with the ballot; a copy step and a "Not sent" pill beside "Ballot sent" mislead.
+test('Review ranks on a team round: no copy step, the pill follows the ballot, the reason is not an open item', async () => {
+  const { ranksStageHtml, nextCopy, checksLine } = await import('./js/review-screen.js');
+  const room = judged();
+  room.reasonForRank = '';
+  const stage = ranksStageHtml(room);
+  assert.doesNotMatch(stage, /data-what="ranks"/);
+  assert.doesNotMatch(stage, /Not sent/);
+  assert.match(stage, /Ballot not sent/);
+  assert.match(ranksStageHtml({ ...room, teamRound: { ...room.teamRound, sent: { n: 2, of: 3 } } }), /Ballot sent/);
+  assert.notEqual(nextCopy(room, []), 'ranks');
+  assert.doesNotMatch(checksLine(room), /reason/);
+  const { teamRound, ...plain } = room;
+  assert.match(ranksStageHtml(plain), /data-what="ranks"/, 'a plain room keeps its copy step');
+  assert.match(checksLine(plain), /reason/);
 });
