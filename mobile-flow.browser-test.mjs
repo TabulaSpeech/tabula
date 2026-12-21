@@ -628,6 +628,8 @@ test('the Home link note shows only under Judging for, and only when there is a 
 test('Analysis cards stack the tools under the title on a phone and keep them in the header on a desktop',async()=>{
   for(const width of [375,1280])await pageFor(async page=>{
     await page.emulateMedia({colorScheme:'dark'});
+    // CHANGED: each Run shows only while its tool is ticked under the AI tools switch, so this layout check ticks all three.
+    await page.evaluate(()=>{S.aiTicks={...S.aiTicks,lens:true,impact:true,map:true};saveSettings();aiChanged();});
     await page.evaluate(()=>showTab('analysis'));
     const facts=await page.evaluate(()=>['#lens-go','#impact-go','#map-go'].map(sel=>{
       const run=document.querySelector(sel),card=run.closest('.card'),head=card.querySelector('.card-head'),h2=head.querySelector('h2');

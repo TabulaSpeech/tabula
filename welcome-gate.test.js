@@ -52,6 +52,8 @@ function world(first) {
     L, S, capsGate: first, $: (sel) => (sel === '#show-welcome' ? out.button : null),
     saveSettings: () => { out.saved++; },
     openWelcome: (signedOut) => { out.opened++; out.signedOut = signedOut; }, maybeD2Note: () => { out.noted++; },
+    // CHANGED: welcomeWhenKnown also offers the one-time AI tools note before the D2 note; here there is none to show.
+    maybeAiToolsNote: async () => {},
     acctOut: false, // what js/account.js knows: false = not known to be signed out
   };
   const src = 'async ' + fnSource(read('js/help.js'), 'welcomeWhenKnown');

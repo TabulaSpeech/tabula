@@ -89,6 +89,16 @@ $('#ai-tool-ticks').addEventListener('change', (e) => {
   aiChanged(); renderAiTools();
 });
 
+// The one-time note for a device that used AI before the switch existed (S.aiToolsNote 'due', js/clock.js). Never over a
+// running speech or another dialog: it then waits for the next start. Shown once, then never again.
+async function maybeAiToolsNote() {
+  if (S.aiToolsNote !== 'due' || L.aiToolsOn(S) || R.run || modalOpen()) return;
+  S.aiToolsNote = 'shown'; saveSettings();
+  const v = await ask({ title: 'AI tools', body: L.AI_TOOLS_NOTE, cancelValue: 'ok',
+    buttons: [{ label: 'Open Settings', value: 'open', kind: 'plain' }, { label: 'OK', value: 'ok', kind: 'primary' }] });
+  if (v === 'open') showTab('ai');
+}
+
 // Insights switches between its edge and the open pane with no reload when AI connects or goes (V9).
 function aiChanged() { writeAiOff(); applyPanes(); renderInsights(); if (R.tab === 'eval') renderEvalStatus(); if (R.tab === 'analysis') renderAnalysis(); if (R.tab === 'ballot') renderDraftPanel(); }
 async function connectKey(raw) {

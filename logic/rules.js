@@ -236,6 +236,26 @@
     if (s.recReset) return null;
     return { recOn: false, recConsentAt: null, recReset: true };
   }
+  // The one-time note for a device that used AI before the AI tools switch existed: the switch now starts off, so its
+  // AI tools are hidden until the person turns them on. o: { hasKey (a saved key), helper (the saved helper check),
+  // recOn (the saved Transcribe tick, read before recReset clears it), round (the saved round) }.
+  function aiUsedBefore(o) {
+    const x = o || {};
+    if (x.hasKey || x.recOn === true) return true;
+    if (x.helper && typeof x.helper === 'object' && Object.values(x.helper).some(Boolean)) return true;
+    const r = x.round || {};
+    const a = r.analysis || {};
+    if (a.lens && Object.keys(a.lens).length) return true; // a saved Paradigm Lens answer
+    return Object.values(r.byLevel || {}).some((v) => Boolean(v && (v.liveEval || v.impacts))); // a saved Live Eval or Impact Calculus answer
+  }
+  // Decided once, on the first start with the switch: 'due' (show the note once) or 'none' (a new device: never).
+  // Returns the settings fields to change, or null when this already ran.
+  function aiToolsNoteStep(settings, usedBefore) {
+    const s = settings || {};
+    if (s.aiToolsNote) return null;
+    return { aiToolsNote: usedBefore ? 'due' : 'none' };
+  }
+  const AI_TOOLS_NOTE = 'AI tools are now off until you turn them on. Settings > AI tools.';
   // The one-time note about Live Eval and Live AI flow: the first time AI is ready, never while a clock runs.
   function needsD2Note(o) {
     const s = o || {};
@@ -321,7 +341,7 @@
     shortSpeech, viewingLabel, toastMs, leftPaneMode, needsRecNotice, recStripState, beepedElsewhere, NO_AI,
     shouldShowWelcome, classifyAIError, AI_ERROR_TEXT, aiErrorText, AI_ERROR_PREFIX, removeAt,
     restoreAt, askInputState, resolveRememberKeys, splitRestoreKeys, restoreKeysLine, restoreTabKeys,
-    undoSheetDelete, autoEvalDefault, liveFlowDefault, d2Reset, needsD2Note, aiToolsSettings, recReset, escTop, TOAST_MAX, toastPlan,
+    undoSheetDelete, autoEvalDefault, liveFlowDefault, d2Reset, needsD2Note, aiToolsSettings, recReset, aiUsedBefore, aiToolsNoteStep, AI_TOOLS_NOTE, escTop, TOAST_MAX, toastPlan,
     askFirstFocus, trapNext, insightsMode, resolveTheme, TIP_DELAY_MS, SHEET_TIP_DELAY_MS, tipDelay, tipPlace,
     tipAddsWords, pressStep, ESC_FOCUS_QUIET_MS, tipOnFocus, flowMarks };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

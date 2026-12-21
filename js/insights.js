@@ -226,15 +226,23 @@ function renderLensPicker() {
   }).join('');
   sel.value = cur;
 }
+// The Round Map data to show. While the Round Map tick (AI tools in Settings) is off, the hand map shows without what the
+// AI drew: the hand map, + Argument, the views and "Round at a glance" need no AI. Null: no map yet.
+function shownMapData() {
+  const d = R.analysis.map && R.analysis.map.data;
+  if (!d) return null;
+  return toolOn('map') ? d : L.handMap(d);
+}
 // "Round at a glance" (spec 4.14): prep used and the key moments from the Round Map. No AI call.
 function renderGlance() {
   const e = escapeHtml;
   const p = L.prepUsed(R);
   $('#glance-prep').innerHTML = p.any ? `<p class="glance-line"><span class="aff">${e(p.aff.text)}</span></p><p class="glance-line"><span class="neg">${e(p.neg.text)}</span></p>` : '<p class="muted glance-line">No prep used yet.</p>';
-  const km = L.keyMoments(R.analysis.map && R.analysis.map.data, FMT());
+  const shown = shownMapData();
+  const km = L.keyMoments(shown, FMT());
   $('#glance-moments').innerHTML = km.length
     ? '<ul class="plain-list">' + km.map((k) => `<li><span class="${sideClass(k.side)}">${e(k.speech)}</span> ${e(k.label)} <span class="chip ${k.status === 'dropped' ? 'drop' : 'con'}">${k.status === 'dropped' ? 'Dropped' : 'Conceded'}</span></li>`).join('') + '</ul>'
-    : '<p class="muted glance-line">' + (R.analysis.map && R.analysis.map.data && R.analysis.map.data.nodes.length ? 'No dropped or conceded arguments on the Round Map.' : 'Key moments show here after you run the Round Map.') + '</p>';
+    : '<p class="muted glance-line">' + (shown && shown.nodes.length ? 'No dropped or conceded arguments on the Round Map.' : toolOn('map') ? 'Key moments show here after you run the Round Map.' : 'Key moments show here after you mark them on the Round Map.') + '</p>';
 }
 function renderAnalysis() {
   const e = escapeHtml;
@@ -282,9 +290,10 @@ function renderAnalysis() {
   statusLine($('#map-status'), 'map', map, 'Not drawn yet. Click Run.');
   const view = R.mapView === 'diagram' ? 'diagram' : 'sheet';
   document.querySelectorAll('[data-mapview]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mapview === view)));
-  if (!(map && map.data)) { $('#map-out').innerHTML = '<p class="muted">No map yet. Click + Argument, or Run.</p>'; lastMapCode = ''; return; }
-  if (view === 'diagram') drawMap(map.data);
-  else { lastMapCode = ''; mapSeq++; $('#map-out').innerHTML = mapSheetHtml(map.data); } // mapSeq++ stops a late diagram from covering the sheet
+  const shown = shownMapData();
+  if (!(shown && shown.nodes.length)) { $('#map-out').innerHTML = toolOn('map') ? '<p class="muted">No map yet. Click + Argument, or Run.</p>' : '<p class="muted">No map yet. Click + Argument.</p>'; lastMapCode = ''; return; }
+  if (view === 'diagram') drawMap(shown);
+  else { lastMapCode = ''; mapSeq++; $('#map-out').innerHTML = mapSheetHtml(shown); } // mapSeq++ stops a late diagram from covering the sheet
 }
 const KIND_MARK = { answers: '↩ answers', turns: '↻ turns', extends: '→ extends', concedes: '= concedes' };
 function mapSheetHtml(data) {
@@ -336,8 +345,9 @@ $('#map-go').addEventListener('click', () => runTool('map', L.MAP_TASK, L.prompt
   R.analysis.map = { ...v, data: L.mergeMap(R.analysis.map && R.analysis.map.data, v.data) };
 }));
 $('#map-copy').addEventListener('click', () => {
-  if (!R.analysis.map) return toast('Draw the map first.');
-  copyToast(L.buildMermaid(R.analysis.map.data, FMT()));
+  const shown = shownMapData();
+  if (!(shown && shown.nodes.length)) return toast('Draw the map first.');
+  copyToast(L.buildMermaid(shown, FMT()));
 });
 
 // Mermaid is loaded only when a map is drawn (pinned version, integrity-checked).
@@ -361,7 +371,7 @@ function mermaidTheme() {
 window.TabulaTheme.onChange(() => {
   if (!window.mermaid || !lastMapCode) return;
   mermaidTheme(); lastMapCode = '';
-  if (R.analysis && R.analysis.map && R.analysis.map.data) drawMap(R.analysis.map.data);
+  if (R.analysis && R.analysis.map && R.analysis.map.data && shownMapData().nodes.length) drawMap(shownMapData());
 });
 async function drawMap(data) {
   const code = L.buildMermaid(data, FMT());

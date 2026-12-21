@@ -1323,7 +1323,7 @@
     <p id="impact-status" class="status-line" role="status" aria-live="polite"></p>
     <div id="impact-out" class="mt-3"></div>
   </div>
-  <div class="card" id="map-card" data-ai-tool="map">
+  <div class="card" id="map-card">
     <div class="row card-head">
       <h2>Round Map</h2>
       <div class="row card-actions">
@@ -1331,11 +1331,11 @@
           <div class="seg" role="group" aria-label="Map view"><button data-mapview="sheet">Flow sheet</button><button data-mapview="diagram">Diagram</button></div>
           <button class="b" id="map-add">+ Argument</button><button class="b" id="map-copy">Copy Mermaid code</button>
         </div>
-        <button class="b ai-action" id="map-go" data-ai="analysis">Run</button>
+        <button class="b ai-action" id="map-go" data-ai="analysis" data-ai-tool="map">Run</button>
       </div>
     </div>
     <p class="muted help-line" id="map-legend"><span class="mk">↩ answers</span> <span class="mk">↻ turns</span> <span class="mk">→ extends</span> <span class="mk">= concedes</span> <span class="chip drop">Dropped</span> marks an argument the other side never answered.</p>
-    <p id="map-status" class="status-line" role="status" aria-live="polite"></p>
+    <p id="map-status" class="status-line" role="status" aria-live="polite" data-ai-tool="map"></p>
     <div id="map-out" class="scroll mt-3"></div>
   </div>
 </section>
@@ -1372,13 +1372,13 @@
   <div class="card" id="ai-tools-card">
     <h2>AI tools</h2>
     <label class="row check-row"><input type="checkbox" role="switch" id="ai-tools-on" aria-describedby="ai-tools-help"> AI tools</label>
-    <p class="muted field-help" id="ai-tools-help">Off at first. While it is off, Tabula shows no AI tools and no Transcribe box. The clock, flow and ballot always work.</p>
+    <p class="muted field-help" id="ai-tools-help">Off at first. While it is off, Tabula shows no AI tools and no Transcribe box. The clock, flow and ballot always work. After a round's first speech, turning it on applies at the next round or when the page reloads.</p>
     <fieldset class="ai-tool-ticks" id="ai-tool-ticks" hidden>
       <legend class="muted">Show these tools</legend>
       <label class="row check-row" data-ai="liveEval"><input type="checkbox" data-ai-tick="liveEval"> Live Eval</label>
       <label class="row check-row" data-ai="analysis"><input type="checkbox" data-ai-tick="lens"> Paradigm Lens</label>
       <label class="row check-row" data-ai="analysis"><input type="checkbox" data-ai-tick="impact"> Impact Calculus</label>
-      <label class="row check-row" data-ai="analysis"><input type="checkbox" data-ai-tick="map"> Round Map <span class="muted">(also hides the hand-drawn map)</span></label>
+      <label class="row check-row" data-ai="analysis"><input type="checkbox" data-ai-tick="map"> Round Map with AI <span class="muted">(the hand-drawn map always shows)</span></label>
     </fieldset>
     <p id="ai-tools-status" class="status-line" role="status" aria-live="polite"></p>
   </div>

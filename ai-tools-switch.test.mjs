@@ -39,7 +39,7 @@ function hidden(id, w) {
     || ('data-ai-setup' in n.attrs && (w.off.includes('setup') || (n.attrs['data-ai-setup'] === 'invite' && w.off.includes('invite'))))
     || (n.attrs['data-ai-tool'] != null && w.tools.includes(n.attrs['data-ai-tool'])));
 }
-const AI_CONTROLS = ['rec-on', 'cv-rec-on', 'tr-toggle', 'draft-open', 'live-flow', 'writing-settings', 'audio-card', 'conn-card', 'ins-cta', 'insights', 'tab-eval', 'lens-card', 'impact-card', 'map-card', 'eval-go', 'lens-go', 'impact-go', 'map-go'];
+const AI_CONTROLS = ['rec-on', 'cv-rec-on', 'tr-toggle', 'draft-open', 'live-flow', 'writing-settings', 'audio-card', 'conn-card', 'ins-cta', 'insights', 'tab-eval', 'lens-card', 'impact-card', 'eval-go', 'lens-go', 'impact-go', 'map-go', 'map-status'];
 
 test('a first start shows no AI control, no Transcribe and no Connect AI invite', () => {
   const w = boot({});
@@ -60,7 +60,7 @@ test('turning the switch on shows the controls the gate allows, with today\'s ru
   assert.deepEqual(w.off, [], 'switch on, signed out, no key: today\'s solo app with its invites');
   for (const id of ['rec-on', 'cv-rec-on', 'tr-toggle', 'draft-open', 'live-flow', 'writing-settings', 'audio-card', 'conn-card']) assert.equal(hidden(id, w), false, id + ' stays hidden with the switch on');
   // The four tools still wait for their ticks.
-  for (const id of ['insights', 'tab-eval', 'lens-card', 'impact-card', 'map-card']) assert.equal(hidden(id, w), true, id + ' shows with no tick');
+  for (const id of ['insights', 'tab-eval', 'lens-card', 'impact-card', 'map-go', 'map-status']) assert.equal(hidden(id, w), true, id + ' shows with no tick');
   // A hidden role stays hidden: the switch only ever removes, never adds.
   const coach = { ...FIX['coach-hidden'], expiresAt: NOW + 86400000 };
   const school = boot({ [SETTINGS]: JSON.stringify({ aiTools: true, aiTicks: ticks(TOOLS) }), 'tabula.caps.v2': JSON.stringify(coach), 'policyJudge.round.v1': JSON.stringify({ programId: coach.subject.programId }) });
@@ -75,7 +75,7 @@ test('the staged demo shows its AI tools from the first paint', () => {
 });
 
 test('each tool tick shows only its own tool', () => {
-  const where = { liveEval: ['insights', 'tab-eval'], lens: ['lens-card'], impact: ['impact-card'], map: ['map-card'] };
+  const where = { liveEval: ['insights', 'tab-eval'], lens: ['lens-card'], impact: ['impact-card'], map: ['map-go', 'map-status'] };
   for (const t of TOOLS) {
     const w = boot({ [SETTINGS]: JSON.stringify({ aiTools: true, aiTicks: ticks([t]) }) });
     assert.deepEqual(w.tools, TOOLS.filter((x) => x !== t), t);
@@ -103,7 +103,7 @@ test('a record with no liveEval or analysis never shows the four tools, even wit
   assert.equal(L.canUse(gate, 'aiFlow'), true, 'the rest of the record still applies');
   const w = boot({ [SETTINGS]: JSON.stringify(settings), 'tabula.caps.v2': JSON.stringify(record), 'policyJudge.round.v1': JSON.stringify({ programId: base.subject.programId }) });
   assert.deepEqual(w.tools, TOOLS);
-  for (const id of ['insights', 'tab-eval', 'lens-card', 'impact-card', 'map-card']) assert.equal(hidden(id, w), true, id);
+  for (const id of ['insights', 'tab-eval', 'lens-card', 'impact-card', 'map-go', 'map-status']) assert.equal(hidden(id, w), true, id);
   assert.equal(hidden('draft-open', w), false, 'ballot drafting is still allowed by the record');
 });
 
@@ -184,4 +184,38 @@ test('"Always use AI automatically" stays opt-in only', () => {
   assert.match(consent, /action: \{ label: 'Always use AI automatically', run: setAutomatic \}/, 'only the toast button runs setAutomatic');
   assert.equal([...consent.matchAll(/setAutomatic\b/g)].length, 2, 'setAutomatic is defined once and only the toast calls it');
   assert.doesNotMatch(HTML, /value="auto"[^>]*checked/, 'the Settings radio does not start on automatic');
+});
+
+test('the one-time AI tools note is due only on a device that used AI before', () => {
+  assert.equal(L.AI_TOOLS_NOTE, 'AI tools are now off until you turn them on. Settings > AI tools.');
+  // A new device: nothing saved, so never.
+  assert.equal(L.aiUsedBefore({}), false);
+  assert.equal(L.aiUsedBefore({ helper: {}, recOn: undefined, round: { analysis: { lens: {}, map: { data: { nodes: [{ id: 'u1', user: true }] } } }, byLevel: {} } }), false, 'a hand map is not AI');
+  assert.deepEqual(L.aiToolsNoteStep({}, false), { aiToolsNote: 'none' });
+  // A device that used AI: a saved key, a connected helper, a ticked Transcribe, or a saved AI answer.
+  for (const used of [{ hasKey: true }, { helper: { 'claude-cli': true } }, { recOn: true }, { round: { analysis: { lens: { 'tech|expert': { data: {} } } } } },
+    { round: { byLevel: { expert: { liveEval: { data: {} } } } } }, { round: { byLevel: { plain: { impacts: { data: {} } } } } }]) {
+    assert.equal(L.aiUsedBefore(used), true, JSON.stringify(used));
+  }
+  assert.deepEqual(L.aiToolsNoteStep({}, true), { aiToolsNote: 'due' });
+  // Decided once: never again after that.
+  for (const v of ['due', 'none', 'shown']) assert.equal(L.aiToolsNoteStep({ aiToolsNote: v }, true), null, v);
+  // The page decides before the Transcribe reset clears the saved tick.
+  const clock = read('js/clock.js');
+  assert.ok(clock.indexOf('L.aiToolsNoteStep(') > -1 && clock.indexOf('L.aiToolsNoteStep(') < clock.indexOf('L.recReset(S)'));
+});
+
+test('with the Round Map tick off, the hand map stays and only what the AI drew hides', () => {
+  const data = { nodes: [{ id: 'a1', label: 'AI card' }, { id: 'a2', label: 'edited', edited: true }, { id: 'u1', label: 'mine', user: true }],
+    edges: [{ from: 'a1', to: 'u1', kind: 'answers' }, { from: 'u1', to: 'a2', kind: 'answers', user: true }, { from: 'a2', to: 'u1', kind: 'extends' }] };
+  const hand = L.handMap(data);
+  assert.deepEqual(hand.nodes.map((n) => n.id), ['a2', 'u1']);
+  assert.deepEqual(hand.edges, [{ from: 'u1', to: 'a2', kind: 'answers', user: true }]);
+  assert.equal(data.nodes.length, 3, 'the saved map is not changed');
+  // The panel, + Argument and the views carry no tool word; only Run and the AI status line do.
+  const w = boot({});
+  for (const id of ['map-card', 'map-add', 'map-copy', 'map-out', 'glance-card']) assert.equal(hidden(id, w), false, id + ' hides with the switch off');
+  for (const id of ['map-go', 'map-status']) assert.equal(hidden(id, w), true, id + ' shows with the switch off');
+  const on = boot({ [SETTINGS]: JSON.stringify({ aiTools: true, aiTicks: ticks(['map']) }) });
+  for (const id of ['map-go', 'map-status']) assert.equal(hidden(id, on), false, id);
 });

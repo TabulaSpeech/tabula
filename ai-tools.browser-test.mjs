@@ -85,7 +85,7 @@ test('turning the switch on shows the controls, and each tick shows only its own
     assert.equal(await page.locator('#rec-on').isChecked(), false, 'and starts unticked');
     assert.equal(await page.locator('#insights').isVisible(), false, 'Insights waits for its tick');
 
-    const where = { liveEval: ['#tab-eval'], lens: ['#lens-card'], impact: ['#impact-card'], map: ['#map-card'] };
+    const where = { liveEval: ['#tab-eval'], lens: ['#lens-card'], impact: ['#impact-card'], map: ['#map-go'] };
     for (const tool of Object.keys(where)) {
       await page.evaluate(() => showTab('ai'));
       for (const box of await page.locator('[data-ai-tick]').all()) await box.setChecked((await box.getAttribute('data-ai-tick')) === tool);
@@ -136,4 +136,54 @@ test('turning the switch off during a recording stops the microphone', { timeout
     assert.equal(await page.evaluate(() => window.__stops), 1);
     assert.equal(await page.evaluate(() => recWanted), false);
   });
+});
+
+test('with the switch off, the hand-drawn Round Map works and no Run button shows', { timeout: 60000 }, async () => {
+  await withPage(SEEN, async (page) => {
+    await page.evaluate(() => {
+      // A saved map with one card the AI drew: it stays hidden while the Round Map tick is off.
+      R.analysis.map = { data: { nodes: [{ id: 'a1', speech: '1AC', label: 'Drawn by AI', status: 'open' }], edges: [] }, at: Date.now(), through: [] };
+      showTab('analysis');
+    });
+    assert.equal(await page.locator('#map-card').isVisible(), true);
+    assert.equal(await page.locator('#glance-card').isVisible(), true);
+    assert.equal(await page.locator('#map-go').isVisible(), false, 'no Run button');
+    assert.equal(await page.locator('#map-status').isVisible(), false, 'no AI status line');
+    assert.equal(await page.locator('#map-out').getByText('Drawn by AI').count(), 0, 'no AI-drawn card');
+    await page.locator('#map-add').click();
+    await page.locator('#ne-label').fill('My own card');
+    await page.locator('#ne-status').selectOption('dropped');
+    await page.locator('#ne-save').click();
+    await page.locator('#map-out').getByText('My own card').waitFor();
+    assert.equal(await page.locator('#glance-moments').getByText('My own card', { exact: false }).count(), 1, 'Round at a glance reads the hand map');
+    assert.equal(await page.locator('#map-out').getByText('Drawn by AI').count(), 0);
+  });
+});
+
+test('a device that used AI before sees the AI tools note once; a new device never does', { timeout: 60000 }, async () => {
+  const WORDS = 'AI tools are now off until you turn them on. Settings > AI tools.';
+  // A device that ticked Transcribe before the switch existed (no note decided yet).
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, serviceWorkers: 'block' });
+  await context.route('**/api/**', (r) => r.fulfill({ status: 401, json: {} }));
+  await context.addInitScript(() => { if (!localStorage.getItem('policyJudge.settings.v1')) localStorage.setItem('policyJudge.settings.v1', JSON.stringify({ setupDone: true, tourOffered: true, d2NoteShown: true, recOn: true })); });
+  try {
+    const page = await context.newPage();
+    await page.goto(server.url);
+    const dialog = page.locator('#ask');
+    await dialog.getByText(WORDS, { exact: true }).waitFor();
+    await dialog.getByRole('button', { name: 'OK', exact: true }).click();
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('policyJudge.settings.v1')).aiToolsNote), 'shown');
+    await page.reload();
+    await page.evaluate(() => acctBoot);
+    await page.waitForTimeout(500);
+    assert.equal(await page.getByText(WORDS, { exact: true }).count(), 0, 'never again');
+  } finally { await context.close(); }
+  // A new device (and one with nothing of AI saved): no note.
+  for (const settings of [null, SEEN]) {
+    await withPage(settings, async (page) => {
+      await page.waitForTimeout(500);
+      assert.equal(await page.getByText(WORDS, { exact: true }).count(), 0);
+      assert.equal(await page.evaluate(() => S.aiToolsNote), 'none');
+    });
+  }
 });

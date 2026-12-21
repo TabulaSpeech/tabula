@@ -160,7 +160,7 @@ async function welcomeWhenKnown(settled) {
   $('#show-welcome').hidden = hostedPlan;
   if (hostedPlan && !S.setupDone) { S.setupDone = true; saveSettings(); }
   if (L.shouldShowWelcome({ setupDone: S.setupDone, hostedPlan })) openWelcome(acctOut);
-  else maybeD2Note();
+  else { await maybeAiToolsNote(); maybeD2Note(); } // the one-time AI tools note (js/settings.js), then the D2 note
 }
 // signedOut: the account server said this judge is signed out (js/account.js acctOut). Then a second quiet line offers
 // Sign in to a judge who bought rounds (WELCOME-COPY.md §8). Offline or on the local helper it is not known, so no line.

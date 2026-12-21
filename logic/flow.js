@@ -66,6 +66,15 @@
 
   // Keeps the judge's map work when the AI redraws the map: nodes and links the judge made or edited stay;
   // the AI's new nodes and links are added around them.
+  // The Round Map without what the AI drew: the cards the judge added or edited, and the links the judge drew between
+  // cards that stay. Shown while the Round Map tick under the AI tools switch is off (the hand map needs no AI).
+  function handMap(data) {
+    const d = data || { nodes: [], edges: [] };
+    const nodes = (d.nodes || []).filter((n) => n.user || n.edited);
+    const ids = new Set(nodes.map((n) => String(n.id)));
+    const edges = (d.edges || []).filter((e) => e.user && ids.has(String(e.from)) && ids.has(String(e.to)));
+    return Object.assign({}, d, { nodes, edges });
+  }
   function mergeMap(oldMap, freshMap) {
     const old = oldMap || { nodes: [], edges: [] };
     const fresh = freshMap || { nodes: [], edges: [] };
@@ -171,7 +180,7 @@
       + '</span><span class="col-mark"></span></h3><div class="flow-cell flow-cell-empty"></div></div>').join('');
   }
 
-  const api = { speechColumn, FLOW_LEVELS, partText, aiFlowCell, applyLiveFlow, flowCellText, editIsBehind, mergeMap,
+  const api = { speechColumn, FLOW_LEVELS, partText, aiFlowCell, applyLiveFlow, flowCellText, editIsBehind, mergeMap, handMap,
     FLOW_MARK_KINDS, flowMarkTokens, flowMarkHtml, flowLinesChanged, AI_FLOW_EMPTY, emptyFlowHtml };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else (root.PolicyLogicParts = root.PolicyLogicParts || {}).flow = api;

@@ -309,6 +309,14 @@ const saveSettings = () => (restoring ? false : store.set(SETTINGS, S));
 // No paid AI call runs by itself (spec 2.7, D2): only an explicit true turns on Live Eval or Live AI flow.
 // Q-2: the old defaults turned both on without a choice, so they are turned off once for everyone (a one-time note says so).
 (() => { const reset = L.d2Reset(S); if (reset) { Object.assign(S, reset); saveSettings(); } })();
+// A device that used AI before the AI tools switch existed gets one note that its AI tools are now off (js/settings.js
+// maybeAiToolsNote). Decided once, before recReset clears the saved Transcribe tick; a new device never sees it.
+(() => {
+  const keys = store.get(L.STORE_KEYS.keys, null) || (() => { try { return JSON.parse(sessionStorage.getItem(L.STORE_KEYS.keys) || 'null'); } catch { return null; } })();
+  const hasKey = Boolean(keys && Object.keys(keys).length) || [OAKEY, KEY].some((k) => { try { return Boolean(localStorage.getItem(k)); } catch { return false; } });
+  const step = L.aiToolsNoteStep(S, L.aiUsedBefore({ hasKey, helper: S.helper, recOn: S.recOn, round: R }));
+  if (step) { Object.assign(S, step); saveSettings(); }
+})();
 // Transcribe starts unticked: a tick saved under the old default is cleared once (L.recReset).
 (() => { const reset = L.recReset(S); if (reset) { Object.assign(S, reset); saveSettings(); } })();
 // The "AI tools" switch and its four ticks start off; only an explicit true turns one on (js/caps.js reads them).
