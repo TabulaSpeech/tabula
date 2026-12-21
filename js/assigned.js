@@ -105,15 +105,15 @@ function asgSweep() {
   for (const [key, round] of Object.entries(drafts)) {
     if (!gone(round && round.assigned)) continue;
     delete drafts[key]; changed = true;
-    if (round && round.id) docStore.clearRound(round.id);
+    if (round && round.id) asgClearDocs(round.id, round.assigned.meetId);
   }
   if (changed) store.set(ASG_DRAFTS, drafts);
   // A hidden round that could not be kept: its docs go with its meet (2 days after it ends), and so does the note. A
-  // note whose meet record is already gone (a delete that failed before) is tried again at each sweep.
+  // note whose meet record is gone (a delete that failed before, or a meet never recorded here) is tried at each sweep.
   const lostNow = store.get(ASG_LOST, null);
   if (Array.isArray(lostNow) && lostNow.length) {
     const over = new Set(asgOutbox.meetsOver());
-    const ended = lostNow.filter((x) => x && (over.has(x.meetId) || !asgOutbox.hasMeet(x.meetId)));
+    const ended = lostNow.filter((x) => x && x.id && (over.has(x.meetId) || !asgOutbox.hasMeet(x.meetId)));
     // Each note goes only once its docs are gone (a failed delete keeps the note, so they stay out of backups).
     if (ended.length) Promise.all(ended.map((x) => docStore.clearRound(x.id).then((ok) => (ok ? x.id : null), () => null))).then((ids) => {
       const done = new Set(ids.filter(Boolean));
@@ -140,7 +140,16 @@ function asgSweep() {
   // If even that note cannot be written, its docs go at once (they must never go into a backup).
   let noted = true;
   if (hidden && !kept) { const lost = store.get(ASG_LOST, null); noted = store.set(ASG_LOST, [...(Array.isArray(lost) ? lost : []), { id: oldId, meetId: oldMeet }]) !== false; }
-  (hidden && noted ? Promise.resolve() : docStore.clearRound(oldId)).finally(() => location.reload());
+  (hidden && noted ? Promise.resolve() : asgClearDocs(oldId, oldMeet)).finally(() => location.reload());
+}
+// Deletes a round's docs. When that fails, the round is noted as lost (ASG_LOST), so its docs stay out of backups and
+// a later sweep deletes them.
+function asgClearDocs(id, meetId) {
+  return docStore.clearRound(id).then((ok) => {
+    if (ok) return;
+    const lost = store.get(ASG_LOST, null), list = Array.isArray(lost) ? lost : [];
+    if (!list.some((x) => x && x.id === id)) store.set(ASG_LOST, [...list, { id, meetId }]);
+  });
 }
 
 // A backup holds no assigned round: the open round's key is left out when it is assigned, and so are the docs of the

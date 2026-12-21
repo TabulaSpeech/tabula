@@ -779,8 +779,7 @@ export function createOutbox(o) {
 
 // ---------- push registration queue ----------
 // Every registration is an intent in a durable queue, sent in order and retried until the server answers 2xx (a final 4xx
-// drops it; the retire item is dropped only on 404 or 410, the endpoint gone; another 4xx moves it behind the other
-// items), also after the page was closed. The queue holds no credentials: at send time the client refreshes its session
+// drops it; a retire item has its own rule, below), also after the page was closed. The queue holds no credentials: at send time the client refreshes its session
 // (o.refresh()), and attaches the current push token and, for a per-meet call only, that meet's current device token.
 // Items: { kind: 'free' } (the meet-free call, on every sign-in and sign-out, before any per-meet call),
 // { kind: 'meet', meetId }, and { kind: 'retire', token } (an old push token's endpoint after a change; the only item that
@@ -788,15 +787,15 @@ export function createOutbox(o) {
 // except the retire item. o: { store, key, fetch, refresh(), pushToken(), deviceToken(meetId), sessionMark(),
 // changed(pending) (optional), lock(fn) (optional, one page at a time), active() (optional, false on a stale page),
 // canSend(item) (optional: a per-meet call may still go at send time), tokenDead(meetId) (optional: 401 device_invalid),
-// holdMeets() (optional: true while per-meet calls must wait, e.g. a push token not yet key-checked), setTimer,
-// clearTimer }
-const RETIRE_MAX = 4;
+// holdMeets() (optional: true while per-meet calls must wait, e.g. a push token not yet key-checked), now() (optional,
+// the clock; Date.now by default), setTimer, clearTimer }
+const RETIRE_MAX = 4, RETIRE_DAYS = 30, DAY = 24 * 60 * 60 * 1000;
 export function createPushQueue(o) {
   const st = () => { const v = o.store.get(o.key, null); return v && typeof v === 'object' && Array.isArray(v.queue) ? v : { queue: [], last: '', registered: {}, n: 0 }; };
   // pending: a registration of this device waits (a retire of an old endpoint does not count: it changes no alert here).
   const waits = (v) => v.queue.some((x) => x.kind !== 'retire');
   const put = (v) => { o.store.set(o.key, v); if (o.changed) o.changed(waits(v)); };
-  let busy = false, again = false, timer = null, tries = 0, inflight = 0;
+  let busy = false, again = false, timer = null, tries = 0, rtries = 0, inflight = 0;
   // An item already out (inflight) does not count: a new intent after it goes too, with the tokens of its own send time.
   const has = (q, e) => q.some((x) => x.id !== inflight && x.kind === e.kind && (e.kind !== 'meet' || x.meetId === e.meetId));
   // Each item has its own id, so an answer removes the item that was sent, never a newer equal one.
@@ -840,14 +839,20 @@ export function createPushQueue(o) {
       return { status: res.status, mark: sent, token, error: body && typeof body.error === 'string' ? body.error : '' };
     } catch { return { status: 0, mark: sent, token }; }
   }
-  // Any 4xx answer but 408 and 429 is final: the item goes (a retire moves back), so it does not stop the items after it. 401 too: a call with
+  // Any 4xx answer but 408 and 429 is final: the item goes, so it does not stop the items after it. 401 too: a call with
   // no usable session never works later, and a session change queues every call again.
   const final = (s) => s >= 400 && s < 500 && s !== 408 && s !== 429;
-  // The retire item keeps the old token until the server took it: only 404 or 410 (that endpoint is gone) end it.
-  const finalFor = (e, s) => (e.kind === 'retire' ? s === 404 || s === 410 : final(s));
-  // A per-meet call at the head waits while o.holdMeets() (the meet-free and retire calls still go).
-  const held = () => Boolean(o.holdMeets && o.holdMeets() && (st().queue[0] || {}).kind === 'meet');
-  const ready = () => Boolean(o.pushToken()) || (st().queue[0] || {}).kind === 'retire';
+  // A retire keeps the old token until the server took it. It goes on 400 or 422 (the same call always fails), 404 or 410
+  // (the endpoint is gone), and RETIRE_DAYS after its first refusal (refusedAt). Any other refusal keeps it, without
+  // stopping the other calls: each retire is sent at most once per run, and the other calls go on after it.
+  const RETIRE_GONE = [400, 404, 410, 422];
+  const now = () => (o.now ? o.now() : Date.now());
+  // The next item to send: the first one not yet refused in this run (tried); with no push token here, only a retire
+  // can go (it carries its own token).
+  const pick = (tried) => st().queue.find((x) => !tried.has(x.id) && (x.kind === 'retire' || Boolean(o.pushToken())));
+  // A per-meet call waits while o.holdMeets() (the meet-free and retire calls still go: they come first in the queue).
+  const held = (e) => Boolean(o.holdMeets && o.holdMeets() && e.kind === 'meet');
+  const ready = () => Boolean(o.pushToken()) || st().queue.some((x) => x.kind === 'retire');
   async function flush() {
     if (busy) { again = true; return; }
     if (!ready() || (o.active && !o.active())) return; // no push token here (the queue waits), or the page is stale
@@ -857,36 +862,40 @@ export function createPushQueue(o) {
     try { await lock(run); } catch { /* a lock or a check that failed: the next flush tries again */ } finally {
       busy = false;
       if (timer != null) { o.clearTimer(timer); timer = null; }
-      if (st().queue.length && tries) timer = o.setTimer(() => { timer = null; flush(); }, retryDelay(tries));
+      // rtries: refused retires (their own backoff: another call's answer does not reset it).
+      const n = Math.max(tries, st().queue.some((x) => x.kind === 'retire') ? rtries : 0);
+      if (st().queue.length && n) timer = o.setTimer(() => { timer = null; flush(); }, retryDelay(n));
     }
   }
   async function run() {
+    const tried = new Set(); // retires refused in this run: not sent again before the next one
     do {
       again = false;
       if (o.refresh) await o.refresh();
       while (st().queue.length && ready() && (!o.active || o.active())) { // a page that went stale stops here
-        const e = st().queue[0];
+        const e = pick(tried);
+        if (!e) break;
         // o.canSend(item) (optional): a per-meet call is checked again at send time (the meet may have lost its owner
         // since it was queued); one that may not go is dropped (also while held, so it does not wait for nothing).
         if (e.kind === 'meet' && o.canSend && !o.canSend(e)) { const v = st(); v.queue = v.queue.filter((x) => x.id !== e.id); put(v); continue; }
-        if (held()) break;
+        if (held(e)) break;
         inflight = e.id;
         const r = await send(e);
         // 401 device_invalid on a per-meet call: the meet's device token is dead (o.tokenDead drops it).
         if (e.kind === 'meet' && r.status === 401 && r.error === 'device_invalid' && o.tokenDead) o.tokenDead(e.meetId);
         inflight = 0;
         const ok = r.status >= 200 && r.status < 300;
-        if (!ok && !finalFor(e, r.status)) {
-          tries++;
-          // A retire refused with another 4xx stays, but behind the other calls (it carries its own token), so it never
-          // stops them; with only retire calls left, the queue waits for the next try.
-          if (e.kind === 'retire' && final(r.status)) {
-            const v = st(); v.queue = v.queue.filter((x) => x.id !== e.id).concat([e]); put(v);
-            if (v.queue.some((x) => x.kind !== 'retire')) continue;
+        if (e.kind === 'retire' && !ok && !RETIRE_GONE.includes(r.status)) {
+          const v = st(), item = v.queue.find((x) => x.id === e.id); // an item cleared meanwhile is not written back
+          const first = item && Number(item.refusedAt) > 0 ? Number(item.refusedAt) : now();
+          if (now() - first < RETIRE_DAYS * DAY) {
+            if (item && !item.refusedAt) { item.refusedAt = first; put(v); }
+            rtries++; tried.add(e.id);
+            if (r.status === 0 || r.status >= 500) break; // no answer or a server error: the next try, later
+            continue;
           }
-          break;
-        }
-        tries = 0;
+        } else if (!ok && !final(r.status) && e.kind !== 'retire') { tries++; break; }
+        if (e.kind === 'retire') rtries = 0; else tries = 0;
         const v = st();
         v.queue = v.queue.filter((x) => x.id !== e.id);
         if (ok && e.kind === 'meet') v.registered[e.meetId] = r.mark;

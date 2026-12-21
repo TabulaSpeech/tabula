@@ -2034,7 +2034,6 @@ each('per-meet calls from any path wait while the token is only adopted', async 
   as(state, client, P('A')); await settle(); await settle(); await settle(); // adopted for the meet-free call
   store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET }); client.outbox.setMeetMine(MEET, true); // a meet that may go
   client.pushQ.meets([MEET]); await settle(); await settle(); // another path queues a per-meet call
-  // assert.equal(w.calls.some((c) => c.path === '/api/v1/meets/' + MEET + '/push'), false); // CHANGED: the meet may go (device token, this app's kind), so only the hold stops it; it goes after the key check
   assert.equal(w.calls.some((c) => c.path === '/api/v1/meets/' + MEET + '/push'), false, 'held while adopted');
   await client.start(); await settle(); await settle(); await settle(); // the key check (same key): the hold ends
   assert.equal(w.calls.some((c) => c.path === '/api/v1/meets/' + MEET + '/push'), true, 'sent after the key check');
@@ -2124,6 +2123,61 @@ each('a reset during a subscribe lets the next start subscribe again', async (ki
   const second = client.start(); await settle(); await settle(); await settle();
   assert.equal(w.calls.some((c) => c.path === '/api/v1/meets/' + MEET + '/push'), true, 'the new start registered the meet');
   release(); await first; await second;
+});
+
+// Why: a back-forward return while the adopted token waits for its key check must not leave per-meet calls waiting until the next start.
+each('a back-forward return during the key check runs it again', async (kind) => {
+  const KEY = { status: 200, body: { key: Buffer.from(Uint8Array.from({ length: 65 }, (_, i) => (i ? i : 4))).toString('base64url') } };
+  let hold = false, release = null;
+  const { client, state, store, w } = rig(kind, { server: { '/push/key': () => (hold && !release ? new Promise((r) => { release = () => r(KEY); }) : KEY) } });
+  w.Notification.permission = 'granted';
+  await client.start(); await settle();
+  as(state, client, P('A')); await settle(); await settle(); await settle(); // adopted for the meet-free call
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET }); client.outbox.setMeetMine(MEET, true);
+  store.set(KEYS.accepted, { [MEET]: STATEMENT.version }); state.accepted = true;
+  hold = true;
+  await client.load(); await settle(); await settle(); // the list queues the meet; the key check waits
+  assert.ok(release, 'the key check is out');
+  w.fire('pageshow', { persisted: true });
+  release(); for (let i = 0; i < 10; i++) await settle();
+  assert.equal(w.calls.some((c) => c.path === '/api/v1/meets/' + MEET + '/push'), true);
+});
+
+// Why: an adopted subscription dropped for its old key must not be adopted again on the same page, or the meet-free call goes to an endpoint the server cannot reach.
+each('an old-key subscription dropped once is not adopted again', async (kind) => {
+  const { client, store, state, w } = rig(kind);
+  w.Notification.permission = 'granted';
+  w.sub = { endpoint: 'https://push.example/oldkey', keys: { p256dh: 'p', auth: 'a' }, options: { applicationServerKey: new Uint8Array([9, 9, 9]).buffer }, unsubscribe: async () => false };
+  w.reg.pushManager.subscribe = async () => { throw new Error('refused'); };
+  await client.start(); await settle();
+  as(state, client, P('A')); await settle(); await settle(); await settle(); // adopted for the meet-free call
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET }); client.outbox.setMeetMine(MEET, true);
+  await client.start(); await settle(); await settle(); await settle(); // the key check drops it
+  const before = w.calls.filter((c) => c.path === '/api/v1/meets/push').length;
+  as(state, client, P('B')); await settle(); await settle(); await settle(); // a new meet-free call
+  assert.equal(w.calls.filter((c) => c.path === '/api/v1/meets/push').length, before);
+});
+
+// Why: after a clear, a newer start that got the same subscription as the subscribe that was out must keep it (the older run must not end it, whether the newer run is still out or done), and only one subscribe may run at a time.
+each('a clear, then a newer start: the newer run keeps its subscription and the old run ends nothing of it', async (kind) => {
+  for (const newerDone of [false, true]) {
+    const { client, store, state, w } = rig(kind);
+    w.sub = null; w.Notification.permission = 'granted';
+    let releaseOld, releaseNew, subs = 0, ended = 0;
+    const made = () => { w.sub = w.sub || { endpoint: 'https://push.example/same', keys: { p256dh: 'p', auth: 'a' }, unsubscribe: async () => { ended++; w.sub = null; return true; } }; return w.sub; };
+    w.reg.pushManager.subscribe = () => { subs++; return subs === 1 ? new Promise((r) => { releaseOld = () => r(made()); }) : subs === 2 && !newerDone ? new Promise((r) => { releaseNew = () => r(made()); }) : Promise.resolve(made()); };
+    store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET }); client.outbox.setMeetMine(MEET, true);
+    const first = client.start(); await settle(); await settle();
+    client.reset();
+    store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET }); client.outbox.setMeetMine(MEET, true);
+    store.set(KEYS.accepted, { [MEET]: STATEMENT.version }); state.accepted = true;
+    const second = client.start(); await settle(); await settle(); await settle(); // the newer run: out, or done
+    releaseOld(); await first; await settle(); await settle(); // the old run ends
+    await client.load(); await settle(); await settle(); // a list asks for push again: no third subscribe
+    if (releaseNew) releaseNew();
+    await second; await settle(); await settle();
+    assert.deepEqual([subs, ended], [2, 0], newerDone ? 'newer run done' : 'newer run out');
+  }
 });
 
 // Why: Clear this device while Turn on alerts waits on the browser must not leave the new subscription, a token or registrations.

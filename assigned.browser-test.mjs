@@ -1005,25 +1005,49 @@ test('storage full: Open another round and New round leave the open assigned rou
   assert.deepEqual(errors, []);
 });
 
-// Why: a lost round's note must stay while its docs could not be deleted (so they stay out of backups), and must go once a later sweep deletes them, also after its meet record is gone.
+// Why: a lost round's note must stay while its docs could not be deleted (so they stay out of backups), and must go once a later sweep deletes them, also after its meet record is gone; a note of a meet still running stays.
 test('lost-round note: a failed delete keeps it, the next sweep deletes the docs and the note', async (t) => {
   const { page, errors } = await open(t);
   await page.goto(server.url + '?flags=assignedRounds:on');
   await page.waitForFunction(() => typeof R !== 'undefined' && typeof asgSweep === 'function' && typeof docStore !== 'undefined');
   const out = await page.evaluate(async () => {
-    const wait = () => new Promise((r) => setTimeout(r, 50));
+    // Each sweep's deletes are awaited (then the note write, which follows in the same task).
+    const clear = docStore.clearRound, pending = [];
+    docStore.clearRound = function (id) { const p = clear.call(this, id); pending.push(p); return p; };
+    const sweep = async () => { pending.length = 0; asgSweep(); await Promise.all(pending); await new Promise((r) => setTimeout(r, 0)); };
+    asgOutbox.setMeetEnd('meet-0001', Date.now() + 86400000); // a meet still running here
     await docStore.put({ id: 'doc-lost-1', roundId: 'round-lost-1', name: 'a.txt' });
-    store.set('tabula.assignedLost.v1', [{ id: 'round-lost-1', meetId: 'meet-0099' }]); // meet-0099 has no record here
+    const live = { id: 'round-live-1', meetId: 'meet-0001' }, lost = { id: 'round-lost-1', meetId: 'meet-0099' }; // meet-0099 has no record here
+    store.set('tabula.assignedLost.v1', [live, lost]);
     const del = docStore.del;
     docStore.del = () => Promise.reject(new Error('storage failed'));
-    asgSweep(); await wait();
+    await sweep();
     const kept = store.get('tabula.assignedLost.v1', null);
     docStore.del = del;
-    asgSweep(); await wait();
+    await sweep();
     return { kept, after: store.get('tabula.assignedLost.v1', null), docs: (await docStore.list('round-lost-1')).length };
   });
-  assert.deepEqual(out.kept, [{ id: 'round-lost-1', meetId: 'meet-0099' }]);
-  assert.deepEqual(out.after, []);
+  assert.deepEqual(out.kept, [{ id: 'round-live-1', meetId: 'meet-0001' }, { id: 'round-lost-1', meetId: 'meet-0099' }]);
+  assert.deepEqual(out.after, [{ id: 'round-live-1', meetId: 'meet-0001' }], 'only the note of the meet still running stays');
   assert.equal(out.docs, 0);
+  assert.deepEqual(errors, []);
+});
+
+// Why: when a round's docs cannot be deleted, the round must be noted as lost, so its docs stay out of backups until a later sweep deletes them.
+test('a failed docs delete notes the round as lost', async (t) => {
+  const { page, errors } = await open(t);
+  await page.goto(server.url + '?flags=assignedRounds:on');
+  await page.waitForFunction(() => typeof R !== 'undefined' && typeof asgClearDocs === 'function' && typeof docStore !== 'undefined');
+  const out = await page.evaluate(async () => {
+    store.set('tabula.assignedLost.v1', []);
+    const del = docStore.del;
+    await docStore.put({ id: 'doc-x-1', roundId: 'round-x-1', name: 'a.txt' });
+    docStore.del = () => Promise.reject(new Error('storage failed'));
+    await asgClearDocs('round-x-1', 'meet-0001');
+    await asgClearDocs('round-x-1', 'meet-0001'); // noted once
+    docStore.del = del;
+    return store.get('tabula.assignedLost.v1', null);
+  });
+  assert.deepEqual(out, [{ id: 'round-x-1', meetId: 'meet-0001' }]);
   assert.deepEqual(errors, []);
 });

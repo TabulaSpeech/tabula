@@ -294,7 +294,8 @@ test('page code: restore stops when the assigned round cannot be kept; an open s
   // assert.match(js, /if \(!wrap\.hidden\) \{ if \(!asgClient\.link\(\) && !asgClient\.rounds\(\) && !asgClient\.busy\(\)\) asgClient\.loadChecked\(\); return; \}/); // CHANGED: always a load (one already out runs once more after it)
   assert.match(js, /if \(!wrap\.hidden\) \{ if \(!asgClient\.link\(\)\) asgClient\.loadChecked\(\); return; \}/);
   // assert.match(js, /\(hidden \? Promise\.resolve\(\) : docStore\.clearRound\(oldId\)\)/); // CHANGED: the docs stay only when the note was written
-  assert.match(js, /\(hidden && noted \? Promise\.resolve\(\) : docStore\.clearRound\(oldId\)\)/);
+  // assert.match(js, /\(hidden && noted \? Promise\.resolve\(\) : docStore\.clearRound\(oldId\)\)/); // CHANGED: a failed delete notes the round as lost (asgClearDocs)
+  assert.match(js, /\(hidden && noted \? Promise\.resolve\(\) : asgClearDocs\(oldId, oldMeet\)\)/);
 });
 
 // Why: opening a kept round must not delete its kept copy until the round on screen is saved, or a failed save would lose it.
@@ -307,10 +308,11 @@ test('page code: the docs of a hidden round that could not be kept stay out of b
   const js = read('js/assigned.js');
   // assert.match(js, /if \(hidden && !kept\) \{ const lost = store\.get\(ASG_LOST, null\); store\.set\(ASG_LOST,/); // CHANGED: the note keeps the meet, and a failed note deletes the docs at once
   assert.match(js, /if \(hidden && !kept\) \{ const lost = store\.get\(ASG_LOST, null\); noted = store\.set\(ASG_LOST, \[\.\.\.\(Array\.isArray\(lost\) \? lost : \[\]\), \{ id: oldId, meetId: oldMeet \}\]\) !== false; \}/);
-  assert.match(js, /\(hidden && noted \? Promise\.resolve\(\) : docStore\.clearRound\(oldId\)\)/, 'a note that cannot be written: the docs go at once');
+  // assert.match(js, /\(hidden && noted \? Promise\.resolve\(\) : docStore\.clearRound\(oldId\)\)/, 'a note that cannot be written: the docs go at once'); // CHANGED: a failed delete notes the round as lost (asgClearDocs)
+  assert.match(js, /\(hidden && noted \? Promise\.resolve\(\) : asgClearDocs\(oldId, oldMeet\)\)/, 'a note that cannot be written: the docs go at once');
   // assert.match(js, /const ended = lostNow\.filter\(\(x\) => x && over\.has\(x\.meetId\)\);\n {4}for \(const x of ended\) docStore\.clearRound\(x\.id\);/, 'the docs and the note go with the meet'); // CHANGED: the note goes only once its docs' delete resolved
   assert.match(js, /ended\.map\(\(x\) => docStore\.clearRound\(x\.id\)\.then\(\(ok\) => \(ok \? x\.id : null\), \(\) => null\)\)/, 'the docs go with the meet');
-  assert.match(js, /lostNow\.filter\(\(x\) => x && \(over\.has\(x\.meetId\) \|\| !asgOutbox\.hasMeet\(x\.meetId\)\)\)/, 'a note whose meet record is gone is tried again');
+  assert.match(js, /lostNow\.filter\(\(x\) => x && x\.id && \(over\.has\(x\.meetId\) \|\| !asgOutbox\.hasMeet\(x\.meetId\)\)\)/, 'a note whose meet record is gone is tried again');
   assert.match(js, /store\.set\(ASG_LOST, cur\.filter\(\(x\) => !\(x && done\.has\(x\.id\)\)\)\)/, 'a note goes only after its docs did');
   // assert.match(js, /const lost = store\.get\(ASG_LOST, null\);\n {2}if \(Array\.isArray\(lost\)\) lost\.forEach\(\(id\) => ids\.add\(id\)\);/); // CHANGED: entries are { id, meetId }
   assert.match(js, /const lost = store\.get\(ASG_LOST, null\);\n {2}if \(Array\.isArray\(lost\)\) lost\.forEach\(\(x\) => \{ if \(x && x\.id\) ids\.add\(x\.id\); \}\);/);
