@@ -1,10 +1,11 @@
 // Why: a judge with sending off must see today's screens, and one ballot must go once.
 // Speech Events: a team round opened with a code, in the real built app with a fake server (context.route). Fictional
-// data only. The server is the switch: the profile's speechSend says on.
+// data only. Two builds: the shipped one (SPEECH_SEND_ON false) and the same build with the ship switch on in its copy
+// of round-code-flags.js. With it on, the server is the switch: the profile's speechSend says on.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, extname } from 'node:path';
 import { build } from '../build-events.mjs';
@@ -25,13 +26,25 @@ const NO_KEY = { displayName: 'Sample Judge', paradigm: '', account_mark: 'a'.re
 const OPEN = { id: 'round-0001', at: Date.now() - 10 * 60 * 1000, event: 'oo', ballotCount: 3, studentCount: 4,
   entries: [{ entry: 1, names: ['Avery Sample'] }, { entry: 2, names: ['Blake Sample'] }, { entry: 4, names: [null] }] };
 
-let temp = null, out = null;
-function built() { if (!out) { temp = mkdtempSync(join(tmpdir(), 'events-round-code-')); out = build(join(temp, 'out')); } return out; }
+let temp = null, outOff = null, outOn = null;
+function built(on) {
+  if (!outOff) {
+    temp = mkdtempSync(join(tmpdir(), 'events-round-code-'));
+    outOff = build(join(temp, 'off'));
+    outOn = join(temp, 'on');
+    cpSync(outOff, outOn, { recursive: true });
+    const flags = join(outOn, 'js', 'round-code-flags.js');
+    const src = readFileSync(flags, 'utf8');
+    assert.match(src, /export const SPEECH_SEND_ON = false;/);
+    writeFileSync(flags, src.replace('export const SPEECH_SEND_ON = false;', 'export const SPEECH_SEND_ON = true;'));
+  }
+  return on ? outOn : outOff;
+}
 test.after(() => { if (temp) rmSync(temp, { recursive: true, force: true }); });
 
 // answers: { profile(), open(body), ballot(body, n) } -> { status, body } or 'abort'. calls: every /api/ request.
-async function fixture(t, { width = 1280, cookie = true, answers = {} } = {}) {
-  const dir = built();
+async function fixture(t, { width = 1280, cookie = true, answers = {}, on = true } = {}) {
+  const dir = built(on);
   const browser = await chromium.launch();
   t.after(() => browser.close());
   const mobile = width < 820;
@@ -97,7 +110,20 @@ async function sendFromSheet(page) {
 }
 const ballots = (calls) => calls.filter((c) => c.path.endsWith('/ballot'));
 
-test('switch off: no cookie makes no request and no fold; a profile without the key makes one request and no fold', async (t) => {
+// Why: until release the ship switch is off; a signed-in judge must see today's screens and the page must call nothing new.
+test('ship switch off: a signed-in page with speechSend on makes no new request, shows no fold, and leaves ?program= alone', async (t) => {
+  const off = await fixture(t, { on: false });
+  await off.page.goto(ORIGIN + '/?program=team-0001#/');
+  await ready(off.page);
+  await off.page.waitForTimeout(400);
+  assert.deepEqual(off.calls, []);
+  assert.equal(await off.page.locator('#rc-fold').count(), 0);
+  assert.equal(await off.page.evaluate(() => location.search), '?program=team-0001', 'nothing takes the address while off');
+  assert.deepEqual(off.errors, []);
+});
+
+// Why: with the ship switch on, the server decides; no cookie must call nothing, and a profile without the key is off.
+test('switch on, server off: no cookie makes no request and no fold; a profile without the key makes one request and no fold', async (t) => {
   const none = await fixture(t, { cookie: false });
   await none.page.goto(ORIGIN + '/#/');
   await ready(none.page);
@@ -108,11 +134,14 @@ test('switch off: no cookie makes no request and no fold; a profile without the 
   await noKey.page.goto(ORIGIN + '/#/');
   await ready(noKey.page);
   await noKey.page.waitForTimeout(400);
+  // CHANGED: this was the only off proof; with the ship switch (above) a signed-in page now makes 0 new requests while
+  // off. With the ship switch on, the one profile read is how the page learns the server's switch:
   assert.deepEqual(noKey.calls.map((c) => c.method + ' ' + c.path), ['GET /api/v1/me/profile']);
   assert.equal(await noKey.page.locator('#rc-fold').count(), 0);
   assert.deepEqual([...none.errors, ...noKey.errors], []);
 });
 
+// Why: the body is what students receive; one extra key or a wrong rank reaches a student, and a second send must not happen.
 test('switch on: the fold is closed; open, no show, rank and send: the body is exact and goes once', async (t) => {
   const { page, calls, errors } = await fixture(t);
   await page.goto(ORIGIN + '/#/');
@@ -148,6 +177,7 @@ test('switch on: the fold is closed; open, no show, rank and send: the body is e
   assert.deepEqual(errors, []);
 });
 
+// Why: a dropped answer must never send a different or second ballot, and the judge must learn it may have gone.
 test('no answer, then Send again: the same bytes and one 200; after a reload a 409 says it may have gone', async (t) => {
   const { page, calls, errors } = await fixture(t, { answers: { ballot: (c, n) => (n === 1 ? 'abort' : { status: 200, body: { ok: true, sentCount: 9, studentCount: 4 } }) } });
   const id = await openRound(page);
@@ -179,6 +209,7 @@ test('no answer, then Send again: the same bytes and one 200; after a reload a 4
   assert.deepEqual([...errors, ...two.errors], []);
 });
 
+// Why: a code typed by mistake must leave no round, card or code on the device.
 test('Undo after Open removes the card, the room and the code', async (t) => {
   const { page, errors } = await fixture(t);
   const id = await openRound(page);
@@ -191,6 +222,7 @@ test('Undo after Open removes the card, the room and the code', async (t) => {
   assert.deepEqual(errors, []);
 });
 
+// Why: on a shared device another account must never see students' names or send for this judge.
 test('session change: another account sees no names and cannot send; the same account sees the round again', async (t) => {
   let who = PROFILE_A;
   const { page, context, calls, errors } = await fixture(t, { answers: { profile: () => ({ status: 200, body: who }) } });
@@ -221,6 +253,7 @@ test('session change: another account sees no names and cannot send; the same ac
   assert.deepEqual(errors, []);
 });
 
+// Why: when the server turns sending off or the code ends, the judge's work must stay and the screen must say why.
 test('switch off at Send (503) keeps the ballot and hides the fold; a code that ended (404) says so', async (t) => {
   const off = await fixture(t, { answers: { ballot: () => ({ status: 503, body: { error: 'speech_rounds_off' } }) } });
   const id = await openRound(off.page);
@@ -248,6 +281,7 @@ test('switch off at Send (503) keeps the ballot and hides the fold; a code that 
   assert.deepEqual([...off.errors, ...ended.errors], []);
 });
 
+// Why: judges lose signal in school halls; nothing may be lost or sent in the background.
 test('offline: Open needs a connection; Send keeps the ballot on the device', async (t) => {
   const { page, context, calls, errors } = await fixture(t);
   await page.goto(ORIGIN + '/#/');
@@ -268,6 +302,7 @@ test('offline: Open needs a connection; Send keeps the ballot on the device', as
 });
 
 for (const width of [390, 1280]) {
+  // Why: a team id must not stay in the address, and the fold must fit a phone with targets big enough to tap.
   test(`?program= leaves the address and picks the team; the fold fits at ${width} px`, async (t) => {
     const two = { ...PROFILE_A, programs: [teamA, { id: 'team-0002', name: 'Other Sample', role: 'coach', speechSend: true }] };
     const { page, errors } = await fixture(t, { width, answers: { profile: () => ({ status: 200, body: two }) } });
@@ -290,6 +325,7 @@ for (const width of [390, 1280]) {
 // the same room as a plain room.
 const countControls = (page) => page.evaluate(() => [...document.querySelectorAll('#screen a[href], #screen button, #screen input, #screen select, #screen textarea, #screen summary')]
   .filter((el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && !el.closest('details:not([open]) > :not(summary)'); }).length);
+// Why: a new control must not crowd the main judging path (report-only counts).
 test('density (report-only): My day gains one closed summary; Review of a team round is no busier than a plain room', async (t) => {
   const counts = {};
   for (const [state, opts] of [['no cookie', { cookie: false }], ['no key', { answers: { profile: () => ({ status: 200, body: NO_KEY }) } }], ['on', {}]]) {

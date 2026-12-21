@@ -20,9 +20,10 @@ export function foldHtml(s) {
 
 // The Review screen's line for a team round. st: { text, button, done, ok, busy }. Never a primary button. After an answer focus moves to the line (data-key rc-line), so it is read. Only a
 // ballot the server took (ok) gets the done tint and check; an ended code or a ballot already there is plain text.
-export function lineHtml(st, t) {
-  if (st.done) return `<div class="review-submit-line rc-line${st.ok ? ' is-done' : ''}"><p tabindex="-1" data-key="rc-line" data-rc-line>${st.ok ? icon('circle-check') : ''}<span>${esc(st.text)}</span></p></div>`;
-  return `<div class="review-submit-line rc-line"><p tabindex="-1" data-key="rc-line" data-rc-line>${esc(st.text)}</p>${st.button ? `<button class="b" type="button" data-vact="rc-send" data-key="rc-send"${st.busy ? ' aria-disabled="true"' : ''}>${esc(st.button)}</button>` : ''}</div>`;
+export function lineHtml(st, t, roomId = '') {
+  const room = roomId ? ` data-rc-room="${esc(roomId)}"` : '';
+  if (st.done) return `<div class="review-submit-line rc-line${st.ok ? ' is-done' : ''}"${room}><p tabindex="-1" data-key="rc-line" data-rc-line>${st.ok ? icon('circle-check') : ''}<span>${esc(st.text)}</span></p></div>`;
+  return `<div class="review-submit-line rc-line"${room}><p tabindex="-1" data-key="rc-line" data-rc-line>${esc(st.text)}</p>${st.button ? `<button class="b" type="button" data-vact="rc-send" data-key="rc-send"${st.busy ? ' aria-disabled="true"' : ''}>${esc(st.button)}</button>` : ''}</div>`;
 }
 
 // The send sheet's body. s: { count: { n, of }, showName, err, text }
@@ -43,7 +44,7 @@ export const sheetFootHtml = (t) => `<div class="rc-sheet-acts"><button class="b
 export function teamStatusText(room) {
   const t = room && room.teamRound;
   if (!t) return '';
-  if (t.sent) return t.sent.n == null && !t.sent.unread ? 'Already has a ballot' : 'Ballot sent';
+  if (t.sent) return t.sent.n == null ? 'Already has a ballot' : 'Ballot sent';
   return t.ended ? 'Code ended' : 'Ballot not sent';
 }
 // The line under the ranks on a team round: the ranks go with the ballot (there is nothing to copy).

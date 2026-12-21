@@ -43,6 +43,7 @@ import { ASSIGNED_ROUNDS_ON } from './assigned-flags.js';
 import { createAssigned, takeLink, takeEarlyLink, sweepAssigned, assignedGone, clearAssignedWorker } from './assigned.js';
 import { createAssignedScreen } from './assigned-screen.js';
 import { createRoundCode, sweepRoundCodes, takeProgram } from './round-code.js';
+import { SPEECH_SEND_ON } from './round-code-flags.js';
 import { TEXT as ASSIGNED_TEXT } from '../../core/assigned.js';
 import { createHistoryScreen } from './history-screen.js';
 import { createSettingsScreen } from './settings-screen.js';
@@ -83,7 +84,7 @@ function dropOldPracticeLink() {
   if (OLD_PRACTICE_LINK.test(location.hash)) history.replaceState(null, '', location.pathname + location.search + '#/');
 }
 if (SCHOOL_ACCOUNT_ON) takePracticeLink(); else dropOldPracticeLink();
-const launchProgram = takeProgram(); // ?program=<id> leaves the address before the first render (round-code.js)
+const launchProgram = SPEECH_SEND_ON ? takeProgram() : null; // ?program=<id> leaves the address before the first render (round-code.js)
 // A one-time link for assigned rounds (#/meet/<id>/link/<token>) leaves the address before anything draws, with the
 // switch on or off. With it on, boot() exchanges it once (events/js/assigned.js).
 // The link left the address in <head> already (assets/link-boot.js); this takes it from there, or from the address.
@@ -258,7 +259,7 @@ function boot(data) {
   try { sweepRoundCodes(store, env.now); } catch {}
   if (!ASSIGNED_ROUNDS_ON) clearAssignedWorker(store);
   env.day = createDayStore({ store, now: env.now });
-  env.roundCode = isDemo ? null : createRoundCode(env, launchProgram); // a team round opened with a code: calls nothing without the sign-in cookie
+  env.roundCode = SPEECH_SEND_ON && !isDemo ? createRoundCode(env, launchProgram) : null; // a team round opened with a code: made only while the ship switch is on
   env.congressToday = (now) => congressToday(congressIO(store).read(), now); // My day lists today's Congress chambers (S6 keeps them apart)
   const screens = { rooms: createMydayScreen(env), setup: createSetupScreen(env), history: createHistoryScreen(env), settings: createSettingsScreen(env),
     pick: createPickerScreen(env), type: createTypeScreen(env), chamber: createChamberScreen(env) };

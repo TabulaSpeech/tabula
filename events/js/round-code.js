@@ -2,13 +2,16 @@
 // the round opens as a normal room (the event, the entries in speaking order, the time). The judge times, ranks and
 // comments as in any room. On Review, the judge sends one ballot: each student gets only their own rank and comment.
 // The server is the switch: the feature is on only for a team whose profile entry says speechSend true. While it is
-// off, the page draws what it draws today. Calls: with no sign-in cookie, none; with the cookie, one profile read at
-// page load (how the page learns the switch), and again only when the cookie comes back after it was gone.
+// off, the page draws what it draws today. A ship switch comes first: SPEECH_SEND_ON (round-code-flags.js) is false
+// until release, and while it is false app.js never makes this part, so the page makes no new request at all. With
+// it on: no sign-in cookie, no calls; with the cookie, one profile read at page load (how the page learns the server's
+// switch), and again only when the cookie comes back after it was gone.
 // The builders at the top are pure (Node tests call them). roundCall is the one network adapter of this feature: every
 // request goes through it (the profile read too). createRoundCode does the storage and the page part; the HTML is in
 // round-code-view.js. The routes, shapes and error codes are the server contract's.
 import { createRoom, present, entryCap, DEFAULT_PROFILE, MAX_ENTRIES_LIMIT } from './room.js';
 import { noShows } from './ballot.js';
+import { ROOM_MAX } from './cards.js';
 import { ballotComment } from './comments.js';
 import { ROUND_CODES_KEY, ROOMS_KEY, CARDS_KEY } from './store.js';
 import { readProfile } from '../../core/assigned-client.js';
@@ -28,7 +31,6 @@ export const DAY_MS = 24 * 60 * 60 * 1000;
 export const TIMEOUT_MS = 15000;
 const BASE = '/api/v1/practice/speech-rounds/';
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
-const ACCOUNT_ID = /^[A-Za-z0-9_-]{8,64}$/;
 const COOKIE = /(?:^|;\s*)tabula_si=1(?:;|$)/;
 
 export const TEXT = Object.freeze({
@@ -46,8 +48,9 @@ export const TEXT = Object.freeze({
   final: 'Nothing is sent until you press Send. You can\'t take it back after you send.',
   notNow: 'Not now', sendButton: 'Send',
   sent: (n, of) => 'Sent to ' + n + ' of ' + of + ' students.',
+  reload: 'Tabula could not check your sign-in on this page. Reload the page while online, then send.',
+  teamOff: 'Sending is off for this team right now. The ballot stays on this device.',
   noAnswer: 'No answer from the server. The ballot may have gone. Send again to check.',
-  sentUnread: 'Sent. Tabula could not read how many students got it.',
   uncertainLine: 'Tabula could not confirm the ballot was sent. Send again sends the same ballot.',
   uncertainReload: 'Tabula could not confirm the ballot was sent. Send again to check it before it goes.',
   editsNotSent: 'Changes made after the last try are not sent.',
@@ -91,8 +94,6 @@ export function teamsFrom(read) {
   return read.profile.programs.filter((p) => p && p.speechSend === true && typeof p.id === 'string' && ID.test(p.id))
     .map((p) => ({ id: p.id, name: typeof p.name === 'string' && p.name.trim() ? p.name.trim().slice(0, 80) : 'Team' }));
 }
-// The account id the server checks on each call (the x-tabula-account header), or '' when the profile has none.
-export const accountOf = (profile) => (profile && typeof profile.id === 'string' && ACCOUNT_ID.test(profile.id) ? profile.id : '');
 // True when the page has the sign-in cookie (the only cookie this file reads; it holds no secret).
 export const signedInCookie = (cookie) => COOKIE.test(String(cookie || ''));
 
@@ -116,8 +117,8 @@ export const codeToSend = (typed) => { const t = String(typed || '').trim(); ret
 // A rules profile with a cap that holds n entries.
 const holding = (profile, n) => (n > entryCap(profile) ? { ...profile, maxEntries: n } : profile);
 const whole = (v) => Number.isInteger(v) && v >= 0;
-// A time from the server: ms, or an ISO text. NaN when it is neither.
-export const timeOf = (v) => (Number.isFinite(v) ? v : typeof v === 'string' ? Date.parse(v) : NaN);
+// A time from the server: epoch ms (the server contract). NaN for anything else.
+export const timeOf = (v) => (Number.isInteger(v) ? v : NaN);
 // The time the ballot is due: 24 h after the round's time. The code item is swept then too.
 export const sendByAt = (at) => at + DAY_MS;
 const nameOf = (n) => (typeof n === 'string' && n.trim() ? n.trim().slice(0, 80) : NO_NAME);
@@ -145,7 +146,7 @@ export function roomOptsFromOpen(reply, data, now) {
   });
   const of = whole(r.studentCount) ? r.studentCount : list.reduce((k, e) => k + (Array.isArray(e.names) ? e.names.filter((n) => n !== null).length : 0), 0);
   const n = whole(r.ballotCount) ? r.ballotCount : of;
-  const place = typeof r.place === 'string' ? r.place.trim().slice(0, 40) : '';
+  const place = typeof r.place === 'string' ? r.place.trim().slice(0, ROOM_MAX) : '';
   return { opts: { event, profile: holding(profile, entries.length), entries, round: ROUND_LABEL, now, place,
     teamRound: { roundId: r.id, event: event.id, at, count: { n, of } },
     numbers: Object.fromEntries(list.map((e) => [String(e.entry), e.entry])) } };
@@ -216,8 +217,8 @@ export function ballotBody(room, { programId, code, showName } = {}) {
 }
 
 // ---------- the server's answers ----------
-// True when the server took this round's ballot (a count, or a 200 whose count could not be read).
-export const sentOk = (t) => Boolean(t && t.sent && (t.sent.n != null || t.sent.unread));
+// True when the server took this round's ballot.
+export const sentOk = (t) => Boolean(t && t.sent && t.sent.n != null);
 // True when an answer says the feature is off: 503 speech_rounds_off, or a 404 that is not "no such round".
 export const isOff = (status, body) => { const c = body && body.error; return (status === 503 && c === 'speech_rounds_off') || (status === 404 && c !== 'no_such_round'); };
 // The line for an answer. route: 'open' | 'send'. uncertain: the last Send of this round did not get an answer.
@@ -239,7 +240,7 @@ export function errorText(route, status, body, { uncertain = false } = {}) {
   }
   if (status === 404) return TEXT.ended;
   if (status === 403) return TEXT.cannotSend;
-  if (status === 409) return uncertain ? TEXT.hasBallotUncertain : TEXT.hasBallotSure;
+  if (status === 409) return c !== 'already_judged' ? TEXT.other : uncertain ? TEXT.hasBallotUncertain : TEXT.hasBallotSure;
   if (status === 400) return c === 'bad_ballot' ? TEXT.roundChanged : TEXT.couldNotSend;
   return TEXT.other;
 }
@@ -248,13 +249,13 @@ export function errorText(route, status, body, { uncertain = false } = {}) {
 // A fetch with the 15 s limit.
 const browserFetch = (url, o) => globalThis.fetch(url, o);
 export const timedFetch = (fetcher = browserFetch) => (url, o) => fetcher(url, { ...o, signal: AbortSignal.timeout(TIMEOUT_MS) });
-// One POST to a speech-round route. text: the JSON body (sent byte for byte). account: the profile's account id, sent
-// when known (these routes take the account from the session cookie). -> { status, body } (status 0 when the
+// One POST to a speech-round route. text: the JSON body (sent byte for byte). The session cookie is the account on these
+// routes (the server contract), so no account header goes. -> { status, body } (status 0 when the
 // server could not be reached or took too long).
-export async function roundCall(path, text, account, fetcher = browserFetch) {
+export async function roundCall(path, text, fetcher = browserFetch) {
   try {
     const res = await timedFetch(fetcher)(BASE + path, { method: 'POST', credentials: 'same-origin', cache: 'no-store', referrerPolicy: 'strict-origin',
-      headers: { 'content-type': 'application/json', 'X-Tabula': '1', ...(account ? { 'x-tabula-account': account } : {}) }, body: text });
+      headers: { 'content-type': 'application/json', 'X-Tabula': '1' }, body: text });
     return { status: res.status, body: await res.json().catch(() => null) };
   } catch { return { status: 0, body: null }; }
 }
@@ -299,13 +300,14 @@ export function createRoundCode(env, program = null, win = globalThis) {
   const store = env.store, doc = win.document;
   const fetcher = win === globalThis ? undefined : win.fetch.bind(win); // tests pass a fake window; the page uses the adapter's own
   let offNow = false; // the server said the feature is off (until the page loads again)
-  let teams = [], account = '', mark = 'out', had = false, busy = false, foldOpen = false, typed = '', team = null, msg = '';
+  let teams = [], fresh = false, mark = 'out', had = false, busy = false, foldOpen = false, typed = '', team = null, msg = '';
   const frozen = new Map(); // roomId -> the exact body text of a try that got no answer
   const lines = new Map(); // roomId -> the last message on the Review line
   let sheet = null;
-  // On: a fresh profile names a team with speechSend, for a known account mark. The session cookie is the account on
-  // these routes (the server contract): the account id is not needed to send.
-  const on = () => teams.length > 0 && mark.startsWith(MARK_ACCOUNT);
+  // On: a profile read on this page answered (fresh) and names a team with speechSend, for a known account mark.
+  const on = () => fresh && teams.length > 0 && mark.startsWith(MARK_ACCOUNT);
+  // On for this round's own team: a kept round of a team that is off now cannot send.
+  const teamOn = (r) => on() && Boolean(r && r.teamRound) && teams.some((t) => t.id === r.teamRound.programId);
   const cookie = () => { try { return signedInCookie(doc.cookie); } catch { return false; } };
   const allRooms = () => store.get(ROOMS_KEY, []) || [];
   const storedMark = () => { const m = readCodes(store)[MARK_FIELD]; return typeof m === 'string' ? m : 'out'; };
@@ -318,7 +320,7 @@ export function createRoundCode(env, program = null, win = globalThis) {
     all[MARK_FIELD] = m; writeCodes(store, all);
   };
   // No cookie: signed out. The stored mark says so too, so a later page opened offline never shows the last account.
-  const signedOut = () => { teams = []; account = ''; mark = 'out'; if (storedMark() !== 'out') keepMark('out'); parkCards(mark); };
+  const signedOut = () => { teams = []; fresh = false; mark = 'out'; if (storedMark() !== 'out') keepMark('out'); parkCards(mark); };
   // The card of a hidden round leaves My day: it waits in the room (no names, no code) until its owner is back.
   function parkCards(m) {
     let cards = store.get(CARDS_KEY, []) || [], moved = false;
@@ -356,15 +358,24 @@ export function createRoundCode(env, program = null, win = globalThis) {
     if (dropped) writeCodes(store, all);
     if (was !== m) after();
   }
-  const after = () => (env.leaveHidden ? env.leaveHidden() : env.refresh && env.refresh());
+  // After the profile read answers or the session changes: a hidden round leaves the screen, and a Review line on
+  // screen takes the new state (the Review screen drew it before the answer came).
+  const after = () => {
+    if (env.leaveHidden) env.leaveHidden(); else if (env.refresh) env.refresh();
+    if (typeof doc.querySelectorAll !== 'function') return;
+    for (const el of doc.querySelectorAll('[data-rc-room]')) {
+      const r = allRooms().find((x) => x && x.id === el.dataset.rcRoom);
+      if (r && visible(r)) el.outerHTML = lineHtml(r);
+    }
+  };
 
   async function check() {
     had = cookie();
     if (!had || globalThis.TabulaDemo) { signedOut(); after(); return; }
     const read = await readTeams(fetcher);
-    if (read.state === 'in') { account = accountOf(read.profile); teams = teamsFrom(read); setMark(sessionMarkOf(read.profile)); after(); return; }
-    if (read.state === 'out') { teams = []; account = ''; setMark('out'); after(); return; }
-    teams = []; account = ''; after(); // unknown (offline, a timeout, another answer): off; the judge's own rounds stay
+    if (read.state === 'in') { fresh = true; teams = teamsFrom(read); setMark(sessionMarkOf(read.profile)); after(); return; }
+    if (read.state === 'out') { teams = []; fresh = false; setMark('out'); after(); return; }
+    teams = []; fresh = false; after(); // unknown (offline, a timeout, another answer): off; the judge's own rounds stay
   }
   // The read again only when the cookie went from absent to present (sign-in in another tab), once per change.
   function changed() {
@@ -410,14 +421,18 @@ export function createRoundCode(env, program = null, win = globalThis) {
     busy = true; say(fold, TEXT.opening);
     const busyBtn = (on2) => { const b = doc.getElementById('rc-open'); if (b) b.setAttribute('aria-disabled', String(on2)); };
     busyBtn(true);
-    const by = mark, id = account;
-    const r = await roundCall('open', JSON.stringify({ programId, code }), id, fetcher);
+    const by = mark;
+    const r = await roundCall('open', JSON.stringify({ programId, code }), fetcher);
     busy = false;
     busyBtn(false);
     if (by !== mark) { say(fold, ''); return; } // the account changed while it was out
     if (r.status !== 200 || !r.body || typeof r.body !== 'object') {
       const text = errorText('open', r.status, r.body);
-      if (isOff(r.status, r.body)) { teams = []; offNow = true; msg = ''; env.ui.toast(text, { key: 'round-code' }); env.refresh(); return; } // the fold hides
+      if (isOff(r.status, r.body)) { // the fold hides; the toast says why, and focus goes to the screen title
+        teams = []; offNow = true; msg = ''; env.ui.toast(text, { key: 'round-code' }); env.refresh();
+        const title = doc.getElementById('screen-title'); if (title) title.focus();
+        return;
+      }
       say(fold, text);
       return;
     }
@@ -465,7 +480,7 @@ export function createRoundCode(env, program = null, win = globalThis) {
   // What the line shows for a room: { text, button, done }.
   function lineState(r) {
     const t = r.teamRound;
-    if (t.sent) return t.sent.unread ? { text: TEXT.sentUnread, done: true, ok: true } : t.sent.n == null ? { text: lines.get(r.id) || TEXT.hasBallot, done: true } : { text: TEXT.sent(t.sent.n, t.sent.of), done: true, ok: true };
+    if (t.sent) return t.sent.n == null ? { text: lines.get(r.id) || TEXT.hasBallot, done: true } : { text: TEXT.sent(t.sent.n, t.sent.of), done: true, ok: true };
     if (t.ended) return { text: TEXT.ended, done: true };
     const item = codeOf(r.id);
     if (!item) return { text: env.now() > sendByAt(t.at) ? TEXT.late : TEXT.noCode };
@@ -474,17 +489,19 @@ export function createRoundCode(env, program = null, win = globalThis) {
     const extra = held && ballotBodyFor(r, item, held).text !== held ? ' ' + TEXT.editsNotSent : '';
     const last = lines.get(r.id);
     if (offNow) return { text: TEXT.off };
+    if (!teamOn(r)) return { text: !fresh ? TEXT.reload : TEXT.teamOff }; // no button: nothing can go now
     const text = (last || (item.uncertain ? (held ? TEXT.uncertainLine : TEXT.uncertainReload) : by)) + extra;
     return { text, button: item.uncertain ? TEXT.sendAgain : TEXT.send, busy: busy };
   }
   // The body as it would go now, with the showName of a frozen try (so only real edits count as a change).
   const ballotBodyFor = (r, item, held) => ballotBody(r, { programId: r.teamRound.programId, code: item.code, showName: held ? JSON.parse(held).showName === true : false });
   const timeWords = (ms) => new Date(ms).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' });
-  const lineHtml = (r) => (visible(r) ? lineViewHtml(lineState(r), TEXT) : '');
+  const lineHtml = (r) => (visible(r) ? lineViewHtml(lineState(r), TEXT, r.id) : '');
 
   // The Send button: Send again goes straight out with the same bytes; a first Send opens the sheet.
   function sendClick(r, redraw) {
     if (!visible(r) || busy || offNow) return;
+    if (!teamOn(r)) { redraw(); return; }
     const item = codeOf(r.id);
     if (!item || r.teamRound.sent || r.teamRound.ended) { redraw(); return; }
     const held = frozen.get(r.id);
@@ -518,26 +535,28 @@ export function createRoundCode(env, program = null, win = globalThis) {
   }
   async function send(r, text, redraw) {
     if (win.navigator && win.navigator.onLine === false) { lines.set(r.id, TEXT.offlineSend); redraw('rc-line'); return; }
-    const roundId = r.teamRound.roundId, by = mark, id = account, item = codeOf(r.id);
-    if (!item || busy || offNow) { redraw(); return; }
+    const roundId = r.teamRound.roundId, by = mark, item = codeOf(r.id);
+    if (!item || busy || offNow || !teamOn(r)) { redraw(); return; }
     if (!cookie()) { lines.set(r.id, TEXT.signedOut); redraw('rc-line'); return; }
     busy = true; lines.set(r.id, TEXT.sending); redraw();
-    const res = await roundCall(encodeURIComponent(roundId) + '/ballot', text, id, fetcher);
+    const res = await roundCall(encodeURIComponent(roundId) + '/ballot', text, fetcher);
     busy = false;
     const now = allRooms().find((x) => x && x.id === r.id);
     if (!now) return;
     // Another account now: only a ballot the server took is recorded (the room is hidden; its code is gone already).
-    if (by !== mark) { if (res.status === 200 && !now.teamRound.sent) finish(now, { sent: { n: Math.min(whole(res.body && res.body.sentCount) ? res.body.sentCount : 0, now.teamRound.count.of), of: now.teamRound.count.of } }); redraw(); return; }
+    const took = res.status === 200 && Boolean(res.body) && res.body.ok === true;
+    const sentMark = () => ({ n: Math.min(whole(res.body.sentCount) ? res.body.sentCount : 0, now.teamRound.count.of), of: now.teamRound.count.of });
+    if (by !== mark) { if (took && !now.teamRound.sent) finish(now, { sent: sentMark() }); redraw(); return; }
     if (sentOk(now.teamRound)) { redraw(); return; } // a success already recorded stays
     // No answer, or a server error with no known code: the ballot may have gone. The exact bytes wait for Send again.
-    if (res.status === 0 || (res.status >= 500 && !KNOWN_5XX.has(res.body && res.body.error))) {
+    // A 200 that is not { ok: true } is read the same way.
+    if (res.status === 0 || (res.status === 200 && !took) || (res.status >= 500 && !KNOWN_5XX.has(res.body && res.body.error))) {
       frozen.set(r.id, text); setCode(r.id, { code: item.code, uncertain: true }); lines.set(r.id, TEXT.noAnswer); redraw('rc-line'); return;
     }
     const uncertain = Boolean(item && item.uncertain);
-    if (res.status === 200) { // a 200 means the server took the ballot
-      const of = now.teamRound.count.of;
-      finish(now, { sent: res.body && whole(res.body.sentCount) ? { n: Math.min(res.body.sentCount, of), of } : { n: null, of, unread: true } });
-    } else if (res.status === 409) {
+    if (took) {
+      finish(now, { sent: sentMark() });
+    } else if (res.status === 409 && res.body && res.body.error === 'already_judged') { // judged, cancelled, or a lost race
       finish(now, { sent: { n: null, of: now.teamRound.count.of } });
       lines.set(r.id, errorText('send', 409, res.body, { uncertain }));
     } else if (res.status === 404 && !isOff(res.status, res.body)) {

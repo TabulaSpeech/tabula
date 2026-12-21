@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { loadEventData } from './js/data.js';
 import { teamsFrom, readTeams, codeFrom, codeToSend, roomOptsFromOpen, teamRoom, reopenedRoom, ballotBody, errorText, isOff, roundCall,
-  sweepRoundCodes, sendByAt, takeProgram, createRoundCode, signedInCookie, accountOf, TEXT, CODES_KEY, MARK_FIELD, NO_NAME, ROUND_LABEL, DAY_MS } from './js/round-code.js';
+  sweepRoundCodes, sendByAt, takeProgram, createRoundCode, signedInCookie, TEXT, CODES_KEY, MARK_FIELD, NO_NAME, ROUND_LABEL, DAY_MS } from './js/round-code.js';
 import { ROOMS_KEY, CARDS_KEY, DEVICE_ONLY_KEYS, ROUND_CODES_KEY } from './js/store.js';
 import { summaryHtml, commentsStageHtml } from './js/review-screen.js';
 import { makeBackup, restoreItems } from './js/settings.js';
@@ -46,9 +46,6 @@ test('teams: only speechSend === true turns a team on; no key, false, 401, 500 a
   const timeout = async (url, o) => { assert.ok(o.signal, 'the read has a time limit'); throw Object.assign(new Error('timeout'), { name: 'TimeoutError' }); };
   assert.deepEqual(await readTeams(timeout), { state: 'unknown' });
   assert.deepEqual(teamsFrom(await readTeams(timeout)), []);
-  assert.equal(accountOf(PROFILE), '', 'the server profile has no account id');
-  assert.equal(accountOf({ id: 'acct-0001-sample' }), 'acct-0001-sample');
-  assert.equal(accountOf({ id: 'x' }), '');
   assert.equal(signedInCookie('a=1; tabula_si=1'), true);
   assert.equal(signedInCookie('tabula_si=0; x_tabula_si=1'), false);
 });
@@ -92,7 +89,7 @@ test('open: gaps, Duo names, missing names, 30 entries, place, and the events th
   assert.equal(roomOptsFromOpen(reply({ event: 'congress' }), DATA, NOW).err, TEXT.cantOpen);
   assert.equal(roomOptsFromOpen(reply({ event: 'not-an-event' }), DATA, NOW).err, TEXT.cantOpen);
   assert.equal(roomOptsFromOpen(reply({ entries: [{ entry: 1, names: [] }, { entry: 1, names: [] }] }), DATA, NOW).err, TEXT.couldNotOpen);
-  assert.equal(roomOptsFromOpen(reply({ at: '2026-12-21T15:00:00Z' }), DATA, NOW).opts.teamRound.at, NOW, 'an ISO time reads the same');
+  assert.equal(roomOptsFromOpen(reply({ at: '2026-12-21T15:00:00Z' }), DATA, NOW).err, TEXT.couldNotOpen, 'the time is epoch ms only');
 });
 
 // Why: a second Open of the same round must reuse the room and keep what the judge typed, with the map of the round now.
@@ -183,28 +180,28 @@ test('errorText: every answer for each route; 409 with and without an unanswered
   assert.equal(errorText('send', 403, {}), TEXT.cannotSend);
   assert.equal(errorText('send', 409, { error: 'already_judged' }), 'This round already has a ballot. Nothing was sent.');
   assert.equal(errorText('send', 409, { error: 'already_judged' }, { uncertain: true }), 'This round already has a ballot. If you sent it a moment ago, it went through.');
+  assert.equal(errorText('send', 409, { error: 'other' }), TEXT.other, 'only already_judged reads as a ballot already there');
   assert.equal(errorText('send', 400, { error: 'bad_ballot' }), TEXT.roundChanged);
   assert.equal(errorText('send', 400, {}), TEXT.couldNotSend);
   assert.equal(isOff(404, { error: 'no_such_round' }), false);
   assert.equal(isOff(404, {}), true);
 });
 
-// Why: the server checks the account and the origin on every call; a wrong header lets a call through as someone else.
+// Why: the server checks the origin and the session cookie on every call; a wrong option sends a call without them,
+// or one the browser cache may answer.
 test('roundCall: one POST with the contract headers, the exact bytes, and a time limit; status 0 when it fails', async () => {
   let seen = null;
-  const r = await roundCall('open', '{"a":1}', 'acct-0001-sample', async (url, o) => { seen = { url, o }; return { status: 200, json: async () => ({ ok: true }) }; });
+  const r = await roundCall('open', '{"a":1}', async (url, o) => { seen = { url, o }; return { status: 200, json: async () => ({ ok: true }) }; });
   assert.deepEqual(r, { status: 200, body: { ok: true } });
   assert.equal(seen.url, '/api/v1/practice/speech-rounds/open');
   assert.equal(seen.o.method, 'POST');
   assert.equal(seen.o.credentials, 'same-origin');
   assert.equal(seen.o.cache, 'no-store');
   assert.equal(seen.o.referrerPolicy, 'strict-origin');
-  assert.deepEqual(seen.o.headers, { 'content-type': 'application/json', 'X-Tabula': '1', 'x-tabula-account': 'acct-0001-sample' });
+  assert.deepEqual(seen.o.headers, { 'content-type': 'application/json', 'X-Tabula': '1' }, 'no account header: the session cookie is the account');
   assert.equal(seen.o.body, '{"a":1}');
   assert.ok(seen.o.signal);
-  assert.deepEqual(await roundCall('open', '{}', 'a', async () => { throw new Error('offline'); }), { status: 0, body: null });
-  await roundCall('open', '{}', '', async (url, o) => { seen = { url, o }; return { status: 200, json: async () => ({}) }; });
-  assert.equal('x-tabula-account' in seen.o.headers, false, 'no empty account header: the session cookie is the account');
+  assert.deepEqual(await roundCall('open', '{}', async () => { throw new Error('offline'); }), { status: 0, body: null });
 });
 
 // A store in memory with the app store's get / set / del.
@@ -334,7 +331,7 @@ test('page part: an unanswered Send freezes its bytes; Send again sends them; a 
   await rc._sendForTest(room, text);
   const posts = () => win.calls.filter((c) => c.url.endsWith('/ballot'));
   assert.equal(posts().length, 1);
-  assert.equal('x-tabula-account' in posts()[0].o.headers, false, 'no empty account header');
+  assert.equal('x-tabula-account' in posts()[0].o.headers, false, 'no account header');
   assert.equal(store.get(CODES_KEY)[room.id].uncertain, true);
   assert.equal(rc._frozen(room.id), text);
   // An edit after the try is not sent; the line says so.
@@ -420,8 +417,9 @@ test('page part: a profile with no account id is still on', async () => {
   assert.match(el.html, /Open a round with a code/, 'the fold draws');
 });
 
-// Why: a dropped answer or a server failure may hide a ballot that went; the judge must not read "Nothing was sent".
-test('page part: no answer or a 5xx with no known code is uncertain; a 200 with no body counts as sent', async () => {
+// Why: a dropped answer, a server failure or a 200 that is not { ok: true } may hide a ballot that went; the judge must
+// not read "Nothing was sent", and a second Send must carry the same bytes.
+test('page part: no answer, a 5xx with no known code, or a 200 without ok true is uncertain; a stray 409 finishes nothing', async () => {
   const room = judged();
   const store = memStore({ [ROOMS_KEY]: [room], [CODES_KEY]: { [room.id]: { code: 'KQXWMRTZ', uncertain: false } } });
   let answer = () => ({ status: 502, body: null });
@@ -431,14 +429,18 @@ test('page part: no answer or a 5xx with no known code is uncertain; a 200 with 
   const rc = createRoundCode(fakeEnv(store), null, win);
   await tick(); await tick();
   const text = ballotBody(room, { programId: 'team-0001', code: 'KQXWMRTZ' }).text;
-  await rc._sendForTest(room, text);
-  assert.equal(store.get(CODES_KEY)[room.id].uncertain, true);
-  assert.equal(rc._frozen(room.id), text);
-  assert.equal(rc.lineState(room).text, TEXT.noAnswer);
-  answer = () => ({ status: 200, body: null });
-  await rc._sendForTest(room, text);
-  const after = store.get(ROOMS_KEY)[0];
-  assert.deepEqual(rc.lineState(after), { text: TEXT.sentUnread, done: true, ok: true });
+  for (const a of [{ status: 502, body: null }, { status: 200, body: null }, { status: 200, body: { ok: false } }]) {
+    answer = () => a;
+    await rc._sendForTest(store.get(ROOMS_KEY)[0], text);
+    assert.equal(store.get(CODES_KEY)[room.id].uncertain, true, JSON.stringify(a));
+    assert.equal(rc._frozen(room.id), text);
+    assert.equal(rc.lineState(store.get(ROOMS_KEY)[0]).text, TEXT.noAnswer);
+    assert.equal(store.get(ROOMS_KEY)[0].teamRound.sent, undefined);
+  }
+  answer = () => ({ status: 409, body: { error: 'something_else' } });
+  await rc._sendForTest(store.get(ROOMS_KEY)[0], text);
+  assert.equal(store.get(ROOMS_KEY)[0].teamRound.sent, undefined, 'only already_judged finishes the round');
+  assert.equal(rc.lineState(store.get(ROOMS_KEY)[0]).text, TEXT.other);
   assert.equal(errorText('send', 0, null), TEXT.reach, 'the table text stays for Open');
 });
 
@@ -457,4 +459,33 @@ test('Review ranks on a team round: no copy step, the pill follows the ballot, t
   const { teamRound, ...plain } = room;
   assert.match(ranksStageHtml(plain), /data-what="ranks"/, 'a plain room keeps its copy step');
   assert.match(checksLine(plain), /reason/);
+});
+
+// Why: a kept round of a team whose sending is off, or a page that never read the profile, must send nothing.
+test('page part: Send only while this round\'s own team is on; an offline start sends nothing', async () => {
+  const room = judged(); // a round of team-0001
+  const make = async (programs, { offline = false } = {}) => {
+    const store = memStore({ [ROOMS_KEY]: [room], [CODES_KEY]: { [room.id]: { code: 'KQXWMRTZ', uncertain: true }, [MARK_FIELD]: MARK } });
+    const win = fakeWin({ cookie: 'tabula_si=1', answers: { '/api/v1/me/profile': () => ({ status: 200, body: { ...PROFILE, programs } }) } });
+    if (offline) win.fetch = async (url, o) => { if (url.endsWith('/ballot')) win.calls.push({ url, o }); throw new Error('offline'); };
+    const rc = createRoundCode(fakeEnv(store), null, win);
+    await tick(); await tick();
+    return { rc, win, store };
+  };
+  const text = ballotBody(room, { programId: 'team-0001', code: 'KQXWMRTZ' }).text;
+  const team = (o) => [{ id: 'team-0001', name: 'Sample High', role: 'judge', ...o }];
+  for (const [name, programs] of [['false', team({ speechSend: false })], ['missing', team({})], ['"true"', team({ speechSend: 'true' })], ['1', team({ speechSend: 1 })],
+    ['only team B on', [{ id: 'team-0002', name: 'Other', role: 'judge', speechSend: true }]]]) {
+    const { rc, win } = await make(programs);
+    assert.equal(rc.lineState(room).button, undefined, name + ': no Send button');
+    rc.sendClick(room, () => {});
+    await rc._sendForTest(room, text);
+    await tick();
+    assert.equal(win.calls.filter((c) => c.url.endsWith('/ballot')).length, 0, name + ': no POST');
+  }
+  const off = await make(team({ speechSend: true }), { offline: true });
+  assert.equal(off.rc.visible(room), true, 'the judge\'s own round still shows offline');
+  assert.equal(off.rc.lineState(room).text, TEXT.reload);
+  await off.rc._sendForTest(room, text);
+  assert.equal(off.win.calls.filter((c) => c.url.endsWith('/ballot')).length, 0, 'an offline start sends nothing');
 });
