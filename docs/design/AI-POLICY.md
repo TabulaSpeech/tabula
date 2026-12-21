@@ -10,9 +10,10 @@ Related: `docs/STUDENT-EDITION.md` (§1e judging tools, §5a coach controls, §1
 
 ## 0. The rules in one screen
 
+0. **AI is off unless the server allows it (owner, 2026-12-21).** This rule comes before every other rule in this file. The judge apps show no AI and send no AI or transcription request unless a live answer from the server allows it for this person now. That covers a judge's own key and own plan too. No answer, an error, an old saved answer, signed out and offline all mean off. When any policy that covers the judge says off, all of that judge's rounds are off. Sections 1a, 2d, 6a to 6c and 8 are changed to match.
 1. **A policy can only remove a feature. It never adds one.** No admin can turn on a tool that the edition or a tournament rule forbids.
 2. **Removed means gone.** No greyed-out button, no lock badge, no "ask your admin", no empty hole. The app looks as if the feature was never made.
-3. **The round never needs the server.** The clock, flow and ballot work offline with any policy. A policy only ever turns AI off, so a missing or old policy never blocks the clock, flow or ballot.
+3. **The round never needs the server.** The clock, flow and ballot work offline with any policy. A missing policy only turns AI off, so it never blocks the clock, flow or ballot.
 4. **One check in the code:** `can(feature)`. Every AI control renders only if it returns true.
 5. **No credits are spent for a feature that is off.** The server checks this too, not only the app.
 
@@ -30,6 +31,8 @@ Related: `docs/STUDENT-EDITION.md` (§1e judging tools, §5a coach controls, §1
 | **Solo user** | Anyone with no program (free, own key, or own paid plan) | Their own settings only | **No** |
 
 ### 1a. Judges (decided, §8 item 1)
+
+> **Changed 2026-12-21 (rule 0).** A judge's own AI now follows the server's answer too, and an "off" from any policy that covers the judge covers all of their rounds. The text below is the earlier decision. It is kept for the reasons and is not what the apps do now.
 
 **Do not let a program turn off a judge's own AI. Let it decide only whether the school pays for judge AI.**
 
@@ -101,12 +104,12 @@ The master switch **"AI tools: off"** sets all of these to off. "Flow only" is t
 1. The server **resolves** one feature set per user and role. It is the intersection (AND) of the layers in §4: edition, tournament profile (later), school policy for the role, plan or key.
 2. The app gets it with the session, as a small record:
    `{ features: ["aiFlow", ...], programId, role, policyVersion, issuedAt, expiresAt }`. No names.
-3. The app caches it in its own origin storage, under the account, for offline use.
-4. The app re-reads it at sign-in, at app start, and at the start of each round when online.
+3. The app keeps it in memory only. A saved copy never counts (rule 0). **Changed 2026-12-21:** it was cached for offline use.
+4. The app re-reads it at sign-in, at app start, at the start of each round, when the connection is back, and every few minutes while some AI is on.
 5. `expiresAt`: **14 days**. A program can see when its change reaches every device.
 6. The app never sends a feature set to the server as proof. The server always checks its own copy (§5). So the record needs no signature: editing the cache only changes what one device shows, and own-key calls are an honest limit anyway (§5).
 
-**Local-first fit:** with no policy, the app is today's app. A policy only removes. So the clock, flow and ballot never wait for it.
+**Local-first fit:** with no answer, the app is the app with no AI (rule 0). So the clock, flow and ballot never wait for it.
 
 ### 2e. Debate Library AI
 
@@ -230,17 +233,20 @@ Plus a browser check (the DOM test; no new packages): with `?ai=off`, no id from
 
 ### 6a. Policy change mid-round
 
-- **The app applies a change at the next round boundary,** not mid-round. Panes do not jump while a judge flows or a student speaks.
+- **"Off" applies at once (changed 2026-12-21, rule 0).** A recording ends, a running call is cut, no late answer is written, and the controls go. Before, the app waited for the next round boundary.
 - **The server applies "off" at once** for hosted calls, so no credit is spent from the moment the admin saves.
 - **What the user sees if a hosted call is refused mid-round:** the AI part stops quietly. It shows its last result, with no error and no new run. At the round boundary it is removed.
 - **"On" changes** also wait for the boundary, so a tool does not appear mid-speech.
 
-### 6b. Offline with a cached policy
+### 6b. Offline (changed 2026-12-21, rule 0)
 
-- The app uses the cache. The round runs as normal.
-- **Expiry is checked only at app start and round start,** never mid-round. A cache that ages out during a round changes nothing until the next round.
-- **Cache expired and offline at that check:** a managed account uses **Flow only** until it can check again (fail closed for students). AI cannot run offline anyway, so the user loses nothing.
-- **No cache and no network** (a new device): managed accounts start in Flow only. Solo users are not affected.
+- Offline, all AI is off and hidden, for every account. The round runs as normal by hand. There is no cached policy.
+- Back online, the app asks again. What the answer allows shows again.
+- An answer that runs out (`expiresAt`) stops AI at that moment, also mid-round.
+
+### 6b-2. Work saved while a tool was on
+
+- Nothing is deleted. A saved transcript opens read-only. Saved answers show on Analysis as "Saved notes", under plain names, only in a round that has them. Both stay in print and export.
 
 ### 6c. Own-key user joins a program that bans AI
 
@@ -280,7 +286,7 @@ Step 1 changes app files. Slice 4 owns them now, so it waits.
 
 ## 8. Decisions (owner, 2026-11-20)
 
-1. **Judges: DECIDED — a program decides only whether the school pays for judge AI.** It never turns off a judge's own key or own plan (§1a).
+1. **Judges: DECIDED — a program decides only whether the school pays for judge AI.** It never turns off a judge's own key or own plan (§1a). **Replaced 2026-12-21 by rule 0:** a judge's own key and plan follow the server's answer too.
 2. **Student default: DECIDED — the admin must pick** "Flow only" or "Flow + AI clerk" at setup. Until then, students are in Flow only (§2b).
 3. **Own-key notice: DECIDED — one quiet notice** with "Remove it / Keep it", shown once at join (§6c).
 4. **Free school space: DECIDED — the AI policy is in the free school space too** (§5). STUDENT-EDITION §10g is amended to match.
