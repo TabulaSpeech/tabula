@@ -2474,18 +2474,41 @@ each('Check again right after a check: a stopped ballot never goes with another 
 });
 
 // Why: the same ballot pressed twice, the second stopped by a 401: the organiser has it, so nothing sends it again.
-each('a stopped ballot whose receipt is for this very rev is not sent again by itself', async (kind) => {
-  let n = 0;
-  const { client, store, w, state } = rig(kind, { profile: { state: 'in', profile: P('Ana') }, server: { '/ballots': () => (++n === 1 ? { status: 200, body: { state: 'submitted' } } : { status: 401, body: { error: 'unauthorized' } }) } });
-  store.set(KEYS.meet, { meetId: MEET }); store.set(KEYS.accepted, { [MEET]: STATEMENT.version }); state.accepted = true;
+each('the same ballot pressed again and stopped by a 401 stays sent, and goes from the device after the lock', async (kind) => {
+  let n = 0, state = 'open';
+  const { client, store, w, state: server } = rig(kind, { profile: { state: 'in', profile: P('Ana') }, server: { '/my-rounds': () => ({ status: 200, body: { ...ROUNDS, rounds: ROUNDS.rounds.map((r) => ({ ...r, state })) } }), '/ballots': () => (++n === 1 ? { status: 200, body: { state: 'submitted' } } : { status: 401, body: { error: 'unauthorized' } }) } });
+  store.set(KEYS.meet, { meetId: MEET }); store.set(KEYS.accepted, { [MEET]: STATEMENT.version }); server.accepted = true;
   const rest = async () => { for (let i = 0; i < 12; i++) await settle(); };
   const sent = () => w.calls.filter((c) => c.path.endsWith('/ballots')).length;
   const press = () => client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2, codes: ['A12'], listSeq: null }, { codes: ['A12'] });
-  as(state, client, P('Ana')); await client.start(); await rest();
+  as(server, client, P('Ana')); await client.start(); await rest();
   press(); await rest(); press(); await rest();
   assert.equal(sent(), 2);
+  assert.equal(client.itemOf(MEET, 'panel-0001').status, 'sent');
   await client.checkAgain(); await rest(); await client.start(); await rest();
-  as(state, client, null); as(state, client, P('Ana')); await client.start(); await rest();
+  as(server, client, null); as(server, client, P('Ana')); await client.start(); await rest();
   assert.equal(sent(), 2);
   assert.match(A.itemLine(client.itemOf(MEET, 'panel-0001')), /^Received at /);
+  state = 'locked'; await client.load(); await rest();
+  assert.equal(client.itemOf(MEET, 'panel-0001'), null, 'locked, with its receipt: no copy stays here');
+});
+
+// Why: Check again asked twice who is signed in, and Open worked on the old list during the second time. With no answer
+// the second question is of no use.
+each('Check again with a stopped ballot: busy until its list is here; one check when there is no answer', async (kind) => {
+  let hold = null, reads = 0, next = null;
+  const { client, store, state } = rig(kind, { profile: { state: 'in', profile: P('Ana') }, more: { readProfile: async () => { reads++; if (hold) await hold; return next || state.profile; } }, server: { '/ballots': () => ({ status: 401, body: { error: 'unauthorized' } }) } });
+  store.set(KEYS.meet, { meetId: MEET }); store.set(KEYS.accepted, { [MEET]: STATEMENT.version }); state.accepted = true;
+  const rest = async () => { for (let i = 0; i < 12; i++) await settle(); };
+  as(state, client, P('Ana')); await client.start(); await client.load(); await rest();
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2, codes: ['A12'], listSeq: null }, { codes: ['A12'] }); await rest();
+  assert.equal(client.busy(), false);
+  let go; hold = new Promise((r) => { go = r; });
+  const run = client.checkAgain(); await rest(); // the check a few seconds old is used again; the new one is out
+  assert.equal(client.busy(), true, 'Open waits');
+  hold = null; go(); await run; await rest();
+  assert.equal(client.busy(), false);
+  state.now += 6000; reads = 0; next = { state: 'unknown' };
+  await client.checkAgain(); await rest();
+  assert.equal(reads, 1);
 });

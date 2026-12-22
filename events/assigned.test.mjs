@@ -545,17 +545,15 @@ test('sendState: a ballot the sign-in stopped is not sent yet, and the line says
   const s = sendState(r, it);
   assert.deepEqual([s.id, s.label, s.save], ['signin', 'Not sent yet', 'Your ballot is only on this device and is not sent yet. Sign in if the page asks, then press "Submit to organiser".']);
   const fix = sendState(r, { ...it, rev: 2, receipt: { rev: 1 } });
-  assert.equal(sendState(r, { ...it, receipt: { rev: 1 } }).id, 'sent', 'the same ballot pressed again: the organiser has it');
-  assert.equal(sendState({ ...r, reasonForRank: 'Another reason.' }, { ...it, receipt: { rev: 1 } }).id, 'changed');
   assert.deepEqual([fix.id, fix.label], ['changed', 'Changes not sent']);
   assert.equal(fix.save, 'The organiser has your earlier ballot. This one is only on this device and is not sent yet. Sign in if the page asks, then press "Send the fix".');
 });
 
 // Why: "Clear this device" said nothing about a ballot that a 401 had stopped, and it was lost.
-test('unsentBallots: a ballot the sign-in stopped counts, unless the organiser has this very ballot', () => {
+test('unsentBallots: a ballot the sign-in stopped counts', () => {
   const count = (...list) => unsentBallots({ get: () => Object.fromEntries(list.map((x, i) => ['b' + i, x])) });
   const it = { status: 'refused', error: 'signin', rev: 2 };
   assert.equal(count(it, { ...it, receipt: { rev: 1 } }), 2);
-  assert.equal(count({ ...it, receipt: { rev: 2 } }, { status: 'sent' }, { status: 'refused', error: 'panel_changed' }), 0);
+  assert.equal(count({ status: 'sent' }, { status: 'refused', error: 'panel_changed' }), 0);
   assert.equal(count({ status: 'waiting' }, { status: 'sending' }, { status: 'held' }), 3);
 });

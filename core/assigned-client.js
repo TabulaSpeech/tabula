@@ -609,15 +609,17 @@ export function createAssignedClient(env) {
     await load();
   }
   // The session check before a list: busy() is true while it runs (Open waits for the list that follows).
-  async function checkFirst() {
+  // then(): more of that wait, for Check again.
+  async function checkFirst(then) {
     waiting++; tell();
-    try { await recentCheck(); } finally { waiting--; tell(); }
+    try { await recentCheck(); if (then) await then(); } finally { waiting--; tell(); }
   }
   // A ballot a 401 stopped while the account check still said signed in: the mark may never change, so sessionSeen does
   // not free it. It goes again once at a start and at each Check again, when that check says its own account is in.
-  // Always a new check: the cookie may be another account's since one a few seconds old.
+  // Always a new check: the cookie may be another account's since one a few seconds old. Not when the check just before
+  // had no answer.
   async function releaseSignin() {
-    if (!active() || !Object.values(outbox.items()).some((x) => stoppedBySignin(x) && x.owner === account())) return;
+    if (noAnswer || !active() || !Object.values(outbox.items()).some((x) => stoppedBySignin(x) && x.owner === account())) return;
     await freshCheck();
     const me = active() && sessionOk && liveMark === lastMark() ? account() : null;
     if (me) outbox.release((x) => stoppedBySignin(x) && x.owner === me);
@@ -631,7 +633,7 @@ export function createAssignedClient(env) {
     againMeet = meet();
     const run = (async () => {
       const linked = Boolean(token(meet()));
-      if (!linked) { await checkFirst(); await releaseSignin(); }
+      if (!linked) await checkFirst(releaseSignin);
       await Promise.all([load(), (async () => { if (linked) { await recentCheck(); await releaseSignin(); } await meetsCall(); })()]);
     })().finally(() => { if (again === run) { again = null; againMeet = null; } });
     again = run;
