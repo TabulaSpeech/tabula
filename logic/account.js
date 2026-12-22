@@ -95,6 +95,38 @@
   // The choice is made at round start. Once a speech clock has run, the round keeps it, so one round never mixes
   // two schools' policies and pools.
   function judgingLocked(round) { return Boolean(round && (round.run || Object.keys(round.timeLeft || {}).length)); }
+  // The round's school is set: a speech clock has run, or the round came from a file that names a school.
+  const schoolFixed = (round) => judgingLocked(round) || Boolean(round && round.programFixed === true);
+  // Whose rules this round has, for the person signed in now. Only 'own' and 'school' may have AI: when the app does not
+  // know the school, AI is off, and the round never becomes the judge's own.
+  //   'signedOut'  nobody is signed in
+  //   'school'     the round's school is on this account
+  //   'notMember'  it is not (another person on this computer), or the server said so (refused: that school's id)
+  //   'unknown'    the clock ran before the account was known, and this person has schools: they choose once
+  //   'own'        "Just me", a person with no schools, or an assigned round (which has no AI by its own rule)
+  function roundSchool(round, profile, refused) {
+    const r = round || {}, id = r.programId || null;
+    if (r.assigned) return 'own';
+    if (!profile) return 'signedOut';
+    if (id) return judgingFor(id, profile) && refused !== id ? 'school' : 'notMember';
+    return !schoolFixed(r) || r.programKnown === true || !profile.programs.length ? 'own' : 'unknown';
+  }
+  // The round's two school fields after the account changed. saved: the last choice on this device. A set round never
+  // loses its school. programKnown is true once the person had schools to choose from, so a null programId really means
+  // "Just me". A person with no schools needs no mark: roundSchool says 'own' until someone with schools signs in.
+  function roundSchoolFields(round, saved, profile) {
+    const id = round.programId || null;
+    if (!schoolFixed(round)) return { programId: judgingFor(saved, profile), programKnown: Boolean(profile && profile.programs.length) };
+    if (id || round.programKnown === true) return { programId: id, programKnown: true };
+    const last = judgingFor(saved, profile);
+    return { programId: last, programKnown: last !== null };
+  }
+  // The same fields for a round opened from a file. A file that names a school keeps it, whoever opens it. A file that
+  // names none is "Just me", unless it says that the school was not known.
+  function openedSchool(round) {
+    const r = round || {}, named = r.programId !== null && r.programId !== undefined && r.programId !== '';
+    return { programId: named ? String(r.programId) : null, programFixed: named, programKnown: named || r.programKnown !== false };
+  }
   // What a Home link's ?program= asks for. requested: 'none' ("Just me") or a school id. -> { wanted, valid }: wanted is
   // the program id (null for "Just me"); valid is false when the school is not on this account (or signed out).
   function launchJudging(requested, profile) {
@@ -111,7 +143,7 @@
     if (((round && round.programId) || null) === wanted) return '';
     // The name the "Judging for" picker shows: the school's name, or the picker's "Just me" label.
     const who = wanted ? profile.programs.find((p) => p.id === wanted).name : judgingOptions(profile).find((o) => o.value === '').label;
-    return judgingLocked(round)
+    return schoolFixed(round) && roundSchool(round, profile) !== 'unknown'
       ? 'You chose ' + who + ' on Home. A new round uses it. This round does not change.'
       : 'You chose ' + who + ' on Home. To use it for this round, select it in "Judging for". A new round uses it too.';
   }
@@ -129,7 +161,7 @@
 
   const api = {
     PROFILE_URL, MAX_PARADIGM, parseProfile, cachedProfile, profileOutcome, profileGet, profilePut, cleanParadigm, paradigmError,
-    activeParadigm, shouldOfferParadigmCopy, judgingOptions, judgingFor, judgingLocked, launchJudging, launchJudgingNote, formatLocked, hostedAiBody,
+    activeParadigm, shouldOfferParadigmCopy, judgingOptions, judgingFor, judgingLocked, schoolFixed, roundSchool, roundSchoolFields, openedSchool, launchJudging, launchJudgingNote, formatLocked, hostedAiBody,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else (root.PolicyLogicParts = root.PolicyLogicParts || {}).account = api;

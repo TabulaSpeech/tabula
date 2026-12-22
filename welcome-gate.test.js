@@ -53,6 +53,7 @@ function world(first, round = { programId: PROG }) {
   const S = { setupDone: false, ...L.aiToolsSettings({}) };
   out.S = S;
   const env = {
+    schoolAllowsAI: () => true, // CHANGED: the gate asks it too; this judge is in the round's school
     L, S, R: round, capsOff: false, demoOn: false, navigator: { onLine: true }, capsFixture: null, store: { get: (k, d) => d }, $: (sel) => (sel === '#show-welcome' ? out.button : null),
     saveSettings: () => { out.saved++; },
     openWelcome: (signedOut) => { out.opened++; out.signedOut = signedOut; }, maybeD2Note: () => { out.noted++; },

@@ -40,7 +40,8 @@ function capsGateNow(own = true) {
     record, live: Boolean(record) && navigator.onLine !== false, now: Date.now(),
     // An assigned round (js/assigned.js) has no AI and no transcription.
     // The person's own "AI tools" switch is off by default: while it is off, no AI shows.
-    off: capsOff || Boolean(R.assigned) || (own && !L.aiToolsOn(aiSettings())),
+    // So has a round whose school is not known, or is not on this account (js/judging.js schoolAllowsAI).
+    off: capsOff || Boolean(R.assigned) || (own && !L.aiToolsOn(aiSettings())) || (Boolean(capsRecord) && !capsFixture && !schoolAllowsAI()),
     programId: capsFixture ? capsFixture.subject.programId : R.programId, // a fixture stands for its own round
   });
 }
@@ -162,6 +163,7 @@ let capsAskedAt = -Infinity; // when the last question went out, on the page's o
 let capsRetry = false; // the last question got no usable answer: ask again at the next check
 async function refreshCaps(programId) {
   if (capsFixtureName || demoOn) return; // a dev fixture stands in for the server
+  if (!schoolAllowsAI()) { capsRetry = false; clearCaps(); return; } // nothing to ask: not for the judge's own round either
   dropStaleCaps(); // the answer on the page is for another round: off while the new one is on its way
   const ask = ++capsAsk;
   capsAskedAt = performance.now();
@@ -173,7 +175,7 @@ async function refreshCaps(programId) {
   } catch { out = { state: 'unknown' }; }
   if (ask !== capsAsk) return; // a newer question is out, or the person signed out
   capsRetry = out.state === 'unknown';
-  if (out.state === 'notMember') { takeCaps(null); dropJudging(); return; }
+  if (out.state === 'notMember') { takeCaps(null); dropJudging(programId); return; }
   takeCaps(out.state === 'in' ? out.record : null);
 }
 // Signed out, no answer from the account server, or offline: all AI is off at once.

@@ -566,3 +566,97 @@ test('Speech Events with AI off shows the saved key and removes it', { timeout: 
     } finally { await context.close(); }
   }
 });
+
+// ----- The round's school ("Judging for") -----
+// A round keeps the school it was judged for, or the school's AI rule no longer counts. When the page does not know the
+// school, AI is off; it never becomes the judge's own round.
+const TEAM = 'school_team01', OTHER_TEAM = 'school_other1';
+const member = (...ids) => ({ displayName: 'Test Judge', paradigm: '', programs: ids.map((id) => ({ id, name: id === TEAM ? 'North High' : 'South High', role: 'judge' })) });
+// The server: it answers for the person who is signed in now (state.profile), and says yes to AI for every round it knows.
+async function openTeamRound(t, state, storage = DEBATE_SEED()) {
+  const asked = [];
+  const o = await open('debate', { storage, caps: (r) => {
+    asked.push(r.request().url());
+    const id = new URL(r.request().url()).searchParams.get('programId');
+    if (!state.profile) return r.fulfill({ status: 401, json: {} });
+    if (id && !state.profile.programs.some((p) => p.id === id)) return r.fulfill({ status: 403, json: { error: 'not_member' } });
+    return r.fulfill({ json: debateRecord({ subject: { role: 'judge', programId: id, managed: false } }) });
+  } });
+  t.after(() => o.context.close());
+  await o.context.unroute('**/api/v1/me/profile*');
+  await o.context.route('**/api/v1/me/profile*', async (r) => { if (state.wait) await state.wait; return state.profile ? r.fulfill({ json: state.profile }) : r.fulfill({ status: 401, json: {} }); });
+  if (!state.wait) await o.page.evaluate(() => refreshProfile());
+  return { ...o, asked };
+}
+const roundNow = (page) => page.evaluate(() => ({ school: R.programId, saved: JSON.parse(localStorage.getItem('policyJudge.round.v1')).programId, ai: can('liveEval'), door: AI_DOOR.allows({ feature: 'liveEval', own: true }) }));
+const speak = (page) => page.evaluate(() => { R.timeLeft = { '1AC': 100 }; R.started = true; save(); });
+const signIn = async (page, state, profile) => { state.profile = profile; await page.evaluate(() => refreshProfile()); };
+
+// Why: a session that ended in the middle of a round took the school off the round, so the school's AI rule no longer counted.
+test('signed out in the middle of a round: the round keeps its school, and AI is on again only for a member', { timeout: 60000 }, async (t) => {
+  const state = { profile: member(TEAM) };
+  const { page, errors, asked } = await openTeamRound(t, state, { ...DEBATE_SEED(), 'tabula.judgingFor.v1': TEAM });
+  assert.deepEqual(await roundNow(page), { school: TEAM, saved: TEAM, ai: true, door: true });
+  await speak(page);
+  state.profile = null; await page.evaluate(() => acctSignedOut());
+  assert.deepEqual(await roundNow(page), { school: TEAM, saved: TEAM, ai: false, door: false });
+  await page.reload(); await page.evaluate(() => acctBoot);
+  assert.deepEqual(await roundNow(page), { school: TEAM, saved: TEAM, ai: false, door: false });
+  // Someone else on a shared computer, with no school or with another one: no AI, one line why, and never their own round.
+  for (const other of [member(), member(OTHER_TEAM)]) {
+    asked.length = 0; await signIn(page, state, other);
+    assert.deepEqual(await roundNow(page), { school: TEAM, saved: TEAM, ai: false, door: false });
+    assert.deepEqual(asked, [], 'the page does not ask about AI for a round of its own');
+    assert.equal(await page.locator('#judging-help').textContent(), 'This round is for a school that is not on this account, so AI is not available in it.');
+    assert.equal(await page.locator('#judging-for').isHidden(), true);
+  }
+  await signIn(page, state, member(TEAM));
+  assert.deepEqual(await roundNow(page), { school: TEAM, saved: TEAM, ai: true, door: true });
+  assert.deepEqual(errors, []);
+});
+
+// Why: the server can know that a judge left the school before the page does; the round then became the judge's own.
+test('the server says the judge is not in the school of a started round: AI is off and the round keeps its school', { timeout: 60000 }, async (t) => {
+  const state = { profile: member(TEAM) };
+  const { page } = await openTeamRound(t, state, { ...DEBATE_SEED(), 'tabula.judgingFor.v1': TEAM });
+  await speak(page);
+  await page.context().unroute('**/api/v1/me/capabilities*'); let asked = 0;
+  await page.context().route('**/api/v1/me/capabilities*', (r) => { asked++; return r.fulfill({ status: 403, json: { error: 'not_member' } }); });
+  await page.evaluate(() => refreshCaps(R.programId)); await page.waitForTimeout(200);
+  assert.deepEqual(await roundNow(page), { school: TEAM, saved: TEAM, ai: false, door: false });
+  assert.equal(asked, 1, 'asked once, not in a loop and not about an own round');
+});
+
+// Why: a round file lost its school on opening, so saving and opening a round was a way around the school's AI rule.
+test('a round file keeps its school: AI for a member, none for others, and no school in the file is as before', { timeout: 90000 }, async (t) => {
+  for (const [name, school, started, who, want] of [
+    ['a member', TEAM, true, member(TEAM), { school: TEAM, ai: true }], ['a member, before the first speech', TEAM, false, member(TEAM), { school: TEAM, ai: true }],
+    ['not a member', TEAM, true, member(OTHER_TEAM), { school: TEAM, ai: false }], ['not a member, before the first speech', TEAM, false, member(), { school: TEAM, ai: false }],
+    ['no school in the file', null, true, member(TEAM), { school: null, ai: true }],
+  ]) {
+    const state = { profile: who };
+    const { page } = await openTeamRound(t, state);
+    const file = await page.evaluate(([id, on]) => { const r = { ...R, programId: id, timeLeft: on ? { '1AC': 100 } : {}, started: true }; delete r.programKnown; return JSON.stringify(L.buildRoundFile(r, [])); }, [school, started]);
+    await Promise.all([page.waitForEvent('load'), page.locator('#round-open').setInputFiles({ name: 'round.tab', mimeType: 'application/json', buffer: Buffer.from(file) })]);
+    await page.evaluate(() => acctBoot);
+    const now = await roundNow(page);
+    assert.deepEqual({ school: now.school, ai: now.ai }, want, name); assert.equal(now.door, want.ai, name);
+  }
+});
+
+// Why: on a new device the first speech can start before the account answers; the round was then "Just me" for good.
+test('a first speech before the first answer about the account: AI waits until the judge chooses', { timeout: 60000 }, async (t) => {
+  let go; const state = { profile: member(TEAM), wait: new Promise((ok) => { go = ok; }) };
+  const { page, asked } = await openTeamRound(t, state, DEBATE_SEED());
+  await page.reload(); await speak(page); asked.length = 0;
+  go(); await page.evaluate(() => acctBoot);
+  assert.deepEqual(await roundNow(page), { school: null, saved: null, ai: false, door: false });
+  assert.deepEqual(asked, [], 'no question for an own round');
+  const pick = page.locator('#judging-for');
+  assert.equal(await pick.isEnabled(), true);
+  assert.equal(await page.locator('#judging-help').textContent(), 'Choose who you judge this round for. Until then AI is not available in it.');
+  await page.evaluate((id) => { const s = document.querySelector('#judging-for'); s.value = id; s.dispatchEvent(new Event('change', { bubbles: true })); }, TEAM);
+  await page.waitForFunction(() => can('liveEval'));
+  assert.equal((await roundNow(page)).school, TEAM);
+  assert.equal(await pick.isDisabled(), true, 'the choice is made once');
+});

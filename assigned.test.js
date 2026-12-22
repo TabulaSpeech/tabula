@@ -92,7 +92,7 @@ test('page code: an assigned round turns the AI gate off in the boot file and in
   // with a server record that allows all AI and the switch on, so only the assigned round can close it.
   const src = read('js/caps.js'), at = src.indexOf('function capsGateNow('), body = src.slice(at, src.indexOf('\n}\n', at) + 2);
   const record = L.parseCaps({ ...JSON.parse(read('fixtures/platform-v2.json')).fixtures.solo.record, expiresAt: Date.now() + 60000 });
-  const gate = (R) => new Function('L', 'demoOn', 'capsFixture', 'capsRecord', 'capsOff', 'R', 'aiSettings', 'navigator', body + '\nreturn capsGateNow();')(L, false, null, record, false, R, () => ({ aiTools: true }), { onLine: true });
+  const gate = (R) => new Function('L', 'demoOn', 'capsFixture', 'capsRecord', 'capsOff', 'R', 'aiSettings', 'navigator', 'schoolAllowsAI', body + '\nreturn capsGateNow();')(L, false, null, record, false, R, () => ({ aiTools: true }), { onLine: true }, () => true); // CHANGED: + schoolAllowsAI, yes here (ai-off.browser-test.mjs runs the real one)
   assert.equal(gate({ programId: null }).mode, 'record', 'the same person and record, in a round of their own');
   assert.deepEqual(gate({ programId: null, assigned: { meetId: 'm' } }), { mode: 'none', features: {} });
 });
@@ -163,7 +163,8 @@ test('page code: with the switch off, js/assigned.js sends nothing and adds no l
 // If it carried the assigned mark, that judge's app would submit the ballot to the first judge's panel. Opening a file
 // drops it, as it drops another judge's school.
 test('page code: opening a round file drops the assigned mark; a link opened on a running page leaves the address', () => {
-  assert.match(read('js/core.js'), /programId: null, assigned: undefined, meet_id: undefined, panel_id: undefined, aiConsent: null \}\);/);
+  // CHANGED: an opened file keeps the school it names (was: programId: null). The assigned round still never comes back.
+  assert.match(read('js/core.js'), /\.\.\.L\.openedSchool\(opened\.round\), assigned: undefined, meet_id: undefined, panel_id: undefined, aiConsent: null \}\);/);
   // assert.match(read('js/assigned.js'), /window\.addEventListener\('hashchange', asgTakeLink\);/); // CHANGED: the first link is taken in <head> (assets/link-boot.js)
   assert.match(read('js/assigned.js'), /window\.addEventListener\('hashchange', \(\) => asgTakeLink\(\)\);/);
   assert.match(read('index.html'), /<head>[\s\S]*<script src="assets\/link-boot\.js"><\/script>[\s\S]*<\/head>/);

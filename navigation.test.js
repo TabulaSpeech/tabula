@@ -55,7 +55,9 @@ test('the Home link note text shows only when there is a choice to make', () => 
   assert.equal(text('school_123', { programId: 'school_123' }), '');
   assert.equal(text('none', { programId: null }), '');
   assert.equal(text('school_123', { programId: null }), 'You chose School on Home. To use it for this round, select it in "Judging for". A new round uses it too.');
-  assert.equal(text('school_123', { programId: null, run: {} }), 'You chose School on Home. A new round uses it. This round does not change.');
+  // CHANGED: programKnown says that "Just me" was chosen (was: { programId: null, run: {} }, which now means "not known yet").
+  assert.equal(text('school_123', { programId: null, run: {} }), 'You chose School on Home. To use it for this round, select it in "Judging for". A new round uses it too.', 'not known yet: the choice is still open');
+  assert.equal(text('school_123', { programId: null, programKnown: true, run: {} }), 'You chose School on Home. A new round uses it. This round does not change.');
   assert.equal(text('none', { programId: 'school_123', timeLeft: { x: 1 } }), 'You chose Just me on Home. A new round uses it. This round does not change.');
   assert.equal(text('none', { programId: 'school_123' }), 'You chose Just me on Home. To use it for this round, select it in "Judging for". A new round uses it too.');
   assert.equal(text('school_gone', { programId: null }), 'The school you chose on Home is not on this account.');

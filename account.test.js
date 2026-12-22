@@ -165,3 +165,34 @@ test('the picker rows and the account card start hidden', () => {
   for (const r of rows) assert.match(r, /\bhidden\b/);
   assert.match(html, /<div class="card" id="account-card" hidden>/);
 });
+
+// Why: a null school id meant both "Just me" and "the page does not know", so a round that lost its school counted as the
+// judge's own and the school's AI rule no longer applied.
+test('roundSchool: only "Just me" and a school on this account may have AI; the rest is off', () => {
+  const p = { programs: [{ id: ID_A, name: 'A', role: 'judge' }] }, none = { programs: [] };
+  const ran = { timeLeft: { '1AC': 1 } };
+  const is = (round, profile, want, refused) => assert.equal(L.roundSchool(round, profile, refused), want, JSON.stringify([round, profile, refused]));
+  is({ ...ran, programId: ID_A }, null, 'signedOut'); is({ ...ran, programId: null }, null, 'signedOut');
+  is({ ...ran, programId: ID_A }, p, 'school'); is({ ...ran, programId: ID_A }, p, 'notMember', ID_A);
+  is({ ...ran, programId: ID_B }, p, 'notMember'); is({ ...ran, programId: ID_B }, none, 'notMember'); is({ ...ran, programId: 'bad id!' }, p, 'notMember');
+  is({ ...ran, programId: null }, p, 'unknown'); is({ ...ran, programId: null, programKnown: true }, p, 'own'); is({ ...ran, programId: null }, none, 'own');
+  is({ programId: null }, p, 'own'); is({ ...ran, programId: null, assigned: {} }, p, 'own');
+});
+test('roundSchoolFields: a sign-out never takes the school off a set round; the last choice fills an unknown one', () => {
+  const p = { programs: [{ id: ID_A, name: 'A', role: 'judge' }] }, ran = { timeLeft: { '1AC': 1 } };
+  const f = (round, saved, profile) => Object.values(L.roundSchoolFields(round, saved, profile));
+  for (const who of [null, { programs: [] }, p]) assert.deepEqual(f({ ...ran, programId: ID_B }, ID_A, who), [ID_B, true]);
+  assert.deepEqual(f({ programId: ID_B, programFixed: true }, ID_A, p), [ID_B, true], 'from a file, before the first speech');
+  assert.deepEqual(f({ ...ran, programId: null }, ID_A, null), [null, false]);
+  assert.deepEqual(f({ ...ran, programId: null }, ID_A, p), [ID_A, true]);
+  assert.deepEqual(f({ ...ran, programId: null }, null, p), [null, false]);
+  assert.deepEqual(f({ ...ran, programId: null, programKnown: true }, ID_A, p), [null, true], '"Just me" stays');
+  assert.deepEqual(f({ programId: ID_A }, null, p), [null, true], 'before the first speech the choice on this device counts');
+  assert.deepEqual(f({ programId: ID_A }, ID_A, null), [null, false]);
+});
+test('openedSchool: a file keeps the school it names', () => {
+  assert.deepEqual(L.openedSchool({ programId: ID_A }), { programId: ID_A, programFixed: true, programKnown: true });
+  assert.deepEqual(L.openedSchool({ programId: 7 }), { programId: '7', programFixed: true, programKnown: true }, 'a damaged id is a school nobody is in');
+  assert.deepEqual(L.openedSchool({}), { programId: null, programFixed: false, programKnown: true });
+  assert.deepEqual(L.openedSchool({ programId: null, programKnown: false }), { programId: null, programFixed: false, programKnown: false });
+});

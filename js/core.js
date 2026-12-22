@@ -120,6 +120,8 @@ function freshRound(prev, fmt) {
     ballot: { winner: '', pts: {}, ranks: {}, rfd: '', touched: {}, aiFilled: {} },
     id: (crypto.randomUUID ? crypto.randomUUID() : String(Date.now())), cur: 0, flowIdx: 0, tab: 'flow',
     programId: null, // "Judging for": the school whose AI policy and credits apply (js/judging.js); null = Just me
+    programKnown: false, // the judge had schools to choose from when programId was set, so null means "Just me" (L.roundSchool)
+    programFixed: false, // the round came from a file that names a school, so "Judging for" is set (L.openedSchool)
     // The clocks (spec 1.1). run = the running speech { id, endAt, beeped, rec }; prepRun = { side, endAt }.
     // savedAt stamps the clock fields as one unit, so a second tab can tell which clock is newer.
     run: null, prepRun: null, savedAt: 0,
@@ -433,7 +435,7 @@ $('#round-open').addEventListener('change', async (e) => {
   resetting = true;
   CQ.clear(); await clipStore.clear().catch(() => {}); // the old round's waiting audio is deleted now
   const oldId = R.id;
-  R = Object.assign(freshRound(), opened.round, { tab: 'flow', started: true, run: null, prepRun: null, programId: null, assigned: undefined, meet_id: undefined, panel_id: undefined, aiConsent: null }); // a saved file never brings a clock back, another judge's school or assigned round (js/assigned.js), nor a yes to use a round
+  R = Object.assign(freshRound(), opened.round, { tab: 'flow', started: true, run: null, prepRun: null, ...L.openedSchool(opened.round), assigned: undefined, meet_id: undefined, panel_id: undefined, aiConsent: null }); // a saved file never brings a clock back, an assigned round (js/assigned.js), nor a yes to use a round. It keeps its school: AI only for a member (L.roundSchool)
   L.atomicFlow.migrate(R);
   fitPrepToFormat(); // the file's round keeps its own format (none = an old policy round; unknown ones were refused)
   save();
