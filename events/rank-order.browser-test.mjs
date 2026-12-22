@@ -300,6 +300,12 @@ test('Rank points with the keyboard: Tab goes on to the next control, back and f
   assert.equal(await at(), 'minus-' + ids[3]);
   assert.deepEqual(await boxValues(page), ['95', '92', '90', '87']);
   assert.deepEqual(await savedRatings(page, roomId), ['95', '92', '90', '87']);
+  // At the end of the range + is off, but not under the focus.
+  await page.locator('.rate-num').first().focus();
+  await page.keyboard.type('100');
+  await page.keyboard.press('Tab');
+  await page.waitForTimeout(50);
+  assert.equal(await at(), 'plus-' + ids[0]);
   assert.deepEqual(errors, []);
 });
 

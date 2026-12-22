@@ -583,9 +583,10 @@ export function createAssignedClient(env) {
       else if (out.rounds.length) { hide.show(meetId, out.rounds.map((x) => x.panelId)); env.hidden([]); } // only what this call returned comes back
       // Whether the meet is this app's: only from the meet's kinds (the server always sends them); no kinds: no change.
       outbox.setMeetSeen(meetId);
+      outbox.setListed(meetId, out.rounds.map((x) => x.panelId));
       if (out.kinds) outbox.setMeetMine(meetId, out.kinds.includes(env.kind));
       if (outbox.isMine(meetId) && pushQ.unregistered([meetId]).length) pushMeets([meetId]);
-      rounds = out.rounds; roundsMeet = meetId; roundsSeq = askedSeq; others = out.others || 0; kinds = out.kinds;
+      rounds = out.rounds; roundsMeet = meetId; roundsSeq = askedSeq; others = out.othersOpen || 0; kinds = out.kinds;
       outbox.setMeetEnd(meetId, out.meetEnds);
       outbox.prune(meetId, rounds.filter((x) => x.state === 'locked').map((x) => x.panelId));
       outbox.expire();
@@ -733,7 +734,9 @@ export function createAssignedClient(env) {
     if (call !== findCall || link) return null;
     linkMsg = '';
     if (useMeet(meetId)) return true;
-    linkMsg = noAnswer || (account() && !ids) ? TEXT.noServer : TEXT.signin; // no answer is not a sign-in fault
+    // No answer is not a sign-in fault. A judge who came from the other app and reloaded the page lost the link: the
+    // button there gives a new one.
+    linkMsg = noAnswer || (account() && !ids) ? TEXT.noServer : TEXT.signin + ' ' + TEXT.linkFromApp;
     tell();
     return false;
   }
@@ -823,7 +826,8 @@ export function createAssignedClient(env) {
     // this account's (owner); another account's ballot for the same round is never shown or reused.
     // No owner (signed out or an unknown session, and no device token for the meet): nothing is made or found.
     submit: (meetId, round, payload) => { const by = ownerFor(meetId); return active() && by ? outbox.submit(meetId, round, payload, by) : null; },
-    itemOf: (meetId, panelId) => { const by = ownerFor(meetId); return by ? outbox.find(meetId, panelId, by) : null; },
+    // unlisted: refused as changed, and the last list does not hold the round (itemLine then says so).
+    itemOf: (meetId, panelId) => { const by = ownerFor(meetId), it = by ? outbox.find(meetId, panelId, by) : null; return it && it.status === 'refused' && it.error === 'panel_changed' && !outbox.isListed(meetId, panelId) ? { ...it, unlisted: true } : it; },
     // The number of the call for the list on screen (null with none, or another meet's): a round copy made or refreshed
     // from the list keeps it, and passes it on submit (a refusal as changed before it no longer holds the ballot).
     listSeq: () => (rounds && roundsMeet === meet() ? roundsSeq : null),

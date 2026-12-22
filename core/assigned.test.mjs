@@ -1308,3 +1308,30 @@ test('handoffOutcome: each answer has its own plain words', () => {
   assert.deepEqual(A.handoffOutcome(201, { link: 'x' }, 'Speech Events'), { link: 'x' });
   assert.deepEqual(A.handoffOutcome(201, null, 'Speech Events'), { link: null });
 });
+
+// Why: the list said "You also have a round in Tabula Debate" for a round that was locked and needed nothing more.
+test('roundsOutcome: a locked round of the other kind does not count as one that still needs the judge', () => {
+  const round = (kind, id, state) => ({ kind, panel_id: id, panel_version: 1, round: 'Round 1', event: { id: kind === 'speech' ? 'hi' : 'ld', name: 'Event' }, rules: {}, state, speakers: [{ code: 'A12', order: 1 }], sides: { aff: { code: 'AB12' }, neg: { code: 'CD34' } } });
+  const out = (rounds) => A.roundsOutcome(200, { schema_version: A.SCHEMA_VERSION, statement: { version: 'v', text: 'Placeholder statement.' }, kinds: ['speech', 'debate'], rounds }, { accepted: 'v', kind: 'speech', fallback: { min: 1, max: 100, step: 1 } });
+  const both = out([round('debate', 'panel-0001', 'locked'), round('debate', 'panel-0002', 'open')]);
+  assert.deepEqual([both.others, both.othersOpen], [2, 1]);
+  assert.equal(out([round('debate', 'panel-0001', 'confirmed')]).othersOpen, 0);
+  const one = out([round('debate', 'panel-0001', 'locked')]);
+  assert.deepEqual([one.others, one.othersOpen], [1, 0], 'others still says that this is no gated answer');
+});
+
+// Why: some clock styles end in "p.m."; a second full stop would look like a fault.
+test('receiptText: one full stop, also after a time that ends in one', (t) => {
+  t.mock.method(Date.prototype, 'toLocaleTimeString', () => '7:23 p.m.');
+  assert.equal(A.receiptText(Date.now()), 'Received at 7:23 p.m.');
+});
+
+// Why: "Open it again from My rounds" was wrong for a round that My rounds does not hold; the line must be true, also for
+// a copy that was opened again after the refusal.
+test('itemLine: a refused round that the last list left out says so, and "Check it before you send" does not show', () => {
+  const it = { status: 'refused', error: 'panel_changed', refusedSeq: 1, unlisted: true };
+  assert.equal(A.itemLine(it, null), 'This round is not on your list now. Ask the organiser.');
+  assert.equal(A.itemLine(it, 5), 'This round is not on your list now. Ask the organiser.');
+  assert.equal(A.changedLineShows(it, 5), false);
+  assert.equal(A.changedLineShows({ ...it, unlisted: false }, 5), true);
+});

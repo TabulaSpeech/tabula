@@ -86,6 +86,7 @@ export const TEXT = Object.freeze({
   copyBlocked: 'This browser blocked copying. Open the link again in the home-screen app.',
   notLink: 'That is not a link to a meet. Paste the whole link.',
   panelChanged: 'The organiser changed this round. Open it again from My rounds.', // 409 panel_changed
+  notListed: 'This round is not on your list now. Ask the organiser.', // the same after the last list left the round out (it gives no reason)
   roundChanged: 'The organiser changed this round. Check it before you send.', // reopened after a change, until the next submit
   codesCollide: 'Two codes in this round look the same here. Ask the organiser.', // a round this device cannot open
   codesUnusable: 'This round cannot be opened here. Ask the organiser.', // a code that is blank or not text, or too large a round
@@ -106,7 +107,8 @@ export const STATUS_LABEL = Object.freeze({ upcoming: 'Upcoming', now: 'Now', du
 export function receiptText(at) {
   const d = new Date(at);
   if (!Number.isFinite(d.getTime())) return '';
-  return 'Received at ' + d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + '.';
+  const time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  return 'Received at ' + time + (time.endsWith('.') ? '' : '.'); // some clock styles end in "p.m."
 }
 
 // ---------- the one-time link ----------
@@ -467,12 +469,13 @@ export function roundsOutcome(status, body, { accepted = '', fallback, kind = nu
   // Every round carries its kind. A round with no known kind is not readable here (never this app's by a guess).
   const ofMine = (k) => (kind ? k === kind : KINDS.includes(k));
   const mine = out.rounds.filter((r) => ofMine(r.kind));
-  const others = out.rounds.filter((r) => KINDS.includes(r.kind) && !ofMine(r.kind)).length;
+  const theirs = out.rounds.filter((r) => KINDS.includes(r.kind) && !ofMine(r.kind)), others = theirs.length;
   // This app's own rounds, or rounds of no known kind, came in a form it cannot read (another kind's could be read):
   // update, not "none yet".
   const unread = body.rounds.filter((r) => r && typeof r === 'object' && (!KINDS.includes(r.kind) || ofMine(r.kind))).length - mine.length;
   if (!mine.length && unread > 0) return { state: 'error', reason: 'schema' };
-  return { state: 'rounds', rounds: mine, others, kinds: kindsFrom(body.kinds), recordingAllowed: out.recordingAllowed, meetEnds: out.meetEnds };
+  // othersOpen: those that may still need the judge (not a confirmed or a locked one: roundStatus).
+  return { state: 'rounds', rounds: mine, others, othersOpen: theirs.filter((r) => r.state === 'open').length, kinds: kindsFrom(body.kinds), recordingAllowed: out.recordingAllowed, meetEnds: out.meetEnds };
 }
 
 const kindsOf = (body) => { const kinds = kindsFrom(body.kinds); return kinds ? { kinds } : {}; }; // left out when not said
@@ -825,6 +828,9 @@ export function createOutbox(o) {
   // mine: true, false, or null (not known yet: no push until a list or GET /meets says the meet is this app's).
   function setMeetMine(meetId, mine) { const m = meets(); const e = m[meetId] || {}; m[meetId] = { ...e, mine: mine == null ? null : Boolean(mine), seen: Number.isFinite(e.seen) ? e.seen : o.now() }; putMeets(m); }
   const isMine = (meetId) => (meets()[meetId] || {}).mine === true;
+  // The rounds the meet's last list held. -> isListed: false only when a list came and left the round out.
+  function setListed(meetId, panelIds) { const m = meets(); m[meetId] = { ...(m[meetId] || {}), listed: panelIds.slice() }; putMeets(m); }
+  const isListed = (meetId, panelId) => { const l = (meets()[meetId] || {}).listed; return !Array.isArray(l) || l.includes(panelId); };
   // The meet's list was loaded now: the start of the 30-day keep when the server sends no end.
   function setMeetSeen(meetId) { const m = meets(); m[meetId] = { ...(m[meetId] || {}), seen: o.now() }; putMeets(m); }
   // The judge row of the device token now held for the meet (row_mark from the link exchange), or null when the server
@@ -853,7 +859,7 @@ export function createOutbox(o) {
     if (n) { put(all); changed(); flush(); }
     return n;
   }
-  return Object.freeze({ items, find, submit, nextSeq, prune, setMeetEnd, setMeetMine, setMeetSeen, setMeetRow, meetRow, reown, isMine, expire, pruneMeets, isGone, meetsOver, hasMeet: (id) => Object.prototype.hasOwnProperty.call(meets(), id), release, flush, online, schedule });
+  return Object.freeze({ items, find, submit, nextSeq, prune, setMeetEnd, setMeetMine, setMeetSeen, setListed, isListed, setMeetRow, meetRow, reown, isMine, expire, pruneMeets, isGone, meetsOver, hasMeet: (id) => Object.prototype.hasOwnProperty.call(meets(), id), release, flush, online, schedule });
 }
 
 // ---------- push registration queue ----------
@@ -1056,7 +1062,7 @@ export const queued = (item) => Boolean(item && (item.status === 'waiting' || it
 // True when "The organiser changed this round. Check it before you send." may show for this ballot: none yet, or one
 // that goes or went, or one refused as changed whose round copy came from a newer list (listSeq). Never over the
 // server's own text (a held ballot's gated text, a sign-in line, a refusal not released, or its last word).
-export const changedLineShows = (item, listSeq) => !item || ['waiting', 'sending', 'sent'].includes(item.status) || (item.status === 'refused' && item.error === 'panel_changed' && released(item, listSeq));
+export const changedLineShows = (item, listSeq) => !item || ['waiting', 'sending', 'sent'].includes(item.status) || (item.status === 'refused' && item.error === 'panel_changed' && !item.unlisted && released(item, listSeq));
 // True when the server answered this ballot for good: moved, final, or refused as the other app's kind (422
 // wrong_kind). Another tap sends nothing; the submit button is off.
 export const sentForGood = (item) => Boolean(item && (item.status === 'final' || item.status === 'moved' || (item.status === 'refused' && item.error === 'wrong_kind')));
@@ -1067,7 +1073,7 @@ export function itemLine(item, listSeq) {
   if (item.status === 'moved') return TEXT.moved;
   if (item.status === 'final') return item.error === 'ballot_exists' ? TEXT.exists : TEXT.final;
   if (item.status === 'sending') return TEXT.sending;
-  if (item.status === 'refused') return item.error === 'signin' ? TEXT.signin : item.error === 'wrong_kind' ? TEXT.wrongKind : item.error === 'panel_changed' ? (released(item, listSeq) ? TEXT.roundChanged : TEXT.panelChanged) : TEXT.refused;
+  if (item.status === 'refused') return item.error === 'signin' ? TEXT.signin : item.error === 'wrong_kind' ? TEXT.wrongKind : item.error === 'panel_changed' ? item.unlisted ? TEXT.notListed : (released(item, listSeq) ? TEXT.roundChanged : TEXT.panelChanged) : TEXT.refused;
   if (item.status === 'held') return item.errorText || TEXT.refused;
   if (item.status === 'waiting') return TEXT.waiting;
   return '';

@@ -252,6 +252,12 @@ test('Rate sheet: number boxes for the rating and the rubric keep each value and
   assert.deepEqual([await num.inputValue(), await rub.nth(0).inputValue(), await rub.nth(1).inputValue()], ['94', '25', '22']);
   await press(num); await page.keyboard.press('Control+A'); await page.keyboard.type('20');
   await page.keyboard.press('Tab');
+  await sheet.locator('.rate-err', { hasText: '70' }).first().waitFor();
   assert.match(await sheet.locator('.rate-err').first().innerText(), /70/, 'the error shows when the box is left');
+  // At the end of the range + turns off, but not under the focus: it must stay in the sheet.
+  await num.focus(); await page.keyboard.press('Control+A'); await page.keyboard.type('100');
+  await page.keyboard.press('Tab');
+  await page.waitForTimeout(50);
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.ract), 'plus');
   assert.deepEqual(errors, []);
 });

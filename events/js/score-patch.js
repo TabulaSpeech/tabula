@@ -14,7 +14,8 @@ function patch(el, next) {
     if (!same(o, n)) return o.replaceWith(n);
     if (n.nodeType !== 1) { if (o.nodeValue !== n.nodeValue) o.nodeValue = n.nodeValue; return; }
     for (const a of [...o.attributes]) if (a.name !== 'open' && !n.hasAttribute(a.name)) o.removeAttribute(a.name);
-    for (const a of [...n.attributes]) if (a.name !== 'open' && o.getAttribute(a.name) !== a.value) o.setAttribute(a.name, a.value);
+    const at = el.ownerDocument.activeElement; // a button that has the focus never turns off under it
+    for (const a of [...n.attributes]) if (a.name !== 'open' && !(a.name === 'disabled' && o === at) && o.getAttribute(a.name) !== a.value) o.setAttribute(a.name, a.value);
     patch(o, n);
   });
   for (const o of had.slice(next.childNodes.length)) o.remove();
@@ -25,17 +26,18 @@ export function patchHtml(el, html) {
   patch(el, t.content);
 }
 
-// Runs a job now, or, while a finger or a mouse button is down, right after that press (its click comes first).
+// Runs a job at once after this event (a Tab has then moved the focus), or, while a finger or a mouse button is down,
+// right after that press (its click comes first).
 // flush() runs a waiting job at once: a click handler calls it first, so it reads the newest state. stop() drops it.
 export function createPressGate(doc) {
   let down = false, job = null, timer = 0;
   const flush = () => { const f = job; job = null; if (f) f(); };
   const start = () => { clearTimeout(timer); down = true; };
-  const end = () => { clearTimeout(timer); timer = setTimeout(() => { down = false; flush(); }, 0); };
-  const on = [['pointerdown', start], ['mousedown', start], ['pointerup', end], ['mouseup', end], ['pointercancel', end], ['dragend', end], ['keydown', end]];
+  const later = () => { clearTimeout(timer); timer = setTimeout(() => { down = false; flush(); }, 0); };
+  const on = [['pointerdown', start], ['mousedown', start], ['pointerup', later], ['mouseup', later], ['pointercancel', later], ['dragend', later], ['contextmenu', later]];
   for (const [t, f] of on) doc.addEventListener(t, f, true);
   return {
-    run(fn) { job = fn; if (!down) flush(); },
+    run(fn) { job = fn; if (!down) later(); },
     flush,
     stop() { clearTimeout(timer); job = null; for (const [t, f] of on) doc.removeEventListener(t, f, true); },
   };

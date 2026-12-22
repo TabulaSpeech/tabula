@@ -2312,7 +2312,8 @@ each('other app: an account needs no link, and the other app finds the meet', as
   store.set(KEYS.accepted, { [MEET]: STATEMENT.version });
   assert.equal(await client.findMeet('meet-7777'), false, 'a meet the server does not list opens nothing');
   assert.equal(client.meet(), null);
-  assert.equal(client.linkMsg(), A.TEXT.signin, 'the judge reads why');
+  // CHANGED: only TEXT.signin before. A judge who reloaded the page after the button in the other app must read what to do.
+  assert.equal(client.linkMsg(), A.TEXT.signin + ' ' + A.TEXT.linkFromApp, 'the judge reads why, and what to do');
   assert.equal(await client.findMeet(MEET), true);
   assert.equal(client.linkMsg(), '');
   await client.loadChecked(); await settle();

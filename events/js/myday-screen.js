@@ -17,6 +17,7 @@ import { mydayModel, cardEvent, cardEventId, duePill, roomText, upNextItem, canc
 import { CARD_TOAST_KEY, cardChange, markSubmitted } from './card-change.js';
 import { goStep } from './round-links.js';
 import { sendState } from './assigned.js';
+import { patchHtml } from './score-patch.js';
 import { roomEvent, present, CUSTOM_EVENT } from './room.js';
 import { dayOf } from './rooms.js';
 import { routeHash } from './routes.js';
@@ -44,8 +45,8 @@ export const itemKey = (it) => (it.card ? 'c:' + it.card.id : 'r:' + it.round.id
 
 // An assigned round whose ballot was submitted (assigned.js sendState id; 'none': not submitted yet): the card says where
 // the ballot is, not how many speakers were timed. [status for the pill, word, short word]
-const BALLOT_WORDS = Object.freeze({ sent: ['submitted', 'Ballot sent', 'Sent'], waiting: ['ranksIn', 'Ballot waits to be sent', 'Not sent yet'], changed: ['ranksIn', 'Changes not sent', 'Changes not sent'],
-  refused: ['ranksIn', 'Ballot refused', 'Refused'], closed: ['submitted', 'Round closed', 'Closed'] });
+const BALLOT_WORDS = Object.freeze({ sent: ['submitted', 'Ballot sent', 'Sent'], waiting: ['ballotOpen', 'Ballot waits to be sent', 'Not sent yet'], changed: ['ballotOpen', 'Changes not sent', 'Changes not sent'],
+  refused: ['ballotOpen', 'Ballot refused', 'Refused'], closed: ['ballotOpen', 'Round closed', 'Closed'] });
 
 // What one item shows: { key, eventId, short, name, title, meta, facts, tournament, status, word, shortWord, due,
 // progress, startHash, openHash, goHash, goWord, canEdit, canSubmit }. goHash and goWord are the one main step
@@ -108,7 +109,7 @@ export function mydayGroups(m, next) {
 
 // The status pill of a round (top 10 #4, D2-A): a tint, an icon and the word, never the solid fill (the one solid
 // shape on My day is the Up next card's main button). Finished work is green; in progress is a quiet tint.
-const PILL = Object.freeze({ notStarted: ['outline', 'circle'], judging: ['live', 'circle-dashed'], ranksIn: ['live', 'list-ordered'], submitted: ['ok', 'circle-check'], done: ['ok', 'circle-check'], cancelled: ['outline', ''] });
+const PILL = Object.freeze({ notStarted: ['outline', 'circle'], judging: ['live', 'circle-dashed'], ranksIn: ['live', 'list-ordered'], submitted: ['ok', 'circle-check'], done: ['ok', 'circle-check'], cancelled: ['outline', ''], ballotOpen: ['caution', 'circle'] });
 export const roundPill = (v, word) => { const [tone, ic] = PILL[v.status] || ['', '']; return statusPillHtml(tone, word || v.word, ic); };
 const DUE_TONE = { caution: 'caution', late: 'err' };
 
@@ -343,12 +344,25 @@ export function createMydayScreen(env) {
   }
   // The countdowns and the check-in time redraw each second; nothing else changes, so focus stays put.
   function update() {
+    const now = env.now();
     // A ballot that waited went (or was refused): the card says so. Not under an open menu or sheet.
     if (env.assigned && !layerOpen() && !sheet.isOpen() && ballotsOf(env.rooms()) !== drawnBallots) {
-      const a = document.activeElement, item = env.el.contains(a) && a.closest('[data-item]');
-      draw(item ? item.dataset.item : undefined);
+      drawnBallots = ballotsOf(env.rooms());
+      let whole = false;
+      for (const it of model.items) {
+        const is = it.round && env.rooms().find((r) => r.id === it.round.id), el = itemEl(itemKey(it));
+        if (!is || !el || ballotOf(is) === it.ballot) continue;
+        // In place, so the focus and the folds stay. A card with no ballot before or after has other buttons: all is drawn.
+        if (!BALLOT_WORDS[it.ballot] || !BALLOT_WORDS[ballotOf(is)]) { whole = true; continue; }
+        Object.assign(it, { round: is, ballot: ballotOf(is) });
+        const v = itemView(it, env.data.events), t = document.createElement('template');
+        t.innerHTML = el.classList.contains('md-row') ? cardHtml(v, now) : upNextHtml(v, now);
+        const next = t.content.querySelector('[data-item]');
+        el.setAttribute('aria-label', next.getAttribute('aria-label'));
+        patchHtml(el, next.innerHTML);
+      }
+      if (whole) { const a = document.activeElement, item = env.el.contains(a) && a.closest('[data-item]'); draw(item ? item.dataset.item : undefined); }
     }
-    const now = env.now();
     for (const el of env.el.querySelectorAll('[data-due]')) {
       const p = duePill(Number(el.dataset.due), now);
       if (!p) continue;

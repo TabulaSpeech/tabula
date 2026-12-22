@@ -201,7 +201,7 @@ export function createRankScreen(env) {
       if (!nextRank(ranksOf(room()), boardCtx(room()))) { tapMode = false; save(tapped(room())); draw(); env.ui.announce('Every speaker has a rank.'); $('#tap-toggle').focus(); }
       return;
     }
-    if (act === 'fix') {
+    if (act === 'fix' && b.isConnected) { // gone when the value the judge just typed solved it
       setRating(id, b.dataset.value);
       draw();
       env.ui.announce('Rating for ' + entryOf(room(), id).code + ' set to ' + b.dataset.value + '.');

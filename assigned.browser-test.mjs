@@ -1158,3 +1158,37 @@ test('a failed docs delete notes the round as lost', async (t) => {
   assert.deepEqual(out.after, [{ id: 'round-y-1', meetId: 'meet-0001' }]);
   assert.deepEqual(errors, []);
 });
+
+// Why: a round taken off the judge's list told them to open it again from a list that does not hold it. The line must be
+// true, give no reason, and nothing the judge wrote may be lost when the round comes back.
+for (const [how, others] of [['the list still has another round', true], ['the list is empty', false]]) {
+  test('a refused round that left the list and came back, ' + how + ': the line is true, and the ballot is there', async (t) => {
+    let left = false;
+    const { page, errors } = await open(t, { ballot: () => ({ status: 409, body: { error: 'panel_changed' } }) });
+    await openAndFill(page, 'Kept words.');
+    await page.route(/\/my-rounds$/, (route) => route.fulfill({ json: { ...ROUNDS, rounds: ROUNDS.rounds.filter((r) => !left || (others && r.panel_id !== 'panel-0001')) } }));
+    await page.locator('#asg-submit').click();
+    await page.locator('#asg-line', { hasText: 'Open it again from My rounds.' }).waitFor();
+    left = true;
+    const put = others ? null : page.waitForEvent('load'); // an empty list puts the round away, as before
+    await page.locator('#asg-pill').click();
+    if (others) {
+      await page.locator('#asg-line', { hasText: /^This round is not on your list now\. Ask the organiser\.$/ }).waitFor();
+      assert.equal(await page.locator('#asg-card [data-asg-open="panel-0001"]').count(), 0);
+      assert.equal(await page.evaluate(() => R.ballot.rfd), 'Kept words.');
+      left = false;
+      await page.locator('#asg-card [data-asg="reload"]').click();
+    } else {
+      await put;
+      await page.waitForFunction(() => typeof R !== 'undefined' && !R.assigned && asgReady);
+      left = false;
+      await page.locator('#asg-pill').click();
+    }
+    const btn = page.locator('#asg-card [data-asg-open="panel-0001"]:not([disabled])');
+    await btn.waitFor();
+    await Promise.all([page.waitForEvent('load'), btn.click()]);
+    await page.waitForFunction(() => typeof R !== 'undefined' && R.assigned);
+    assert.deepEqual(await page.evaluate(() => [R.assigned.panelId, R.ballot.winner, String(R.ballot.pts.Aff), String(R.ballot.pts.Neg), R.ballot.rfd]), ['panel-0001', 'aff', '28.5', '28', 'Kept words.']);
+    assert.deepEqual(errors, []);
+  });
+}
