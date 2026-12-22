@@ -280,7 +280,7 @@ test('page code: the session mark goes through sessionMarkOf', () => {
   assert.match(src, /createAssignedClient\(\{[\s\S]*keptMeets, \/\/ the session mark is the client's own/);
   // assert.doesNotMatch(src, /fallbackMark|readProfile/, 'no app copy of the profile read or the mark'); // CHANGED: the shared read is imported; still no copy of it
   assert.match(src, /import \{[^}]*\breadProfile\b[^}]*\} from '\.\.\/\.\.\/core\/assigned-client\.js';/);
-  assert.match(src, /const out = await readProfile\(fetch\);/);
+  assert.match(src, /const out = await readProfile\(fetch\)/);
   assert.doesNotMatch(src, /fallbackMark|me\/profile/, 'no app copy of the profile read or the mark');
   // assert.match(readFileSync(new URL('../core/assigned-client.js', import.meta.url), 'utf8'), /const mark = sessionMarkOf\(profile, env\.fallbackMark\);/); // CHANGED: the client's default mark
   // assert.match(readFileSync(new URL('../core/assigned-client.js', import.meta.url), 'utf8'), /const mark = sessionMarkOf\(profile, markOf\);/); // CHANGED: account_mark only (no name-and-teams mark)
