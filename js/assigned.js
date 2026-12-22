@@ -200,6 +200,18 @@ function asgAccountChanged(profile) {
   asgClient.sessionSeen(profile);
 }
 
+// A judge who comes by a meet link came for the meet: the Welcome (js/help.js welcomeWhenKnown) stays away for this
+// visit, also after a reload in the same window. on: this visit has a meet link. -> does it? The stored '1' says no
+// more than that: no meet and no token.
+const ASG_MEET_VISIT = 'tabula.meetVisit';
+let asgMeetVisit = false;
+function asgMeetFirst(on) {
+  if (!asgReady) return false;
+  if (on) { asgMeetVisit = true; try { sessionStorage.setItem(ASG_MEET_VISIT, '1'); } catch {} }
+  if (asgMeetVisit) return true;
+  try { return asgOn && sessionStorage.getItem(ASG_MEET_VISIT) === '1'; } catch { return false; }
+}
+
 // ---------- the link page ----------
 // #/meet/<meet id>/link/<token>: the token leaves the address at once (to #/meet/<meet id>), before anything draws or
 // calls out, and lives only in memory. Nothing is sent until the judge taps Continue. With the switch off the link
@@ -209,6 +221,7 @@ function asgTakeLink(early) {
   if (typeof early === 'string' && ASG.hashHasLink(early)) {
     const link = ASG.linkFromHash(early);
     if (!asgOn || !link) { asgClearMeetHash(); return; }
+    asgMeetFirst(true);
     asgClient.startLink(link);
     openAssignedSheet();
     return;
@@ -223,6 +236,7 @@ function asgTakeLink(early) {
   const link = ASG.linkFromHash(location.hash);
   history.replaceState(null, '', location.pathname + location.search + (asgOn && link ? ASG.meetHash(link.meetId) : ''));
   if (!asgOn || !link) return;
+  asgMeetFirst(true);
   asgClient.startLink(link);
   openAssignedSheet();
 }
@@ -233,8 +247,13 @@ function asgClearMeetHash() { if (ASG_MEET_HASH.test(location.hash)) history.rep
 function asgOpenMeetHash() {
   const m = ASG_MEET_HASH.exec(location.hash);
   if (!asgOn || !m) return;
+  asgMeetFirst(true);
   asgClearMeetHash(); // also for a meet this device does not hold: the address goes back to the page's own
-  if (!asgClient.useMeet(m[1])) return;
+  // A judge with an account who comes from the other app for the first time: the account's meets are read first.
+  if (!asgClient.useMeet(m[1])) { asgClient.findMeet(m[1]).then((held) => {
+    if (held) openAssignedSheet();
+    else if (held === false && asgClient.linkMsg()) { toast(asgClient.linkMsg(), { kind: 'error', key: 'assigned' }); asgClient.clearLinkMsg(); } // it opens nothing, but the judge reads why
+  }); return; }
   openAssignedSheet();
 }
 // iPhone Safari outside the home-screen app: push needs the home-screen app, so the page offers both ways.
@@ -264,7 +283,7 @@ function asgRowHtml(r, now) {
     : `<button class="b${st === 'now' || st === 'due' ? ' primary' : ''}" type="button" data-asg-open="${escapeHtml(r.panelId)}"${open || asgClient.busy() ? ' disabled' : ''}>${open ? ASG.TEXT.openNow : ASG.TEXT.open}</button>`;
   return `<li class="asg-row" data-asg-row="${escapeHtml(r.panelId)}"><div class="asg-main"><strong>${escapeHtml(r.label || ASG.TEXT.round)}</strong>
     <span class="asg-pill" data-asg-status="${st}">${ASG.STATUS_LABEL[st]}</span>
-    <span class="muted asg-meta">${[time, src.room ? 'Room ' + escapeHtml(String(src.room)) : '', escapeHtml(r.event.name || '')].filter(Boolean).join(' · ')}</span>
+    <span class="muted asg-meta">${[time, escapeHtml(L.assignedRoomLabel(src.room)), escapeHtml(r.event.name || '')].filter(Boolean).join(' · ')}</span>
     <span class="asg-codes">${code('aff')} vs ${code('neg')}</span></div>${btn}</li>`;
 }
 
@@ -284,6 +303,16 @@ function asgLinkHtml(head) {
   return head + msg + `<p>${ASG.TEXT.linkIntro}</p><div class="ask-btns">${choose}</div>`;
 }
 
+// The rounds of the other kind are in the other app: one line and one button (core/assigned.js otherApp). aria-disabled,
+// not disabled, while the link is asked for, so the keyboard focus stays on the button.
+function asgOtherHtml() {
+  const o = asgClient.other();
+  if (!o) return '';
+  return `<div class="asg-other" data-asg-other><p><strong>${escapeHtml(o.line)}</strong></p>${o.waiting ? `<p class="muted" data-asg-other-waiting>${escapeHtml(o.waiting)}</p>` : ''}
+    <button class="b primary" type="button" data-asg="other"${o.opening ? ' aria-disabled="true"' : ''}>${escapeHtml(o.opening ? ASG.handoffText.opening(o.app) : o.button)}</button>
+    ${o.message ? `<p class="warn" role="alert" data-asg-other-msg>${escapeHtml(o.message)}</p>` : ''}</div>`;
+}
+
 function asgSheetHtml() {
   const head = `<h2 id="asg-title">${ASG.TEXT.myRounds}</h2><button class="iconbtn ask-x" type="button" data-asg="close" aria-label="Close">×</button>`;
   if (asgClient.link() || asgClient.linkMsg()) return asgLinkHtml(head);
@@ -293,10 +322,11 @@ function asgSheetHtml() {
   const msg = (m ? `<p class="warn" role="alert" data-asg-msg>${escapeHtml(m)}</p>` : '') + (n ? `<p class="muted" role="status" data-asg-note>${escapeHtml(n)}</p>` : '');
   // The statement comes from the server as plain text; it is shown as text, never as HTML.
   if (st) return head + msg + `<div class="asg-statement" data-asg-statement>${escapeHtml(st.text).replace(/\n/g, '<br>')}</div>`
-    + `<div class="ask-btns"><button class="b" type="button" data-asg="close">${ASG.TEXT.notNow}</button><button class="b primary" type="button" data-asg="accept"${busy ? ' disabled' : ''}>${ASG.TEXT.accept}</button></div>`;
+    + `<div class="ask-btns"><button class="b" type="button" data-asg="close">${ASG.TEXT.notNow}</button><button class="b primary" type="button" data-asg="accept"${busy ? ' disabled' : ''}>${ASG.TEXT.accept}</button></div>` + asgOtherHtml();
+  const other = asgClient.other(), first = other && other.first;
   const list = rounds == null ? `<p class="muted" role="status">${busy ? ASG.TEXT.loading : ''}</p>`
-    : rounds.length ? `<ul class="asg-list">${rounds.map((r) => asgRowHtml(r, Date.now())).join('')}</ul>` : `<p class="muted">${ASG.TEXT.none}</p>`;
-  return head + msg + list + asgPasteHtml() + `<div class="ask-btns"><button class="b" type="button" data-asg="checkin"${busy ? ' disabled' : ''}>${ASG.TEXT.checkIn}</button><button class="b" type="button" data-asg="reload"${busy ? ' disabled' : ''}>${ASG.TEXT.checkAgain}</button>`
+    : rounds.length ? `<ul class="asg-list">${rounds.map((r) => asgRowHtml(r, Date.now())).join('')}</ul>` : first ? '' : `<p class="muted">${ASG.TEXT.none}</p>`;
+  return head + msg + list + asgOtherHtml() + asgPasteHtml() + `<div class="ask-btns"><button class="b" type="button" data-asg="checkin"${busy ? ' disabled' : ''}>${ASG.TEXT.checkIn}</button><button class="b" type="button" data-asg="reload"${busy ? ' disabled' : ''}>${ASG.TEXT.checkAgain}</button>`
     + (asgClient.alertsOffer() ? `<button class="b" type="button" data-asg="alerts">${ASG.TEXT.alerts}</button>` : '') + `<button class="b" type="button" data-asg="close">${ASG.TEXT.close}</button></div>`;
 }
 function drawAssignedSheet() {
@@ -304,7 +334,9 @@ function drawAssignedSheet() {
   if (!card) return;
   const keep = document.getElementById('asg-paste');
   const typed = keep ? keep.value : '';
+  const onOther = document.activeElement && document.activeElement.matches('#asg-card [data-asg="other"]');
   card.innerHTML = asgSheetHtml();
+  if (onOther) { const b = card.querySelector('[data-asg="other"]'); if (b) b.focus(); } // a redraw keeps the focus on it
   const field = document.getElementById('asg-paste');
   if (field && typed) field.value = typed; // a redraw keeps what the judge pasted until they use it
 }
@@ -318,7 +350,7 @@ function openAssignedSheet() {
     wrap.innerHTML = '<div class="overlay-card ask-card asg-card" id="asg-card" role="dialog" aria-modal="true" aria-labelledby="asg-title"></div>';
     document.body.append(wrap);
     // Any close (the buttons, Esc, the dim layer) drops a link token and leaves the meet address.
-    asgDlg = modalDialog(wrap, document.getElementById('asg-card'), { name: 'assigned', rank: 85, onClose: () => { asgClient.dropLink(); asgClearMeetHash(); } });
+    asgDlg = modalDialog(wrap, document.getElementById('asg-card'), { name: 'assigned', rank: 85, onClose: () => { asgClient.dropOther(); asgClient.dropLink(); asgClearMeetHash(); } });
   }
   drawAssignedSheet();
   // Already open: a tapped notice may have switched the meet (its list is not loaded yet).
@@ -431,7 +463,7 @@ if (asgOn) {
   document.addEventListener('click', (e) => {
     const t = e.target && e.target.closest ? e.target : null;
     if (!t) return;
-    if (t.closest('#asg-pill')) return openAssignedSheet();
+    if (t.closest('#asg-pill')) { asgClient.dropOther(); return openAssignedSheet(); } // a meet still looked up does not replace this list
     if (t.closest('#asg-submit')) return asgSubmit();
     if (!t.closest('#asg-card')) return;
     const open = t.closest('[data-asg-open]'), act = t.closest('[data-asg]');
@@ -445,6 +477,7 @@ if (asgOn) {
     else if (a === 'copy') asgClient.copyLink();
     else if (a === 'paste') asgUsePasted();
     else if (a === 'alerts') asgClient.turnOnAlerts();
+    else if (a === 'other') asgClient.openOther();
     else if (a === 'close' && asgDlg) asgDlg.close(); // the dialog's onClose drops the link
   });
 }

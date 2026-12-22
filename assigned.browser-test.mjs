@@ -184,6 +184,101 @@ test('409 not_your_panel: the moved words show and the ballot stays', async (t) 
   assert.deepEqual(errors, []);
 });
 
+// Why: a judge who comes by a meet link for the first time saw the Welcome behind the meet's dialog, and again after it.
+// The meet comes first and the Welcome stays away for the visit; a judge who comes with no link still gets it.
+test('first visit by a meet link: the meet first and no Welcome; with no link the Welcome shows', async (t) => {
+  const first = async (address) => {
+    const { page, errors } = await open(t, { viewport: { width: 390, height: 844 } });
+    await page.addInitScript(() => { if (!sessionStorage.getItem('test.fresh')) { sessionStorage.setItem('test.fresh', '1'); localStorage.setItem('policyJudge.settings.v1', '{}'); } });
+    await page.goto(server.url + address);
+    return { page, errors };
+  };
+  const welcome = (page) => page.getByText('Welcome to Tabula', { exact: false });
+  const byLink = await first('?flags=assignedRounds:on' + LINK);
+  await byLink.page.locator('#asg-card [data-asg="continue"]').waitFor();
+  await byLink.page.waitForTimeout(1200); // the Welcome waits for the account check
+  assert.equal(await welcome(byLink.page).count(), 0, 'not behind the meet');
+  await byLink.page.locator('#asg-card [data-asg="continue"]').click();
+  // The line that says it is done stands in the dialog, and nothing covers its buttons.
+  await byLink.page.locator('#asg-card [data-asg-note]', { hasText: 'You are signed in to this meet on this device.' }).waitFor();
+  assert.equal(await byLink.page.locator('.toast').count(), 0);
+  if (process.env.SHOT) await byLink.page.screenshot({ path: process.env.SHOT + '-linked.png' });
+  await byLink.page.locator('#asg-card').getByText('Not now', { exact: true }).click();
+  await byLink.page.waitForTimeout(500);
+  assert.equal(await welcome(byLink.page).count(), 0, 'not after the meet');
+  await byLink.page.reload();
+  await byLink.page.waitForTimeout(1200);
+  assert.equal(await welcome(byLink.page).count(), 0, 'not after a reload in the same visit');
+  const plain = await first('?flags=assignedRounds:on');
+  await welcome(plain.page).first().waitFor();
+  const off = await first(LINK); // the switch is off: the link means nothing, and the start is the usual one
+  await welcome(off.page).first().waitFor();
+  assert.deepEqual([byLink.errors, plain.errors, off.errors], [[], [], []]);
+});
+
+// Why: with "My rounds" in the phone header the menu words ran into each other ("DecideHistory"). A phone may also show
+// a wider font than this machine, so the words must fit with room to spare: with a wide font, and with wide letters.
+test('phone header: every menu word has its own space beside "My rounds", also in a wider font', async (t) => {
+  const { page, errors } = await open(t, { viewport: { width: 390, height: 844 } });
+  await page.goto(server.url + '?flags=assignedRounds:on');
+  await page.locator('#asg-pill').waitFor();
+  const fonts = { 'the app font': '', 'a wide font': 'header * { font-family: "DejaVu Sans", Verdana, sans-serif !important; }', 'wide letters': 'header * { letter-spacing: 0.04em !important; }',
+    'a wide font with wide letters': 'header * { font-family: "DejaVu Sans", Verdana, sans-serif !important; letter-spacing: 0.04em !important; }' };
+  await page.evaluate(() => { const s = document.createElement('style'); s.id = 'test-font'; document.head.append(s); });
+  for (const [font, css] of Object.entries(fonts)) for (const width of [320, 360, 390]) {
+    const at = ' at ' + width + ' in ' + font;
+    await page.setViewportSize({ width, height: 844 });
+    await page.evaluate((x) => { document.getElementById('test-font').textContent = x; }, css);
+    const words = await page.locator('#nav button').evaluateAll((els) => els.map((e) => { const r = document.createRange(); r.selectNodeContents(e); const b = r.getBoundingClientRect(), box = e.getBoundingClientRect(); return { word: e.textContent.trim(), left: b.left, right: b.right, height: box.height, inside: b.left >= box.left && b.right <= box.right, over: e.scrollWidth > e.clientWidth }; }));
+    assert.equal(words.length, 4);
+    words.forEach((w, i) => {
+      assert.equal(w.over, false, w.word + ' fits its button' + at); assert.ok(w.inside, w.word + ' stands inside its button' + at); assert.ok(w.height >= 44, w.word + ' is big enough to tap' + at);
+      if (i) assert.ok(w.left - words[i - 1].right >= 4, words[i - 1].word + ' and ' + w.word + ' stand apart' + at);
+    });
+    const [brand, account] = await page.evaluate(() => ['.hrow .brand', '#family-account > summary'].map((q) => { const b = document.querySelector(q).getBoundingClientRect(); return { left: b.left, right: b.right }; }));
+    assert.ok(brand.right <= words[0].left && words[3].right <= account.left && brand.left >= 0 && account.right <= width, 'the mark and the account button are clear of the words' + at);
+    const pill = await page.locator('#asg-pill').boundingBox();
+    assert.ok(pill.x >= 0 && pill.x + pill.width <= width && pill.height >= 44, 'My rounds is on the screen and big enough to tap' + at);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no sideways scroll' + at);
+  }
+  assert.deepEqual(errors, []);
+});
+
+// Why: the points buttons moved by 0.1 although the event's step is 0.5, so the organiser refused the ballot. The buttons,
+// the arrow keys and the check must use the round's own rule, and a judge's own round must keep its 0.1. The label of
+// the reason said "everyone sees it", but the organiser gets it.
+test('points and labels: an assigned round uses its own step and says who gets the reason', async (t) => {
+  const { page, errors } = await open(t, { viewport: { width: 390, height: 844 } });
+  await page.goto(server.url + '?flags=assignedRounds:on' + LINK);
+  await openAndFill(page);
+  await page.evaluate(() => { showTab('ballot'); });
+  const id = await page.evaluate(() => FMT().speakerIds[0]);
+  const box = page.locator(`[data-bind="ballot.pts.${id}"]`), up = page.locator(`[data-step="1"][data-sp="${id}"]`), down = page.locator(`[data-step="-1"][data-sp="${id}"]`);
+  await box.fill('28');
+  await up.click(); assert.equal(await box.inputValue(), '28.5');
+  await down.click(); await down.click(); assert.equal(await box.inputValue(), '27.5');
+  await box.press('ArrowUp'); assert.equal(await box.inputValue(), '28');
+  assert.match(await up.getAttribute('aria-label'), /points by 0\.5$/);
+  assert.equal(await page.locator('#pts-head').textContent(), 'Points (25–30, steps of 0.5)');
+  assert.deepEqual(await page.locator('#pts-min, #pts-max').evaluateAll((els) => els.map((e) => e.readOnly)), [true, true], 'the range is the organiser\'s');
+  await box.fill('28.3'); await box.blur();
+  await page.locator('#ballot-check', { hasText: /has 28\.3\. Use steps of 0\.5, from 25 to 30\./ }).waitFor();
+  await up.click(); assert.equal(await box.inputValue(), '28.5');
+  await page.locator('#ballot-check', { hasText: 'Use steps of' }).waitFor({ state: 'detached' });
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no sideways scroll');
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT + '-points.png', fullPage: true });
+  // Who gets the reason: on an assigned round "everyone sees it" is not true.
+  const label = page.locator('label[for="b-rfd"]');
+  assert.equal(await label.textContent(), 'Reason for decision (the organiser gets it, and may give it to the coaches)');
+  assert.equal(await page.locator('#tab-ballot').getByText(/everyone sees/).count(), 0);
+  // The judge's own round: the rule is not there, so everything is as before.
+  await page.evaluate(() => { delete R.assigned; renderBallot(); });
+  await box.fill('28'); await up.click(); assert.equal(await box.inputValue(), '28.1');
+  assert.equal(await page.locator('#pts-head').textContent(), 'Points (25–30)');
+  assert.equal(await label.textContent(), 'RFD · everyone sees it');
+  assert.deepEqual(errors, []);
+});
+
 // Why: a judge may hear two rounds and go back to the first.
 // Opening another assigned round must keep the first one's ballot on the device, and opening it again must bring it
 // back.

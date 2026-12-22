@@ -13,7 +13,7 @@ The id always names the release that runs the page, also while a newer release w
   `1a2b3c4 2026-01-15`. The deploy build writes them into its copy of `events/js/release.js`, and the service worker
   caches that file with the rest of the release. So the page reads the id from its own files, with no network. A `+`
   after the commit means the build had changes that were not committed. The build also writes the same values to
-  `version.json` (`{ "sha", "builtAt" }`, the same shape as the debate app), which shows which release is live on the
+  `version.json` (`{ "sha", "builtAt", "mode" }`, the same shape as the debate app), which shows which release is live on the
   host. The page does not read it. A deploy that changes no file the page loads does not install a new release, so
   a device can show an earlier commit than `version.json` for the same files.
 - **The page run from the repo:** `release.js` is empty there, so the page shows the release the service worker saved

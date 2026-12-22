@@ -4,6 +4,7 @@
 // Ranks and ratings live on the entries (ARCHITECTURE.md §6.3: entry.rank, entry.rating); rank.js works on maps
 // ({ id: '1' }), so this file turns one into the other. Only the entries in the room (not "No show") are on the board.
 import { rankState } from '../../core/ranks.js';
+import { stepPoints } from '../../core/points.js';
 import { startRanks } from './rank.js';
 import { present } from './room.js';
 
@@ -94,7 +95,9 @@ export function restoreRanks(room, before, now) {
 // The − and + buttons of a points rating, in the profile's own step (rank.js ratingScale; the v1 invitational step is
 // 1, so core/points.js stepPoints, which moves by 0.1, does not fit). An empty box starts 60% of the way up the
 // range, as core/points.js does. scale: rank.js ratingScale(profile), kind 'points'.
+// An assigned round (scale.optional) moves on its rule's own grid: never stuck on a step such as 0.1, never the wrong way.
 export function stepRating(value, dir, scale) {
+  if (scale.optional) return stepPoints(value, dir, scale);
   const v = value === '' || value == null ? NaN : Number(value);
   const k = (n) => Math.round(n * 1e6) / 1e6;
   if (Number.isNaN(v)) return k(scale.min + Math.round(((scale.max - scale.min) * 0.6) / scale.step) * scale.step);
