@@ -29,7 +29,7 @@ async function switches(b) {
   return { flags, debate: flags.flagOn('assignedRounds'), events: (await import(pathToFileURL(file).href)).ASSIGNED_ROUNDS_ON };
 }
 
-// Why: production must not show a part whose server is not ready, and a build somebody makes by hand must be as safe.
+// Why: production must not show a part that is switched off, and a build somebody makes by hand must be as safe.
 test('assigned rounds are off in the production build and in a build with no mode', async () => {
   for (const mode of ['prod', '']) {
     const s = await switches(make(mode));

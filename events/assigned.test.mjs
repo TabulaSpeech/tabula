@@ -7,6 +7,7 @@ import { ASSIGNED_ROUNDS_ON } from './js/assigned-flags.js';
 import { parseRoute, SCREENS } from './js/routes.js';
 import { speakingOrder, assignedPayload, refreshAssignedRoom, assignedRoomChanged, serverCodes, codesCollide, roundProblem, assignedRoomOpts, takeLink, submitLineHtml, sendState, roomLabel, sweepAssigned, assignedGone, DEVICE_KEY, ACCEPTED_KEY, MEET_KEY, CODES_NOTE } from './js/assigned.js';
 import { ratingScale, ratingError } from './js/rank.js';
+import { stepRating } from './js/board.js';
 import { parseRounds } from '../core/assigned.js';
 import { ranksBlock } from './js/ballot.js';
 import { summaryHtml, ranksStageHtml, commentsStageHtml, saveStageHtml } from './js/review-screen.js';
@@ -64,12 +65,12 @@ test('Review: an assigned round names the organiser and its own state; an own ro
   assert.match(all(own, null), /Ranks not sent[^]*Not sent[^]*Enter ranks first\. Ranks lock on submit\.[^]*Your ballot is saved only on this device\./);
 });
 
-// Why: a round may send its rating rule as points_min, points_max and points_step. Without it, no rating field shows.
-test('ratings: the flat points names give the same rating field as rules.points', () => {
-  const [round] = parseRounds({ schema_version: 2, rounds: [{ kind: 'speech', panel_id: 'panel-0001', panel_version: 1, rules: { points_min: 80, points_max: 100, points_step: 5 }, speakers: [{ code: 'A12', order: 1 }] }] }, { fallback: { min: 1, max: 100, step: 1 } }).rounds;
-  const kept = room([entry('A12', '1')]);
-  const scale = ratingScale(refreshAssignedRoom(kept, round).profile);
+// Why: the rating field must use the round's own step, and a typed value off it must get a plain word before Submit.
+test('ratings: the round\'s step rules the field, and a value off it is named', () => {
+  const [round] = parseRounds({ schema_version: 2, rounds: [{ kind: 'speech', panel_id: 'panel-0001', panel_version: 1, rules: { points: { min: 80, max: 100, step: 5 } }, speakers: [{ code: 'A12', order: 1 }] }] }, { fallback: { min: 1, max: 100, step: 1 } }).rounds;
+  const scale = ratingScale(refreshAssignedRoom(room([entry('A12', '1')]), round).profile);
   assert.deepEqual([scale.kind, scale.min, scale.max, scale.step, scale.optional], ['points', 80, 100, 5, true]);
+  assert.equal(stepRating('85', 1, scale), 90);
   assert.equal(ratingError('83', scale), 'Use steps of 5 from 80.');
 });
 

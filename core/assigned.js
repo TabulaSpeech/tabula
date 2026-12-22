@@ -224,7 +224,7 @@ export function handoffOutcome(status, body, app) {
   if (status === 403 && error === 'origin_refused') return { text: 'The server refused this page. Reload the page, then press the button again.' };
   if (status === 400) return { text: 'This copy of Tabula is out of date. Reload the page, then press the button again.' };
   if (status === 404) return { text: 'The server does not know this meet. Ask the organiser.' };
-  if (status === 409 && error === 'no_other_app') return { text: 'This meet has no rounds in ' + app + '.' };
+  if (status === 409 && error === 'no_other_app') return { text: app + ' cannot open from here. Ask the organiser.' };
   if (status === 409) return { text: 'This meet is closed. Ask the organiser.' };
   if (status === 429) return { text: 'You pressed the button too many times. Wait a minute, then press it again.' };
   return { text: app + ' cannot open now. Wait a minute, then press the button again.' };
@@ -381,23 +381,13 @@ const num = (v, d) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 const str = (v, max = 200) => (typeof v === 'string' ? v.slice(0, max) : '');
 const timeOf = (v) => { const t = typeof v === 'number' ? v : Date.parse(v); return Number.isFinite(t) ? t : null; };
 
-// The points rule of a round as the server sent it: { min, max, step } in rules.points, or the flat names points_min,
-// points_max and points_step, in the rules or on the round itself. A field that is not sent is undefined.
-export function pointsSent(raw) {
-  const r = raw && typeof raw === 'object' ? raw : {}, rules = r.rules && typeof r.rules === 'object' ? r.rules : {};
-  const p = rules.points && typeof rules.points === 'object' ? rules.points : {};
-  const of = (k) => p[k] ?? rules['points_' + k] ?? r['points_' + k];
-  return { min: of('min'), max: of('max'), step: of('step') };
-}
-// The points range of a round, made safe: { min, max, step }. A bad range falls back to the app's own (fallback), and a
-// range with no step takes the step of the fallback. The
+// The points range of a round, made safe: { min, max, step }. A bad range falls back to the app's own (fallback). The
 // other ballot rules are each app's own: round.rules.source keeps them as the server sent them.
 export function pointsRule(raw, fallback) {
   const p = raw && typeof raw === 'object' ? raw : {};
   const min = num(p.min, NaN), max = num(p.max, NaN), step = num(p.step, NaN);
   if (!(min >= 0 && max <= 100 && min < max)) return { ...(fallback || { min: 0, max: 100, step: 1 }) };
-  const usual = fallback && fallback.step <= max - min ? fallback.step : 1;
-  return { min, max, step: step > 0 && step <= max - min ? step : usual };
+  return { min, max, step: step > 0 && step <= max - min ? step : 1 };
 }
 
 // The statement the judge accepts once per meet, as the server sent it: { version, text }, or null. The text is never in
@@ -513,7 +503,7 @@ export function parseRounds(body, { fallback } = {}) {
       panelId: raw.panel_id, panelVersion: raw.panel_version, schemaVersion,
       label: str(raw.round, 80), start: timeOf(raw.start), end: timeOf(raw.end),
       event: { id: str(raw.event && raw.event.id, 40), name: str(raw.event && raw.event.name, 80) },
-      rules: { points: pointsRule(pointsSent(raw), fallback), source: JSON.parse(JSON.stringify(raw.rules && typeof raw.rules === 'object' ? raw.rules : {})) },
+      rules: { points: pointsRule(raw.rules && raw.rules.points, fallback), source: JSON.parse(JSON.stringify(raw.rules && typeof raw.rules === 'object' ? raw.rules : {})) },
       recordingAllowed, // the meet's setting
       kind: KINDS.includes(raw.kind) ? raw.kind : null, // which app's round ("debate" | "speech"); null from an older server
       state: ['open', 'confirmed', 'locked'].includes(raw.state) ? raw.state : 'open',
@@ -1084,5 +1074,5 @@ export function itemLine(item, listSeq) {
 }
 
 (globalThis.TabulaCore = globalThis.TabulaCore || {}).assigned = Object.freeze({ SCHEMA_VERSION, schemaOk, KINDS, kindsFrom, meetKindsFrom, MARK_ACCOUNT, MARK_UNKNOWN, NO_END_KEEP_MS, API_BASE, DEVICE_HEADER, meetIdOk, tokenOk, TEXT,
-  STATUS_LABEL, receiptText, linkFromHash, hashHasLink, deviceRequest, roundsRequest, acceptRequest, pushRequest, checkInRequest, serverText, deviceOutcome, acceptOutcome, checkInOutcome, freePushRequest, shortHash, sessionChanged, cacheableProfile, MEETS_TOKENS_MAX, MEETS_HEADER_MAX, pushTokenFrom, pushEndpoint, pushKeyRequest, pushKeyFrom, subscribePush, accountMarkOk, sessionMarkOf, retireRequest, meetsRequest, meetIdsFrom, renewRequest, noticeRequest, meetHash, linkUrl, pastedLink, TRY_AGAIN, createLinkPage, createPushQueue, createHideState, writeWorkerState, clearWorker, workerKey, closeMeetNotifications, ballotRequest, deviceTokenFrom, pointsSent, pointsRule, statementFrom, roundsOutcome, parseRounds, KEEP_AFTER_MEET_MS,
+  STATUS_LABEL, receiptText, linkFromHash, hashHasLink, deviceRequest, roundsRequest, acceptRequest, pushRequest, checkInRequest, serverText, deviceOutcome, acceptOutcome, checkInOutcome, freePushRequest, shortHash, sessionChanged, cacheableProfile, MEETS_TOKENS_MAX, MEETS_HEADER_MAX, pushTokenFrom, pushEndpoint, pushKeyRequest, pushKeyFrom, subscribePush, accountMarkOk, sessionMarkOf, retireRequest, meetsRequest, meetIdsFrom, renewRequest, noticeRequest, meetHash, linkUrl, pastedLink, TRY_AGAIN, createLinkPage, createPushQueue, createHideState, writeWorkerState, clearWorker, workerKey, closeMeetNotifications, ballotRequest, deviceTokenFrom, pointsRule, statementFrom, roundsOutcome, parseRounds, KEEP_AFTER_MEET_MS,
   roundStatus, RETRY_MS, retryDelay, createOutbox, APP_OF_KIND, otherApp, otherAppPlace, handoffLink, otherAppMeet, handoffOutcome, handoffText, handoffRequest, itemLine, sentForGood, queued, changedLineShows, subscriptionKeyOk });

@@ -244,7 +244,7 @@ test('Review says where the ballot is: not sent, waiting, sent, changed, refused
   const { page, context, errors } = await fixture(t, { width: 390, over: { ballots: () => (refuse ? { status: 422, body: { error: 'invalid', text: 'Placeholder refusal.' } } : { status: 200, body: { state: 'submitted', ballot_id: 'b-1' } }) } });
   await openRanked(page);
   const says = async (label, save) => {
-    await page.locator('#review-status', { hasText: label }).waitFor();
+    await page.locator('#review-status', { hasText: new RegExp('^\\s*' + label + '\\s*$') }).waitFor();
     assert.deepEqual([await page.locator('#review-status').innerText(), await page.locator('#ranks-state').innerText()], [label, label]);
     assert.ok((await page.locator('#review-save').innerText()).includes(save), label + ': ' + await page.locator('#review-save').innerText());
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no sideways scroll');
