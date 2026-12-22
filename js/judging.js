@@ -15,7 +15,7 @@ function applyLaunchJudging(round, profile) {
   if (requestedJudging === null || !profile || L.schoolFixed(round)) return false;
   const { wanted, valid } = L.launchJudging(requestedJudging, profile);
   if (!valid) return false;
-  round.programId = wanted; round.programKnown = true; round.programAt = Date.now();
+  round.programId = wanted; round.programKnown = true; round.programAt = choiceTime(round);
   store.set(JUDGING_KEY, wanted);
   requestedJudging = null;
   const clean = new URL(location.href); clean.searchParams.delete('program');
@@ -33,14 +33,28 @@ function syncJudging(profile) {
 // The round has flow, transcript or ballot text; names and clocks alone do not count.
 const hasWords = (v) => (v && typeof v === 'object' ? Object.values(v).some(hasWords) : typeof v === 'number' || Boolean(typeof v === 'string' && v.trim()));
 const roundHasWork = (r) => hasWords(r.ballot) || !L.isRoundEmpty({ ...r, tournament: '', roundName: '', aff: null, neg: null, timeLeft: {} });
-// Another tab has the newest choice, or ran the clock of this round (js/clock.js): its school is the round's school.
-function takeSchool(saved) {
-  const was = R.programId;
-  R.schoolEnded = R.schoolEnded || saved.schoolEnded === true;
-  R.programId = saved.programId || null; R.programKnown = saved.programKnown === true; R.programAt = saved.programAt || 0; R.programFixed = saved.programFixed === true;
+// Another tab saved this round (js/clock.js). The newest choice of "Judging for" counts; with the same choice, the tab
+// that ran the clock. An ended round stays ended.
+const SCHOOL_FIELDS = ['programId', 'programKnown', 'programAt', 'programFixed', 'schoolEnded'];
+function takeSchool(saved, clockNewer) {
+  const ours = R.programAt || 0, theirs = saved.programAt || 0, was = R.programId, could = schoolAllowsAI();
+  if (theirs < ours || (R.schoolEnded && !saved.schoolEnded)) keepSchool(); // that tab did not have it, or runs an older version
+  if (theirs > ours || (theirs === ours && clockNewer)) {
+    R.programId = saved.programId || null; R.programKnown = saved.programKnown === true; R.programAt = theirs; R.programFixed = saved.programFixed === true;
+  }
+  if (saved.schoolEnded === true) R.schoolEnded = true;
+  if (R.programId !== was || schoolAllowsAI() !== could) refreshCaps(R.programId); // it closes AI first where there is none
   renderJudging();
-  if (R.programId !== was) refreshCaps(R.programId);
 }
+// Puts this tab's school in the saved round and leaves the rest of it: the other tab may have the newest words.
+function keepSchool() {
+  const saved = store.get(STORE, null);
+  if (!saved || saved.id !== R.id) return;
+  const ended = R.schoolEnded === true || saved.schoolEnded === true;
+  store.set(STORE, { ...saved, ...Object.fromEntries(SCHOOL_FIELDS.map((k) => [k, R[k]])), schoolEnded: ended });
+}
+// Later than the choice before it, also when the device clock was set back.
+const choiceTime = (round) => Math.max(Date.now(), (round.programAt || 0) + 1);
 // Whose rules this round has now (L.roundSchool). AI is on only for 'own' and 'school' (js/caps.js).
 let schoolRefused = null; // the school the server said this person is not in, until it says yes or the person changes
 const schoolNow = () => L.roundSchool(R, acctProfile, schoolRefused);
@@ -95,7 +109,7 @@ document.addEventListener('click', (e) => {
 // The judge has to choose: the school is not known, or the server refused the judge's own choice before the first speech.
 const schoolOpen = () => schoolNow() === 'unknown' || (schoolNow() === 'notMember' && !L.schoolFixed(R) && L.roundSchool(R, acctProfile) === 'school');
 function chooseJudging(value) {
-  R.programId = L.judgingFor(value, acctProfile); R.programKnown = true; R.programAt = Date.now(); schoolRefused = null;
+  R.programId = L.judgingFor(value, acctProfile); R.programKnown = true; R.programAt = choiceTime(R); schoolRefused = null;
   store.set(JUDGING_KEY, R.programId); save();
   renderJudging();
   refreshCaps(R.programId); // the school's AI policy for this round (js/caps.js)

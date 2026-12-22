@@ -293,12 +293,13 @@ addEventListener('storage', (e) => {
   if (e.key !== STORE || !e.newValue) return;
   let inc; try { inc = JSON.parse(e.newValue); } catch { return; }
   if (!inc || inc.id !== R.id) return;
-  const newer = L.clockUnitIsNewer(R, inc), ours = R.programAt || 0, theirs = inc.programAt || 0;
-  if (theirs > ours || (theirs === ours && newer)) takeSchool(inc); // the newest choice of "Judging for"
-  if (!newer) return;
+  const newer = L.clockUnitIsNewer(R, inc);
+  if (newer) takeClock(inc);
+  takeSchool(inc, newer); // after the clock: a running speech sets "Judging for"
+});
+function takeClock(inc) {
   R.run = inc.run || null; R.prepRun = inc.prepRun || null;
   R.timeLeft = inc.timeLeft || {}; R.prepLeft = inc.prepLeft || R.prepLeft; R.savedAt = inc.savedAt;
-  if (theirs < ours) save(); // the other tab did not have this tab's choice yet
   SPEECH_CLOCK.follow(); PREP_CLOCK.follow();
   // This tab's mic belonged to a clock that no longer runs here.
   if (recWanted && (!R.run || R.run.id !== recSpeechId)) stopRec();
@@ -308,7 +309,7 @@ addEventListener('storage', (e) => {
     const noKey = canSetup() && !S.rememberKeys && !Object.keys(keys).length ? ' This tab has no AI key. Paste it here too, or turn on Remember this key in Settings.' : '';
     toast('Tabula is open in another tab. Use one tab per round. The newest change wins.' + noKey, { key: 'other-tab' });
   }
-});
+}
 
 // ---------- settings (kept across rounds) ----------
 const SETTINGS = L.STORE_KEYS.settings, OAKEY = 'policyJudge.openaiKey';

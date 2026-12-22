@@ -198,9 +198,9 @@ test('roundSchoolFields: a sign-out never takes the school off a round, and a se
   assert.deepEqual(L.roundSchoolFields({ programId: null }, ID_A, p, true), { programId: null, programKnown: false, programFixed: true }, 'text from when nobody was signed in: the judge chooses');
 });
 test('openedSchool: a file keeps the school it names', () => {
-  assert.deepEqual(L.openedSchool({ programId: ID_A }), { programId: ID_A, programFixed: true, programKnown: true });
-  assert.deepEqual(L.openedSchool({ programId: 7 }), { programId: 'damaged', programFixed: true, programKnown: true }, 'a damaged id is a school nobody is in');
+  assert.deepEqual(L.openedSchool({ programId: ID_A }), { programId: ID_A, programFixed: true, programKnown: true, programAt: 0 });
+  assert.deepEqual(L.openedSchool({ programId: 7 }), { programId: 'damaged', programFixed: true, programKnown: true, programAt: 0 }, 'a damaged id is a school nobody is in');
   assert.equal(L.openedSchool({ programId: [] }).programId, 'damaged');
-  assert.deepEqual(L.openedSchool({}), { programId: null, programFixed: false, programKnown: true });
-  assert.deepEqual(L.openedSchool({ programId: null, programKnown: false }), { programId: null, programFixed: false, programKnown: false });
+  assert.deepEqual(L.openedSchool({}), { programId: null, programFixed: false, programKnown: true, programAt: 0 });
+  assert.deepEqual(L.openedSchool({ programId: null, programKnown: false, programAt: 0 }), { programId: null, programFixed: false, programKnown: false, programAt: 0 });
 });

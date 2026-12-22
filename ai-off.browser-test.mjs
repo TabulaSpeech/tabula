@@ -686,6 +686,37 @@ test('the round keeps its school in every other way it could be lost', { timeout
     await page.waitForFunction(() => R.run);
     for (const p of [page, two]) assert.equal((await sees(p))[0], TEAM);
   });
+  await t.test('AI ended for the round in one tab: it ends in the other tab too, and no save brings it back', async (t) => {
+    const state = { profile: member(TEAM) }, { page, context } = await openTeamRound(t, state, DEBATE_SEED());
+    await page.evaluate(() => chooseJudging('')); await speak(page);
+    const two = await context.newPage(); await two.goto(HOST + '/'); await two.evaluate(() => acctBoot);
+    assert.deepEqual(await sees(two), [null, true, 'own']);
+    await page.evaluate(() => { R.schoolEnded = true; save(); clearCaps(); renderJudging(); }); // js/ai.js after school_round
+    await two.waitForFunction(() => schoolNow() === 'ended' && !can('liveEval'));
+    await two.evaluate(() => save()); await page.reload(); await page.evaluate(() => acctBoot);
+    assert.deepEqual(await sees(page), [null, false, 'ended']);
+  });
+  await t.test('a tab with an older version of the app: its words stay, and so does the school', async (t) => {
+    const state = { profile: member(TEAM) }, { page, context } = await openTeamRound(t, state, DEBATE_SEED());
+    await page.evaluate((id) => { chooseJudging(id); R.schoolEnded = true; save(); }, TEAM);
+    const old = await context.newPage(); await old.goto(HOST + '/no-such-page'); // same site, no app: it saves as an older version does
+    await old.evaluate(() => { const k = 'policyJudge.round.v1', r = JSON.parse(localStorage.getItem(k)); for (const f of ['programKnown', 'programAt', 'programFixed', 'schoolEnded']) delete r[f]; localStorage.setItem(k, JSON.stringify({ ...r, programId: null, transcripts: { '1AC': 'Typed in the old tab.' }, timeLeft: { '1AC': 90 }, savedAt: Date.now() + 5 })); });
+    await page.waitForFunction(() => R.timeLeft['1AC'] === 90);
+    const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('policyJudge.round.v1')));
+    assert.deepEqual([saved.programId, saved.schoolEnded, saved.transcripts['1AC']], [TEAM, true, 'Typed in the old tab.']);
+    assert.equal(await page.evaluate(() => R.programId), TEAM);
+  });
+  await t.test('the device clock was set back: the last choice still counts', async (t) => {
+    const state = { profile: member(TEAM, OTHER_TEAM) }, { page, context } = await openTeamRound(t, state, DEBATE_SEED());
+    await page.evaluate((id) => { chooseJudging(id); R.programAt = Date.now() + 86400000; save(); }, TEAM);
+    const two = await context.newPage(); await two.goto(HOST + '/'); await two.evaluate(() => acctBoot);
+    await page.evaluate((id) => chooseJudging(id), OTHER_TEAM);
+    await two.waitForFunction((id) => R.programId === id, OTHER_TEAM);
+    await two.evaluate(() => { showTab('setup'); }); await page.evaluate(() => startSpeech());
+    await two.waitForFunction(() => R.run);
+    assert.equal(await two.locator('#judging-for').isDisabled(), true, 'the picker in the other tab is set too');
+    for (const p of [page, two]) assert.equal((await sees(p))[0], OTHER_TEAM);
+  });
   await t.test('the server goes on refusing: one line, not read again at every check, and gone when it says yes', async (t) => {
     let no = true; const state = { profile: member(TEAM, OTHER_TEAM) }, { page, context } = await openTeamRound(t, state, seed);
     await context.route('**/api/v1/me/capabilities*', (r) => (no ? r.fulfill({ status: 403, json: { error: 'not_member' } }) : r.fallback()));
@@ -761,9 +792,10 @@ test('the server says that it is a school\'s round: AI is off for the round, als
   const seed = DEBATE_SEED(); Object.assign(seed['policyJudge.settings.v1'], { autoEval: false, autoBallot: false, liveFlow: false });
   const { page, context, requests } = await openTeamRound(t, state, seed);
   let sent = 0;
-  await context.route('**/api/v1/ai/**', (r) => { if (r.request().method() !== 'POST') return r.fallback(); sent++; return r.fulfill({ status: 403, json: { error: 'school_round' } }); });
+  await context.route('**/api/v1/ai/**', async (r) => { if (r.request().method() !== 'POST') return r.fallback(); sent++; await new Promise((ok) => setTimeout(ok, 100)); return r.fulfill({ status: 403, json: { error: 'school_round' } }); });
   await page.evaluate(() => { chooseJudging(''); R.aiConsent = 'yes'; }); await speak(page); requests.length = 0; // the judge said yes to a round of AI
-  const why = await page.evaluate(() => { R.transcripts['1AC'] = 'The plan solves.'; return callHosted({ job: 'eval', extra: {}, feature: 'liveEval' }).then(() => 'no error', (e) => [e.hosted, e.fallback, e.retryable, e.message]); });
+  // The sides are swapped while the call runs: it is still the same round.
+  const why = await page.evaluate(() => { R.transcripts['1AC'] = 'The plan solves.'; setTimeout(() => { R = L.swapSides(R); }, 0); return callHosted({ job: 'eval', extra: {}, feature: 'liveEval' }).then(() => 'no error', (e) => [e.hosted, e.fallback, e.retryable, e.message]); });
   assert.deepEqual(why, ['schoolRound', false, false, 'AI has ended for this round. The clock, flow and ballot keep working.']);
   assert.equal(sent, 1); assert.equal(aiRequests(requests).filter((u) => !u.includes('/limits')).length, 1, 'no other AI service');
   for (const step of ['now', 'after a reload']) {

@@ -129,7 +129,7 @@
   // names none is "Just me", unless it says that the school was not known. A damaged name is a school nobody is in.
   function openedSchool(round) {
     const r = round || {}, id = r.programId, named = id !== null && id !== undefined && id !== '';
-    return { programId: named ? (typeof id === 'string' ? id : 'damaged') : null, programFixed: named, programKnown: named || r.programKnown !== false };
+    return { programId: named ? (typeof id === 'string' ? id : 'damaged') : null, programFixed: named, programKnown: named || r.programKnown !== false, programAt: 0 };
   }
   // What a Home link's ?program= asks for. requested: 'none' ("Just me") or a school id. -> { wanted, valid }: wanted is
   // the program id (null for "Just me"); valid is false when the school is not on this account (or signed out).
