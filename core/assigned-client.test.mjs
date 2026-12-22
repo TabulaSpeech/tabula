@@ -2381,4 +2381,6 @@ each('a refused round: "not on your list" only when the list has no such round, 
   assert.equal(line(), A.TEXT.panelChanged);
   rounds = [second]; await client.load();
   assert.equal(line(), A.TEXT.notListed);
+  rounds = [{ ...ROUND('panel-0001'), kind, schema_version: 99 }]; await client.load(); // back, and the only one
+  assert.equal(line(), A.TEXT.panelChanged);
 });

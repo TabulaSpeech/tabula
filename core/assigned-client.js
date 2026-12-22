@@ -574,6 +574,8 @@ export function createAssignedClient(env) {
     if (sent !== gen || sentMark !== lastMark() || meet() !== meetId) { tell(); return; }
     const accepted = (store.get(K.accepted, null) || {})[meetId] || '';
     const out = roundsOutcome(r.status, r.body, { accepted, fallback: env.pointsFallback, kind: env.kind });
+    // What the list holds, also a round this copy cannot read, or one behind a new statement. Only for a meet kept here.
+    if (r.status === 200 && r.body && Array.isArray(r.body.rounds) && outbox.hasMeet(meetId)) outbox.setListed(meetId, r.body.rounds.map((x) => x && x.panel_id).filter((x) => typeof x === 'string'));
     statement = out.state === 'accept' ? out.statement : null;
     if (out.state === 'accept') { others = othersDone = 0; kinds = out.kinds || null; }
     if (out.state === 'rounds') {
@@ -583,7 +585,6 @@ export function createAssignedClient(env) {
       else if (out.rounds.length) { hide.show(meetId, out.rounds.map((x) => x.panelId)); env.hidden([]); } // only what this call returned comes back
       // Whether the meet is this app's: only from the meet's kinds (the server always sends them); no kinds: no change.
       outbox.setMeetSeen(meetId);
-      outbox.setListed(meetId, r.body.rounds.map((x) => x && x.panel_id).filter((x) => typeof x === 'string')); // also a round this copy cannot read
       if (out.kinds) outbox.setMeetMine(meetId, out.kinds.includes(env.kind));
       if (outbox.isMine(meetId) && pushQ.unregistered([meetId]).length) pushMeets([meetId]);
       rounds = out.rounds; roundsMeet = meetId; roundsSeq = askedSeq; others = out.othersOpen || 0; othersDone = (out.others || 0) - others; kinds = out.kinds;
