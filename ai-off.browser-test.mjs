@@ -755,6 +755,24 @@ test('the server refuses an AI call for the round\'s school: the call is not sen
   assert.deepEqual(asked, [], 'no new question for an own round');
 });
 
+// Why: a school's round must not go on as the judge's own because this copy of the app does not have the school.
+test('the server says that it is a school\'s round: AI is off for the round, also after a reload, and nothing is sent again', { timeout: 60000 }, async (t) => {
+  const state = { profile: member(TEAM), limits: { status: 500, json: {} }, record: { account: { plan: 'free', hosted: true } } };
+  const seed = DEBATE_SEED(); Object.assign(seed['policyJudge.settings.v1'], { autoEval: false, autoBallot: false, liveFlow: false });
+  const { page, context, requests } = await openTeamRound(t, state, seed);
+  let sent = 0;
+  await context.route('**/api/v1/ai/**', (r) => { if (r.request().method() !== 'POST') return r.fallback(); sent++; return r.fulfill({ status: 403, json: { error: 'school_round' } }); });
+  await page.evaluate(() => { chooseJudging(''); R.aiConsent = 'yes'; }); await speak(page); requests.length = 0; // the judge said yes to a round of AI
+  const why = await page.evaluate(() => { R.transcripts['1AC'] = 'The plan solves.'; return callHosted({ job: 'eval', extra: {}, feature: 'liveEval' }).then(() => 'no error', (e) => [e.hosted, e.fallback, e.retryable, e.message]); });
+  assert.deepEqual(why, ['schoolRound', false, false, 'AI has ended for this round. The clock, flow and ballot keep working.']);
+  assert.equal(sent, 1); assert.equal(aiRequests(requests).filter((u) => !u.includes('/limits')).length, 1, 'no other AI service');
+  for (const step of ['now', 'after a reload']) {
+    if (step !== 'now') { await page.reload(); await page.evaluate(() => acctBoot); }
+    assert.deepEqual(await sees(page), [null, false, 'ended'], step);
+    assert.equal(await page.locator('#judging-help').textContent(), 'AI has ended for this round. The clock, flow and ballot keep working.');
+  }
+});
+
 // Why: a round file lost its school on opening, so saving and opening a round was a way around the school's AI rule.
 test('a round file keeps its school: AI for a member, none for others, and no school in the file is as before', { timeout: 90000 }, async (t) => {
   for (const [name, school, started, who, want] of [

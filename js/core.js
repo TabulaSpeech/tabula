@@ -121,6 +121,7 @@ function freshRound(prev, fmt) {
     id: (crypto.randomUUID ? crypto.randomUUID() : String(Date.now())), cur: 0, flowIdx: 0, tab: 'flow',
     programId: null, // "Judging for": the school whose AI policy and credits apply (js/judging.js); null = Just me
     programKnown: false, // an account was signed in when programId was set, so null means "Just me" (L.roundSchool)
+    schoolEnded: false, // the server said that this round is a school's and the app does not have the school: no AI on it
     programAt: 0, // when the judge chose it, so the newest choice counts in every tab (js/clock.js)
     programFixed: false, // "Judging for" is set without a running clock: a file that names a school (L.openedSchool), or a Reset after work
     // The clocks (spec 1.1). run = the running speech { id, endAt, beeped, rec }; prepRun = { side, endAt }.

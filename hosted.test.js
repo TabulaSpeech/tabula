@@ -133,6 +133,8 @@ test('hostedError: what the app does with each server refusal', () => {
   assert.equal(e(403, 'bad_origin').kind, 'notAllowed');
   const refused = e(403, 'not_member'); // never the own key: that would be the judge's own call, outside the school's rule
   assert.deepEqual([refused.kind, refused.fallback, refused.retryable], ['notMember', false, false]);
+  const ended = e(403, 'school_round');
+  assert.deepEqual([ended.kind, ended.fallback, ended.retryable], ['schoolRound', false, false]);
   assert.deepEqual([e(429, 'slow_down').kind, e(429, 'slow_down').retryable], ['slowDown', true]);
   assert.equal(e(429, 'too_many_rounds').kind, 'tooManyRounds');
   assert.equal(e(413, 'prompt_too_large').kind, 'tooLarge');

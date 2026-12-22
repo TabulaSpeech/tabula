@@ -216,6 +216,7 @@ async function callHosted({ job, extra, signal, feature }) {
   if (!res.ok) {
     const j = await res.json().catch(() => ({}));
     const info = L.hostedError(res.status, j && j.error, L.accountUrl(location.host), L.signinUrl(location.host));
+    if (info.kind === 'schoolRound' && R === round) { R.schoolEnded = true; save(); clearCaps(); renderJudging(); } // also after a reload
     if (info.kind === 'notMember' && R === round && school && R.programId === school) { clearCaps(); dropJudging(school); } // AI off now, and the round keeps its school (js/judging.js)
     setHostedRound(L.roundAfterRefusal(hostedLimits && hostedLimits.round, info.roundState, j));
     throw hostedFail(Object.assign(info, { status: res.status }));

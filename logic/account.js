@@ -102,12 +102,14 @@
   //   'signedOut'  nobody is signed in
   //   'school'     the round's school is on this account
   //   'notMember'  it is not (another person on this computer), or the server said so (refused: that school's id)
+  //   'ended'      the server said that it is a school's round, and the app does not know the school
   //   'unknown'    the clock ran with nobody signed in, and this person has schools: they choose once
   //   'own'        "Just me", a person with no schools, or an assigned round (which has no AI by its own rule)
   function roundSchool(round, profile, refused) {
     const r = round || {}, id = r.programId || null;
     if (r.assigned) return 'own';
     if (!profile) return 'signedOut';
+    if (r.schoolEnded === true) return 'ended';
     if (id) return judgingFor(id, profile) && refused !== id ? 'school' : 'notMember';
     return !schoolFixed(r) || r.programKnown === true || !profile.programs.length ? 'own' : 'unknown';
   }

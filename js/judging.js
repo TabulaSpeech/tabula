@@ -36,6 +36,7 @@ const roundHasWork = (r) => hasWords(r.ballot) || !L.isRoundEmpty({ ...r, tourna
 // Another tab has the newest choice, or ran the clock of this round (js/clock.js): its school is the round's school.
 function takeSchool(saved) {
   const was = R.programId;
+  R.schoolEnded = R.schoolEnded || saved.schoolEnded === true;
   R.programId = saved.programId || null; R.programKnown = saved.programKnown === true; R.programAt = saved.programAt || 0; R.programFixed = saved.programFixed === true;
   renderJudging();
   if (R.programId !== was) refreshCaps(R.programId);
@@ -53,7 +54,7 @@ function renderLaunchJudging() {
 
 function renderJudging() {
   const opts = L.judgingOptions(acctProfile);
-  const state = schoolNow(), open = schoolOpen(), foreign = state === 'notMember' && !open;
+  const state = schoolNow(), open = schoolOpen(), foreign = (state === 'notMember' && !open) || state === 'ended';
   const locked = L.schoolFixed(R) && !open;
   document.querySelectorAll('[data-judging-row]').forEach((row) => {
     row.hidden = !opts.length && !foreign;
@@ -63,7 +64,7 @@ function renderJudging() {
   renderLaunchJudging();
   renderPracticeSlot();
   const say = (text) => document.querySelectorAll('[data-judging-help]').forEach((p) => { if (p.textContent !== text) p.textContent = text; }); // a live region: only new words
-  if (foreign) say('This round is for a school that is not on this account, so AI is not available in it.');
+  if (foreign) say(state === 'ended' ? L.HOSTED_TEXT.schoolRound : 'This round is for a school that is not on this account, so AI is not available in it.');
   if (!opts.length || foreign) return;
   const name = (acctProfile.programs.find((p) => p.id === R.programId) || {}).name;
   const help = open ? 'Choose who you judge this round for. Until then AI is not available in it.' : locked

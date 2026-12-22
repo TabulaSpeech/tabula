@@ -176,7 +176,7 @@ test('roundSchool: only "Just me" and a school on this account may have AI; the 
   is({ ...ran, programId: ID_A }, p, 'school'); is({ ...ran, programId: ID_A }, p, 'notMember', ID_A);
   is({ ...ran, programId: ID_B }, p, 'notMember'); is({ ...ran, programId: ID_B }, none, 'notMember'); is({ ...ran, programId: 'bad id!' }, p, 'notMember');
   is({ ...ran, programId: null }, p, 'unknown'); is({ ...ran, programId: null, programKnown: true }, p, 'own'); is({ ...ran, programId: null }, none, 'own');
-  is({ programId: null }, p, 'own'); is({ ...ran, programId: null, assigned: {} }, p, 'own');
+  is({ programId: null, programKnown: true, schoolEnded: true }, p, 'ended'); is({ programId: null }, p, 'own'); is({ ...ran, programId: null, assigned: {} }, p, 'own');
 });
 test('roundSchoolFields: a sign-out never takes the school off a round, and a set round never gets one by itself', () => {
   const p = { programs: [{ id: ID_A, name: 'A', role: 'judge' }] }, ran = { timeLeft: { '1AC': 1 } };
