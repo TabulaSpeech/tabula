@@ -32,7 +32,7 @@ Related: `docs/STUDENT-EDITION.md` (§1e judging tools, §5a coach controls, §1
 | **Admin** | Head coach or the person who owns the program | Yes, for every role in the program | Their own coach policy (they set it) |
 | **Coach** | Assistant coach | Only if the admin gives them "can edit AI policy" | Yes (coach role) |
 | **Student** | A debater in the program | No | **Yes. This is the main use.** |
-| **School judge** | A parent, alum or student judge that the program brings, on the school's account | No | **Yes.** When the school turns judge AI off, it is off in all of their rounds (see 1a) |
+| **School judge** | A person whose role at the school is judge, for example a parent or alum | No | **Yes.** When the school turns judge AI off, it is off in all of their rounds (see 1a) |
 | **Hired judge** | A judge a tournament hires, not linked to a program | No | **No** |
 | **Solo user** | Anyone with no program (free, own key, or own paid plan) | Their own settings only | **No** |
 
@@ -49,7 +49,7 @@ Related: `docs/STUDENT-EDITION.md` (§1e judging tools, §5a coach controls, §1
 
 **Who counts as a linked judge:** only a person whose role at the school is judge.
 
-- **A coach who judges** is not a linked judge. Their own rounds follow the coach rules.
+- **A coach who judges** is not a linked judge. The rules for coaches apply to them (1b, 2c).
 - **A student who judges** a novice round is still a student. See 1b.
 
 ### 1b. One person, two roles
