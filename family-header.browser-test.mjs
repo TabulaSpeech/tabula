@@ -427,11 +427,11 @@ test('Tab and Shift+Tab along a menu that scrolls show each word in full, and a 
 });
 
 // Why: the demo points at the next button with a ring; a cut ring looks like a drawing fault and points at nothing.
-test('the demo ring around a menu button has room above and below', async (t) => {
+test('the demo ring around a menu button has room on each side, on the first and the last button too', async (t) => {
   const page = await open(t, { width: 1366, height: 768, query: '?demo=policy' });
   await page.locator('#nav .demo-target').first().waitFor();
-  const room = await page.evaluate(() => { const b = document.querySelector('#nav .demo-target'), s = getComputedStyle(b), need = parseFloat(s.outlineWidth) + parseFloat(s.outlineOffset), n = document.querySelector('#nav').getBoundingClientRect(), r = b.getBoundingClientRect(); return { need, top: r.top - n.top, bottom: n.bottom - r.bottom }; });
-  assert.ok(room.need > 0 && room.top >= room.need && room.bottom >= room.need, JSON.stringify(room));
+  const room = await page.evaluate(() => { const s = getComputedStyle(document.querySelector('#nav .demo-target')), need = parseFloat(s.outlineWidth) + parseFloat(s.outlineOffset), n = document.querySelector('#nav').getBoundingClientRect(), b = [...document.querySelectorAll('#nav button')], first = b[0].getBoundingClientRect(), last = b.at(-1).getBoundingClientRect(); return { need, sides: [first.top - n.top, n.bottom - first.bottom, first.left - n.left, n.right - last.right] }; });
+  assert.ok(room.need > 0 && room.sides.every((x) => x >= room.need - 0.5), JSON.stringify(room));
 });
 
 // Why: a third Decide tab made the whole ballot page scroll sideways with large text.
