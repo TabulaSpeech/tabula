@@ -487,6 +487,14 @@ test('Send to students by keyboard: Enter opens the code, and the focus goes to 
   await page.locator('#slot-count').waitFor(); assert.equal(await focus(), 'slot-count', 'the line that says who gets the ballot');
   await page.keyboard.press('Tab');
   assert.equal(await page.evaluate(() => document.activeElement.dataset.slotPts), 'A0', 'Tab goes on to the first points box');
+  // Enter held down on Send: one send, and the result stays on the screen.
+  const hold = async () => { await page.locator('#slot-send').focus(); await page.keyboard.down('Enter'); for (let i = 0; i < 12; i++) { await page.waitForTimeout(20); await page.keyboard.down('Enter'); } await page.keyboard.up('Enter'); };
+  calls = 0; await page.unroute('**/api/v1/practice/slots/**'); await page.route('**/api/v1/practice/slots/**', (r) => { calls++; return r.fulfill(answer); });
+  await page.evaluate(() => { R.ballot.winner = 'aff'; R.ballot.rfd = 'Aff won.'; });
+  answer = { status: 500, json: {} };
+  await hold(); assert.equal(calls, 1); await page.locator('#slot-card [role="alert"]').waitFor(); assert.equal(await focus(), 'slot-send');
+  answer = { status: 200, json: { ok: true, sentTo: ['A0', 'S0'], sentCount: 2 } };
+  await hold(); assert.equal(calls, 2); assert.equal(await focus(), 'slot-done'); assert.match(await page.locator('#slot-card [role="status"]').textContent(), /^Sent to 2 of 4/);
 });
 
 // Why: with large text the team code was cut to "(..." and a judge could not check which team wins.
@@ -516,5 +524,22 @@ test('picking a winner on a phone does not change the height of the winner butto
     const height = () => page.locator('.win-seg').evaluate((el) => el.getBoundingClientRect().height);
     const before = await height();
     for (const side of ['aff', 'neg']) { await page.locator(`input[name="winner"][value="${side}"]`).check({ force: true }); assert.equal(await height(), before, `${aff || 'no code'}, ${side} at ${width}`); }
+  }
+});
+
+// Why: a judge who closed the sheet during the send never learned if the students got the ballot.
+test('Send to students: when the sheet is closed before the answer, the page says if the ballot was sent', async (t) => {
+  const page = await open(t, { width: 390 });
+  let go, answer = { status: 200, json: { ok: true, sentTo: [], sentCount: 2 } };
+  await page.route('**/api/v1/practice/slots/**', async (r) => { await new Promise((ok) => { go = ok; }); await r.fulfill(answer); });
+  await page.evaluate(() => { acctProfile = { displayName: 'Judge', paradigm: '', programs: [{ id: 'school_123456', name: 'Example Team', role: 'judge', practiceSend: true }] }; R.programId = 'school_123456'; R.ballot.winner = 'aff'; R.ballot.rfd = 'Aff won.'; showTab('ballot'); renderPracticeSlot(); });
+  for (const [reopen, status, text] of [[false, 200, /^Ballot sent\./], [true, 500, /^Ballot not sent\./]]) {
+    answer = { status, json: status === 200 ? answer.json : {} };
+    await page.evaluate(() => { openSlotSheet(); slot.round = { id: 'round_1234', aff: [{ id: 'A0', name: 'Avery Chen' }], neg: [{ id: 'S0', name: 'Sam Ortiz' }] }; slot.code = 'ABCD2345'; slot.count = { n: 2, of: 2 }; drawSlotSheet(); });
+    const asked = page.waitForRequest('**/api/v1/practice/slots/**');
+    await page.locator('#slot-send').click(); await asked; await page.keyboard.press('Escape');
+    if (reopen) await page.evaluate(() => openSlotSheet());
+    go(); await page.locator('#toasts, .toasts').getByText(text).first().waitFor();
+    if (reopen) assert.equal(await page.locator('#slot-card [role="alert"]').count(), 0);
   }
 });

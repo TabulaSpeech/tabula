@@ -608,16 +608,16 @@ main:has(#setup-form) { max-width: 1040px; }
 .crossex.is-closed .phases { margin-top: var(--s1); }
 .timer-mini { display: none; }
 @media (max-width: 820px) {
-  .timer-mini.is-on { display: flex; align-items: center; gap: var(--s2); position: fixed; top: 0; left: 0; right: 0; z-index: var(--z-bar); padding: var(--s2) var(--s3); background: var(--panel); border: 1px solid var(--border); box-shadow: 0 6px 18px rgb(0 0 0 / .14); }
+  .timer-mini.is-on { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); position: fixed; top: 0; left: 0; right: 0; z-index: var(--z-bar); padding: var(--s2) var(--s3); background: var(--panel); border: 1px solid var(--border); box-shadow: 0 6px 18px rgb(0 0 0 / .14); }
   .timer-mini.stage-last { border-color: var(--text); }
   .timer-mini.stage-grace { background: var(--caution-tint); border-color: var(--caution); }
   .timer-mini.stage-over { background: var(--error-tint); border-color: var(--error); }
   .timer-mini.stage-stopped { background: var(--sunk); }
   .tm-word { flex: none; font-size: var(--fs-2); font-weight: var(--fw-4); max-width: 34%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tm-digits { flex: none; font-family: var(--font-display); font-size: var(--fs-4); font-variant-numeric: tabular-nums; }
-  .tm-track { flex: 1 1 auto; min-width: 2.5rem; display: flex; }
+  .tm-track { flex: 1 1 2.5rem; min-width: 2.5rem; display: flex; }
   .tm-track .track-mini { max-width: none; }
-  .timer-mini .b { flex: none; min-height: 44px; }
+  .timer-mini .b { flex: none; min-height: 44px; max-width: 100%; white-space: normal; }
 }
 @media (forced-colors: active) {
   .track-fill, .track-tick { background: CanvasText; forced-color-adjust: none; }

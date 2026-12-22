@@ -289,3 +289,25 @@ test('in forced colours the open page and the Congress step on now look differen
   await page.locator('.cg-steps li.on a').focus(); await page.keyboard.press('Shift+Tab'); await page.keyboard.press('Tab');
   assert.deepEqual(await page.evaluate(() => { const a = document.activeElement, css = getComputedStyle(a), probe = document.createElement('i'); probe.style.cssText = 'forced-color-adjust:none;color:HighlightText'; document.body.append(probe); const want = getComputedStyle(probe).color; probe.remove(); return [Boolean(a.closest('.cg-steps li.on')), css.outlineStyle !== 'none', css.outlineColor === want]; }), [true, true, true]);
 });
+
+// Why: in a room with two runs the Stop button of the clock at the top was off the screen on a phone.
+test('every button of the clock at the top is on the screen on a phone, also with text at 200%', { timeout: 120000 }, async (t) => {
+  const { page, errors, seed, live } = await fixture(t);
+  const rooms = ['#/round/' + live.id, seed.screens.find((s) => s.name === 'room-pcc').hash, seed.screens.find((s) => s.name === 'room-imp').hash];
+  const names = [];
+  for (const large of [false, true]) {
+    if (large) await largeText(page);
+    for (const width of [320, 390]) for (const address of rooms) {
+      await open(page, address, '#timer-box', width);
+      await page.locator('#timer-box [data-key="startstop"]').first().waitFor();
+      const start = page.locator('#timer-box [data-key="startstop"]:visible', { hasText: /^\s*(Start|Speech started)/ });
+      while (await start.count()) await start.first().click(); // prep first where the event has it, then the speech
+      await page.waitForFunction(() => { scrollTo(0, document.documentElement.scrollHeight); return document.querySelector('#timer-box > .timer-mini.is-on'); }, null, { polling: 100 });
+      names.push(...await page.locator('#timer-box > .timer-mini.is-on button:visible').allTextContents());
+      const out = await page.locator('#timer-box > .timer-mini.is-on button:visible').evaluateAll((els) => els.map((b) => ({ name: b.textContent.trim(), ...b.getBoundingClientRect().toJSON() })).filter((b) => b.left < 0 || b.right > innerWidth || b.top < 0));
+      assert.deepEqual(out.map((b) => b.name), [], `${address} at ${width}, large text: ${large}`);
+    }
+  }
+  assert.ok(names.some((n) => /start Con/.test(n)) && names.some((n) => /Stop/.test(n)), 'the long button and Stop were there: ' + names);
+  assert.deepEqual(errors, []);
+});

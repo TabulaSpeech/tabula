@@ -276,9 +276,12 @@ async function slotSend() {
   const mine = slot;
   slot.busy = true; slot.msg = ''; drawSlotSheet('slot-wait');
   const r = await slotCall(encodeURIComponent(slot.round.id) + '/ballot', b.body);
-  if (slot !== mine) return; // the answer belongs to a closed sheet
+  const done = r.status === 200 && r.body && r.body.ok;
+  // The judge closed the sheet before the answer: say it on the page, and never in a sheet opened after that.
+  if (slot !== mine || !slotDlg.isOpen()) toast(done ? 'Ballot sent.' : 'Ballot not sent. ' + slotErrorText(r.status, r.body), done ? undefined : { kind: 'error' });
+  if (slot !== mine) return;
   slot.busy = false;
-  if (r.status === 200 && r.body && r.body.ok) slot.sent = { n: Math.min(slotSentCount(r.body), slot.count.of), of: slot.count.of };
+  if (done) slot.sent = { n: Math.min(slotSentCount(r.body), slot.count.of), of: slot.count.of };
   else slot.msg = slotErrorText(r.status, r.body);
   drawSlotSheet(slot.sent ? 'slot-done' : 'slot-send');
 }
@@ -340,10 +343,12 @@ document.addEventListener('click', (e) => {
   else if (act && act.dataset.slot === 'send') slotSend();
   else if (act && act.dataset.slot === 'no') slotNotNow();
 });
-// Enter in the code box is Open, once for each press.
+// Enter in the code box is Open. A key held down does nothing more: the focus moves to a new button after an answer,
+// and the repeat would press that one too (Send again, or Done before the judge can read the result).
 document.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && e.repeat && e.target && e.target.closest && e.target.closest('#slot-card, #slot-btn')) return e.preventDefault();
   if (e.key !== 'Enter' || e.isComposing || !e.target || !e.target.matches || !e.target.matches('#slot-code') || slot.busy || slot.round) return;
-  e.preventDefault(); if (!e.repeat) slotOpenRound();
+  e.preventDefault(); slotOpenRound();
 });
 document.addEventListener('input', (e) => {
   const t = e.target;
