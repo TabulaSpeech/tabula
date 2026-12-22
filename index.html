@@ -630,6 +630,12 @@
   .step:hover { background: var(--sunk); border-color: var(--text-2); }
   .b-totals { margin: var(--s1) 0 var(--s2); }
   .ranks-set { display: none; }
+  .b-ask { margin-top: var(--s2); }
+  .b-ask summary, .b-ask a { scroll-margin-bottom: 160px; } /* Tab must not leave them behind the sticky ballot bar */
+  .b-ask summary { padding: 2px 0; }
+  .b-ask ol { margin: var(--s1) 0; padding-left: 24px; }
+  .b-ask li + li { margin-top: var(--s1); }
+  .b-ask a { display: inline-block; padding: 2px 0; }
   .b-field { margin-top: var(--s2); }
   .b-label { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); margin-bottom: var(--s1); }
   .b-label label { margin: 0; }
@@ -763,6 +769,7 @@
     .pts-table .rank-sel-cell { display: block; }
     .rank-sel-cell select { min-height: 44px; width: auto; min-width: 5.5em; }
     .step { width: 44px; height: 44px; }
+    .b-ask summary, .b-ask a { min-height: 44px; padding: 12px 0; }
     .stepper input { width: 4.5em; min-height: 44px; }
     .ranks-set { display: inline; margin-left: var(--s2); }
     /* The switch looks small, but its hit area is 44 px. It sits alone at the end of its section header, and the
@@ -1514,6 +1521,16 @@
           <tbody id="pts-body"></tbody>
         </table>
         <p class="muted b-totals">Team totals: <span class="aff" id="sum-aff">–</span> · <span class="neg" id="sum-neg">–</span> <span class="ranks-set" id="ranks-set"></span></p>
+        <!-- Help text only: nothing here is saved, printed, copied or sent. The questions are the guide's own (ballot-questions.test.mjs). -->
+        <details class="b-ask noprint" id="b-ask"><summary class="muted">Deciding? Questions to ask yourself</summary>
+          <ol>
+            <li>What was the main fight in the last speeches?</li>
+            <li>Which side explained its part of that fight better, with reasons?</li>
+            <li>Did either side ignore an important argument from the other side?</li>
+            <li>Which side told you how to compare the arguments? Did that make sense?</li>
+          </ol>
+          <a href="learn/first-round-judge/#after-the-round-deciding" target="_blank" rel="noopener" aria-label="Read the full guide (opens a new tab)">Read the full guide ↗</a>
+        </details>
         <div class="b-field"><div class="b-label"><label for="b-rfd">RFD · everyone sees it</label><span class="b-tag" data-tag="rfd"></span></div><textarea id="b-rfd" data-bind="ballot.rfd" rows="6"></textarea></div>
         <div class="b-sec-head b-field"><h3 class="b-sec-title">Team comments</h3><span class="b-tag" data-tag="comments"></span></div>
         <div class="b-comments">

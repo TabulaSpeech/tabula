@@ -41,6 +41,10 @@ test('new public links follow the active format while legacy installations retai
   assert.equal(L.learningLink('pf', { slug: 'disadvantages', topic: 'Disadvantages' }, { enabled: false }).href, 'learn/disadvantages/');
   assert.equal(L.learningLink('policy-hs', { slug: 'disadvantages' }, { enabled: true }).href, 'https://tabulaspeech.com/learn/debate/policy/disadvantages/');
   assert.equal(L.learningLink('pf', { slug: 'disadvantages' }, { enabled: true }).href, 'https://tabulaspeech.com/learn/debate/public-forum/');
+  // The first-round guide exists for each format, so its link must not fall back to the event page.
+  for (const [id, event] of [['policy-hs', 'policy'], ['ld', 'lincoln-douglas'], ['pf', 'public-forum']]) {
+    assert.equal(L.learningLink(id, { slug: 'first-round-judge' }, { enabled: true }).href, `https://tabulaspeech.com/learn/debate/${event}/first-round-judge/`);
+  }
   assert.equal(L.learningLink('ld', null, { enabled: true, mode: 'staging' }).href, 'https://tabulaspeech.dev/learn/debate/lincoln-douglas/');
   assert.equal(L.learningLink('unknown', null, { enabled: true }).href, 'https://tabulaspeech.com/learn/debate/');
 });
