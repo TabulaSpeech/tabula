@@ -276,8 +276,12 @@ test('page code: the session mark goes through sessionMarkOf', () => {
   const src = readFileSync(new URL('./js/assigned.js', import.meta.url), 'utf8');
   // assert.match(src, /const markOf = \(profile\) => sessionMarkOf\(profile, /); // CHANGED: the shared client makes the mark
   // assert.match(src, /createAssignedClient\(\{[\s\S]*fallbackMark, keptMeets,/); // CHANGED: the profile read and the mark are the client's own
-  assert.match(src, /createAssignedClient\(\{[\s\S]*keptMeets, \/\/ the profile read and the session mark are the client's own/);
-  assert.doesNotMatch(src, /fallbackMark|readProfile/, 'no app copy of the profile read or the mark');
+  // assert.match(src, /createAssignedClient\(\{[\s\S]*keptMeets, \/\/ the profile read and the session mark are the client's own/); // CHANGED: the app hears the shared read's answer too, so AI closes when the session changes
+  assert.match(src, /createAssignedClient\(\{[\s\S]*keptMeets, \/\/ the session mark is the client's own/);
+  // assert.doesNotMatch(src, /fallbackMark|readProfile/, 'no app copy of the profile read or the mark'); // CHANGED: the shared read is imported; still no copy of it
+  assert.match(src, /import \{[^}]*\breadProfile\b[^}]*\} from '\.\.\/\.\.\/core\/assigned-client\.js';/);
+  assert.match(src, /const out = await readProfile\(fetch\);/);
+  assert.doesNotMatch(src, /fallbackMark|me\/profile/, 'no app copy of the profile read or the mark');
   // assert.match(readFileSync(new URL('../core/assigned-client.js', import.meta.url), 'utf8'), /const mark = sessionMarkOf\(profile, env\.fallbackMark\);/); // CHANGED: the client's default mark
   // assert.match(readFileSync(new URL('../core/assigned-client.js', import.meta.url), 'utf8'), /const mark = sessionMarkOf\(profile, markOf\);/); // CHANGED: account_mark only (no name-and-teams mark)
   assert.match(readFileSync(new URL('../core/assigned-client.js', import.meta.url), 'utf8'), /const mark = sessionMarkOf\(profile\);/);
