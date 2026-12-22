@@ -304,12 +304,20 @@ test('page part: a signed-out answer, a lost cookie or another account closes AI
   await same.rc._sendForTest(room, text);
   assert.equal(same.win.calls.filter((c) => c.url.endsWith('/ballot')).length, 1);
   assert.equal(same.closed(), 1, 'Send says signed out');
-  const gone = await page({ mark: MARK });
-  gone.win.document.cookie = '';
-  gone.win.listeners.pageshow[0]();
-  assert.equal(gone.closed(), 1, 'the cookie went');
-  gone.win.listeners.pageshow[0]();
-  assert.equal(gone.closed(), 1, 'once');
+  const late = await page({ mark: MARK });
+  late.win.document.cookie = '';
+  await late.rc._sendForTest(room, text);
+  assert.equal(late.win.calls.filter((c) => c.url.endsWith('/ballot')).length, 0);
+  assert.equal(late.closed(), 1, 'Send with no cookie says signed out');
+  // Also when the profile check never answered, so this part does not know who was signed in.
+  for (const [how, set] of [['after a good check', { mark: MARK }], ['after a check with no answer', { profile: () => ({ status: 503, body: {} }) }]]) {
+    const gone = await page(set);
+    gone.win.document.cookie = '';
+    gone.win.listeners.pageshow[0]();
+    assert.equal(gone.closed(), 1, 'the cookie went ' + how);
+    gone.win.listeners.pageshow[0]();
+    assert.equal(gone.closed(), 1, 'once, ' + how);
+  }
 });
 
 // Why: only one module may reach the network for this feature, and it must not borrow the debate app's code.

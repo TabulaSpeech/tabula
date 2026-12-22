@@ -151,6 +151,24 @@ test('switch on, server off: no cookie makes no request and no fold; a profile w
   assert.deepEqual([...none.errors, ...noKey.errors], []);
 });
 
+// Why: the judge can sign out in a window beside this one; the words "You are signed out" with AI still open would be wrong.
+test('Open after the sign-in cookie went says so, sends nothing and closes AI: the page asks the account server again', async (t) => {
+  const { page, context, calls, errors } = await fixture(t);
+  await page.goto(ORIGIN + '/#/');
+  await ready(page);
+  await page.locator('#rc-fold > summary').click();
+  await page.locator('#rc-code').fill('kqxw-mrtz');
+  const asked = () => calls.filter((c) => c.path === '/api/v1/me/capabilities').length;
+  assert.equal(asked(), 1);
+  await context.clearCookies();
+  await page.locator('#rc-open').click();
+  await page.locator('#rc-msg', { hasText: 'You are signed out' }).waitFor();
+  await page.waitForTimeout(300);
+  assert.equal(asked(), 2);
+  assert.equal(calls.filter((c) => c.path.endsWith('/open')).length, 0);
+  assert.deepEqual(errors, []);
+});
+
 // Why: the body is what students receive; one extra key or a wrong rank reaches a student, and a second send must not happen.
 test('switch on: the fold is closed; open, no show, rank and send: the body is exact and goes once', async (t) => {
   const { page, calls, errors } = await fixture(t);

@@ -339,7 +339,7 @@ export function createRoundCode(env, program = null, win = globalThis) {
   const closeAI = () => env.ai?.signedOut?.();
   const call = async (path, text) => { const r = await roundCall(path, text, fetcher); if (r.status === 401) closeAI(); return r; };
   // No cookie: signed out. The stored mark says so too, so a later page opened offline never shows the last account.
-  const signedOut = () => { teams = []; fresh = false; if (mark.startsWith('in:')) closeAI(); mark = 'out'; if (storedMark() !== 'out') keepMark('out'); parkCards(mark); };
+  const signedOut = () => { teams = []; fresh = false; mark = 'out'; if (storedMark() !== 'out') keepMark('out'); parkCards(mark); };
   // The card of a hidden round leaves My day: it waits in the room (no names, no code) until its owner is back.
   function parkCards(m) {
     let cards = store.get(CARDS_KEY, []) || [], moved = false;
@@ -402,7 +402,7 @@ export function createRoundCode(env, program = null, win = globalThis) {
     if (doc.visibilityState === 'hidden') return;
     const now = cookie();
     if (now && !had) check();
-    else if (!now && had) { had = false; signedOut(); after(); }
+    else if (!now && had) { had = false; closeAI(); signedOut(); after(); }
   }
   // At start: the device's last mark shows the judge's own rounds until the read answers (offline, they stay).
   if (cookie() && !globalThis.TabulaDemo) { mark = storedMark(); parkCards(mark); check(); } else if (!globalThis.TabulaDemo) signedOut();
@@ -433,7 +433,7 @@ export function createRoundCode(env, program = null, win = globalThis) {
   const say = (fold, text) => { msg = text; const p = doc.getElementById('rc-msg'); if (p) p.textContent = text; };
   async function openCode(fold) {
     if (busy || !on()) return;
-    if (!cookie()) { say(fold, TEXT.signedOut); return; }
+    if (!cookie()) { closeAI(); say(fold, TEXT.signedOut); return; }
     const code = codeToSend(typed);
     if (!code) { say(fold, TEXT.codeShape); fold.querySelector('#rc-code').focus(); return; }
     if (win.navigator && win.navigator.onLine === false) { say(fold, TEXT.offlineOpen); return; }
@@ -561,7 +561,7 @@ export function createRoundCode(env, program = null, win = globalThis) {
     if (win.navigator && win.navigator.onLine === false) { lines.set(r.id, TEXT.offlineSend); redraw('rc-line'); return; }
     const roundId = r.teamRound.roundId, by = mark, item = codeOf(r.id);
     if (!item || busy || offNow || !teamOn(r)) { redraw(); return; }
-    if (!cookie()) { lines.set(r.id, TEXT.signedOut); redraw('rc-line'); return; }
+    if (!cookie()) { closeAI(); lines.set(r.id, TEXT.signedOut); redraw('rc-line'); return; }
     busy = true; lines.set(r.id, TEXT.sending); redraw();
     const res = await call(encodeURIComponent(roundId) + '/ballot', text);
     busy = false;
