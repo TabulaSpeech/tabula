@@ -156,8 +156,10 @@ test('submitLineHtml: Submit to organiser, then the receipt, the moved words or 
 test('page code: an assigned round gets a gate with nothing on; nothing assigned is made while the switch is off', () => {
   const app = read('js/app.js');
   // CHANGED 2026-12-21 because team rounds (round-code.js) have no AI either. Old line: assert.match(app, /return createPageAI\(store, \{ assignedOpen: \(\) => \{ const t = roundTarget\(parseRoute\(location\.hash\)\); const r = t && findRoom\(readRooms\(\), t\.id\); return Boolean\(r && r\.assigned\); \} \}\);/);
-  assert.match(app, /return createPageAI\(store, \{ assignedOpen: \(\) => \{ const t = roundTarget\(parseRoute\(location\.hash\)\); const r = t && findRoom\(readRooms\(\), t\.id\); return Boolean\(r && \(r\.assigned \|\| r\.teamRound\)\); \} \}\);/);
-  assert.match(read('js/page-ai.js'), /return Object\.freeze\(\{ get gate\(\) \{ return assignedOpen\(\) \? none : gate; \}, own \}\);/);
+  // CHANGED: the call also passes demo and demoAi (was: assignedOpen only). The assignedOpen rule is the same.
+  assert.match(app, /return createPageAI\(store, \{ demo: isDemo, demoAi: SAMPLE_AI_ON, assignedOpen: \(\) => \{ const t = roundTarget\(parseRoute\(location\.hash\)\); const r = t && findRoom\(readRooms\(\), t\.id\); return Boolean\(r && \(r\.assigned \|\| r\.teamRound\)\); \} \}\);/);
+  // CHANGED: the assigned round's empty gate is run now, not matched as text: page-ai.test.mjs 'an assigned round' (was: a
+  // match on `return assignedOpen() ? none : gate`).
   assert.match(app, /\{ const link = takeLink\(ASSIGNED_ROUNDS_ON\); if \(link && env\.assigned\)/, 'a link opened on a running page is taken too');
   assert.match(app, /if \(ASSIGNED_ROUNDS_ON\) \{\n {4}env\.assigned = createAssigned\(env\);/);
   // assert.match(app, /let pendingLink = takeLink\(ASSIGNED_ROUNDS_ON\);/); // CHANGED: the link is taken in <head> (assets/link-boot.js) and handed over at boot
@@ -215,7 +217,7 @@ test('History, its export and the season file leave assigned rounds out', () => 
 
 // Why: the codes reminder must show above the comments on an assigned round's Review screen.
 test('page code: Review shows the codes reminder on an assigned round', () => {
-  assert.equal((read('js/review-screen.js').match(/\.assigned \? `<p class="warn" data-asg-codes>\$\{esc\(CODES_NOTE\)\}<\/p>` : ''/g) || []).length, 2);
+  assert.equal((read('js/review-screen.js').match(/\.assigned \? `<p class="warn" data-asg-codes>\$\{esc\(CODES_NOTE\)\}<\/p>` : ''/g) || []).length, 3); // CHANGED: was 2; the redraw after a new server answer has it too
   assert.equal(CODES_NOTE, 'Use entry codes, not names.');
 });
 
@@ -276,8 +278,12 @@ test('page code: the session mark goes through sessionMarkOf', () => {
   const src = readFileSync(new URL('./js/assigned.js', import.meta.url), 'utf8');
   // assert.match(src, /const markOf = \(profile\) => sessionMarkOf\(profile, /); // CHANGED: the shared client makes the mark
   // assert.match(src, /createAssignedClient\(\{[\s\S]*fallbackMark, keptMeets,/); // CHANGED: the profile read and the mark are the client's own
-  assert.match(src, /createAssignedClient\(\{[\s\S]*keptMeets, \/\/ the profile read and the session mark are the client's own/);
-  assert.doesNotMatch(src, /fallbackMark|readProfile/, 'no app copy of the profile read or the mark');
+  // assert.match(src, /createAssignedClient\(\{[\s\S]*keptMeets, \/\/ the profile read and the session mark are the client's own/); // CHANGED: the app hears the shared read's answer too, so AI closes when the session changes
+  assert.match(src, /createAssignedClient\(\{[\s\S]*keptMeets, \/\/ the session mark is the client's own/);
+  // assert.doesNotMatch(src, /fallbackMark|readProfile/, 'no app copy of the profile read or the mark'); // CHANGED: the shared read is imported; still no copy of it
+  assert.match(src, /import \{[^}]*\breadProfile\b[^}]*\} from '\.\.\/\.\.\/core\/assigned-client\.js';/);
+  assert.match(src, /const out = await readProfile\(fetch\)/);
+  assert.doesNotMatch(src, /fallbackMark|me\/profile/, 'no app copy of the profile read or the mark');
   // assert.match(readFileSync(new URL('../core/assigned-client.js', import.meta.url), 'utf8'), /const mark = sessionMarkOf\(profile, env\.fallbackMark\);/); // CHANGED: the client's default mark
   // assert.match(readFileSync(new URL('../core/assigned-client.js', import.meta.url), 'utf8'), /const mark = sessionMarkOf\(profile, markOf\);/); // CHANGED: account_mark only (no name-and-teams mark)
   assert.match(readFileSync(new URL('../core/assigned-client.js', import.meta.url), 'utf8'), /const mark = sessionMarkOf\(profile\);/);

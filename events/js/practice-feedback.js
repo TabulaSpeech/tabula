@@ -132,7 +132,7 @@ export function createPracticeFeedbackScreen(env) {
   let generation = 0, previewRevision = 0, key, baseKey, draft, params, person, program, enabled, retention, retentionProof, active = false, previewed = null, sending = false;
   // The account id from GET /me, kept for this screen session. Every team call (and any retry) sends this same value.
   let account = null;
-  const call = (path, body, id) => practiceCall(path, body, env.fetch, id);
+  const call = async (path, body, id) => { const r = await practiceCall(path, body, env.fetch, id); if (r.status === 401) env.ai?.signedOut?.(); return r; };
   const $ = (q) => env.el.querySelector(q);
   const message = (text, err = false) => { const out = $('#practice-status'); if (out) { out.className = err ? 'form-err' : 'muted'; out.textContent = text; } };
   const save = () => env.store.set(key, draft);

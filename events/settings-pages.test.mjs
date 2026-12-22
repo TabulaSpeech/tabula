@@ -8,6 +8,7 @@ import { SETTINGS_PAGES, settingsRootHtml, backupValue, timerValue, aiValue, swi
 import { settingsHtml, createSettingsScreen } from './js/settings-screen.js';
 import { paletteRows } from './js/palette.js';
 import { withSetting, TIMER_VIBRATE_KEY } from './js/settings.js';
+import { eventsGate } from '../test-caps.mjs';
 
 const CSS = readFileSync(new URL('./app.css', import.meta.url), 'utf8');
 const AI = { allowed: true, connected: false, feedbackAllowed: true, comparisonAllowed: true };
@@ -129,7 +130,8 @@ function rig(aiAllowed = true) {
     el: { get innerHTML() { return html; }, set innerHTML(v) { html = v; }, addEventListener() {}, removeEventListener() {}, querySelector: (s) => (html.includes('id="' + s.slice(1) + '"') ? node(s) : null), appendChild() {} },
     ui: { toast() {} }, now: () => Date.UTC(2026, 10, 30), store,
     settings: () => ({ theme: 'system', drawGapMin: 7 }), saveSettings() {},
-    ai: { gate: aiAllowed ? policy.gateFor({ record: null, now: 0, off: false }) : policy.gateFor({ record: null, now: 0, off: true }), own: { hasKey: () => false, providerName: () => '' } },
+    // CHANGED: "AI allowed" is a server record now (was: gateFor({ record: null, off: false }), which no longer allows AI).
+    ai: { gate: aiAllowed ? eventsGate() : policy.gateFor({ record: null, now: 0, off: true }), own: { hasKey: () => false, providerName: () => '' } },
     reload() {},
   };
   const screen = createSettingsScreen(env);

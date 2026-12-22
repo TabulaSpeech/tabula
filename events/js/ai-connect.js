@@ -29,7 +29,7 @@ export async function askConnectKey(ui, own) {
 
 // Ask, then forget the key. Resolves true when it is gone. The caller says so (a toast) after its own clean-up.
 export async function askForgetKey(ui, own) {
-  const ok = await ui.ask({ title: 'Forget your AI key?', body: 'Tabula removes the key from this browser. You can connect it again later.', buttons: [{ label: 'Cancel', value: false }, { label: 'Forget the key', value: true, kind: 'danger' }], cancelValue: false });
+  const ok = await ui.ask({ title: 'Forget your saved key?', body: 'Tabula removes the key from this browser.', buttons: [{ label: 'Cancel', value: false }, { label: 'Forget the key', value: true, kind: 'danger' }], cancelValue: false });
   if (!ok) return false;
   own.forget();
   return true;

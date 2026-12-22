@@ -17,7 +17,7 @@ export function dataRecoveryHtml(info, canDownload = true) {
     <p>${esc(durable ? text : 'The change could not finish. Keep this tab open until you recover or download the original copy.')}</p>${issue ? `<p>${esc(issue)}</p>` : ''}
     <div class="set-row"><button class="b" type="button" id="set-recover">${committed ? 'Finish recovery' : 'Put original data back'}</button>
     ${canDownload ? '<button class="b" type="button" id="set-recovery-backup">Download original backup</button>' : ''}</div>
-    <p class="field-help">${durable ? 'Recovery survives a reload.' : 'A new recovery copy could not be verified on this device. Keep this tab open.'} The downloaded copy does not include AI keys. A key kept only in a closed tab stays forgotten.</p></section>`;
+    <p class="field-help">${durable ? 'Recovery survives a reload.' : 'A new recovery copy could not be verified on this device. Keep this tab open.'} The downloaded copy does not include saved keys. A key kept only in a closed tab stays forgotten.</p></section>`;
 }
 export function downloadRecoveryCopy(journal, now = Date.now(), fallback = null) {
   const saved = journal.recoveryCopy() || fallback;

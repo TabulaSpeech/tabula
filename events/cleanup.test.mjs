@@ -5,12 +5,14 @@ import assert from 'node:assert/strict';
 import '../core/policy.js';
 import * as C from './js/cleanup.js';
 import { CLEANUP_PROMPT } from './prompts/cleanup.v1.js';
+import { eventsGate } from '../test-caps.mjs';
 
 const P = globalThis.TabulaCore.policy;
 const NOW = 1_800_000_000_000;
 const record = (features, extra = {}) => ({ v: 2, product: 'events', edition: '', subject: { role: 'coach', programId: 'p1', managed: false }, features, aiSetup: true, account: { plan: '', hosted: false }, issuedAt: NOW - 1, expiresAt: NOW + 60000, ...extra });
-const gate = (rec, programId = 'p1') => P.gateFor({ record: rec, programId, now: NOW, profile: { programs: [] } });
-const SOLO = P.gateFor({ now: NOW });
+const gate = (rec, programId = 'p1') => P.gateFor({ record: rec, live: true, programId, now: NOW });
+// CHANGED: AI needs the server's yes now, so "AI on" here is a live server record (was: no record, the solo app).
+const ALLOWED = eventsGate(NOW);
 
 const room = () => ({
   id: 'r1', eventId: 'duo', profile: {},
@@ -42,10 +44,11 @@ test('the gate reads the ballotDraft feature key', () => {
   assert.equal(C.cleanupPath({ gate: gate(record({ aiFlow: { payer: 'self' } })), hasKey: true }), 'none');
 });
 
-// Why: a solo judge with a key must get the own-key path, and one with no key gets the Connect invite; otherwise E13's own-key feature is unreachable or shows a button that cannot work.
-test('a solo judge gets own key, or the Connect invite with no key', () => {
-  assert.equal(C.cleanupPath({ gate: SOLO, hasKey: true }), 'own');
-  assert.equal(C.cleanupPath({ gate: SOLO, hasKey: false }), 'connect');
+// Why: a judge the server allows, with a key, must get the own-key path, and one with no key gets the Connect invite; otherwise E13's own-key feature is unreachable or shows a button that cannot work.
+test('an allowed judge gets own key, or the Connect invite with no key; with no server answer, neither', () => {
+  for (const hasKey of [true, false]) assert.equal(C.cleanupPath({ gate: P.gateFor({ now: NOW }), hasKey }), 'none', 'no server answer');
+  assert.equal(C.cleanupPath({ gate: ALLOWED, hasKey: true }), 'own');
+  assert.equal(C.cleanupPath({ gate: ALLOWED, hasKey: false }), 'connect');
 });
 
 // Why: a record that forbids key setup (aiSetup false) would make a "connect" button lead to a settings page the policy hides.
@@ -64,7 +67,7 @@ test('hosted clean-up is off by default for middle school, on by opt-in', () => 
   assert.equal(C.cleanupPath({ gate: paid, hosted: true, level: 'high' }), 'hosted');
   assert.equal(C.cleanupPath({ gate: paid, hosted: true, level: 'middle' }), 'none');
   assert.equal(C.cleanupPath({ gate: paid, hosted: true, level: 'middle', hostedOptIn: true }), 'hosted');
-  assert.equal(C.cleanupPath({ gate: SOLO, hosted: true, hasKey: true, level: 'middle' }), 'own');
+  assert.equal(C.cleanupPath({ gate: ALLOWED, hosted: true, hasKey: true, level: 'middle' }), 'own');
 });
 
 // Why: the middle school rule needs a level; if levelOf ignored the room profile, a middle school room built with Custom rules (Q11) would default to hosted.

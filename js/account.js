@@ -49,6 +49,7 @@ function myParadigm() { return L.activeParadigm(acctProfile, S.customParadigm); 
 
 // The one place that changes the signed-in state. R.ai.customParadigm (what the prompts read) follows it here; the
 // Analysis box writes it only while signed out (js/insights.js).
+const acctPerson = (p) => (p ? JSON.stringify([p.displayName, p.account_mark || p.account_mark_hash || '', p.programs.map((x) => [x.id, x.role])]) : '');
 function applyProfile(next) {
   if (typeof resetPracticeFeedback === 'function') resetPracticeFeedback();
   if (!next) { accountNavCheck++; accountNavProfile = null; }
@@ -56,7 +57,10 @@ function applyProfile(next) {
   acctProfile = next;
   if (next) store.set(PROFILE_CACHE, acctCacheable(next)); else store.del(PROFILE_CACHE);
   if (typeof asgAccountChanged === 'function') asgAccountChanged(next); // assigned rounds: push again with the session (js/assigned.js)
+  if (acctPerson(was) !== acctPerson(next)) schoolRefused = null;
   syncJudging(next);
+  // Signed out, another person or another school: the last answer about AI is not theirs. Off until the server answers.
+  if (acctPerson(was) !== acctPerson(next)) clearCaps(); else dropStaleCaps();
   // Signed out with no account before, the round keeps its own paradigm text, as it always did.
   if (next || was) R.ai.customParadigm = myParadigm();
   save();
@@ -75,7 +79,9 @@ async function refreshProfile() {
     body = res.status === 200 ? await res.json().catch(() => null) : null;
     out = L.profileOutcome(res.status, body);
   } catch { out = { state: 'unknown' }; } // offline: keep the cached profile
-  if (out.state === 'unknown') return;
+  // No answer: keep the cached profile, but AI needs an answer now, so it is off (js/caps.js).
+  // An old question that fails late does not undo a newer answer.
+  if (out.state === 'unknown') { if (navigationCheck === accountNavCheck) { capsRetry = true; clearCaps(); } return; }
   if (navigationCheck === accountNavCheck) accountNavProfile = out.state === 'in' && navigator.onLine !== false ? verifiedNavigationProfile(out.profile, body?.photo) : null;
   acctOut = out.state === 'out';
   applyProfile(out.state === 'in' ? out.profile : null);
@@ -85,7 +91,7 @@ async function refreshProfile() {
 }
 
 // The server refused a call because the session ended (a 401 from hosted AI): show the way back in at once.
-function acctSignedOut() { acctOut = true; applyProfile(null); }
+function acctSignedOut() { acctOut = true; applyProfile(null); clearCaps(); }
 
 // Saves the paradigm to the account. Returns '' when saved, else what to tell the judge.
 async function putParadigm(text) {
@@ -97,6 +103,7 @@ async function putParadigm(text) {
   const out = L.profileOutcome(res.status, res.ok ? await res.json().catch(() => null) : null);
   if (out.state !== 'in') return res.status === 400 ? 'Not saved: the server did not accept this text.' : 'Not saved. The account server did not answer. Try again in a minute.';
   applyProfile(out.profile);
+  if (!capsRecord) refreshCaps(R.programId); // that answer changed the person or the school
   return '';
 }
 

@@ -19,10 +19,11 @@ const FIX = Object.fromEntries(Object.entries(JSON.parse(read('fixtures/platform
 const NOW = 1795300000000;
 const P = FIX['judge-self'].subject.programId;
 
+// CHANGED: a record opens the gate only when the server gave it now, so each case here says live: true.
 // The gate for a fixture: the round judges for the fixture's school, as ?caps=<fixture> does on the page.
 const gateOf = (name, over) => {
   const record = L.parseCaps(FIX[name]);
-  return L.gateFor(Object.assign({ record, programId: record.subject.programId, now: NOW, profile: null }, over));
+  return L.gateFor(Object.assign({ record, live: true, programId: record.subject.programId, now: NOW }, over));
 };
 // What the CSS hides: a node with data-ai whose word is off, or data-ai-setup when setup (or, for invites, invite) is off.
 function hiddenBy(node, off) {
@@ -57,7 +58,8 @@ test('judge-self with no key: #conn-card is visible, and so is the AI', () => {
 test('judge-pool: the AI controls are visible and #conn-card is not', () => {
   const g = gateOf('judge-pool'), off = L.offTokens(g, false);
   for (const id of AI_IDS) assert.ok(visible(id, off), id);
-  for (const id of ['conn-card', 'sub-box', 'backup-keys', 'ins-cta']) assert.ok(!visible(id, off), id);
+  for (const id of ['conn-card', 'sub-box', 'ins-cta']) assert.ok(!visible(id, off), id);
+  // CHANGED: 'backup-keys' left this list: its row shows only when a key is stored (js/settings.js), so a stored key can go in a backup.
   // Known gap until the hosted AI caller exists (PLAN.md §10): school-paid AI has no engine on the device yet, so with
   // no own key Insights has nothing to run and folds to 'none' instead of a Connect AI edge.
   assert.equal(L.insightsMode({ allowed: true, setup: L.showSetupFor(g, false), aiReady: false }), 'none');
@@ -66,7 +68,7 @@ test('judge-pool: the AI controls are visible and #conn-card is not', () => {
 // Why: a managed account has no picker, so its own round must follow its school's record: AI the school allows
 // (here, own AI for a managed coach) must show with its key card; hiding it would take tools the school gave.
 test('managed-allowed: the allowed AI and its key card show in the account\'s own round', () => {
-  const off = L.offTokens(L.gateFor({ record: L.parseCaps(FIX['managed-allowed']), programId: null, now: NOW, profile: null }), false);
+  const off = L.offTokens(L.gateFor({ record: L.parseCaps(FIX['managed-allowed']), live: true, programId: null, now: NOW }), false);
   for (const id of AI_IDS) assert.ok(visible(id, off), id);
   assert.ok(visible('conn-card', off));
 });
@@ -74,17 +76,18 @@ test('managed-allowed: the allowed AI and its key card show in the account\'s ow
 // Why: a managed record that allows only some tools must show those and remove the rest.
 test('a managed record with some tools: only those show, and no key card', () => {
   const record = L.parseCaps({ ...FIX['managed-allowed'], features: { aiFlow: { payer: 'program' }, transcription: { payer: 'program' } }, aiSetup: false });
-  const off = L.offTokens(L.gateFor({ record, programId: null, now: NOW, profile: null }), false);
+  const off = L.offTokens(L.gateFor({ record, live: true, programId: null, now: NOW }), false);
   for (const id of ['rec-on', 'tr-toggle', 'live-flow']) assert.ok(visible(id, off), id);
   for (const id of ['tab-eval', 'insights', 'lens-go', 'draft-open', 'conn-card', 'ins-cta']) assert.ok(!visible(id, off), id);
 });
 
-// Why: the server's gate rule fails closed. A new device whose fetch fails, judging for a school as a coach, must show no AI until a
-// record arrives; it only removes, so the round itself never waits.
-test('new device, fetch fails, judging for a school as coach: all AI is hidden', () => {
-  const g = L.gateFor({ record: null, programId: P, now: NOW, profile: { programs: [{ id: P, name: 'Lincoln HS Debate', role: 'coach' }] } });
-  const off = L.offTokens(g, false);
-  for (const n of gatedNodes()) assert.ok(hiddenBy(n, off), (n.attrs.id || n.tag) + ' is visible');
+// Why: the gate fails closed. A device with no answer from the server must show no AI, whoever the person is.
+// CHANGED: a judge with no record is off too (was: only a coach, admin or student; a judge kept their own AI).
+test('no answer from the server: all AI is hidden, in a school round and in an own round', () => {
+  for (const programId of [P, null]) {
+    const off = L.offTokens(L.gateFor({ record: null, live: true, programId, now: NOW }), false);
+    for (const n of gatedNodes()) assert.ok(hiddenBy(n, off), (n.attrs.id || n.tag) + ' is visible');
+  }
 });
 
 // Why: R2 and R5. With all AI off the page must close the gaps: the flow takes the full width at 1366x768, Decide keeps
@@ -105,12 +108,15 @@ test('coach-hidden at 1366x768: full-width grid, no lone tab, no empty card', ()
   }
 });
 
-// Why: assets/caps-boot.js draws the gate before the first paint from the caches; if it disagreed with the app, a removed
-// tool would flash on screen, or an allowed one would blink in late.
-test('caps-boot.js writes the same data-ai-off words as the app, from the cached record and round', () => {
-  const run = (store, search = '') => {
+// Why: assets/caps-boot.js draws the gate before the first paint. It cannot know the server's answer yet, so whatever is
+// saved on the device or written in the address, the page must start with no AI on it.
+// CHANGED: the first paint is always "all off" (was: drawn from the saved record, settings and keys; '' for a solo judge
+// with the switch on, 'invite' with a key).
+test('caps-boot.js always starts with all AI off, whatever is saved or in the address', () => {
+  const run = (store, search = '', demo = null) => {
     const attrs = {};
-    const win = { location: { search }, URLSearchParams, localStorage: { getItem: (k) => (k in store ? store[k] : null) }, document: { documentElement: { setAttribute: (k, v) => { attrs[k] = v; } } } };
+    const get = (k) => (k in store ? store[k] : null);
+    const win = { TabulaDemo: demo, location: { search, hostname: 'localhost' }, URLSearchParams, localStorage: { getItem: get }, sessionStorage: { getItem: get }, document: { documentElement: { setAttribute: (k, v) => { attrs[k] = v; } } } };
     win.window = win;
     vm.createContext(win);
     // The page's <head> order: the shared gate (core/policy.js), then logic/caps.js, then caps-boot.js.
@@ -119,15 +125,15 @@ test('caps-boot.js writes the same data-ai-off words as the app, from the cached
     vm.runInContext(read('assets/caps-boot.js'), win);
     return attrs['data-ai-off'];
   };
-  const fresh = { ...FIX['coach-hidden'], expiresAt: Date.now() + 86400000 };
-  // CHANGED: the AI tools switch in Settings starts off and hides all AI, so the solo cases below save it on (ON).
-  // With no saved settings the boot file hides everything, as the new first check says.
-  const ON = { 'policyJudge.settings.v1': JSON.stringify({ aiTools: true }) };
-  const ALL_OFF = [...L.APP_FEATURES, 'any', 'setup', 'invite'].join(' ');
-  assert.equal(run({}), ALL_OFF, 'a first start: the AI tools switch is off, so no AI and no invite');
-  assert.equal(run({ ...ON, 'tabula.caps.v2': JSON.stringify(fresh), 'policyJudge.round.v1': JSON.stringify({ programId: P }) }), ALL_OFF);
-  assert.equal(run({ ...ON }), '', 'signed out, no key, switch on: today\'s app, with its Connect AI invites');
-  assert.equal(run({ ...ON, 'policyJudge.keys.v1': JSON.stringify({ openai: 'sk-x' }) }), 'invite', 'a key: no invite, the rest stays');
-  assert.equal(run({ ...ON }, '?ai=off'), ALL_OFF);
-  assert.equal(run({ ...ON, 'tabula.caps.v2': '{broken' }), '', 'a broken cache is no record');
+  const ALL_OFF = [...L.APP_FEATURES, 'any', 'setup', 'invite', 'offer', 'transcript'].join(' ');
+  const fresh = { ...FIX['judge-self'], expiresAt: Date.now() + 86400000 };
+  const stores = {
+    'a first start': {},
+    'a saved record that allows all AI, with the switch on and a key': {
+      'policyJudge.settings.v1': JSON.stringify({ aiTools: true, aiTicks: { liveEval: true, lens: true, impact: true, map: true } }),
+      'tabula.caps.v2': JSON.stringify(fresh), 'policyJudge.round.v1': JSON.stringify({ programId: P }), 'policyJudge.keys.v1': JSON.stringify({ openai: 'sk-x' }) },
+    'a broken saved record': { 'policyJudge.settings.v1': JSON.stringify({ aiTools: true }), 'tabula.caps.v2': '{broken' },
+  };
+  for (const [name, store] of Object.entries(stores)) for (const search of ['', '?ai=on', '?ai=off', '?caps=solo']) assert.equal(run(store, search), ALL_OFF, name + ' ' + search);
+  assert.equal(run({}, '?demo=policy', { param: 'policy' }), undefined, 'the local demo page draws its own sample tools');
 });

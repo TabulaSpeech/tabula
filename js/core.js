@@ -120,6 +120,10 @@ function freshRound(prev, fmt) {
     ballot: { winner: '', pts: {}, ranks: {}, rfd: '', touched: {}, aiFilled: {} },
     id: (crypto.randomUUID ? crypto.randomUUID() : String(Date.now())), cur: 0, flowIdx: 0, tab: 'flow',
     programId: null, // "Judging for": the school whose AI policy and credits apply (js/judging.js); null = Just me
+    programKnown: false, // an account was signed in when programId was set, so null means "Just me" (L.roundSchool)
+    schoolEnded: false, // the server said that this round is a school's and the app does not have the school: no AI on it
+    programAt: 0, // when the judge chose it, so the newest choice counts in every tab (js/clock.js)
+    programFixed: false, // "Judging for" is set without a running clock: a file that names a school (L.openedSchool), or a Reset after work
     // The clocks (spec 1.1). run = the running speech { id, endAt, beeped, rec }; prepRun = { side, endAt }.
     // savedAt stamps the clock fields as one unit, so a second tab can tell which clock is newer.
     run: null, prepRun: null, savedAt: 0,
@@ -435,7 +439,7 @@ $('#round-open').addEventListener('change', async (e) => {
   resetting = true;
   CQ.clear(); await clipStore.clear().catch(() => {}); // the old round's waiting audio is deleted now
   const oldId = R.id;
-  R = Object.assign(freshRound(), opened.round, { tab: 'flow', started: true, run: null, prepRun: null, programId: null, assigned: undefined, meet_id: undefined, panel_id: undefined, aiConsent: null }); // a saved file never brings a clock back, another judge's school or assigned round (js/assigned.js), nor a yes to use a round
+  R = Object.assign(freshRound(), opened.round, { tab: 'flow', started: true, run: null, prepRun: null, ...L.openedSchool(opened.round), assigned: undefined, meet_id: undefined, panel_id: undefined, aiConsent: null }); // a saved file never brings a clock back, an assigned round (js/assigned.js), nor a yes to use a round. It keeps its school: AI only for a member (L.roundSchool)
   L.atomicFlow.migrate(R);
   fitPrepToFormat(); // the file's round keeps its own format (none = an old policy round; unknown ones were refused)
   save();
@@ -453,6 +457,7 @@ function startNewRound(fmt) {
   const oldId = R.id;
   R = freshRound(R, fmt);
   applyLaunchJudging(R, acctProfile);
+  if (!R.programKnown) Object.assign(R, L.roundSchoolFields(R, store.get(JUDGING_KEY, null), acctProfile)); // offline too: the next page may get no answer
   save();
   (kept ? Promise.resolve() : docStore.clearRound(oldId)).finally(() => location.reload());
 }

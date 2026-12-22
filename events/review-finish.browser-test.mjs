@@ -33,6 +33,7 @@ async function fixture(t, { allCopied = false } = {}) {
   await context.route('**/*', async (route) => {
     const url = new URL(route.request().url());
     if (url.origin !== HOST) return route.fulfill({ contentType: 'text/html', body: '<h1>Elsewhere</h1>' });
+    if (url.pathname === '/api/v1/me/capabilities') return route.fulfill({ status: 200, json: {} }); // CHANGED: the page asks this at each start (AI is off without it); this answer allows nothing
     if (url.pathname === SEED_PAGE) return route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>seed</title>' });
     const file = join(out, url.pathname === '/' ? 'index.html' : url.pathname);
     if (!existsSync(file)) return route.fulfill({ status: 404, body: '' });

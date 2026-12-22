@@ -20,7 +20,8 @@ function record(features, hosted) {
     issuedAt: 1, expiresAt: Date.now() + 3600e3,
   });
 }
-const gate = (rec, programId = PROG) => L.gateFor({ record: rec, now: Date.now(), programId, profile: null });
+// CHANGED: a record opens the gate only when the server gave it now (live: true); no record means AI is off, not the solo app.
+const gate = (rec, programId = PROG) => L.gateFor({ record: rec, live: true, now: Date.now(), programId });
 const ALL_SELF = { aiFlow: { payer: 'self' }, liveEval: { payer: 'self' }, analysis: { payer: 'self' }, ballotDraft: { payer: 'self' } };
 const ALL_SCHOOL = { aiFlow: { payer: 'program' }, liveEval: { payer: 'program' }, analysis: { payer: 'program' }, ballotDraft: { payer: 'program' } };
 
@@ -38,7 +39,7 @@ function round() {
 // Why: hosted calls spend the judge's credits or the school's pool. If the rule is wrong, a "Just me" judge with no
 // plan gets server errors instead of their own key, or a school-paid judge never gets the AI the school bought.
 test('hostedOn: only a round record with hosted credits, or a school that pays for the feature, runs hosted', () => {
-  assert.equal(L.hostedOn(gate(null, null), 'aiFlow'), false, 'no record (solo app): own key only');
+  assert.equal(L.hostedOn(gate(null, null), 'aiFlow'), false, 'no record: no hosted AI');
   assert.equal(L.hostedOn(gate(record(ALL_SELF, false)), 'aiFlow'), false, 'record, own payer, no credits: own key');
   assert.equal(L.hostedOn(gate(record(ALL_SELF, true)), 'aiFlow'), true, 'own credits');
   assert.equal(L.hostedOn(gate(record({ aiFlow: { payer: 'program' } }, false)), 'aiFlow'), true, 'the school pays');
@@ -130,6 +131,10 @@ test('hostedError: what the app does with each server refusal', () => {
   assert.equal(e(403, 'policyOff').quiet, true);
   assert.equal(e(409, 'duplicate_call').quiet, true);
   assert.equal(e(403, 'bad_origin').kind, 'notAllowed');
+  const refused = e(403, 'not_member'); // never the own key: that would be the judge's own call, outside the school's rule
+  assert.deepEqual([refused.kind, refused.fallback, refused.retryable], ['notMember', false, false]);
+  const ended = e(403, 'school_round');
+  assert.deepEqual([ended.kind, ended.fallback, ended.retryable], ['schoolRound', false, false]);
   assert.deepEqual([e(429, 'slow_down').kind, e(429, 'slow_down').retryable], ['slowDown', true]);
   assert.equal(e(429, 'too_many_rounds').kind, 'tooManyRounds');
   assert.equal(e(413, 'prompt_too_large').kind, 'tooLarge');
@@ -180,10 +185,15 @@ function world({ g, ownKey = false, answers, host, consent = true, docs = [], du
     return answers.shift();
   };
   // demoOn: the page is not the staged demo (js/demo.js), so callAI takes its real path.
-  const make = new Function('L', 'P', 'S', 'R', 'DOCS', 'flowDocuments', 'capsGate', 'can', 'aiReady', 'noAiText', 'fetch', 'toast', 'clearCaps', 'navigator', 'window', 'console', 'location', 'demoOn', 'roundConsent', 'acctSignedOut', 'requestPreferences', 'AI_PREFERENCES',
+  const make = new Function('L', 'P', 'S', 'R', 'DOCS', 'flowDocuments', 'capsGate', 'can', 'aiReady', 'noAiText', 'aiFetch', 'toast', 'clearCaps', 'navigator', 'window', 'console', 'location', 'demoOn', 'roundConsent', 'acctSignedOut', 'requestPreferences', 'AI_PREFERENCES',
     PAGE + '\nreturn [callAI, () => hostedLimits, (v) => { hostedLimits = v; }];');
-  const [callAI, limits, setLimits] = make(L, P, S, R, docs, () => durableDocs, g, (f) => L.canUse(g, f), () => ownKey, () => L.NO_AI, fetch,
-    (msg, o) => toasts.push({ msg, o }), () => { cleared++; }, { onLine: true }, { open: (u) => opened.push(u) }, { warn() {} }, { host: host || 'debate.tabulaspeech.com' }, false, async () => consent, () => { signedOut++; }, (feature) => globalThis.TabulaCore['ai-preferences'].resolvePreferences(S.aiPreferences, feature, feature !== 'aiFlow'), globalThis.TabulaCore['ai-preferences']); // the round question's answer (default yes; consent tests: round-consent.test.js)
+  // CHANGED: the world has the real request door, and clearCaps() closes its gate as js/caps.js does (was: a bare fetch, and
+  // a gate that stayed open after a sign-out). aiReady: an own key counts only while the server allows own AI.
+  let live = g;
+  const door = L.createAiDoor({ gate: () => live, online: () => true });
+  const aiFetch = async (need, url, init) => door.start(need, () => fetch(url, init));
+  const [callAI, limits, setLimits] = make(L, P, S, R, docs, () => durableDocs, g, (f) => L.canUse(live, f), () => ownKey && L.ownKeyAllowed(live), () => L.NO_AI, aiFetch,
+    (msg, o) => toasts.push({ msg, o }), () => { cleared++; live = L.gateFor(null); }, { onLine: true }, { open: (u) => opened.push(u) }, { warn() {} }, { host: host || 'debate.tabulaspeech.com' }, false, async () => consent, () => { signedOut++; }, (feature) => globalThis.TabulaCore['ai-preferences'].resolvePreferences(S.aiPreferences, feature, feature !== 'aiFlow'), globalThis.TabulaCore['ai-preferences']); // the round question's answer (default yes; consent tests: round-consent.test.js)
   return { callAI, calls, toasts, opened, R, S, cleared: () => cleared, signedOut: () => signedOut, limits, setLimits };
 }
 const EVAL_CALL = { feature: 'liveEval', system: 'sys', prompt: 'p', schema: L.EVAL_SCHEMA, hosted: { job: 'eval' } };
@@ -259,14 +269,16 @@ test('callAI out of credits: a plain error and a link to the account page', asyn
   assert.deepEqual(w.opened, ['https://tabulaspeech.com/account/']);
 });
 
-// Why: when the session ends, the app must act signed out (AI-POLICY §6d): forget the record, and keep working with the
-// judge's own key if there is one, instead of failing every AI call for the rest of the round.
-test('callAI signed out: forgets the record and uses the own key when there is one', async () => {
+// Why: when the session ends, the app must act signed out: forget the record, and send nothing more, the own key included.
+// CHANGED: signed out means AI is off (owner decision of 2026-12-21). Was: "uses the own key when there is one", with the
+// answer 'own key answer' and a second call to '/api/ai'.
+test('callAI signed out: forgets the record and makes no other request, also with an own key', async () => {
   const w = world({ g: gate(record(ALL_SCHOOL, false)), ownKey: true, answers: [refusal(401, 'signed_out')] });
-  const out = await w.callAI({ ...EVAL_CALL, schema: null });
-  assert.equal(out, 'own key answer');
+  await assert.rejects(w.callAI({ ...EVAL_CALL, schema: null }), (err) => err.message === L.HOSTED_TEXT.signedOut);
   assert.equal(w.cleared(), 1);
-  assert.deepEqual(w.calls.map((c) => c.url), ['/api/v1/ai/eval.live', '/api/ai']);
+  assert.deepEqual(w.calls.map((c) => c.url), ['/api/v1/ai/eval.live']);
+  await assert.rejects(w.callAI({ ...EVAL_CALL, schema: null }), (err) => err.kind === 'stopped');
+  assert.equal(w.calls.length, 1, 'the next call does not start');
   const n = world({ g: gate(record(ALL_SELF, true)), answers: [refusal(401, 'signed_out')] });
   await assert.rejects(n.callAI(EVAL_CALL), (err) => err.message === L.HOSTED_TEXT.signedOut);
 });
@@ -289,10 +301,23 @@ test('callAI: policyOff stops quietly; billing_hold, slow_down and stream errors
 // Why: own-key judges must keep today's app (the task brief). With no hosted access, nothing may go to the Tabula
 // server; a call there would fail and could look like Tabula reads their rounds.
 test('callAI without hosted access uses the own key and never calls the server', async () => {
-  for (const g of [gate(null, null), gate(record(ALL_SELF, false))]) {
+  // CHANGED: the first world has the server's record for an own round (was: no record at all).
+  const own = L.parseCaps({ ...record(ALL_SELF, false), subject: { role: 'judge', programId: null, managed: false } });
+  for (const g of [gate(own, null), gate(record(ALL_SELF, false))]) {
+    assert.equal(g.mode, 'record');
     const w = world({ g, ownKey: true, answers: [] });
     assert.equal(await w.callAI({ ...EVAL_CALL, schema: null }), 'own key answer');
     assert.deepEqual(w.calls.map((c) => c.url), ['/api/ai']);
+  }
+});
+
+// Why: a stored key must not send one request when the server gave no answer, or allows no own AI.
+test('callAI with a stored key and no server answer, or no own AI, makes no request', async () => {
+  const noOwn = L.parseCaps({ ...record(ALL_SELF, false), aiSetup: false });
+  for (const g of [L.gateFor(null), gate(null, null), gate(noOwn)]) {
+    const w = world({ g, ownKey: true, answers: [] });
+    await assert.rejects(w.callAI({ ...EVAL_CALL, schema: null }));
+    assert.deepEqual(w.calls, []);
   }
 });
 

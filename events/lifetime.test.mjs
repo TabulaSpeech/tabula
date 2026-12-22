@@ -308,7 +308,7 @@ test('backupSummary lists the days, rounds, chambers, release id and date in a b
   const sum = backupSummary(readBackup(backupText(FULL)));
   assert.deepEqual(sum, { days: 3, rounds: 2, chambers: 1, sessions: 2, autoDelete: 0, release: 'abc1234 2026-05-30', date: '2026-06-01', includesKeys: false });
   assert.deepEqual(backupSummaryRows(sum).map((r) => r.label + ': ' + r.value), ['Saved on: 2026-06-01', 'Release: abc1234 2026-05-30', 'Days: 3', 'Rounds: 2',
-    'Congress chambers: 1 (2 sessions)', 'Your AI key: Not in the file', 'Auto-delete in the file: Off (this device keeps its own choice)']);
+    'Congress chambers: 1 (2 sessions)', 'Your saved key: Not in the file', 'Auto-delete in the file: Off (this device keeps its own choice)']);
   const bare = backupSummary(readBackup(JSON.stringify({ app: 'tabula-events', kind: 'backup', version: 1, storage: {} })));
   assert.deepEqual(backupSummaryRows(bare).slice(0, 2).map((r) => r.value), ['Not named in the file', 'Not named in the file'], 'an older file with no release id or date');
   assert.equal(bare.rounds, 0);
@@ -518,7 +518,7 @@ test('restoring a backup with an AI key, then Undo, reloads the page', async () 
   const local = memStorage(before);
   const rig = screenRig(local);
   await rig.pickFile(backupText(Object.assign({}, FULL, { [KEY]: '{"anthropic":"k"}' }), { includeKeys: true }));
-  assert.ok(rig.html.includes('<dt>Your AI key</dt><dd>In the file</dd>'));
+  assert.ok(rig.html.includes('<dt>Your saved key</dt><dd>In the file</dd>'));
   rig.ui.answers.push(true);
   await rig.click('set-check-restore');
   assert.equal(local.dump()[KEY], '{"anthropic":"k"}');
@@ -1021,6 +1021,7 @@ test('Restore cleanup activates the committed key and normal Undo restores both 
 
 // Why: with Settings split into pages, "Include my AI key" is no longer on the page, so Wrap up must ask about the key
 // itself; otherwise a judge who wraps up could never carry the key, and Clear this device would then remove it.
+// CHANGED here, and in the two backup checks above: 'Your AI key' is 'Your saved key' now, since AI may be off while a key is stored.
 test('Wrap up the season asks about a saved AI key (off by default) and the backup follows the choice', async () => {
   await withDownloadContents(async (downloaded) => {
     for (const [choice, inFile] of [['out', false], ['in', true]]) {
@@ -1031,10 +1032,10 @@ test('Wrap up the season asks about a saved AI key (off by default) and the back
       await rig.click('set-wrap');
       const first = rig.ui.asks[0];
       assert.equal(first.radios.value, 'out', 'the key is left out unless the judge picks it');
-      assert.deepEqual(first.radios.options.map((o) => o.label), ['Leave my AI key out', 'Include my AI key']);
+      assert.deepEqual(first.radios.options.map((o) => o.label), ['Leave my saved key out', 'Include my saved key']);
       const file = await downloaded();
       assert.equal(JSON.stringify(file).includes('synthetic-wrap-key'), inFile, choice);
-      assert.match(rig.ui.asks[1].body.join(' '), inFile ? /Your AI key is in the file/ : /Your AI key is not in the file/);
+      assert.match(rig.ui.asks[1].body.join(' '), inFile ? /Your saved key is in the file/ : /A saved key is not in the file/);
     }
     // With no saved key there is nothing to ask.
     const rig = screenRig(memStorage({ [ROOMS_KEY]: '[]' }));

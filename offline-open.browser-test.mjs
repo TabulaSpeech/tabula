@@ -10,6 +10,7 @@ import { extname, join, sep } from 'node:path';
 import { tmpdir } from 'node:os';
 import { build } from './build-app.mjs';
 import { tempDir } from './test-temp.mjs';
+import { answerAccount, debateRecord } from './test-caps.mjs';
 
 const require = createRequire(import.meta.url);
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.png': 'image/png',
@@ -178,6 +179,7 @@ test('the flow ribbon keeps actions scoped and speech boundaries visible in both
       const ctx = await browser.newContext({ viewport: { width: 1067, height: 805 }, colorScheme: theme });
       // CHANGED: the AI tools switch starts off and hides the AI flow options this test edits, so it starts on here.
       await ctx.addInitScript(() => { if (!localStorage.getItem('policyJudge.settings.v1')) localStorage.setItem('policyJudge.settings.v1', JSON.stringify({ aiTools: true })); });
+      await answerAccount(ctx, debateRecord()); // CHANGED: AI is off unless the server allows it, so it does here (was: no server)
       const page = await ctx.newPage();
       const errors = [];
       page.on('pageerror', (error) => errors.push(error.message));
@@ -230,6 +232,7 @@ test('the flow ribbon keeps actions scoped and speech boundaries visible in both
       assert.equal(await page.locator('.flow-options').getAttribute('open'), null);
       assert.equal(await page.evaluate(() => document.activeElement.matches('.flow-options > summary')), true);
       await page.reload();
+      await page.evaluate(() => acctBoot);
       await page.getByText('Flow options', { exact: true }).click();
       assert.equal(await page.locator('[data-item-level]').inputValue(), 'detailed');
       assert.equal(await page.locator('[data-item-assist]').inputValue(), 'auto');

@@ -1,13 +1,13 @@
 # Response headers for Speech Events on its own host (events.tabulaspeech.com; staging events.tabulaspeech.dev).
 # Workers static assets read this file from the root of the build output; build-events.mjs copies it there.
 # The Content-Security-Policy (CSP) is a browser rule: the page may run only scripts from this site, and may
-# talk only to this site and the AI providers a judge can add their own key for (core/ai.js: Anthropic, OpenAI,
-# xAI, Google, OpenRouter). Judges' own API keys are saved on their device by this page, so a script from
-# anywhere else must never run here.
+# talk only to this site. AI is off unless the server allows it (events/js/page-ai.js), so no AI provider is in
+# connect-src: the browser itself stops such a request. Bringing own-key AI back needs that line changed too.
+# A judge's own API key can still be saved on their device by this page, so a script from anywhere else must never run here.
 # Inline styles are allowed (the page sets style="" on a few elements); inline scripts are not.
 # The page records no audio and uses no camera or location, so all three are off.
 /*
-  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src 'self' https://api.anthropic.com https://api.openai.com https://api.x.ai https://generativelanguage.googleapis.com https://openrouter.ai; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
   Strict-Transport-Security: max-age=31536000; includeSubDomains
   X-Content-Type-Options: nosniff
   Referrer-Policy: no-referrer

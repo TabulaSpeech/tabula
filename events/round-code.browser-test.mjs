@@ -57,7 +57,7 @@ async function fixture(t, { width = 1280, cookie = true, answers = {}, on = true
     const req = route.request(), url = new URL(req.url());
     if (url.origin !== ORIGIN) return route.fulfill({ contentType: 'text/html', body: '<h1>Elsewhere</h1>' });
     if (url.pathname.startsWith('/api/')) {
-      const call = { method: req.method(), path: url.pathname, headers: req.headers(), raw: req.postData() };
+      const call = { method: req.method(), path: url.pathname, search: url.search, headers: req.headers(), raw: req.postData() };
       calls.push(call);
       const name = url.pathname === '/api/v1/me/profile' ? 'profile' : url.pathname.endsWith('/open') ? 'open' : url.pathname.endsWith('/ballot') ? 'ballot' : null;
       const res = name ? a[name](call, calls.filter((c) => c.path === call.path).length) : { status: 404, body: {} };
@@ -110,13 +110,22 @@ async function sendFromSheet(page) {
 }
 const ballots = (calls) => calls.filter((c) => c.path.endsWith('/ballot'));
 
+// CHANGED: the page now asks the account server once whether AI is allowed (page-ai.js), with the round code on or off.
+// Only that one request is left out here. It may go out at most once, and it carries no round data.
+function newCalls(calls) {
+  const caps = calls.filter((c) => c.method === 'GET' && c.path === '/api/v1/me/capabilities');
+  assert.ok(caps.length <= 1, 'the AI question goes out at most once: ' + caps.length);
+  for (const c of caps) { assert.equal(c.search, '?v=2&product=events'); assert.equal(c.raw, null); }
+  return calls.filter((c) => !caps.includes(c));
+}
+
 // Why: until release the ship switch is off; a signed-in judge must see today's screens and the page must call nothing new.
 test('ship switch off: a signed-in page with speechSend on makes no new request, shows no fold, and leaves the address alone', async (t) => {
   const off = await fixture(t, { on: false });
   await off.page.goto(ORIGIN + '/?program=team-0001#/');
   await ready(off.page);
   await off.page.waitForTimeout(400);
-  assert.deepEqual(off.calls, []);
+  assert.deepEqual(newCalls(off.calls), []); // CHANGED: was off.calls, see newCalls
   assert.equal(await off.page.locator('#rc-fold').count(), 0);
   assert.equal(await off.page.evaluate(() => location.search), '?program=team-0001', 'nothing takes the address while off');
   assert.deepEqual(off.errors, []);
@@ -128,7 +137,7 @@ test('switch on, server off: no cookie makes no request and no fold; a profile w
   await none.page.goto(ORIGIN + '/#/');
   await ready(none.page);
   await none.page.waitForTimeout(400);
-  assert.deepEqual(none.calls, []);
+  assert.deepEqual(newCalls(none.calls), []); // CHANGED: was none.calls, see newCalls
   assert.equal(await none.page.locator('#rc-fold').count(), 0);
   const noKey = await fixture(t, { answers: { profile: () => ({ status: 200, body: NO_KEY }) } });
   await noKey.page.goto(ORIGIN + '/#/');
@@ -137,7 +146,7 @@ test('switch on, server off: no cookie makes no request and no fold; a profile w
   // CHANGED 2026-12-21 because the ship switch (above) is now the off proof: a signed-in page makes 0 new requests while
   // it is off. With the ship switch on, the one profile read is how the page learns the server's switch. Old line (the
   // same assertion, then the off proof): assert.deepEqual(noKey.calls.map((c) => c.method + ' ' + c.path), ['GET /api/v1/me/profile']);
-  assert.deepEqual(noKey.calls.map((c) => c.method + ' ' + c.path), ['GET /api/v1/me/profile']);
+  assert.deepEqual(newCalls(noKey.calls).map((c) => c.method + ' ' + c.path), ['GET /api/v1/me/profile']); // CHANGED: was noKey.calls, see newCalls
   assert.equal(await noKey.page.locator('#rc-fold').count(), 0);
   assert.deepEqual([...none.errors, ...noKey.errors], []);
 });

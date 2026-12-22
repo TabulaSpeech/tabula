@@ -405,7 +405,7 @@ const FlowItems = (() => {
     const entries = A.live(f);
     const count = f.suggestions.filter((s) => A.byId(entries, s.item)?.rev === s.rev).length;
     const aiOptions = can('aiFlow') ? `
-      <div class="flow-option-field">
+      <div class="flow-option-field" data-ai="aiFlow">
       <label class="item-assist" for="flow-match-mode">Match transcript to my notes</label>
       <select id="flow-match-mode" data-item-assist aria-describedby="flow-match-help">
         ${A.MODES.map((mode) => `<option value="${mode}"${AI.modeFor(S.itemFlowAssist) === mode ? ' selected' : ''}>${labels[mode]}</option>`).join('')}</select>
@@ -427,7 +427,7 @@ const FlowItems = (() => {
           ${phone ? '<summary aria-label="Flow options"><span>+ Options</span></summary>' : '<summary><span aria-hidden="true">☷ </span><span>Flow options</span></summary>'}
           <div class="flow-options-body">
             <div class="flow-option-field">
-              <label for="flow-note-length">AI note length</label>
+              <label for="flow-note-length">${can('aiFlow') ? 'AI note length' : 'Note length'}</label>
               <select id="flow-note-length" data-item-level aria-describedby="flow-length-help">${L.FLOW_LEVELS.map((x) => `<option value="${x}"${x === level() ? ' selected' : ''}>${x[0].toUpperCase() + x.slice(1)}</option>`).join('')}</select>
               <p id="flow-length-help">Default detail when you open an entry. Collapsed entries stay small.</p>
             </div>
@@ -445,7 +445,7 @@ const FlowItems = (() => {
           </div>
         </details>
       </div>
-      ${can('aiFlow') ? `<div id="ai-flow-status" class="flow-ai-status" role="status">${flowStatusHtml()}</div>` : ''}`;
+      ${can('aiFlow') ? `<div id="ai-flow-status" data-ai="aiFlow" class="flow-ai-status" role="status">${flowStatusHtml()}</div>` : ''}`;
     $('#flow-doc-ai').hidden = !can('aiFlow');
     $('#ai-flow-ago').textContent = R.aiFlowAt ? 'Updated ' + agoText(R.aiFlowAt) + '.' : 'No AI updates yet.';
     const offset = grid.scrollLeft;

@@ -8,16 +8,20 @@ import { tmpdir } from 'node:os';
 import { createRequire } from 'node:module';
 import { build } from './build-app.mjs';
 import { serve } from './events/tools/serve.mjs';
+import { debateRecord } from './test-caps.mjs';
 const { chromium } = createRequire(import.meta.url)('playwright');
 let temp, server, browser;
 before(async () => { temp = mkdtempSync(join(tmpdir(), 'ai-tools-test-')); server = await serve(build(join(temp, 'app'))); browser = await chromium.launch(); });
 after(async () => { await browser?.close(); await server?.close(); if (temp) rmSync(temp, { recursive: true, force: true }); });
 
 // settings: what this device saved before (null: a first start).
-// width: 375 is a phone. api: answers for '/api/v1/...' paths, else 401 (signed out).
+// width: 375 is a phone. api: answers for '/api/v1/...' paths, else 401.
+// CHANGED: AI is off unless the server allows it, so every test here starts signed in with a record that allows it (was: signed out).
+// These tests are about the judge's own switch; ai-off.browser-test.mjs has the server's "off".
+const signedInApi = () => ({ '/api/v1/me/capabilities': debateRecord(), '/api/v1/me/profile': { displayName: 'Test Judge', paradigm: '', programs: [] } });
 async function withPage(settings, fn, { width = 1280, api = {} } = {}) {
   const context = await browser.newContext({ viewport: { width, height: 900 }, serviceWorkers: 'block' });
-  await context.route('**/api/**', (r) => { const got = api[new URL(r.request().url()).pathname]; return r.fulfill(got ? { status: 200, json: got } : { status: 401, json: {} }); });
+  await context.route('**/api/**', (r) => { const got = { ...signedInApi(), ...api }[new URL(r.request().url()).pathname]; return r.fulfill(got ? { status: 200, json: got } : { status: 401, json: {} }); });
   if (settings) await context.addInitScript((s) => { if (!localStorage.getItem('policyJudge.settings.v1')) localStorage.setItem('policyJudge.settings.v1', s); }, JSON.stringify(settings));
   const page = await context.newPage(), errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -47,7 +51,8 @@ test('a first start shows no AI control, and the welcome has no "Set it up" link
     assert.equal(await page.locator('#rec-on').isVisible(), false);
     for (const tab of ['eval', 'analysis', 'ballot', 'ai']) {
       await page.evaluate((t) => showTab(t), tab);
-      assert.deepEqual(await visibleAi(page), [], tab);
+      // CHANGED: the card with the switch is gated too now (it hides unless the server allows AI), so it counts here. Old value: [] on every tab.
+      assert.deepEqual(await visibleAi(page), tab === 'ai' ? ['ai-tools-card'] : [], tab);
     }
     assert.equal(await page.locator('#ai-tools-on').isChecked(), false);
     assert.equal(await page.locator('#ai-tools-on').isVisible(), true, 'the switch shows in Settings');
@@ -174,7 +179,7 @@ test('a device that used AI before sees the AI tools note once; a new device nev
   const WORDS = 'AI tools are now off. To use them, turn on AI tools in Settings, then tick each tool you want. Transcribe is unticked too.';
   // A device that ticked Transcribe before the switch existed (no note decided yet).
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, serviceWorkers: 'block' });
-  await context.route('**/api/**', (r) => r.fulfill({ status: 401, json: {} }));
+  await context.route('**/api/**', (r) => { const got = signedInApi()[new URL(r.request().url()).pathname]; return r.fulfill(got ? { json: got } : { status: 401, json: {} }); });
   await context.addInitScript(() => { if (!localStorage.getItem('policyJudge.settings.v1')) localStorage.setItem('policyJudge.settings.v1', JSON.stringify({ setupDone: true, tourOffered: true, d2NoteShown: true, recOn: true })); });
   try {
     const page = await context.newPage();
@@ -542,16 +547,23 @@ test('turning AI tools off during a recording sends no new request', { timeout: 
 });
 
 // WHY: a judge with a plan has no key on the device, so their AI tools would hide with no word about it.
+// CHANGED: a saved plan is no permission, so with no server answer the note, which names AI tools, must wait (was: the note
+// shows offline). It shows, once, at the next start where the server allows AI.
 test('a device with a saved plan sees the note', { timeout: 60000 }, async () => {
   const now = Date.now(), pay = { payer: 'self' };
   const plan = { v: 2, product: 'debate', edition: 'judge', aiSetup: true, subject: { role: 'judge', programId: null, managed: false },
     features: { ballotDraft: pay }, account: { plan: 'paid', hosted: true }, issuedAt: now, expiresAt: now + 3600e3 };
   const context = await browser.newContext({ serviceWorkers: 'block' });
   try {
-    await context.route('**/api/**', (r) => r.abort());
-    await context.addInitScript((rec) => { localStorage.setItem('tabula.caps.v2', rec); localStorage.setItem('policyJudge.settings.v1', JSON.stringify({ setupDone: true, tourOffered: true })); }, JSON.stringify(plan));
+    let online = false;
+    await context.route('**/api/**', (r) => { const got = online && { ...signedInApi(), '/api/v1/me/capabilities': plan }[new URL(r.request().url()).pathname]; return got ? r.fulfill({ json: got }) : r.abort(); });
+    await context.addInitScript((rec) => { if (localStorage.getItem('policyJudge.settings.v1')) return; localStorage.setItem('tabula.caps.v2', rec); localStorage.setItem('policyJudge.settings.v1', JSON.stringify({ setupDone: true, tourOffered: true })); }, JSON.stringify(plan));
     const page = await context.newPage();
     await page.goto(server.url);
+    await page.evaluate(() => acctBoot);
+    await page.waitForTimeout(500);
+    assert.equal(await page.locator('#ask').getByText('AI tools', { exact: false }).count(), 0, 'no note without a server answer');
+    online = true; await page.reload();
     await page.locator('#ask').getByText('AI tools are now off.', { exact: false }).waitFor({ timeout: 10000 });
   } finally { await context.close(); }
 });

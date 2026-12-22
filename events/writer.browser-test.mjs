@@ -7,6 +7,7 @@ import { createRequire } from 'node:module';
 import { extname, join, sep } from 'node:path';
 import { tmpdir } from 'node:os';
 import { build } from '../build-events.mjs';
+import { answerAccount, eventsRecord } from '../test-caps.mjs';
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json' };
 const saved = (page) => page.evaluate(() => Object.fromEntries(Object.entries(localStorage).filter(([key]) => key.startsWith('tabulaEvents.'))));
 function serve(root) {
@@ -104,6 +105,7 @@ test('same-context pages enforce one writable Events page through Clear, failure
     const url = `http://127.0.0.1:${server.address().port}/#/settings/rounds`; // the data controls are on Your rounds
     const fresh = async (mode = 'native') => {
       const c = await browser.newContext({ viewport: { width: 390, height: 844 } }); contexts.push(c); await observe(c, mode);
+      await answerAccount(c, eventsRecord()); // CHANGED: the AI preferences show only when the server allows AI
       c.on('page', (p) => { p.on('pageerror', (error) => errors.push(error.message)); p.on('request', (req) => { if (/api\.(openai|anthropic|x\.ai)|generativelanguage|openrouter/.test(req.url())) providers.push(req.url()); }); });
       return c;
     };

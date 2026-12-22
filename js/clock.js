@@ -127,6 +127,7 @@ function speechStarted(run) {
   recStoppedByReload = false;
   saveClocks(); renderClock(); renderSpeeches();
   if ($('#rec-on').checked) wantRec();
+  renderJudging(); // "Judging for" is set now
   renderRecStrip(); syncInsightsReady(); // the round now has something to read
 }
 function pauseSpeech() { SPEECH_CLOCK.stop(); }
@@ -150,7 +151,11 @@ $('#view-back').addEventListener('click', backToRunning);
 $('#t-start').addEventListener('click', toggleClock);
 $('#cv-start').addEventListener('click', toggleClock);
 // Reset and Next speech act on the running speech if one runs (pausing first returns the view to it); else on the viewed speech.
-function resetSpeechClock() { pauseSpeech(); delete R.timeLeft[sp().id]; saveClocks(); renderClock(); renderSpeeches(); }
+function resetSpeechClock() {
+  pauseSpeech();
+  if (L.judgingLocked(R) && roundHasWork(R)) R.programFixed = true; // the round's words stay, so its school stays too (js/judging.js)
+  delete R.timeLeft[sp().id]; saveClocks(); renderClock(); renderSpeeches();
+}
 function stepSpeech(dir) {
   const st = L.stepSpeechState(R.cur, dir, FMT());
   if (st.disabled) return false;
@@ -287,7 +292,12 @@ let otherTabWarned = false;
 addEventListener('storage', (e) => {
   if (e.key !== STORE || !e.newValue) return;
   let inc; try { inc = JSON.parse(e.newValue); } catch { return; }
-  if (!inc || inc.id !== R.id || !L.clockUnitIsNewer(R, inc)) return;
+  if (!inc || inc.id !== R.id) return;
+  const newer = L.clockUnitIsNewer(R, inc);
+  if (newer) takeClock(inc);
+  takeSchool(inc, newer); // after the clock: a running speech sets "Judging for"
+});
+function takeClock(inc) {
   R.run = inc.run || null; R.prepRun = inc.prepRun || null;
   R.timeLeft = inc.timeLeft || {}; R.prepLeft = inc.prepLeft || R.prepLeft; R.savedAt = inc.savedAt;
   SPEECH_CLOCK.follow(); PREP_CLOCK.follow();
@@ -296,10 +306,10 @@ addEventListener('storage', (e) => {
   renderClock(); renderPrep(); renderSpeeches(); renderRecStrip();
   if (!otherTabWarned) {
     otherTabWarned = true;
-    const noKey = !S.rememberKeys && !Object.keys(keys).length ? ' This tab has no AI key. Paste it here too, or turn on Remember this key in Settings.' : '';
+    const noKey = canSetup() && !S.rememberKeys && !Object.keys(keys).length ? ' This tab has no AI key. Paste it here too, or turn on Remember this key in Settings.' : '';
     toast('Tabula is open in another tab. Use one tab per round. The newest change wins.' + noKey, { key: 'other-tab' });
   }
-});
+}
 
 // ---------- settings (kept across rounds) ----------
 const SETTINGS = L.STORE_KEYS.settings, OAKEY = 'policyJudge.openaiKey';
@@ -349,7 +359,8 @@ addEventListener('pageshow', (e) => { if (e.persisted && takeAiChoice()) followA
   const keys = store.get(L.STORE_KEYS.keys, null) || (() => { try { return JSON.parse(sessionStorage.getItem(L.STORE_KEYS.keys) || 'null'); } catch { return null; } })();
   const hasKey = Boolean(keys && Object.keys(keys).length) || [OAKEY, KEY].some((k) => { try { return Boolean(localStorage.getItem(k)); } catch { return false; } });
   // A saved record with a plan (js/caps.js): that judge's AI ran with no key. A new device has no saved record yet.
-  const plan = Boolean(capsRecord) && L.hasHostedPlan({ mode: 'record', hosted: capsRecord.account.hosted, features: capsRecord.features });
+  const saved = L.parseCaps(store.get(L.STORE_KEYS.caps, null)); // an older version's saved answer: only for this note
+  const plan = Boolean(saved) && L.hasHostedPlan({ mode: 'record', hosted: saved.account.hosted, features: saved.features });
   const step = L.aiToolsNoteStep(S, L.aiUsedBefore({ hasKey, plan, helper: S.helper, recOn: S.recOn, recConsentAt: S.recConsentAt, d2NoteShown: S.d2NoteShown, round: R }));
   if (step) { Object.assign(S, step); saveSettings(); }
 })();

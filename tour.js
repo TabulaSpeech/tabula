@@ -25,7 +25,7 @@
       title: 'The Flow workspace',
       steps: [
         { place: 'flow', target: '#tab-timer', title: 'Speeches and docs', body: 'Pick a speech and add its docs. Open the transcript from the round bar. Hide this pane for more room.', mentions: 'transcription', plainBody: 'Pick a speech and add its docs. Hide this pane for more room.' },
-        { place: 'flow', target: '#flow-tabs', title: 'Your flow and the AI flow', body: 'Switch between your flow and the AI flow. Sheets hold one argument each. Brief, Standard and Detailed change how much the AI flow shows.', mentions: 'aiFlow', plainBody: 'Sheets hold one argument each. Add, rename and switch sheets here.' },
+        { place: 'flow', target: '#flow-tabs', title: 'Your flow and the AI flow', plainTitle: 'Your flow', body: 'Switch between your flow and the AI flow. Sheets hold one argument each. Brief, Standard and Detailed change how much the AI flow shows.', mentions: 'aiFlow', plainBody: 'Sheets hold one argument each. Add, rename and switch sheets here.' },
         { place: 'flow', target: '#tab-flow', title: 'Edit anything', body: 'Type in any cell. An edited AI cell gets an "Edited" mark. If the AI writes something newer, you choose "Use AI" or "Keep mine".', mentions: 'aiFlow', plainBody: 'Type in any cell. Everything saves in this browser as you type.' },
         { place: 'flow', target: '#insights', feature: 'liveEval', title: 'Insights', body: 'The current leaning and what to listen for next. Click Update with AI for a fresh read.' },
       ],

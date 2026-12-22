@@ -289,7 +289,9 @@ test('with the switch off there is no account menu and the Apps links are reacha
     await page.setViewportSize({ width, height: 740 });
     const bar = await page.locator('header.bar').boundingBox(); assert.ok(bar.height <= 60, JSON.stringify(bar));
   }
-  assert.deepEqual(requests.filter(r => r.url.includes('/api/')), []);
+  // CHANGED: the page asks one question at the start: does the server allow AI (AI is off without a yes). Old line:
+  //   assert.deepEqual(requests.filter(r => r.url.includes('/api/')), []);
+  assert.deepEqual(requests.filter(r => r.url.includes('/api/')), [{ method: 'GET', url: HOST + '/api/v1/me/capabilities?v=2&product=events' }]);
   assert.deepEqual(errors, []);
 });
 

@@ -227,8 +227,8 @@ The roles plan is in the server's spec.
 
 Spec: the server's API spec and `docs/design/AI-POLICY.md` §3 and §6.
 
-- One check, `can(feature)` (`js/caps.js`, rules in `logic/caps.js`). The record comes from `GET /api/v1/me/capabilities?v=2&product=debate[&programId=…]` at app start, sign-in, and when "Judging for" changes before the first speech. New rounds reload the page, so they start there too. The gate never changes mid-round.
-- With no record, a "Just me" round is today's app. A school round as coach, admin or student, or a managed account, hides all AI until a record arrives. A judge keeps their own AI.
+- One check, `can(feature)` (`js/caps.js`, rules in `logic/caps.js`). The record comes from `GET /api/v1/me/capabilities?v=2&product=debate[&programId=…]` at app start, sign-in, and when "Judging for" changes before the first speech. New rounds reload the page, so they start there too. Mid-round, a tool can close at once. A tool the round did not have waits for the round boundary (`docs/design/AI-POLICY.md` §6a).
+- With no live record, every round hides all AI, for every person (changed 2026-12-21, `docs/design/AI-POLICY.md` rule 0). When a school turns judge AI off, a judge linked to it has no AI in any round, own key and own plan included (§1a there).
 - Removed parts carry `data-ai="<feature>"` (or `data-ai-setup` for Connect AI surfaces). CSS hides them from `<html data-ai-off>`. `assets/caps-boot.js` writes that before the first paint. CSS, not the `hidden` attribute, because many of these nodes already use `hidden` for their own open or closed state.
 - Every AI call site calls `can()` before its first fetch. `ai-gate.test.mjs` checks this, with a negative case for each check.
 - Dev switches: `?ai=off` (Flow-only look) and `?caps=<fixture>` (a record from `fixtures/platform-v2.json`, which the hosted build does not ship).

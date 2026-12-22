@@ -25,8 +25,10 @@ test('the shipped _headers passes the smoke check header rules', () => {
   assert.deepEqual(headerProblems(headersFor('/*')), []);
 });
 
-// Why: the page talks to the AI providers in core/ai.js with the judge's own key. A provider missing from connect-src breaks that judge's AI help; an extra host would let the page send data somewhere no judge chose.
-test('connect-src allows this site plus exactly the AI hosts core/ai.js calls', () => {
+// Why: AI is off unless the server allows it, so the browser itself must stop a request to an AI provider, also if the
+// page code had a hole. Any extra host would let the page send data somewhere no judge chose.
+// CHANGED: connect-src holds no AI host now (was: this site plus exactly the hosts core/ai.js calls).
+test('connect-src allows this site only, and none of the AI hosts core/ai.js calls', () => {
   const csp = headersFor('/*')['Content-Security-Policy'];
   const allowed = csp.match(/connect-src ([^;]+)/)[1].trim().split(/\s+/);
   const ai = read('../core/ai.js');
@@ -34,8 +36,7 @@ test('connect-src allows this site plus exactly the AI hosts core/ai.js calls', 
   const lines = ai.split('\n').filter((l) => !/keyUrl/.test(l)).join('\n');
   const called = [...new Set([...lines.matchAll(/https:\/\/[^/'"`?]+/g)].map((m) => m[0]))].sort();
   assert.ok(called.length >= 5, called.join(' '));
-  assert.deepEqual(allowed.filter((h) => h !== "'self'").sort(), called);
-  assert.ok(allowed.includes("'self'"));
+  assert.deepEqual(allowed, ["'self'"]);
 });
 
 // Why: the events page records no audio; a microphone grant would let any injected script listen in a judging room.

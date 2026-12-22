@@ -6,8 +6,10 @@ import '../core/policy.js';
 import { createRoomComparison, comparisonPanelHtml } from './js/room-comparison-view.js';
 import { comparisonMessages, comparisonFromText, comparisonCoverage } from './js/room-comparison.js';
 import { ROOM_SCHEMA, ROOM_SYSTEM } from './prompts/room-comparison.v2.js';
+import { eventsGate } from '../test-caps.mjs';
 
-const P = globalThis.TabulaCore.policy, SOLO = P.gateFor({ now: 1800000000000 });
+// CHANGED: AI needs the server's yes now, so "AI on" here is a live server record (was: no record, the solo app).
+const ALLOWED = eventsGate(1800000000000);
 const event = { name: 'Original Oratory', prompts: ['Clear reasoning?'] };
 const room = () => ({ id: 'r1', profile: {}, entries: [
   { id: 'e1', code: 'A12', status: 'done', order: 1, rank: '2', notes: 'Clear reasoning. Rushed ending.' },
@@ -54,7 +56,7 @@ test('the system prompt and schema have no order mode', () => {
 
 test('compare still works end to end: one click, one request, a rendered review, no ballot change', async () => {
   let r = room(); const before = structuredClone(r), calls = [];
-  const env = { ai: { gate: SOLO, own: { hasKey: () => true, async compareRoom(g, msg) { calls.push(msg); return comparisonFromText(reply({ order: [] }), msg); } } },
+  const env = { ai: { gate: ALLOWED, own: { hasKey: () => true, async compareRoom(g, msg) { calls.push(msg); return comparisonFromText(reply({ order: [] }), msg); } } },
     rooms: () => [r], settings: () => ({}), ui: { announce() {}, toast() {}, async ask() { return null; } } };
   const c = createRoomComparison(env, { roomId: () => r.id, event: () => event, draw() {} });
   c.click('room-order'); assert.equal(calls.length, 0);

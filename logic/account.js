@@ -95,6 +95,42 @@
   // The choice is made at round start. Once a speech clock has run, the round keeps it, so one round never mixes
   // two schools' policies and pools.
   function judgingLocked(round) { return Boolean(round && (round.run || Object.keys(round.timeLeft || {}).length)); }
+  // The round's school is set: a speech clock has run, or the round came from a file that names a school.
+  const schoolFixed = (round) => judgingLocked(round) || Boolean(round && round.programFixed === true);
+  // Whose rules this round has, for the person signed in now. Only 'own' and 'school' may have AI: when the app does not
+  // know the school, AI is off, and the round never becomes the judge's own.
+  //   'signedOut'  nobody is signed in
+  //   'school'     the round's school is on this account
+  //   'notMember'  it is not (another person on this computer), or the server said so (refused: that school's id)
+  //   'ended'      the server said that it is a school's round, and the app does not know the school
+  //   'unknown'    the clock ran with nobody signed in, and this person has schools: they choose once
+  //   'own'        "Just me", a person with no schools, or an assigned round (which has no AI by its own rule)
+  function roundSchool(round, profile, refused) {
+    const r = round || {}, id = r.programId || null;
+    if (r.assigned) return 'own';
+    if (!profile) return 'signedOut';
+    if (r.schoolEnded === true) return 'ended';
+    if (id) return judgingFor(id, profile) && refused !== id ? 'school' : 'notMember';
+    return !schoolFixed(r) || r.programKnown === true || !profile.programs.length ? 'own' : 'unknown';
+  }
+  // The round's school fields after the account changed. A sign-out never takes the school off a round, and a round with
+  // a clock or words in it never gets one by itself: another judge may have run it. saved: the last choice on this device, for a round
+  // before its first speech. hasWork: the round has flow, transcript or ballot text, so it is not a new round;
+  // when nobody was signed in then, it is set like a round with a clock, so a judge with schools chooses.
+  // programKnown is true when an account was signed in at the choice, so a null programId really means "Just me".
+  function roundSchoolFields(round, saved, profile, hasWork) {
+    const id = round.programId || null, known = id !== null || round.programKnown === true;
+    if (schoolFixed(round) || hasWork) return { programId: id, programKnown: known, programFixed: round.programFixed === true || (Boolean(profile) && !known) };
+    if (!profile) return { programId: id, programKnown: id !== null };
+    if (judgingFor(id, profile)) return { programId: id, programKnown: true };
+    return { programId: judgingFor(saved, profile), programKnown: true };
+  }
+  // The same fields for a round opened from a file. A file that names a school keeps it, whoever opens it. A file that
+  // names none is "Just me", unless it says that the school was not known. A damaged name is a school nobody is in.
+  function openedSchool(round) {
+    const r = round || {}, id = r.programId, named = id !== null && id !== undefined && id !== '';
+    return { programId: named ? (typeof id === 'string' ? id : 'damaged') : null, programFixed: named, programKnown: named || r.programKnown !== false, programAt: 0 };
+  }
   // What a Home link's ?program= asks for. requested: 'none' ("Just me") or a school id. -> { wanted, valid }: wanted is
   // the program id (null for "Just me"); valid is false when the school is not on this account (or signed out).
   function launchJudging(requested, profile) {
@@ -111,7 +147,7 @@
     if (((round && round.programId) || null) === wanted) return '';
     // The name the "Judging for" picker shows: the school's name, or the picker's "Just me" label.
     const who = wanted ? profile.programs.find((p) => p.id === wanted).name : judgingOptions(profile).find((o) => o.value === '').label;
-    return judgingLocked(round)
+    return schoolFixed(round) && roundSchool(round, profile) !== 'unknown'
       ? 'You chose ' + who + ' on Home. A new round uses it. This round does not change.'
       : 'You chose ' + who + ' on Home. To use it for this round, select it in "Judging for". A new round uses it too.';
   }
@@ -129,7 +165,7 @@
 
   const api = {
     PROFILE_URL, MAX_PARADIGM, parseProfile, cachedProfile, profileOutcome, profileGet, profilePut, cleanParadigm, paradigmError,
-    activeParadigm, shouldOfferParadigmCopy, judgingOptions, judgingFor, judgingLocked, launchJudging, launchJudgingNote, formatLocked, hostedAiBody,
+    activeParadigm, shouldOfferParadigmCopy, judgingOptions, judgingFor, judgingLocked, schoolFixed, roundSchool, roundSchoolFields, openedSchool, launchJudging, launchJudgingNote, formatLocked, hostedAiBody,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else (root.PolicyLogicParts = root.PolicyLogicParts || {}).account = api;

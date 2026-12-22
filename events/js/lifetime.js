@@ -320,7 +320,7 @@ export function backupSummaryRows(sum) {
     { label: 'Days', value: String(sum.days) },
     { label: 'Rounds', value: String(sum.rounds) },
     { label: 'Congress chambers', value: sum.chambers + (sum.sessions ? ' (' + plural(sum.sessions, 'session', 'sessions') + ')' : '') },
-    { label: 'Your AI key', value: sum.includesKeys ? 'In the file' : 'Not in the file' },
+    { label: 'Your saved key', value: sum.includesKeys ? 'In the file' : 'Not in the file' },
     { label: 'Auto-delete in the file', value: (sum.autoDelete ? sum.autoDelete + ' days' : 'Off') + ' (this device keeps its own choice)' },
   ];
 }

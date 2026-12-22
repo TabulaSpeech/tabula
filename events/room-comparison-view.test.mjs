@@ -2,16 +2,18 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import '../core/policy.js';
 import { createRoomComparison, comparisonButtonHtml, comparisonPanelHtml } from './js/room-comparison-view.js';
+import { eventsGate } from '../test-caps.mjs';
 
 const P = globalThis.TabulaCore.policy, NOW = 1800000000000;
-const SOLO = P.gateFor({ now: NOW }), OFF = P.gateFor({ now: NOW, off: true });
-const managed = (features) => P.gateFor({ record: { v: 2, product: 'events', edition: '', subject: { role: 'coach', programId: 'p1', managed: false }, features, aiSetup: true, account: { plan: '', hosted: false }, issuedAt: NOW - 1, expiresAt: NOW + 60000 }, programId: 'p1', now: NOW, profile: { programs: [] } });
+// CHANGED: AI needs the server's yes now, so "AI on" here is a live server record (was: no record, the solo app).
+const ALLOWED = eventsGate(NOW), OFF = P.gateFor({ now: NOW, off: true });
+const managed = (features) => P.gateFor({ live: true, record: { v: 2, product: 'events', edition: '', subject: { role: 'coach', programId: 'p1', managed: false }, features, aiSetup: true, account: { plan: '', hosted: false }, issuedAt: NOW - 1, expiresAt: NOW + 60000 }, programId: 'p1', now: NOW, profile: { programs: [] } });
 const room = () => ({ id: 'r1', profile: {}, ranksCopiedAt: 7, reasonCopiedAt: 8, reasonForRank: 'My reason', entries: [
   { id: 'e1', code: 'A12', status: 'done', rank: '2', order: 1, notes: 'Clear reasoning. Rushed ending.', comment: 'An AI rewrite', commentSource: 'judgeEditedAi', privateNote: 'Private jacket', commentCopiedAt: 9 },
   { id: 'e2', code: 'B7', status: 'done', rank: '1', order: 2, notes: 'Steady pace. Thin evidence.' },
 ] });
 const result = () => ({ comparisons: [{ text: 'Reasoning differs from pace.', evidence: [{ id: 'e1', quote: 'Clear reasoning' }, { id: 'e2', quote: 'Steady pace' }] }], gaps: ['Delivery coverage differs.'], order: [] });
-function setup({ gate = SOLO, hasKey = true, connection = true } = {}) {
+function setup({ gate = ALLOWED, hasKey = true, connection = true } = {}) {
   let r = room(), s = {}, resolve, reject;
   const log = { calls: [], draw: [], asks: 0, saves: 0 };
   const env = { ai: { gate, own: { hasKey: () => hasKey, providerName: () => 'Local test', async connect() { hasKey = true; }, compareRoom(g, msg, opts) { log.calls.push({ g, msg, signal: opts.signal }); return new Promise((yes, no) => { resolve = yes; reject = no; }); } } },
