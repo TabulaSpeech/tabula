@@ -889,7 +889,7 @@ each('a fresh check with no answer while an account ballot waits sets the next c
   assert.equal(n(), before + 1);
 });
 
-// Why: a check that ended under a second ago is used again, so a quick run of sends makes one profile call. After that
+// Why: a check that began under a second ago is used again, so a quick run of sends makes one profile call. After that
 // the next send checks again.
 // CHANGED: 5 seconds before. In that time another page can sign in another account, and the ballot went with its cookie.
 each('the session check before a send is used again for under a second', async (kind) => {
@@ -2475,6 +2475,7 @@ each('Check again right after a check: a stopped ballot never goes with another 
 });
 
 // Why: the same ballot pressed twice, the second stopped by a 401: the organiser has it, so nothing sends it again.
+// CHANGED: it was kept as stopped (refused) with special cases for its words; now it stays sent.
 each('the same ballot pressed again and stopped by a 401 stays sent, and goes from the device after the lock', async (kind) => {
   let n = 0, state = 'open';
   const { client, store, w, state: server } = rig(kind, { profile: { state: 'in', profile: P('Ana') }, server: { '/my-rounds': () => ({ status: 200, body: { ...ROUNDS, rounds: ROUNDS.rounds.map((r) => ({ ...r, state })) } }), '/ballots': () => (++n === 1 ? { status: 200, body: { state: 'submitted' } } : { status: 401, body: { error: 'unauthorized' } }) } });
@@ -2550,4 +2551,49 @@ each('no answer: a waiting ballot asks again later and later, not in a loop', as
   assert.equal(w.calls.filter((c) => c.path.endsWith('/ballots')).length, 0);
   state.profile = { state: 'in', profile: P('Ana') }; state.now += 6000; await client.liveCheck(); await rest();
   assert.equal(w.calls.filter((c) => c.path.endsWith('/ballots')).length, 3, 'the answer is back: all three go');
+});
+
+// Why: Check again after a check with no answer used that failed check once more, and the stopped ballot stayed.
+each('Check again just after one with no answer asks anew, and a stopped ballot goes', async (kind) => {
+  for (const linked of [false, true]) {
+    let ok = false;
+    const { client, store, w, state } = rig(kind, { profile: { state: 'in', profile: P('Ana') }, server: { '/ballots': () => (ok ? { status: 200, body: { state: 'submitted' } } : { status: 401, body: { error: 'unauthorized' } }) } });
+    store.set(KEYS.meet, { meetId: MEET }); store.set(KEYS.accepted, { [MEET]: STATEMENT.version }); state.accepted = true;
+    const rest = async () => { for (let i = 0; i < 12; i++) await settle(); };
+    const sent = () => w.calls.filter((c) => c.path.endsWith('/ballots')).length;
+    as(state, client, P('Ana')); await client.start(); await rest();
+    client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2, codes: ['A12'], listSeq: null }, { codes: ['A12'] }); await rest();
+    if (linked) store.set(KEYS.device, { [MEET]: DEVICE });
+    state.now += 6000; state.profile = { state: 'unknown' }; await client.checkAgain(); await rest();
+    assert.equal(sent(), 1);
+    ok = true; state.now += 2000; state.profile = { state: 'in', profile: P('Ana') }; await client.checkAgain(); await rest();
+    assert.equal(sent(), 2);
+  }
+});
+
+// Why: a slow answer "Ana" can be older than the sign-in of Ben on another page; it must not send Ana's ballot.
+each('a check that took long is not used for a send', async (kind) => {
+  let hold = null;
+  const { client, store, w, state } = rig(kind, { profile: { state: 'in', profile: P('Ana') }, more: { readProfile: async () => { const was = state.profile; if (hold) await hold; return was; } } });
+  store.set(KEYS.meet, { meetId: MEET });
+  const rest = async () => { for (let i = 0; i < 12; i++) await settle(); };
+  as(state, client, P('Ana')); await client.start(); await rest();
+  let go; hold = new Promise((r) => { go = r; });
+  state.now += 6000; const slow = client.liveCheck(); await rest();
+  state.now += 2000; state.profile = { state: 'in', profile: P('Ben') };
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2, codes: ['A12'], listSeq: null }, { codes: ['A12'] }); await rest();
+  hold = null; go(); await slow; await rest();
+  assert.equal(w.calls.filter((c) => c.path.endsWith('/ballots')).length, 0);
+});
+
+// Why: a ballot got a 401 and the check after it had no answer: the ballot waited with no timer to try again.
+each('a refusal with no answer to the check after it: the ballot waits, and a timer is set', async (kind) => {
+  const { client, store, w, state } = rig(kind, { profile: { state: 'in', profile: P('Ana') }, server: { '/ballots': () => { state.profile = { state: 'unknown' }; return { status: 401, body: { error: 'unauthorized' } }; } } });
+  store.set(KEYS.meet, { meetId: MEET });
+  const rest = async () => { for (let i = 0; i < 12; i++) await settle(); };
+  as(state, client, P('Ana')); await client.start(); await rest();
+  const before = w.timers.length;
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2, codes: ['A12'], listSeq: null }, { codes: ['A12'] }); await rest();
+  assert.equal(client.itemOf(MEET, 'panel-0001').status, 'waiting');
+  assert.ok(w.timers.slice(before).some((x) => !x.cleared && x.ms >= 5000), 'the check runs again later');
 });

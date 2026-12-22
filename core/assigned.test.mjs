@@ -1339,6 +1339,7 @@ test('itemLine: a refused round that the last list left out says so, and "Check 
 
 // Why: beside the button a judge who was signed in read "You are not signed in"; the line must say that the ballot is
 // safe and what to do.
+// CHANGED: no case for a receipt of this very rev any more: such a ballot stays sent (core/assigned-client.test.mjs).
 test('itemLine: a ballot the sign-in stopped is saved here and not sent yet', () => {
   const it = { status: 'refused', error: 'signin', rev: 2 };
   const words = 'Not sent yet. It is saved on this device. Press the button again. If that does not work, sign in again or ask the organiser for a new link.';

@@ -359,25 +359,25 @@ export function createAssignedClient(env) {
   // check of the last 5 seconds is used again), and before a refusal of an account's ballot is taken for good.
   // sessionOk comes only from here. No answer (offline, a server error): sessionOk is false and, while a ballot of
   // an account waits, the check runs again later (5 s, doubling up to 5 min).
-  let checking = null, checkedLast = -Infinity, noAnswer = false, retryMs = 0, retryTimer = null, owed = false;
+  let checking = null, checkedLast = -Infinity, checkFrom = -Infinity, noAnswer = false, retryMs = 0, retryTimer = null, owed = false;
   // A check of the last 5 seconds is used again; when that one had no answer, the next check is set for later.
   function recentCheck() {
     if (checking || env.now() - checkedLast >= 5000) return liveCheck();
     if (noAnswer) checkLater();
     return null;
   }
-  const accountWaiting = () => Object.values(outbox.items()).some((x) => x && x.status === 'waiting' && !isDevice(x.owner));
+  const accountWaiting = () => Object.values(outbox.items()).some((x) => x && ['waiting', 'sending'].includes(x.status) && !isDevice(x.owner)); // sending: one whose refusal is being checked waits again after it
   function checkLater() {
     if (!env.on || retryTimer != null || !accountWaiting()) return;
     retryMs = Math.min(300000, retryMs ? retryMs * 2 : 5000);
     retryTimer = w.setTimeout(() => { retryTimer = null; liveCheck(); }, retryMs);
   }
-  // Just before an account's ballot goes: a check that ended under a second ago is used again (a session change since
-  // clears its time), else a new one runs. The cookie may be another account's now, and this page is not told.
+  // Just before an account's ballot goes: a check that began under a second ago is used again (a session change since
+  // clears its time; a slow answer may be from before a sign-in elsewhere), else a new one runs. The cookie may be another account's now, and this page is not told.
   async function sendCheck() {
     if (checking) await checking;
-    const age = env.now() - checkedLast;
-    if (!(age >= 0 && age < 1000)) return liveCheck();
+    const age = env.now() - checkFrom;
+    if (checkedLast === -Infinity || !(age >= 0 && age < 1000)) return liveCheck();
     if (noAnswer) checkLater();
   }
   // A check already out may be from before now: it is waited for, then a new one runs.
@@ -385,6 +385,7 @@ export function createAssignedClient(env) {
   function liveCheck() {
     if (!live()) return Promise.resolve(); // a page that lost the right to write checks and writes nothing
     if (checking) return checking;
+    checkFrom = env.now();
     checking = (async () => {
       const sentMark = lastMark(), sentGen = gen;
       let out;
@@ -616,10 +617,10 @@ export function createAssignedClient(env) {
     await load();
   }
   // The session check before a list: busy() is true while it runs (Open waits for the list that follows).
-  // then(): more of that wait, for Check again.
+  // then(): more of that wait, for Check again, which never uses a check with no answer again (the judge asks anew).
   async function checkFirst(then) {
     waiting++; tell();
-    try { await recentCheck(); if (then) await then(); } finally { waiting--; tell(); }
+    try { await (then && noAnswer ? liveCheck() : recentCheck()); if (then) await then(); } finally { waiting--; tell(); }
   }
   // A ballot a 401 stopped while the account check still said signed in: the mark may never change, so sessionSeen does
   // not free it. It goes again once at a start and at each Check again, when that check says its own account is in.
@@ -641,7 +642,7 @@ export function createAssignedClient(env) {
     const run = (async () => {
       const linked = Boolean(token(meet()));
       if (!linked) await checkFirst(releaseSignin);
-      await Promise.all([load(), (async () => { if (linked) { await recentCheck(); await releaseSignin(); } await meetsCall(); })()]);
+      await Promise.all([load(), (async () => { if (linked) { await (noAnswer ? liveCheck() : recentCheck()); await releaseSignin(); } await meetsCall(); })()]);
     })().finally(() => { if (again === run) { again = null; againMeet = null; } });
     again = run;
     return run;

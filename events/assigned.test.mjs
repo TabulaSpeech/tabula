@@ -539,6 +539,7 @@ test('roomLabel: "Room" is not said twice', () => {
 });
 
 // Why: after a 401 Review said "The organiser did not take your ballot." The organiser never saw it; only the sign-in failed.
+// CHANGED: no case for a receipt of this very rev any more: such a ballot stays sent (core/assigned-client.test.mjs).
 test('sendState: a ballot the sign-in stopped is not sent yet, and the line says what to do', () => {
   const r = room([entry('A12', '1'), entry('B07', '2')]);
   const it = { status: 'refused', error: 'signin', rev: 1, payload: assignedPayload(r).payload };
@@ -550,6 +551,7 @@ test('sendState: a ballot the sign-in stopped is not sent yet, and the line says
 });
 
 // Why: "Clear this device" said nothing about a ballot that a 401 had stopped, and it was lost.
+// CHANGED: no case for a receipt of this very rev any more: such a ballot stays sent.
 test('unsentBallots: a ballot the sign-in stopped counts', () => {
   const count = (...list) => unsentBallots({ get: () => Object.fromEntries(list.map((x, i) => ['b' + i, x])) });
   const it = { status: 'refused', error: 'signin', rev: 2 };
