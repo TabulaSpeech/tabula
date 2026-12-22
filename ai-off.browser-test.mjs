@@ -580,11 +580,12 @@ async function openTeamRound(t, state, storage = DEBATE_SEED()) {
     const id = new URL(r.request().url()).searchParams.get('programId');
     if (!state.profile) return r.fulfill({ status: 401, json: {} });
     if (id && !state.profile.programs.some((p) => p.id === id)) return r.fulfill({ status: 403, json: { error: 'not_member' } });
-    return r.fulfill({ json: debateRecord({ subject: { role: 'judge', programId: id, managed: false } }) });
+    return r.fulfill({ json: debateRecord({ subject: { role: 'judge', programId: id, managed: false }, ...state.record }) });
   } });
   t.after(() => o.context.close());
   await o.context.unroute('**/api/v1/me/profile*');
   await o.context.route('**/api/v1/me/profile*', async (r) => { if (state.wait) await state.wait; return state.profile ? r.fulfill({ json: state.profile }) : r.fulfill({ status: 401, json: {} }); });
+  if (state.limits) await o.context.route(/\/api\/v1\/[^?]*limits/, (r) => r.fulfill(state.limits));
   if (!state.wait) await o.page.evaluate(() => refreshProfile());
   return { ...o, asked };
 }
@@ -625,6 +626,37 @@ test('the server says the judge is not in the school of a started round: AI is o
   await page.evaluate(() => refreshCaps(R.programId)); await page.waitForTimeout(200);
   assert.deepEqual(await roundNow(page), { school: TEAM, saved: TEAM, ai: false, door: false });
   assert.equal(asked, 1, 'asked once, not in a loop and not about an own round');
+});
+
+// Why: a judge who left the school in the middle of a round got the round as "Just me", with AI on.
+test('the judge leaves the school in the middle of a round: the round keeps it, AI is off, and one line says why', { timeout: 60000 }, async (t) => {
+  const state = { profile: member(TEAM, OTHER_TEAM) };
+  const { page, asked } = await openTeamRound(t, state, { ...DEBATE_SEED(), 'tabula.judgingFor.v1': TEAM });
+  await speak(page); asked.length = 0;
+  await signIn(page, state, member(OTHER_TEAM)); // the next profile read no longer has the school
+  assert.deepEqual(await roundNow(page), { school: TEAM, saved: TEAM, ai: false, door: false });
+  assert.deepEqual(asked, [], 'no question for another school or an own round');
+  assert.equal(await page.locator('#judging-help').textContent(), 'This round is for a school that is not on this account, so AI is not available in it.');
+});
+
+// Why: a refused call sent again without the school would be the judge's own call, outside the school's AI rule.
+test('the server refuses an AI call for the round\'s school: the call is not sent again, also not with the own key', { timeout: 60000 }, async (t) => {
+  // The school pays, so the call goes to this site although a key is saved on the device.
+  const state = { profile: member(TEAM), record: { features: { liveEval: { payer: 'program' }, analysis: { payer: 'program' } } } };
+  const seed = DEBATE_SEED(); Object.assign(seed['policyJudge.settings.v1'], { autoEval: false, autoBallot: false, liveFlow: false }); // only the call below
+  state.limits = { status: 500, json: {} }; // the round limits read: a 401 would mean signed out
+  const { page, context, requests, asked } = await openTeamRound(t, state, { ...seed, 'tabula.judgingFor.v1': TEAM });
+  const sent = [];
+  await context.route('**/api/v1/ai/**', (r) => { if (r.request().method() !== 'POST') return r.fallback(); sent.push(r.request().postDataJSON().programId); return r.fulfill({ status: 403, json: { error: 'not_member' } }); });
+  await speak(page); asked.length = 0; requests.length = 0;
+  const why = await page.evaluate(() => { R.transcripts['1AC'] = 'The plan solves.'; return callAI({ feature: 'liveEval', system: 's', prompt: 'p', schema: null, hosted: { job: 'eval' } }).then(() => 'no error', (e) => [e.hosted, e.fallback, e.retryable, e.message]); });
+  assert.deepEqual(why, ['notMember', false, false, 'AI did not run: the school this round is for is not on this account.']);
+  assert.deepEqual(await roundNow(page), { school: TEAM, saved: TEAM, ai: false, door: false });
+  assert.equal(await page.evaluate(() => capsGate.mode), 'none', 'the drawn page shows no AI either');
+  await page.waitForTimeout(300);
+  assert.deepEqual(sent, [TEAM], 'one call, with the school');
+  assert.equal(aiRequests(requests).length, 1, 'and none to another AI service');
+  assert.deepEqual(asked, [], 'no new question for an own round');
 });
 
 // Why: a round file lost its school on opening, so saving and opening a round was a way around the school's AI rule.

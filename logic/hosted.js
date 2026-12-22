@@ -164,6 +164,7 @@
 
   // The words for each hosted problem. Plain words; no error codes.
   const HOSTED_TEXT = {
+    notMember: 'AI did not run: the school this round is for is not on this account.',
     quiet: '', // policyOff or a duplicate call: nothing is shown
     signedOut: 'You are signed out of Tabula, so your rounds cannot be used. Sign in again to use them.',
     noCredits: 'You are out of rounds. The clock, flow and ballot still work.',
@@ -221,6 +222,8 @@
       // the round; the account page shows the hold and the review request. No own-key fallback: the account is on hold.
       return out('accountHold', { link: { label: 'Open account', url: page } });
     }
+    // The round names a school this person is not in. Nothing was charged. The call is never sent again without the school.
+    if (s === 403 && c === 'not_member') return out('notMember');
     if (s === 403) return c === 'billing_hold' ? out('billingHold', { fallback: true }) : out('notAllowed');
     if (s === 404 || c === 'reload_app') return out('reload');
     if (s === 413) return out('tooLarge');
