@@ -178,7 +178,7 @@ for (const from of ['debate', 'speech']) {
     await says('You need the network to open ' + NAME[to] + '.');
     await shot(page, `${from}-390-offline`);
     server.offline = false;
-    answer = () => ({ status: 429, body: { error: 'rate_limited' } });
+    answer = () => ({ status: 429, body: {} });
     await page.locator(BUTTON[from]).tap();
     await says('Wait a minute, then press it again.');
     answer = () => ({ status: 201, body: { link: 'https://elsewhere.example/#/meet/' + MEET + '/link/' + 'X'.repeat(43) } });

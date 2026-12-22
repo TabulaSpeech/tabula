@@ -1296,7 +1296,7 @@ test('otherApp: what the block says for each mix of rounds', () => {
 test('handoffOutcome: each answer has its own plain words', () => {
   const say = (status, error, more) => A.handoffOutcome(status, { error, ...more }, 'Speech Events');
   const texts = [say(400, 'bad_kind'), say(401, 'link_invalid'), say(401, 'other'), say(403, 'account_cannot_judge'), say(403, 'origin_refused'), say(404, 'not_found'),
-    say(409, 'tournament_closed'), say(409, 'no_other_app'), say(429, 'rate_limited'), say(503, 'unavailable'), say(0)].map((x) => x.text);
+    say(409, 'meet_closed'), say(409, 'no_other_app'), say(429), say(503, 'unavailable'), say(0)].map((x) => x.text);
   assert.equal(new Set(texts).size, texts.length);
   for (const t of texts) { assert.match(t, /^[A-Z].*\.$/); assert.doesNotMatch(t, /_|\d{3}/); }
   assert.equal(say(403, 'account_cannot_judge', { message: 'Placeholder refusal.' }).text, 'Placeholder refusal.');
