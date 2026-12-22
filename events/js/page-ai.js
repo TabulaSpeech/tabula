@@ -34,12 +34,18 @@ export function createPageAI(store, { assignedOpen = () => false, demo = false, 
   const words = () => { const g = policy.gateFor({ record, live: Boolean(record), programId: null, now: Date.now(), off }); return JSON.stringify([g.mode, Object.keys(g.features).sort(), g.aiSetup === true, g.hosted === true]); };
   let shown = words();
   let ends = 0, retry = false;
+  // The moment the answer runs out, AI closes and the page asks again. A timer that comes early is set again.
+  function watchEnd() {
+    clearTimeout(ends);
+    if (!record) return;
+    ends = setTimeout(() => {
+      if (record && record.expiresAt > Date.now()) return watchEnd();
+      close(); ask();
+    }, Math.min(Math.max(record.expiresAt - Date.now(), 0) + 1, 2 ** 31 - 1));
+  }
   function take(next) {
     record = next;
-    // The moment the answer runs out, AI closes and the page asks again.
-    clearTimeout(ends);
-    const left = next ? next.expiresAt - Date.now() : 0;
-    if (left > 0) ends = setTimeout(() => { if (record && !(record.expiresAt > Date.now())) { close(); ask(); } }, Math.min(left + 1, 2 ** 31 - 1));
+    watchEnd();
     if (words() === shown) return;
     shown = words();
     for (const fn of [...listeners]) fn();
@@ -72,5 +78,8 @@ export function createPageAI(store, { assignedOpen = () => false, demo = false, 
   const rawSession = createStore({ prefixes: [PREFIX], storage: globalThis.sessionStorage });
   const session = Object.fromEntries(Object.keys(rawSession).map((name) => [name, (...args) => { store.writer.assertHeld(); return rawSession[name](...args); }]));
   const own = createOwnKey({ local: store, session, door, fetch: (url, init) => { store.writer.assertHeld(); return fetch(url, init); }, online, policy });
-  return Object.freeze({ get gate() { return example || live(); }, own, onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); } });
+  return Object.freeze({ get gate() { return example || live(); }, own,
+    // Another call of this page said the session ended: off now, and ask again.
+    signedOut() { if (!off) { close(); ask(); } },
+    onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); } });
 }

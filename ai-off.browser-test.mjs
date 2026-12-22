@@ -344,6 +344,24 @@ test('Debate, the session ended elsewhere and a save says so: AI is off at once'
   await page.evaluate(() => putParadigm('My paradigm'));
   await closed(page, state, 'signed out');
 }));
+test('Debate, the practice send sheet or the limits call says signed out: AI is off at once', { timeout: 60000 }, () => allowed(async (page, state) => {
+  for (const call of ["slotCall('open', { code: 'ABCD2345' })", 'refreshLimits()']) {
+    state.caps = { json: debateRecord(call.startsWith('refresh') ? { account: { hosted: true, balance: null } } : {}) };
+    await page.evaluate(() => refreshCaps(R.programId));
+    if (!call.startsWith('refresh')) assert.equal(await page.evaluate(() => can('analysis')), true);
+    state.caps = null;
+    await page.evaluate((c) => { (0, eval)(c); }, call);
+    await page.waitForFunction(() => !can('analysis'));
+    await closed(page, state, call);
+  }
+}));
+test('Debate, the door asks the live rule itself, also when the drawn page is behind', { timeout: 60000 }, () => allowed(async (page, state) => {
+  await page.evaluate((id) => { R.programId = id; }, SCHOOL); // nothing redrew: the drawn gate still says yes
+  assert.equal(await page.evaluate(() => capsGate.mode), 'record');
+  assert.equal(await page.evaluate(() => AI_DOOR.allows({ feature: 'any', own: false })), false);
+  await page.evaluate(() => callAI({ feature: 'analysis', system: 's', prompt: 'p', schema: { type: 'object', properties: {} } }).catch(() => {}));
+  assert.deepEqual(state.calls, []);
+}));
 test('Debate, another person signed in: the first one\'s answer is not used', { timeout: 60000 }, () => allowed(async (page, state) => {
   state.profile = { json: profileOf('Judge B', JUDGE) }; state.caps = null;
   await page.evaluate(() => { refreshProfile(); });
@@ -362,6 +380,18 @@ test('Debate, the school left the account: its answer ends, and the page asks fo
   assert.doesNotMatch(state.asked.at(-1), /programId=school/);
   await closed(page, state, 'the own round has no answer yet');
 }));
+test('Debate, the clock was set back a little before the answer runs out: the recording still stops', { timeout: 60000 }, () => allowed(async (page, state) => {
+  await page.evaluate(() => { S.trEngine = 'browser'; });
+  await page.locator('#t-start').click();
+  await page.waitForFunction(() => window.__heard.includes('speech'));
+  state.caps = null;
+  await page.evaluate(() => { const now = Date.now; Date.now = () => now() - 5000; });
+  await page.clock.fastForward(61000);
+  assert.equal(await page.evaluate(() => recWanted), true, 'not run out yet');
+  await page.clock.fastForward(8000);
+  await page.waitForFunction(() => !recWanted);
+  await closed(page, state, 'the answer ran out');
+}, { clock: true, record: () => debateRecord({ expiresAt: Date.now() + 60000 }) }));
 test('Debate, the answer runs out during a recording: the recording stops and the page asks again', { timeout: 60000 }, () => allowed(async (page, state) => {
   await page.evaluate(() => { S.trEngine = 'browser'; });
   await page.locator('#t-start').click();

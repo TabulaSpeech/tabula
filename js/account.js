@@ -59,7 +59,7 @@ function applyProfile(next) {
   if (typeof asgAccountChanged === 'function') asgAccountChanged(next); // assigned rounds: push again with the session (js/assigned.js)
   syncJudging(next);
   // Signed out, another person or another school: the last answer about AI is not theirs. Off until the server answers.
-  if (capsRecord && acctPerson(was) !== acctPerson(next)) clearCaps(); else dropStaleCaps();
+  if (acctPerson(was) !== acctPerson(next)) clearCaps(); else dropStaleCaps();
   // Signed out with no account before, the round keeps its own paradigm text, as it always did.
   if (next || was) R.ai.customParadigm = myParadigm();
   save();

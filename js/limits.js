@@ -26,6 +26,7 @@ async function refreshLimits() {
   const req = L.limitsRequest(R.id);
   try {
     const res = await aiFetch({ feature: 'any', own: false }, req.url, { ...req.init, signal: AbortSignal.timeout(8000) });
+    if (res.status === 401) { capsRetry = true; clearCaps(); return; } // signed out: AI is off now; the next check asks who is signed in
     const got = res.ok ? L.parseLimits(await res.json().catch(() => null), Date.now()) : null;
     if (got) hostedLimits = Object.assign(got, { roundId: R.id });
   } catch {} // offline or no route yet: keep what we have (thisRound() still ignores another round's state)

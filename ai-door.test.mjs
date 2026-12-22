@@ -10,7 +10,7 @@ const dir = (d) => readdirSync(new URL(d, import.meta.url)).filter((f) => /\.m?j
 const FILES = ['app.js', 'keys.js', 'tour.js', 'logic.js', 'providers.js', ...dir('js/'), ...dir('logic/'), ...dir('core/'), ...dir('assets/'), ...dir('events/js/'), ...dir('events/js/help/'), ...dir('events/practice/'), ...dir('events/sample-guide/'), 'sw.js', 'events/sw.js', 'learn/check.js'];
 const code = (src) => src.split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
 // Everything that can start a request, speech recognition or a provider's client.
-const WAYS = /(?<![\w.$])(?:window\.|globalThis\.|self\.|w\.|o\.|root\.)?fetch\(|sendBeacon\(|new (?:XMLHttpRequest|WebSocket|EventSource|Anthropic|SR|SpeechRecognition|webkitSpeechRecognition)\b|\brec\.start\(\)|getUserMedia\(L\.|new (?:Image|Worker|SharedWorker)\(|\b(?:window|globalThis|self)\.fetch\b(?!\()|= *fetch *[;,)]/g;
+const WAYS = /(?<![\w.$])(?:window\.|globalThis\.|self\.|w\.|o\.|root\.)?fetch\(|sendBeacon\(|new (?:XMLHttpRequest|WebSocket|EventSource|Anthropic|SR|SpeechRecognition|webkitSpeechRecognition)\b|\brec\.start\(\)|getUserMedia\(L\.|new (?:Image|Worker|SharedWorker)\(|\b(?:window|globalThis|self)\.fetch\b(?!\()|= *fetch *[;,)]|\[['"`]fetch['"`]\]|\{[^{}\n]*\bfetch\b[^{}\n]*\} *= *(?:window|globalThis|self)\b/g;
 
 // The known ones, as file: count. The account, assigned-round and practice files talk only to this site's own /api/v1, and
 // the last group is the door itself with the files behind it. A new entry here must say which.

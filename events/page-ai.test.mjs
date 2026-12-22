@@ -71,6 +71,19 @@ for (const [name, answer] of Object.entries(NO)) for (const search of ['', '?ai=
   });
 }
 
+// Why: when another call of the page finds the session ended, AI must not stay on for the next check.
+test('signedOut closes AI at once and asks again', async (t) => {
+  let answer = ok(eventsRecord());
+  const p = await page(t, () => answer);
+  answer = ok({}, 401);
+  p.ai.signedOut();
+  assert.equal(p.ai.gate.mode, 'none', 'before the new answer');
+  await flush();
+  assert.equal(p.calls.length, 2);
+  await p.tryAll();
+  assert.deepEqual(p.providers(), []);
+});
+
 // Why: a judge must not keep AI, or see its buttons, after the server's answer ran out.
 test('an answer that runs out closes AI, tells the screen and asks again', async (t) => {
   let answer = ok(eventsRecord({ expiresAt: Date.now() + 300 }));

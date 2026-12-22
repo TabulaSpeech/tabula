@@ -131,12 +131,19 @@ function applyCapabilities(quiet = false) {
 }
 // The server answered, or did not. A record: this round's gate. null: no usable answer, so everything is off.
 let capsEnds = 0;
+// The moment the answer runs out, AI closes, a running recording too, and the page asks again. A timer that comes early
+// (the device's clock was set back) is set again.
+function watchCapsEnd() {
+  clearTimeout(capsEnds);
+  if (!capsRecord) return;
+  capsEnds = setTimeout(() => {
+    if (capsRecord && capsRecord.expiresAt > Date.now()) return watchCapsEnd();
+    clearCaps(); refreshCaps(R.programId);
+  }, Math.min(Math.max(capsRecord.expiresAt - Date.now(), 0) + 1, 2 ** 31 - 1));
+}
 function takeCaps(record) {
   capsRecord = record;
-  // The moment the answer runs out, AI closes, a running recording too, and the page asks again.
-  clearTimeout(capsEnds);
-  const left = record ? record.expiresAt - Date.now() : 0;
-  if (left > 0) capsEnds = setTimeout(() => { if (capsRecord && !(capsRecord.expiresAt > Date.now())) { clearCaps(); refreshCaps(R.programId); } }, Math.min(left + 1, 2 ** 31 - 1));
+  watchCapsEnd();
   store.del(L.STORE_KEYS.caps); // older versions saved the answer; a saved answer never counts now
   const gate = capsGateNow(false);
   if (gate.mode === 'record') {

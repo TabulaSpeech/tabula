@@ -114,6 +114,7 @@ async function slotCall(path, body) {
       method: 'POST', credentials: 'same-origin', referrerPolicy: 'strict-origin', cache: 'no-store',
       headers: { 'content-type': 'application/json', 'X-Tabula': '1' }, body: JSON.stringify({ programId: R.programId, ...body }), signal: AbortSignal.timeout(15000),
     });
+    if (res.status === 401) { clearCaps(); refreshCaps(R.programId); } // signed out: AI is off now, and the page asks again
     return { status: res.status, body: await res.json().catch(() => null) };
   } catch { return { status: 0, body: null }; }
 }
