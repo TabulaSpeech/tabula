@@ -191,3 +191,26 @@ test('Rank: an old saved room (no flag, moved ranks, state ranking) opens byte-e
   assert.equal(await caution(page).count(), 0);
   assert.deepEqual(errors, []);
 });
+
+// Why: when Review covers the focused comment or arrow, a judge can move the wrong speaker.
+test('Tab through the ranking board clears the sticky footer', async (t) => {
+  const { page, roomId } = await fixture(t);
+  for (const [width, height] of [[320, 568], [390, 844], [1280, 800]]) {
+    await page.setViewportSize({ width, height });
+    await openRank(page, roomId);
+    await page.locator('#restart').focus();
+    const controls = page.locator('#board button:enabled:visible');
+    const count = await controls.count();
+    assert.ok(count >= 13, 'three comments and ten enabled move buttons');
+    for (let i = 0; i < count; i++) {
+      await page.keyboard.press('Tab');
+      const visible = await controls.nth(i).evaluate(el => {
+        const r = el.getBoundingClientRect();
+        return el === document.activeElement && r.top >= 0 &&
+          r.bottom <= document.querySelector('#ballot-foot').getBoundingClientRect().top &&
+          el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+      });
+      assert.ok(visible, width + 'px: visible focus on board control ' + (i + 1));
+    }
+  }
+});

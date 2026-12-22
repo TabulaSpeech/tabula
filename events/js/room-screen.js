@@ -186,6 +186,10 @@ export function createRoomScreen(env, parts) {
     box.classList.toggle('open', rosterOpen);
     makeRowMenus(box);
     centerChip(box);
+    // Browsers may leave a partially visible speaker clipped on Tab. Do not change the speaker.
+    box.querySelector('.strip')?.addEventListener('focusin', ({ target }) => {
+      if (target.matches('.strip-pill:focus-visible')) target.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+    });
     if (key) {
       // The same control again; if it is gone or off now (Move down on the last row), that row's menu button.
       const el = box.querySelector(`[data-key="${CSS.escape(key)}"]`);
@@ -232,8 +236,25 @@ export function createRoomScreen(env, parts) {
         : `<p class="muted">Add an entry to start.</p><p><button class="b" type="button" data-act="add" data-key="add-entry">${icon('plus')}Add entry</button></p>`;
     for (const v of views) if (v.mounted) v.mounted(ctx);
     foldDetails(r, e);
+    linkComments(stage);
     const back = keep && document.getElementById(keep.id);
     if (back && stage.contains(back)) { back.focus(); if (typeof keep.a === 'number' && back.setSelectionRange) back.setSelectionRange(keep.a, keep.b); }
+  }
+  function linkComments(stage) {
+    const actions = stage.querySelector('.stage-head');
+    const notes = stage.querySelector('#notes');
+    if (!actions || !notes) return;
+    const jump = document.createElement('button');
+    jump.type = 'button';
+    jump.className = 'b';
+    jump.id = 'room-comments';
+    jump.setAttribute('aria-controls', 'notes');
+    jump.textContent = 'Comments';
+    jump.addEventListener('click', () => {
+      notes.focus({ preventScroll: true });
+      notes.scrollIntoView({ block: 'center' });
+    });
+    actions.appendChild(jump);
   }
   // The "Speaker details" fold: the piece fields (piece-view.js) and the "Just for you" part of the
   // comment sheet (rule checks and private note, comment-view.js) move into one closed fold. The fold takes the place
