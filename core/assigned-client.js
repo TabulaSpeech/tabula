@@ -195,13 +195,12 @@ export function createAssignedClient(env) {
     gated: (meetId) => hideMeets([meetId]), // 403 not_available for a ballot is a gated answer for its meet
     lock: lock('outbox'), active,
     // Only this account's ballots and those of a device token go now; another account's wait until it signs in again.
-    // An account's ballot goes only after a live check (refresh, just before each send; a check of the last 5 seconds
-    // is used again) said this account: the cookie may be another account's while the stored mark is still the old
+    // An account's ballot goes only after a live check (refresh, just before each send: sendCheck) said this account: the cookie may be another account's while the stored mark is still the old
     // one (a sign-in on another page of the site); the check moves the mark first. With no answer it waits.
     // A device ballot goes only with its own link's token (another link's ballots wait on the device until expiry).
     // liveMark: the mark this page's own last check saw; another page's new mark is not this page's check.
     canSend: (x) => (isDevice(x.owner) ? x.owner === ownerFor(x.meetId) : sessionOk && liveMark === lastMark() && Boolean(x.owner) && x.owner === account()),
-    refresh: (due) => (due.some((x) => !isDevice(x.owner)) ? recentCheck() : null),
+    refresh: (due) => (due.some((x) => !isDevice(x.owner)) ? sendCheck() : null),
     // Before a refusal of an account's ballot is taken for good: a fresh check that the session is still its owner's.
     confirm: async (x) => { if (isDevice(x.owner)) return true; await freshCheck(); return sessionOk && x.owner === account(); },
     mark: () => lastMark(),
@@ -372,6 +371,14 @@ export function createAssignedClient(env) {
     if (!env.on || retryTimer != null || !accountWaiting()) return;
     retryMs = Math.min(300000, retryMs ? retryMs * 2 : 5000);
     retryTimer = w.setTimeout(() => { retryTimer = null; liveCheck(); }, retryMs);
+  }
+  // Just before an account's ballot goes: a check that ended under a second ago is used again (a session change since
+  // clears its time), else a new one runs. The cookie may be another account's now, and this page is not told.
+  async function sendCheck() {
+    if (checking) await checking;
+    const age = env.now() - checkedLast;
+    if (!(age >= 0 && age < 1000)) return liveCheck();
+    if (noAnswer) checkLater();
   }
   // A check already out may be from before now: it is waited for, then a new one runs.
   async function freshCheck() { if (checking) await checking; await liveCheck(); }

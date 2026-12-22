@@ -889,9 +889,10 @@ each('a fresh check with no answer while an account ballot waits sets the next c
   assert.equal(n(), before + 1);
 });
 
-// Why: a check of the last 5 seconds is used again, so a run of sends makes one profile call, not one per ballot.
-// After 5 seconds the next send checks again.
-each('the session check before a send is used again for 5 seconds', async (kind) => {
+// Why: a check that ended under a second ago is used again, so a quick run of sends makes one profile call. After that
+// the next send checks again.
+// CHANGED: 5 seconds before. In that time another page can sign in another account, and the ballot went with its cookie.
+each('the session check before a send is used again for under a second', async (kind) => {
   const { client, store, state, w } = rig(kind, { server: { '/api/v1/me/profile': () => ({ status: 200, body: {} }) } });
   store.set(KEYS.meet, { meetId: MEET });
   as(state, client, P('A'));
@@ -899,7 +900,7 @@ each('the session check before a send is used again for 5 seconds', async (kind)
   client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 1 }); await settle(); await settle();
   client.submit(MEET, { panelId: 'panel-0002', panelVersion: 1, schemaVersion: 2 }, { v: 2 }); await settle(); await settle();
   assert.equal(reads, 1, 'one check for both');
-  state.now += 6000;
+  state.now += 1000; // CHANGED: 6000 before
   client.submit(MEET, { panelId: 'panel-0003', panelVersion: 1, schemaVersion: 2 }, { v: 3 }); await settle(); await settle();
   assert.equal(reads, 2);
   assert.equal(w.calls.filter((c) => c.path.endsWith('/ballots')).length, 3);
@@ -2511,4 +2512,42 @@ each('Check again with a stopped ballot: busy until its list is here; one check 
   state.now += 6000; reads = 0; next = { state: 'unknown' };
   await client.checkAgain(); await rest();
   assert.equal(reads, 1);
+});
+
+// Why: a shared device: a ballot of Ana, pressed two seconds after a check, went with the cookie of Ben, who had signed
+// in on another page. It must wait for Ana.
+each('a waiting ballot never goes on a check a few seconds old when the cookie is another account\'s now', async (kind) => {
+  const { client, store, w, state } = rig(kind, { profile: { state: 'in', profile: P('Ana') } });
+  store.set(KEYS.meet, { meetId: MEET }); store.set(KEYS.accepted, { [MEET]: STATEMENT.version }); state.accepted = true;
+  const rest = async () => { for (let i = 0; i < 12; i++) await settle(); };
+  const sent = () => w.calls.filter((c) => c.path.endsWith('/ballots')).length;
+  as(state, client, P('Ana')); await client.start(); await rest();
+  state.now += 2000; state.profile = { state: 'in', profile: P('Ben') };
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2, codes: ['A12'], listSeq: null }, { codes: ['A12'] }); await rest();
+  assert.equal(sent(), 0);
+  state.now += 2000; state.profile = { state: 'in', profile: P('Ana') };
+  await client.liveCheck(); await rest();
+  assert.equal(sent(), 1, 'Ana again: it goes');
+});
+
+// Why: a check before each send must not turn into a stream of calls while the server cannot be reached.
+each('no answer: a waiting ballot asks again later and later, not in a loop', async (kind) => {
+  let reads = 0;
+  const { client, store, w, state } = rig(kind, { profile: { state: 'in', profile: P('Ana') }, more: { readProfile: async () => { reads++; return state.profile; } } });
+  store.set(KEYS.meet, { meetId: MEET });
+  const rest = async () => { for (let i = 0; i < 12; i++) await settle(); };
+  as(state, client, P('Ana')); await client.start(); await rest();
+  state.now += 6000; state.profile = { state: 'unknown' }; reads = 0;
+  for (let i = 1; i <= 3; i++) client.submit(MEET, { panelId: 'panel-000' + i, panelVersion: 1, schemaVersion: 2, codes: ['A12'], listSeq: null }, { codes: ['A12'] });
+  await rest();
+  const start = state.now, times = []; let ran = 0;
+  while (state.now - start < 600_000 && ran < 100) { // ten minutes: each timer runs when it is due
+    const due = w.timers.map((x, i) => ({ ...x, i })).filter((x) => !x.cleared && !x.ran).sort((a, b) => a.ms - b.ms)[0];
+    if (!due) break;
+    w.timers[due.i].ran = true; ran++; state.now += due.ms; times.push(due.ms); due.fn(); await rest();
+  }
+  assert.ok(reads <= 10, reads + ' checks in ten minutes: ' + times.join());
+  assert.equal(w.calls.filter((c) => c.path.endsWith('/ballots')).length, 0);
+  state.profile = { state: 'in', profile: P('Ana') }; state.now += 6000; await client.liveCheck(); await rest();
+  assert.equal(w.calls.filter((c) => c.path.endsWith('/ballots')).length, 3, 'the answer is back: all three go');
 });
