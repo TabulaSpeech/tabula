@@ -102,11 +102,11 @@ export const KEEP_AFTER_MEET_MS = 2 * 24 * 60 * 60 * 1000;
 export const NO_END_KEEP_MS = 30 * 24 * 60 * 60 * 1000;
 export const STATUS_LABEL = Object.freeze({ upcoming: 'Upcoming', now: 'Now', due: 'Ballot due', submitted: 'Submitted', confirmed: 'Confirmed' });
 
-// "Received at 10:42." from a time in ms (the device clock; 24-hour).
+// "Received at 10:42 AM." from a time in ms: the device's own clock style, as the "Saved" line beside it.
 export function receiptText(at) {
   const d = new Date(at);
   if (!Number.isFinite(d.getTime())) return '';
-  return 'Received at ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') + '.';
+  return 'Received at ' + d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + '.';
 }
 
 // ---------- the one-time link ----------

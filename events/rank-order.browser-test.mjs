@@ -17,11 +17,11 @@ const SEED_PAGE = '/__rank-order-seed';
 const MIME = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.json': 'application/json', '.woff2': 'font/woff2', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' };
 const DATA = await loadEventData(async (p) => JSON.parse(readFileSync(new URL(p, import.meta.url))));
 
-async function fixture(t) {
+async function fixture(t, context_ = {}) {
   const temp = mkdtempSync(join(tmpdir(), 'events-rank-order-'));
   const out = build(join(temp, 'build'));
   const browser = await chromium.launch();
-  const context = await browser.newContext({ serviceWorkers: 'block' });
+  const context = await browser.newContext({ serviceWorkers: 'block', ...context_ });
   const errors = [];
   context.on('page', (page) => { page.on('pageerror', (e) => errors.push(e.message)); });
   await context.route('**/*', async (route) => {
@@ -232,4 +232,116 @@ test('Enter on Move down keeps the button clear of the sticky footer', async (t)
       assert.ok(v.onBoard && v.bottom <= v.bar, width + 'x' + height + ' press ' + (i + 1) + ': ' + JSON.stringify(v));
     }
   }
+});
+
+// Four speakers and optional points from 70 to 100 (number boxes with - and +), opened on the Rank screen.
+const CODES = ['A12', 'B07', 'C33', 'D41'];
+async function openPoints(t, width = 1280) {
+  const f = await fixture(t, { viewport: { width, height: 844 }, ...(width < 820 ? { isMobile: true, hasTouch: true } : {}) });
+  await f.page.evaluate(([key, rid, codes]) => {
+    const list = JSON.parse(localStorage.getItem(key)), r = list.find((x) => x.id === rid);
+    r.profile = { ...r.profile, rating: { min: 70, max: 100, step: 1 }, ratingOptional: true };
+    r.entries = r.entries.slice(0, 4).map((e, i) => ({ ...e, code: codes[i], rank: '', rating: null }));
+    localStorage.setItem(key, JSON.stringify(list));
+  }, [ROOMS_KEY, f.roomId, CODES]);
+  await openRank(f.page, f.roomId);
+  await f.page.locator('.rate-num').nth(3).waitFor();
+  return f;
+}
+const boxValues = (page) => page.locator('.rate-num').evaluateAll((els) => els.map((e) => e.value));
+const savedRatings = async (page, id) => (await savedRoom(page, id)).entries.map((e) => String(e.rating ?? ''));
+// A real press at the middle of a control: down, a human pause, up.
+async function press(page, loc, hold) {
+  await loc.scrollIntoViewIfNeeded();
+  const b = await loc.boundingBox();
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+  await page.mouse.down();
+  if (hold) await page.waitForTimeout(hold);
+  await page.mouse.up();
+}
+
+// Why: a judge typed 95, pressed the next box, typed 92: every second value was lost, because leaving a box redrew the
+// whole board during the press. A judge does not see that at once.
+for (const [how, hold, delay] of [['at human speed', 90, 40], ['fast', 0, 0]]) {
+  test('Rank points with the mouse, ' + how + ': each value stays, and one press on "Review and copy" works', async (t) => {
+    const { page, errors, roomId } = await openPoints(t);
+    const boxes = page.locator('.rate-num');
+    await page.locator('#keep-order').click();
+    for (const [i, v] of ['95', '92', '90', '88'].entries()) {
+      await press(page, boxes.nth(i), hold);
+      assert.equal(await boxes.nth(i).evaluate((e) => e === document.activeElement), true, 'the focus is in box ' + (i + 1));
+      await page.keyboard.type(v, { delay });
+    }
+    assert.deepEqual(await boxValues(page), ['95', '92', '90', '88']);
+    await press(page, page.locator('#go-review'), hold);
+    await page.waitForFunction(() => location.hash.startsWith('#/review/'));
+    assert.deepEqual(await savedRatings(page, roomId), ['95', '92', '90', '88']);
+    assert.deepEqual(errors, []);
+  });
+}
+
+// Why: going on with the keyboard after a value sent the focus to the top of the page, so the next value went over the first one.
+test('Rank points with the keyboard: Tab goes on to the next control, back and forth, and no value is lost', async (t) => {
+  const { page, errors, roomId } = await openPoints(t);
+  const at = () => page.evaluate(() => document.activeElement.dataset.key || document.activeElement.id || document.activeElement.nodeName);
+  const ids = await page.locator('.rate-num').evaluateAll((els) => els.map((e) => e.dataset.id));
+  await page.locator('.rate-num').first().focus();
+  for (const [i, v] of ['95', '92', '90', '88'].entries()) {
+    assert.equal(await at(), 'num-' + ids[i]);
+    await page.keyboard.type(v);
+    await page.keyboard.press('Tab');
+    assert.equal(await at(), 'plus-' + ids[i], 'Tab goes to the + beside the box');
+    if (i < 3) for (let n = 0; n < 8 && (await at()) !== 'num-' + ids[i + 1]; n++) await page.keyboard.press('Tab');
+  }
+  await page.keyboard.press('Shift+Tab');
+  assert.equal(await at(), 'num-' + ids[3]);
+  await page.keyboard.type('87'); // the focus selected the old value, so typing replaces it
+  await page.keyboard.press('Shift+Tab');
+  assert.equal(await at(), 'minus-' + ids[3]);
+  assert.deepEqual(await boxValues(page), ['95', '92', '90', '87']);
+  assert.deepEqual(await savedRatings(page, roomId), ['95', '92', '90', '87']);
+  assert.deepEqual(errors, []);
+});
+
+// Why: the same redraw also ate the press on the control the judge went to: a + or -, a move arrow, "Go to" a speaker.
+// The error and "Not ready" must still follow, but only after the press, so nothing moves under the finger.
+test('Rank points: the press that leaves a box works on +, on a move arrow and on "Before you review"; the notes follow', async (t) => {
+  const { page, errors, roomId } = await openPoints(t);
+  const boxes = page.locator('.rate-num');
+  await page.locator('#keep-order').click();
+  await press(page, boxes.nth(0), 80); await page.keyboard.type('100');
+  await press(page, boxes.nth(1), 80); // box 1 is at the top of the range now: its + is off
+  assert.equal(await page.locator('[data-ract="plus"]').nth(0).isDisabled(), true);
+  assert.match(await page.locator('#problems').innerText(), /Not ready/);
+  await press(page, boxes.nth(0), 80); await page.keyboard.press('Control+A'); await page.keyboard.type('90');
+  await press(page, page.locator('[data-ract="plus"]').nth(0), 80);
+  assert.equal(await boxes.nth(0).inputValue(), '91', 'one press on + after typing');
+  await press(page, boxes.nth(1), 80); await page.keyboard.type('20');
+  await press(page, page.locator('[data-ract="minus"]').nth(2), 80);
+  assert.notEqual(await boxes.nth(2).inputValue(), '', 'one press on - in the next row, though an error line came');
+  assert.match(await page.locator('.rate-err').nth(1).innerText(), /70/);
+  assert.equal(await boxes.nth(1).getAttribute('aria-invalid'), 'true');
+  const codes = () => page.locator('#board .code').allInnerTexts();
+  await press(page, boxes.nth(1), 80); await page.keyboard.press('Control+A'); await page.keyboard.type('92');
+  await press(page, page.locator('[data-ract="up"]').nth(3), 80);
+  assert.deepEqual(await codes(), ['A12', 'B07', 'D41', 'C33'], 'one press on the arrow moves the row');
+  assert.equal(await boxes.nth(1).inputValue(), '92');
+  assert.equal(await page.locator('.rate-err').nth(1).innerText(), '');
+  await press(page, boxes.nth(1), 80); await page.keyboard.press('Control+A'); await page.keyboard.type('93');
+  const jump = page.locator('.prob-jump', { hasText: 'D41' });
+  await press(page, jump, 80);
+  assert.equal(await page.evaluate(() => document.activeElement.querySelector('.code')?.textContent), 'D41');
+  assert.deepEqual(errors, []);
+});
+
+// Why: most judges type on a phone. A tap must not lose a value either.
+test('Rank points on a phone: taps from box to box keep each value, and the last tap opens Review', async (t) => {
+  const { page, errors, roomId } = await openPoints(t, 390);
+  const boxes = page.locator('.rate-num');
+  await page.locator('#keep-order').tap();
+  for (const [i, v] of ['95', '92', '90', '88'].entries()) { await boxes.nth(i).tap(); await page.keyboard.type(v, { delay: 20 }); }
+  assert.deepEqual(await boxValues(page), ['95', '92', '90', '88']);
+  await page.locator('#go-review').tap();
+  await page.waitForFunction(() => location.hash.startsWith('#/review/'));
+  assert.deepEqual(errors, []);
 });

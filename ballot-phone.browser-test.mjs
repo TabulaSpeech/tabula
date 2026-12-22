@@ -273,3 +273,24 @@ test('the plus and minus of a fold still show in forced colours', () => ballotPa
   const minus = await inked();
   assert.ok(minus >= 5 && minus < plus, 'the minus is drawn, with less ink than the plus: ' + minus);
 }, { width: 1280, height: 800 }, 'active'));
+
+// Why: in the other app a press or a Tab that left a points box was lost, and with it every second value. The debate
+// ballot must never do that: real presses and Tab, not fill().
+test('points typed with the mouse and with Tab: each value stays, and the press that leaves a box works', () => ballotPage(async (page) => {
+  const ids = await page.evaluate(() => FMT().speakerIds);
+  const box = (s) => page.locator(`[data-bind="ballot.pts.${s}"]`);
+  const press = async (loc) => { await loc.scrollIntoViewIfNeeded(); const b = await loc.boundingBox(); await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await page.mouse.down(); await page.waitForTimeout(80); await page.mouse.up(); };
+  const type = async (v) => { await page.keyboard.press('Control+A'); await page.keyboard.type(v, { delay: 20 }); };
+  const values = () => page.evaluate((list) => list.map((s) => String(R.ballot.pts[s] ?? '')), ids);
+  for (const [i, v] of ['29', '28.5', '28', '27.5'].entries()) { await press(box(ids[i])); await type(v); }
+  assert.deepEqual(await values(), ['29', '28.5', '28', '27.5']);
+  await press(page.locator(`.step[data-sp="${ids[0]}"][data-step="1"]`));
+  assert.deepEqual(await values(), ['29.1', '28.5', '28', '27.5'], 'one press on + right after typing');
+  await box(ids[0]).focus();
+  for (const [i, v] of ['27', '26', '28', '29'].entries()) {
+    for (let n = 0; n < 10 && !(await box(ids[i]).evaluate((e) => e === document.activeElement)); n++) await page.keyboard.press('Tab');
+    await type(v);
+  }
+  assert.deepEqual(await values(), ['27', '26', '28', '29']);
+  for (const [i, v] of ['27', '26', '28', '29'].entries()) assert.equal(await box(ids[i]).inputValue(), v);
+}, { width: 1280, height: 900 }));

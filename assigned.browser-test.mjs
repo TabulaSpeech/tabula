@@ -15,6 +15,8 @@ after(async () => { await browser?.close(); await server?.close(); if (temp) rmS
 
 const TOKEN = 'L'.repeat(40), DEVICE = 'D'.repeat(40);
 const LINK = '#/meet/meet-0001/link/' + TOKEN;
+// CHANGED: the time is in the device's own clock style (was 24-hour, /^Received at \d\d:\d\d\.$/), as the "Saved" line beside it.
+const RECEIVED = /^Received at \d{1,2}:\d\d\s[AP]M\.$/;
 // A neutral placeholder: the real statement text never appears in public code.
 const STATEMENT = { version: 'test-1', text: 'Placeholder statement.' };
 // The server always sends each round's kind and the meet's kinds.
@@ -159,7 +161,7 @@ test('an opened assigned round hides AI, recording and Send to both sides; Submi
   assert.equal(await visible(page, '#b-save'), 0);
   await page.evaluate(() => { R.ballot = { ...R.ballot, winner: 'aff', pts: { Aff: 28.5, Neg: 28 }, rfd: 'Aff won the framework.' }; save(); showTab('ballot'); });
   await page.locator('#asg-submit').click();
-  await page.locator('#asg-line', { hasText: /^Received at \d\d:\d\d\.$/ }).waitFor();
+  await page.locator('#asg-line', { hasText: RECEIVED }).waitFor();
   const sent = calls.filter((c) => c.path.endsWith('/ballots'));
   assert.equal(sent.length, 1);
   assert.equal(sent[0].body.rev, 1);
@@ -1037,7 +1039,7 @@ test('a changed team: winner and points clear, the RFD stays, the check line sho
   assert.equal(await page.locator('#asg-line').textContent(), 'The organiser changed this round. Check it before you send.');
   await page.evaluate(() => { R.ballot = { ...R.ballot, winner: 'neg', pts: { Aff: 27, Neg: 28 } }; save(); showTab('ballot'); });
   await page.locator('#asg-submit').click();
-  await page.locator('#asg-line', { hasText: /^Received at \d\d:\d\d\.$/ }).waitFor();
+  await page.locator('#asg-line', { hasText: RECEIVED }).waitFor();
   const sent = calls.filter((c) => c.path.endsWith('/ballots'));
   assert.deepEqual([sent.at(-1).body.panel_version, sent.at(-1).body.payload.aff_code, sent.at(-1).body.payload.neg_code], [2, 'AB12', 'XY99']);
   assert.equal(await page.evaluate(() => R.assigned.changed), false);
@@ -1061,7 +1063,7 @@ test('panel_changed at the same version: Open again is on, and the next submit g
   await page.waitForFunction(() => typeof R !== 'undefined' && R.assigned && document.getElementById('asg-submit'));
   await page.evaluate(() => { R.ballot = { ...R.ballot, winner: 'aff', pts: { Aff: 28.5, Neg: 28 } }; save(); showTab('ballot'); });
   await page.locator('#asg-submit').click();
-  await page.locator('#asg-line', { hasText: /^Received at \d\d:\d\d\.$/ }).waitFor();
+  await page.locator('#asg-line', { hasText: RECEIVED }).waitFor();
   const sent = calls.filter((c) => c.path.endsWith('/ballots'));
   assert.deepEqual([sent.length, sent.at(-1).body.rev, sent.at(-1).body.panel_version], [2, 2, 1]);
   assert.deepEqual(errors, []);

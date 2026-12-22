@@ -24,6 +24,8 @@ const ROUNDS = { schema_version: 2, statement: STATEMENT, meet_ends: Date.now() 
     rules: { points: { min: 70, max: 100, step: 1 } }, state: 'open', speakers: [{ code: 'C33', order: 1 }] },
 ] };
 
+// CHANGED: the time is in the device's own clock style (was 24-hour, /^Received at \d\d:\d\d\.$/), as the "Saved" line beside it.
+const RECEIVED = /^Received at \d{1,2}:\d\d\s[AP]M\.$/;
 let temp = null, outOff = null, outOn = null;
 function builds() {
   if (outOff) return;
@@ -209,7 +211,7 @@ test('switch on: open a round in speaking order, submit offline, then it sends o
   await page.locator('[data-asg-line]', { hasText: 'Saved on this device. It sends when you are online.' }).waitFor();
   assert.equal(calls.filter((c) => c.path.endsWith('/ballots')).length, 0);
   await context.setOffline(false);
-  await page.locator('[data-asg-line]', { hasText: /^Received at \d\d:\d\d\.$/ }).waitFor();
+  await page.locator('[data-asg-line]', { hasText: RECEIVED }).waitFor();
   await page.waitForTimeout(300);
   const sent = calls.filter((c) => c.path.endsWith('/ballots'));
   assert.equal(sent.length, 1);
@@ -692,7 +694,7 @@ test('a changed speaking order: kept codes keep their work, a gone code goes, th
   }, id);
   await page.reload(); await ready(page);
   await page.locator('[data-vact="asg-submit"]').click();
-  await page.locator('[data-asg-line]', { hasText: /^Received at \d\d:\d\d\.$/ }).waitFor();
+  await page.locator('[data-asg-line]', { hasText: RECEIVED }).waitFor();
   const sent = calls.filter((c) => c.path.endsWith('/ballots')).at(-1).body;
   assert.deepEqual([sent.panel_version, sent.payload.codes, sent.payload.ranks], [2, ['C40', 'B07'], { C40: 1, B07: 2 }]);
   assert.equal((await roomOf(page, id)).assigned.changed, false);
@@ -720,7 +722,7 @@ test('panel_changed at the same version: open again, the next submit goes; a mov
   assert.equal((await roomOf(page, id)).assigned.changed, true, 'opened again in full: the check line shows');
   await page.evaluate((rid) => { location.hash = '#/round/' + rid + '/review'; }, id);
   await page.locator('[data-vact="asg-submit"]').click();
-  await page.locator('[data-asg-line]', { hasText: /^Received at \d\d:\d\d\.$/ }).waitFor();
+  await page.locator('[data-asg-line]', { hasText: RECEIVED }).waitFor();
   const sent = calls.filter((c) => c.path.endsWith('/ballots'));
   assert.deepEqual([sent.length, sent.at(-1).body.rev, sent.at(-1).body.panel_version], [2, 2, 1]);
   assert.deepEqual(errors, []);
@@ -752,7 +754,7 @@ test('saved offline, refused as changed when back online: after Open again the n
   }, id);
   await page.goto(ORIGIN + '/#/round/' + id + '/review'); await page.reload(); await ready(page);
   await page.locator('[data-vact="asg-submit"]').click();
-  await page.locator('[data-asg-line]', { hasText: /^Received at \d\d:\d\d\.$/ }).waitFor();
+  await page.locator('[data-asg-line]', { hasText: RECEIVED }).waitFor();
   const sent = calls.filter((c) => c.path.endsWith('/ballots'));
   assert.deepEqual([sent.length, sent.at(-1).body.rev, sent.at(-1).body.payload.codes], [2, 2, ['A12', 'C40']]);
   assert.deepEqual(errors, []);
@@ -783,7 +785,7 @@ test('refused as changed, room deleted, opened again: the new room sends as the 
   await page.goto(ORIGIN + '/#/round/' + id2 + '/review'); await page.reload(); await ready(page);
   await page.locator('[data-asg-line]', { hasText: 'The organiser changed this round. Check it before you send.' }).waitFor();
   await page.locator('[data-vact="asg-submit"]').click();
-  await page.locator('[data-asg-line]', { hasText: /^Received at \d\d:\d\d\.$/ }).waitFor();
+  await page.locator('[data-asg-line]', { hasText: RECEIVED }).waitFor();
   const sent = calls.filter((c) => c.path.endsWith('/ballots'));
   assert.deepEqual([sent.length, sent.at(-1).body.rev], [2, 2]);
   assert.deepEqual(errors, []);
@@ -805,5 +807,43 @@ test('a room from a newer list is not rewritten by an open from an older list', 
   await page.waitForFunction(() => /^#\/round\//.test(location.hash));
   const r = await roomOf(page, id);
   assert.deepEqual([r.assigned.panelVersion, r.entries.map((e) => e.code), r.assigned.listSeq], [1, ['A12', 'B07'], 1000]);
+  assert.deepEqual(errors, []);
+});
+
+// Four speakers, opened on its Rank screen.
+const CODES = ['A12', 'B07', 'C33', 'D41'];
+async function openPoints(t, opts = {}) {
+  const four = { ...ROUNDS, rounds: [{ ...ROUNDS.rounds[0], speakers: CODES.map((code, i) => ({ code, order: i + 1 })) }] };
+  let yes = false;
+  const f = await fixture(t, { ...opts, over: { accept: () => { yes = true; return { status: 200, body: {} }; },
+    myrounds: () => (yes ? { status: 200, body: four } : { status: 403, body: { error: 'statement_required', statement: STATEMENT } }), ...(opts.over || {}) } });
+  const { page } = f;
+  await page.goto(ORIGIN + '/' + LINK);
+  await ready(page);
+  await accept(page);
+  await page.locator('.asg-row').first().getByRole('button', { name: /^Open/ }).click();
+  await page.waitForFunction(() => /^#\/round\/[^/]+/.test(location.hash));
+  const roomHash = await page.evaluate(() => location.hash.split('/').slice(0, 3).join('/'));
+  await page.evaluate((h) => { location.hash = h + '/rank'; }, roomHash);
+  await page.locator('.rate-num').nth(3).waitFor();
+  return { ...f, roomHash };
+}
+// Why: after the ballot was sent, My day still said "Judging" and "Mark submitted", so a judge could think it was not sent.
+test('My day: the card of an assigned round says that the ballot waits to be sent, then that it is sent', async (t) => {
+  let up = false;
+  const { page, errors } = await openPoints(t, { over: { ballots: () => (up ? { status: 200, body: { state: 'submitted', ballot_id: 'b-1' } } : { status: 503, body: {} }) } });
+  await page.locator('#keep-order').click();
+  await page.locator('#go-review').click();
+  await page.locator('[data-vact="asg-submit"]').click();
+  await page.evaluate(() => { location.hash = '#/'; });
+  const card = page.locator('.md-next-card');
+  await card.getByText('Ballot waits to be sent').waitFor();
+  assert.doesNotMatch(await card.innerText(), /Mark submitted|Continue|of 4 done|Judging/);
+  up = true;
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await card.getByText('Ballot sent', { exact: true }).waitFor(); // with no reload
+  assert.doesNotMatch(await card.innerText(), /Mark submitted|Continue|of 4 done|Judging/);
+  await card.getByRole('link', { name: /Open the ballot/ }).click();
+  await page.locator('[data-asg-line]', { hasText: RECEIVED }).waitFor();
   assert.deepEqual(errors, []);
 });

@@ -132,8 +132,11 @@ test('outbox: a sent ballot stays until its round is locked; the receipt reads "
   r.outbox.submit(MEET, ROUND, BALLOT); await settle();
   assert.equal(r.outbox.prune(MEET, ['panel-other']), 0);
   const item = r.outbox.items()['cb-0001'];
-  assert.match(A.itemLine(item), /^Received at \d\d:\d\d\.$/);
-  assert.equal(A.receiptText(new Date(2026, 11, 19, 10, 42).getTime()), 'Received at 10:42.');
+  // CHANGED: /^Received at \d\d:\d\d\.$/ and 'Received at 10:42.' were 24-hour. The line stands beside "Saved in this browser", so both use the device's clock style.
+  const clock = (ms) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  assert.equal(A.itemLine(item), 'Received at ' + clock(item.receipt.at) + '.');
+  const at = new Date(2026, 11, 19, 10, 42).getTime();
+  assert.equal(A.receiptText(at), 'Received at ' + clock(at) + '.');
   assert.equal(r.outbox.prune(MEET, ['panel-0001']), 1);
   assert.deepEqual(r.outbox.items(), {});
 });

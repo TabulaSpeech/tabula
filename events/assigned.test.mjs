@@ -147,7 +147,8 @@ test('makeBackup: the device token for assigned rounds is never in a backup file
 // Why: on an assigned round the finish line must offer Submit to organiser and show the server's answer, not the copy-and-paste line for other rounds.
 test('submitLineHtml: Submit to organiser, then the receipt, the moved words or the final words', () => {
   assert.match(submitLineHtml(null, escapeHtml), /data-vact="asg-submit"[^>]*>Submit to organiser</);
-  assert.match(submitLineHtml({ status: 'sent', rev: 1, receipt: { at: new Date(2026, 11, 19, 10, 42).getTime(), rev: 1 } }, escapeHtml), /Received at 10:42\.[\s\S]*Send the fix/);
+  // CHANGED: the time is in the device's own clock style (was 10:42. only).
+  assert.match(submitLineHtml({ status: 'sent', rev: 1, receipt: { at: new Date(2026, 11, 19, 10, 42).getTime(), rev: 1 } }, escapeHtml), /Received at 10:42(\s[AP]M)?\.[\s\S]*Send the fix/);
   assert.match(submitLineHtml({ status: 'moved' }, escapeHtml), /The organiser moved you\. They have your ballot and will place it\./);
   assert.match(submitLineHtml({ status: 'final' }, escapeHtml), /The organiser has this ballot\. Ask them to change it\./);
 });

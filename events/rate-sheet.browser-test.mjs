@@ -217,3 +217,41 @@ test('any shared sheet stops the app keys: Ctrl+K does not open the palette over
   assert.equal(await page.locator('#pal-input').filter({ visible: true }).count(), 1, 'with no sheet open, Ctrl+K opens the palette');
   assert.deepEqual(errors, []);
 });
+
+// Why: leaving a box in the rating sheet redrew the sheet during the press, so the press on - or + did nothing, and a
+// judge had to press again.
+test('Rate sheet: number boxes for the rating and the rubric keep each value and each press', { timeout: 60000 }, async (t) => {
+  const { page, errors, rate } = await fixture(t);
+  const id = rate.hash.split('/')[2];
+  // Wide ranges, so the sheet shows boxes with - and + (no profile of the app has both on the Rate screen).
+  await page.evaluate((rid) => {
+    for (const k of Object.keys(localStorage)) {
+      const v = JSON.parse(localStorage.getItem(k));
+      const r = Array.isArray(v) && v.find((x) => x && x.id === rid && x.profile);
+      if (!r) continue;
+      Object.assign(r.profile, { rating: { min: 70, max: 100, step: 1 }, rubric: [{ id: 'voice', label: 'Voice', min: 0, max: 40 }, { id: 'body', label: 'Body', min: 0, max: 40 }] });
+      for (const e of r.entries) { e.rating = null; delete e.rubric; }
+      localStorage.setItem(k, JSON.stringify(v));
+    }
+  }, id);
+  await openRate(page, rate, 1280);
+  await page.locator('#rate-list .rate-open').first().click();
+  const sheet = page.locator('.rate-sheet'), num = sheet.locator('.rate-num'), rub = sheet.locator('.rub-num');
+  await num.waitFor();
+  const press = async (loc) => { const b = await loc.boundingBox(); await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await page.mouse.down(); await page.waitForTimeout(80); await page.mouse.up(); };
+  await press(num); await page.keyboard.type('95');
+  await press(rub.nth(0)); await page.keyboard.type('30');
+  await press(sheet.locator('[data-rub="plus"]').nth(0));
+  assert.equal(await rub.nth(0).inputValue(), '31', 'the press that leaves the box works on +');
+  await press(rub.nth(1)); await page.keyboard.type('20');
+  await press(sheet.locator('[data-ract="minus"]'));
+  assert.equal(await num.inputValue(), '94', 'and on - of another box');
+  await press(rub.nth(0)); await page.keyboard.press('Control+A'); await page.keyboard.type('25');
+  for (let n = 0; n < 4 && !(await rub.nth(1).evaluate((e) => e === document.activeElement)); n++) await page.keyboard.press('Tab');
+  await page.keyboard.press('Control+A'); await page.keyboard.type('22');
+  assert.deepEqual([await num.inputValue(), await rub.nth(0).inputValue(), await rub.nth(1).inputValue()], ['94', '25', '22']);
+  await press(num); await page.keyboard.press('Control+A'); await page.keyboard.type('20');
+  await page.keyboard.press('Tab');
+  assert.match(await sheet.locator('.rate-err').first().innerText(), /70/, 'the error shows when the box is left');
+  assert.deepEqual(errors, []);
+});
