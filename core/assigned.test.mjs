@@ -1244,3 +1244,64 @@ test('push queue: holdMeets keeps per-meet calls waiting, not the meet-free call
   hold = false; await q.flush(); await settle();
   assert.deepEqual(calls, ['/api/v1/meets/push', '/api/v1/meets/meet-0001/push']);
 });
+
+// ---------- the other app ----------
+const PASS = 'P'.repeat(43);
+
+// Why: this link leaves the app with a one-time key in it. A link to any other site, another meet, or with the key in a
+// query string would hand that key to somebody else, so only the exact form opens.
+test('handoffLink: only https, the other app of the same site, the root page, and this meet', () => {
+  const at = (hostname, kind = 'speech') => ({ kind, meetId: 'meet-0001', hostname });
+  const good = (site) => 'https://' + site + '/#/meet/meet-0001/link/' + PASS;
+  assert.equal(A.handoffLink(good('events.tabulaspeech.com'), at('debate.tabulaspeech.com')), good('events.tabulaspeech.com'));
+  assert.equal(A.handoffLink(good('debate.tabulaspeech.com'), at('events.tabulaspeech.com', 'debate')), good('debate.tabulaspeech.com'));
+  assert.equal(A.handoffLink(good('events.tabulaspeech.dev'), at('debate.tabulaspeech.dev')), good('events.tabulaspeech.dev'));
+  assert.equal(A.handoffLink(good('debate.tabulaspeech.dev'), at('events.tabulaspeech.dev', 'debate')), good('debate.tabulaspeech.dev'));
+  assert.equal(A.handoffLink(good('localhost:8443'), at('localhost')), good('localhost:8443'), 'a copy on this computer: the same computer, any port');
+  const live = at('debate.tabulaspeech.com');
+  for (const bad of [
+    good('events.tabulaspeech.dev'), good('debate.tabulaspeech.com'), good('events.tabulaspeech.com.example'), good('events.tabulaspeech.com:8443'), good('localhost'),
+    good('events.tabulaspeech.com').replace('https:', 'http:'), 'javascript:alert(1)//' + good('events.tabulaspeech.com'),
+    'https://events.tabulaspeech.com@example.com/#/meet/meet-0001/link/' + PASS, 'https://a:b@events.tabulaspeech.com/#/meet/meet-0001/link/' + PASS,
+    'https://events.tabulaspeech.com/?link=' + PASS + '#/meet/meet-0001/link/' + PASS, 'https://events.tabulaspeech.com/other#/meet/meet-0001/link/' + PASS,
+    'https://events.tabulaspeech.com/#/meet/meet-0002/link/' + PASS, 'https://events.tabulaspeech.com/#/meet/meet-0001', 'https://events.tabulaspeech.com/#/round/x',
+    '#/meet/meet-0001/link/' + PASS, '', null, undefined, 7, { href: good('events.tabulaspeech.com') },
+  ]) assert.equal(A.handoffLink(bad, live), '', String(bad));
+  assert.equal(A.handoffLink(good('events.tabulaspeech.com'), at('unknown.example')), '', 'a page on an unknown site opens nothing');
+});
+
+// Why: a judge with an account goes to the other app with no key; the address must be fixed text for a known site only.
+test('otherAppMeet: the meet in the other app of the same site, or nothing', () => {
+  assert.equal(A.otherAppMeet({ kind: 'speech', meetId: 'meet-0001', hostname: 'debate.tabulaspeech.com' }), 'https://events.tabulaspeech.com/#/meet/meet-0001');
+  assert.equal(A.otherAppMeet({ kind: 'debate', meetId: 'meet-0001', hostname: 'events.tabulaspeech.dev' }), 'https://debate.tabulaspeech.dev/#/meet/meet-0001');
+  assert.equal(A.otherAppMeet({ kind: 'debate', meetId: 'meet-0001', hostname: 'unknown.example' }), '');
+  assert.equal(A.otherAppMeet({ kind: 'debate', meetId: 'a/b', hostname: 'events.tabulaspeech.dev' }), '');
+});
+
+// Why: a judge with a round in the other app read "no round yet" and stopped. The block must say where the round is, and
+// must not show in a meet that has only this app's kind.
+test('otherApp: what the block says for each mix of rounds', () => {
+  const o = (x) => A.otherApp({ own: 'debate', kinds: ['debate', 'speech'], ...x });
+  assert.deepEqual([o({ mine: 1, others: 1 }).line, o({ mine: 1, others: 1 }).first], ['You also have a round in Speech Events.', false]);
+  assert.deepEqual([o({ others: 1 }).line, o({ others: 1 }).first, o({ others: 1 }).button], ['You have a round in Speech Events.', true, 'Open Speech Events']);
+  assert.equal(o({ mine: 1, others: 2 }).line, 'You also have 2 rounds in Speech Events.');
+  assert.deepEqual([o({}).line, o({}).first], ['The speech rounds of this meet show in Speech Events.', false], 'no round yet: that line stays, and this one follows');
+  assert.equal(o({ kinds: null, others: 1 }).kind, 'speech', 'a server that does not say the kinds');
+  assert.equal(o({ kinds: ['debate'] }), null); assert.equal(o({ kinds: null }), null);
+  assert.equal(A.otherApp({ own: 'speech', kinds: ['debate'], others: 1 }).button, 'Open Tabula Debate');
+  assert.equal(o({ others: 1 }).waiting, ''); assert.match(o({ others: 1, waiting: true }).waiting, /^A ballot still waits to be sent here\./);
+});
+
+// Why: a judge in a hurry must read what to do next. Each refusal has its own words, and none shows a code of the server.
+test('handoffOutcome: each answer has its own plain words', () => {
+  const say = (status, error, more) => A.handoffOutcome(status, { error, ...more }, 'Speech Events');
+  const texts = [say(400, 'bad_kind'), say(401, 'link_invalid'), say(401, 'other'), say(403, 'account_cannot_judge'), say(403, 'origin_refused'), say(404, 'not_found'),
+    say(409, 'tournament_closed'), say(409, 'no_other_app'), say(429, 'rate_limited'), say(503, 'unavailable'), say(0)].map((x) => x.text);
+  assert.equal(new Set(texts).size, texts.length);
+  for (const t of texts) { assert.match(t, /^[A-Z].*\.$/); assert.doesNotMatch(t, /_|\d{3}/); }
+  assert.equal(say(403, 'account_cannot_judge', { message: 'Placeholder refusal.' }).text, 'Placeholder refusal.');
+  assert.deepEqual(say(401, 'device_invalid'), { device: true });
+  assert.deepEqual(say(403, 'not_available', { text: 'Placeholder gate.' }), { gated: true, text: 'Placeholder gate.' });
+  assert.deepEqual(A.handoffOutcome(201, { link: 'x' }, 'Speech Events'), { link: 'x' });
+  assert.deepEqual(A.handoffOutcome(201, null, 'Speech Events'), { link: null });
+});

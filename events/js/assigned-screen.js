@@ -4,7 +4,7 @@
 import { escapeHtml as esc } from '../../core/sheets.js';
 import { icon } from './icons.js';
 import { statusPillHtml } from './status-pill.js';
-import { roundStatus, STATUS_LABEL, TEXT } from '../../core/assigned.js';
+import { roundStatus, STATUS_LABEL, TEXT, handoffText } from '../../core/assigned.js';
 import { homeScreenNeeded } from '../../core/assigned-client.js';
 
 const TONE = Object.freeze({ upcoming: 'outline', now: 'live', due: 'caution', submitted: 'ok', confirmed: 'ok' });
@@ -34,6 +34,15 @@ export function createAssignedScreen(env) {
   // The paste-link field (autocomplete off; it never reads the clipboard; it submits only on the button).
   const pasteHtml = () => `<div class="asg-paste mt-3"><label for="asg-paste">${TEXT.pasteLabel}</label><div class="row">
     <input id="asg-paste" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="url"><button class="b" type="button" data-asg-paste>${TEXT.pasteUse}</button></div></div>`;
+  // The rounds of the other kind are in the other app: one line and one button (core/assigned.js otherApp).
+  // aria-disabled, not disabled, while the link is asked for, so the keyboard focus stays on the button.
+  function otherHtml() {
+    const o = part.other();
+    if (!o) return '';
+    return `<div class="asg-other" data-asg-other><p><strong>${esc(o.line)}</strong></p>${o.waiting ? `<p class="muted" data-asg-other-waiting>${esc(o.waiting)}</p>` : ''}
+      <button class="b primary" type="button" data-asg-open-other${o.opening ? ' aria-disabled="true"' : ''}>${esc(o.opening ? handoffText.opening(o.app) : o.button)}</button>
+      ${o.message ? `<p class="warn" role="alert" data-asg-other-msg>${esc(o.message)}</p>` : ''}</div>`;
+  }
   function linkHtml() {
     const link = part.link(), lm = part.linkMsg();
     const msg = lm ? `<p class="warn" role="alert" data-asg-link-msg>${esc(lm)}</p>` : '';
@@ -47,6 +56,11 @@ export function createAssignedScreen(env) {
   function draw() {
     const box = $('#asg-body');
     if (!box) return;
+    const onOther = document.activeElement && document.activeElement.matches('[data-asg-open-other]');
+    drawBody(box);
+    if (onOther) { const b = $('[data-asg-open-other]'); if (b) b.focus(); } // a redraw keeps the focus on it
+  }
+  function drawBody(box) {
     const typed = $('#asg-paste') ? $('#asg-paste').value : '';
     if (part.link() || part.linkMsg()) { box.innerHTML = linkHtml(); return; }
     const rounds = part.rounds(), msg = part.message(), st = part.statement();
@@ -54,23 +68,25 @@ export function createAssignedScreen(env) {
     // The statement comes from the server as plain text; it is shown as text, never as HTML.
     if (st) {
       box.innerHTML = (msg ? `<p class="warn" role="alert" data-asg-msg>${esc(msg)}</p>` : '') + `<div class="asg-statement" data-asg-statement>${esc(st.text).replace(/\n/g, '<br>')}</div>`
-        + `<div class="row mt-3"><a class="b" href="#/">${TEXT.notNow}</a><button class="b primary" type="button" data-asg-accept${part.busy() ? ' disabled' : ''}>${TEXT.accept}</button></div>`;
+        + `<div class="row mt-3"><a class="b" href="#/">${TEXT.notNow}</a><button class="b primary" type="button" data-asg-accept${part.busy() ? ' disabled' : ''}>${TEXT.accept}</button></div>` + otherHtml();
       return;
     }
+    const other = part.other(), first = other && other.first;
     const list = rounds == null ? `<p class="muted" role="status">${part.busy() ? TEXT.loading : ''}</p>`
       : rounds.length ? `<ul class="asg-list">${rounds.map((r) => roundRowHtml(r, part.itemOf(part.meet(), r.panelId), env.now(), Boolean(env.data.events.get(r.event.id)), part.busy())).join('')}</ul>`
-        : `<p class="muted">${TEXT.none}</p>`;
+        : first ? '' : `<p class="muted">${TEXT.none}</p>`;
     const note = part.note();
-    box.innerHTML = (msg ? `<p class="warn" role="alert" data-asg-msg>${esc(msg)}</p>` : '') + (note ? `<p class="muted" role="status" data-asg-note>${esc(note)}</p>` : '') + list
+    box.innerHTML = (msg ? `<p class="warn" role="alert" data-asg-msg>${esc(msg)}</p>` : '') + (note ? `<p class="muted" role="status" data-asg-note>${esc(note)}</p>` : '') + list + otherHtml()
       + `<div class="row mt-3"><button class="b" type="button" data-asg-checkin${part.busy() ? ' disabled' : ''}>${TEXT.checkIn}</button><button class="b" type="button" data-asg-reload${part.busy() ? ' disabled' : ''}>${TEXT.checkAgain}</button>`
       + (part.alertsOffer() ? `<button class="b" type="button" data-asg-alerts>${TEXT.alerts}</button>` : '') + '</div>' + pasteHtml();
     if (typed) $('#asg-paste').value = typed; // a redraw keeps what the judge pasted until they use it
   }
   function onClick(ev) {
-    const b = ev.target.closest('[data-asg-open], [data-asg-reload], [data-asg-accept], [data-asg-checkin], [data-asg-continue], [data-asg-renew], [data-asg-copy], [data-asg-paste], [data-asg-done], [data-asg-alerts]');
+    const b = ev.target.closest('[data-asg-open], [data-asg-reload], [data-asg-accept], [data-asg-checkin], [data-asg-continue], [data-asg-renew], [data-asg-copy], [data-asg-paste], [data-asg-done], [data-asg-alerts], [data-asg-open-other]');
     if (!b) return;
     const d = b.dataset;
     if (d.asgReload !== undefined) { part.checkAgain(); return; }
+    if (d.asgOpenOther !== undefined) { part.openOther(); return; }
     if (d.asgAccept !== undefined) { part.accept(); return; }
     if (d.asgCheckin !== undefined) { part.checkIn(); return; }
     if (d.asgContinue !== undefined) { part.continueLink(); return; }
@@ -86,7 +102,8 @@ export function createAssignedScreen(env) {
     scope: 'meet',
     // #/meet/<meet id> (a tapped notification): that meet's rounds, when the device holds it.
     show(meetId) {
-      if (meetId && !part.link()) part.useMeet(meetId);
+      // A meet not held yet (a judge with an account who comes from the other app): the account's meets are read first.
+      if (meetId && !part.link() && !part.useMeet(meetId)) part.findMeet(meetId).then((held) => { if (held && stop) part.loadChecked(); });
       env.el.innerHTML = `<div class="screen-head"><a class="b quiet back" href="#/">${icon('chevron-left')}My day</a><h1 id="screen-title" tabindex="-1">${TEXT.myRounds}</h1></div>
         <div id="asg-body"></div>`;
       env.el.addEventListener('click', onClick);
@@ -95,7 +112,7 @@ export function createAssignedScreen(env) {
       if (part.meet() && !part.link()) part.loadChecked(); // a session check first
       $('#screen-title').focus();
     },
-    hide() { env.el.removeEventListener('click', onClick); if (stop) stop(); stop = null; },
+    hide() { env.el.removeEventListener('click', onClick); if (stop) stop(); stop = null; part.dropOther(); },
     run() { return false; },
   };
 }

@@ -16,6 +16,8 @@
 //   POST push      { push_token }  -> 204 (sent again on every sign-in and sign-out, so the server can check the account)
 //   POST check-in  {}              -> 2xx when the judge checks in
 //   POST links/renew { token }     -> 2xx: "Ask for a new link" (a link that no longer works)
+//   POST handoff   { kind }        -> 201 { link }: a link to the same meet in the other app, for this judge. It works once,
+//                                     for a few minutes; the other app opens it as any link (handoffLink checks it first)
 //   GET  notices/<notice id>       -> the text of a push (the service worker fetches it)
 // and outside one meet: GET /api/v1/meets -> { meets: [{ id, kinds }], signed_in } (every device token in one header;
 // signed_in: the answer used a session, so a missing account meet is gated), and
@@ -34,6 +36,8 @@
 // Submit to organiser shows; only the local clean-up runs (expiry, hiding on a session change in Debate, push off
 // where it was used). An assigned round already on the device keeps its own rules (the codes reminder, no History).
 
+import { HANDOFF_APPS, HANDOFF_TEST_HOSTS, handoffHref } from './handoff.js';
+
 // The ballot schema this copy writes. It reads this version and the one before it (N and N-1), so a server that is one
 // release ahead or behind still works.
 export const SCHEMA_VERSION = 2;
@@ -46,6 +50,9 @@ const ID_RE = /^[A-Za-z0-9_-]{4,64}$/;
 const TOKEN_RE = /^[A-Za-z0-9_-]{16,512}$/;
 export const meetIdOk = (v) => typeof v === 'string' && ID_RE.test(v);
 export const tokenOk = (v) => typeof v === 'string' && TOKEN_RE.test(v);
+
+// The other app, by the ballot kind it takes, as core/handoff.js names it.
+export const APP_OF_KIND = Object.freeze({ debate: HANDOFF_APPS.debate.name, speech: HANDOFF_APPS.events.name });
 
 // The words the judge reads.
 export const TEXT = Object.freeze({
@@ -85,6 +92,7 @@ export const TEXT = Object.freeze({
   linkEnded: 'Your link for this meet has ended. Ask the organiser for a new link.', // 401 device_invalid: the token is dropped
   open: 'Open', openNow: 'Open now', round: 'Round', // a list row (where the round is held stays in each app's own words)
   notOpenHere: 'This round is not open on this device now. Open it again from My rounds.',
+  linkFromApp: 'If you came here from the other Tabula app, go back to it and press the button again.', // a dead link page
 });
 // The ballot's kind marker: which app's payload shape it carries (the server refuses a mismatch with 422 wrong_kind).
 export const KINDS = Object.freeze(['debate', 'speech']);
@@ -158,6 +166,74 @@ export function createLinkPage(o) {
     drop() { token = null; renewable = false; },
   });
 }
+
+// ---------- the other app ----------
+// A meet may hold rounds of both kinds, and each app lists only its own. My rounds then shows a block with one button
+// that opens the same meet in the other app.
+const otherKind = (kind) => (kind === 'speech' ? 'debate' : 'speech');
+// What the block says, or null for no block. own: this app's kind; kinds: the meet's kinds (null: not known); mine and
+// others: how many rounds of this kind and of the other kind the list holds; waiting: a ballot of this judge still waits
+// in the outbox. -> { kind, app, first (it stands in place of "no round yet"), line, button, waiting }
+export function otherApp({ own, kinds, mine = 0, others = 0, waiting = false }) {
+  const kind = otherKind(own);
+  if (!(others > 0) && !(Array.isArray(kinds) && kinds.includes(kind))) return null;
+  const app = APP_OF_KIND[kind], also = mine > 0 ? 'also ' : '';
+  const line = others > 0 ? 'You ' + also + 'have ' + (others === 1 ? 'a round' : others + ' rounds') + ' in ' + app + '.'
+    : 'The ' + kind + ' rounds of this meet show in ' + app + '.';
+  return { kind, app, first: others > 0 && !mine, line, button: 'Open ' + app, waiting: waiting ? 'A ballot still waits to be sent here. It is safe on this device.' : '' };
+}
+// Where the other app lives, from the address of this page: the other app of the same site (live or test), the same
+// computer for a copy that runs on this computer, and null for any other site. -> { site } or { hostname } or null.
+const LOCAL_HOSTS = ['localhost', '127.0.0.1'];
+const APP_ID = Object.freeze({ debate: 'debate', speech: 'events' });
+export function otherAppPlace(kind, hostname) {
+  if (LOCAL_HOSTS.includes(hostname)) return { hostname };
+  const known = Object.prototype.hasOwnProperty.call(HANDOFF_TEST_HOSTS, hostname) || Object.values(HANDOFF_APPS).some((a) => new URL(a.href).hostname === hostname);
+  return known ? { site: new URL(handoffHref(APP_ID[kind], hostname)).host } : null;
+}
+// The link the server gave, when this page may open it, or '': https, the other app's site (otherAppPlace), its root page,
+// no query and no sign-in part, and a link to this meet.
+export function handoffLink(link, { kind, meetId, hostname }) {
+  const place = otherAppPlace(kind, hostname);
+  if (!place || typeof link !== 'string' || link.length > 2000) return '';
+  let u;
+  try { u = new URL(link); } catch { return ''; }
+  if (u.protocol !== 'https:' || u.username || u.password || u.pathname !== '/' || u.search) return '';
+  if (place.site ? u.host !== place.site : u.hostname !== place.hostname) return '';
+  const l = linkFromHash(u.hash);
+  return l && l.meetId === meetId ? u.href : '';
+}
+// A judge with an account needs no link: the session covers both apps. -> the meet's address in the other app, or ''
+// (a copy on this computer does not know the other app's port).
+export function otherAppMeet({ kind, meetId, hostname }) {
+  const place = otherAppPlace(kind, hostname);
+  return place && place.site && meetIdOk(meetId) ? 'https://' + place.site + '/' + meetHash(meetId) : '';
+}
+// What the answer to POST handoff means: { link } | { device: true } (the device token is dead) | { gated: true, text }
+// | { text }, in plain words. app: the other app's name.
+export function handoffOutcome(status, body, app) {
+  const error = body && typeof body === 'object' ? body.error : '';
+  if (status >= 200 && status < 300) return { link: body && body.link };
+  if (status === 0) return { text: handoffText.offline(app) };
+  if (status === 401 && error === 'device_invalid') return { device: true };
+  if (status === 401 && error === 'link_invalid') return { text: 'Your link for this meet does not work any more. Ask the organiser for a new link.' };
+  if (status === 401) return { text: TEXT.signin };
+  if (status === 403 && error === 'not_available') return { gated: true, text: serverText(body) };
+  // The server's own words come as message here (as text on the other calls).
+  if (status === 403 && error === 'account_cannot_judge') return { text: serverText(body) || serverText({ text: body.message }) || 'This account cannot judge at this meet. Ask the organiser.' };
+  if (status === 403 && error === 'origin_refused') return { text: 'The server refused this page. Reload the page, then press the button again.' };
+  if (status === 400) return { text: 'This copy of Tabula is out of date. Reload the page, then press the button again.' };
+  if (status === 404) return { text: 'The server does not know this meet. Ask the organiser.' };
+  if (status === 409 && error === 'no_other_app') return { text: 'This meet has no rounds in ' + app + '.' };
+  if (status === 409) return { text: 'This meet is closed. Ask the organiser.' };
+  if (status === 429) return { text: 'You pressed the button too many times. Wait a minute, then press it again.' };
+  return { text: app + ' cannot open now. Wait a minute, then press the button again.' };
+}
+export const handoffText = Object.freeze({
+  offline: (app) => 'You need the network to open ' + app + '. Check your connection, then press the button again.',
+  badLink: (app) => 'The link to ' + app + ' was not right, so it did not open. Ask the organiser.',
+  opening: (app) => 'Opening ' + app + '…',
+});
 
 // ---------- requests: { url, init } ----------
 // Every call carries the session (credentials 'same-origin'), also one with a device token: the device token alone
@@ -288,6 +364,8 @@ export const renewRequest = (meetId, token) => ({ url: base(meetId) + 'links/ren
 // The notice a push points to: the worker fetches it with the session, and that meet's device token when it has one.
 // The notice fetch: the worker (assets/assigned-sw.js) builds the same request itself; this is the reference its tests use.
 export const noticeRequest = (meetId, noticeId, deviceToken) => ({ url: base(meetId) + 'notices/' + encodeURIComponent(noticeId), init: jsonInit('GET', null, deviceToken) });
+// A link to the same meet in the other app. kind: the other app's kind.
+export const handoffRequest = (meetId, kind, deviceToken) => ({ url: base(meetId) + 'handoff', init: jsonInit('POST', { kind }, deviceToken) });
 export const checkInRequest = (meetId, deviceToken) => ({ url: base(meetId) + 'check-in', init: jsonInit('POST', {}, deviceToken) });
 export const acceptRequest = (meetId, version, deviceToken) => ({ url: base(meetId) + 'accept', init: jsonInit('POST', { version }, deviceToken) });
 export const ballotRequest = (item, deviceToken, kind) => ({
@@ -370,7 +448,7 @@ export function statementFrom(raw) {
 // others: n }). A round with no known kind is not readable here (never this app's by a guess).
 export function roundsOutcome(status, body, { accepted = '', fallback, kind = null } = {}) {
   const statement = statementFrom(body && body.statement);
-  if (status === 403 && body && body.error === 'statement_required') return statement ? { state: 'accept', statement } : { state: 'error', reason: 'bad' };
+  if (status === 403 && body && body.error === 'statement_required') return statement ? { state: 'accept', statement, ...kindsOf(body) } : { state: 'error', reason: 'bad' };
   if (status === 0) return { state: 'error', reason: 'offline' };
   if (status === 403 && body && body.error === 'not_available') return { state: 'gated', text: serverText(body) };
   if (status === 401 && body && body.error === 'device_invalid') return { state: 'error', reason: 'device' }; // the device token is dead
@@ -381,7 +459,7 @@ export function roundsOutcome(status, body, { accepted = '', fallback, kind = nu
     const empty = body && Array.isArray(body.rounds) && body.rounds.length === 0 && (body.schema_version === undefined || schemaOk(body.schema_version));
     return empty ? { state: 'rounds', rounds: [], kinds: kindsFrom(body.kinds), recordingAllowed: false, meetEnds: timeOf(body.meet_ends) } : { state: 'error', reason: 'bad' };
   }
-  if (statement.version !== accepted) return { state: 'accept', statement };
+  if (statement.version !== accepted) return { state: 'accept', statement, ...kindsOf(body) };
   const out = parseRounds(body, { fallback });
   if (!out.ok) return { state: 'error', reason: out.reason };
   // Rounds came, but this copy could read none of them (a newer schema): not a gated answer, the app is too old.
@@ -397,6 +475,7 @@ export function roundsOutcome(status, body, { accepted = '', fallback, kind = nu
   return { state: 'rounds', rounds: mine, others, kinds: kindsFrom(body.kinds), recordingAllowed: out.recordingAllowed, meetEnds: out.meetEnds };
 }
 
+const kindsOf = (body) => { const kinds = kindsFrom(body.kinds); return kinds ? { kinds } : {}; }; // left out when not said
 // The kinds a meet holds ("debate", "speech"), from the server; null when it does not say (an older server).
 export const kindsFrom = (v) => (Array.isArray(v) ? [...new Set(v.filter((k) => KINDS.includes(k)))] : null);
 // The answer to GET /api/v1/meets: { [meet id]: its kinds or null }, or null.
@@ -996,4 +1075,4 @@ export function itemLine(item, listSeq) {
 
 (globalThis.TabulaCore = globalThis.TabulaCore || {}).assigned = Object.freeze({ SCHEMA_VERSION, schemaOk, KINDS, kindsFrom, meetKindsFrom, MARK_ACCOUNT, MARK_UNKNOWN, NO_END_KEEP_MS, API_BASE, DEVICE_HEADER, meetIdOk, tokenOk, TEXT,
   STATUS_LABEL, receiptText, linkFromHash, hashHasLink, deviceRequest, roundsRequest, acceptRequest, pushRequest, checkInRequest, serverText, deviceOutcome, acceptOutcome, checkInOutcome, freePushRequest, shortHash, sessionChanged, cacheableProfile, MEETS_TOKENS_MAX, MEETS_HEADER_MAX, pushTokenFrom, pushEndpoint, pushKeyRequest, pushKeyFrom, subscribePush, accountMarkOk, sessionMarkOf, retireRequest, meetsRequest, meetIdsFrom, renewRequest, noticeRequest, meetHash, linkUrl, pastedLink, TRY_AGAIN, createLinkPage, createPushQueue, createHideState, writeWorkerState, clearWorker, workerKey, closeMeetNotifications, ballotRequest, deviceTokenFrom, pointsRule, statementFrom, roundsOutcome, parseRounds, KEEP_AFTER_MEET_MS,
-  roundStatus, RETRY_MS, retryDelay, createOutbox, itemLine, sentForGood, queued, changedLineShows, subscriptionKeyOk });
+  roundStatus, RETRY_MS, retryDelay, createOutbox, APP_OF_KIND, otherApp, otherAppPlace, handoffLink, otherAppMeet, handoffOutcome, handoffText, handoffRequest, itemLine, sentForGood, queued, changedLineShows, subscriptionKeyOk });

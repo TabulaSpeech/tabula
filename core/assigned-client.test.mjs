@@ -2223,3 +2223,109 @@ each('a reset during Turn on alerts keeps nothing', async (kind) => {
   assert.deepEqual([ended, w.calls.filter((c) => c.path.endsWith('/push')).length], [1, 0]);
   assert.notEqual(client.note(), A.TEXT.alertsOn);
 });
+
+// ---------- the other app ----------
+const PASS = 'P'.repeat(43);
+const other = (kind) => (kind === 'debate' ? 'speech' : 'debate');
+const SITE = { debate: 'debate.tabulaspeech.dev', speech: 'events.tabulaspeech.dev' };
+const passLink = (kind) => 'https://' + SITE[other(kind)] + '/#/meet/' + MEET + '/link/' + PASS;
+// A link judge on My rounds with one round of the other kind. handoff(call): the answer to the call for a link.
+async function withOther(kind, handoff = () => ({ status: 201, body: { link: passLink(kind) } }), rounds = [{ ...ROUND('panel-0009'), kind: other(kind) }]) {
+  const r = rig(kind, { server: { '/my-rounds': () => ({ status: 200, body: { ...ROUNDS, kinds: ['debate', 'speech'], rounds } }), '/handoff': handoff } });
+  r.w.location.hostname = SITE[kind]; r.w.went = []; r.w.location.assign = (u) => r.w.went.push(u);
+  r.store.set(KEYS.accepted, { [MEET]: STATEMENT.version }); r.store.set(KEYS.device, { [MEET]: DEVICE }); r.store.set(KEYS.meet, { meetId: MEET });
+  await r.client.load(); await settle();
+  r.asks = () => r.w.calls.filter((c) => c.path.endsWith('/handoff'));
+  return r;
+}
+
+// Why: the key in this link signs the judge in. It must go only into the address the browser opens: not into storage, a
+// message or a second call, also when the judge taps twice.
+each('other app: one call for two taps, the link opens, and nothing keeps it', async (kind) => {
+  const { client, store, w, extra, asks } = await withOther(kind);
+  assert.equal(client.other().first, true);
+  const a = client.openOther(), b = client.openOther();
+  assert.equal(client.other().opening, true);
+  await Promise.all([a, b]); await client.openOther();
+  assert.equal(asks().length, 1);
+  assert.deepEqual([asks()[0].method, asks()[0].path, asks()[0].body, asks()[0].headers['x-tabula-device']], ['POST', '/api/v1/meets/' + MEET + '/handoff', { kind: other(kind) }, DEVICE]);
+  assert.deepEqual(w.went, [passLink(kind)]);
+  assert.equal(([...store.m.values()].join('') + JSON.stringify(extra) + client.message() + JSON.stringify(client.other())).includes(PASS), false);
+  assert.deepEqual(store.get(KEYS.device, null), { [MEET]: DEVICE }, 'this app stays signed in');
+  w.timers.filter((t) => t.ms === 5000).forEach((t) => t.fn()); // the browser did not leave the page
+  assert.equal(client.other().opening, false, 'the button works again');
+});
+
+// Why: a link to somewhere else could take the judge's key to a stranger. The app says so and stays.
+each('other app: a link that is not right does not open', async (kind) => {
+  const { client, w } = await withOther(kind, () => ({ status: 201, body: { link: 'https://example.com/#/meet/' + MEET + '/link/' + PASS } }));
+  await client.openOther();
+  assert.deepEqual(w.went, []);
+  assert.match(client.other().message, /was not right, so it did not open/);
+  assert.equal(client.other().opening, false);
+});
+
+// Why: a hall has bad signal. With no network the judge must read that, keep the button, and lose no ballot that waits.
+each('other app: no network says so, keeps the button, and a ballot that waits stays', async (kind) => {
+  const { client, w, asks } = await withOther(kind);
+  w.navigator.onLine = false;
+  assert.equal(client.other().waiting, '');
+  const item = client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2, kind }, { x: 1 });
+  assert.match(client.other().waiting, /^A ballot still waits to be sent here\./);
+  await client.openOther();
+  assert.equal(asks().length, 0); assert.deepEqual(w.went, []);
+  assert.match(client.other().message, /^You need the network to open /);
+  w.navigator.onLine = true;
+  await client.openOther();
+  assert.equal(w.went.length, 1);
+  assert.deepEqual(client.outbox.items()[item.id].payload, { x: 1 });
+});
+
+// Why: a dead device token must leave the device as on every other call, and a gated answer must hide the meet.
+each('other app: a dead device token goes; a gated answer hides the meet', async (kind) => {
+  const dead = await withOther(kind, () => ({ status: 401, body: { error: 'device_invalid' } }));
+  await dead.client.openOther();
+  assert.deepEqual(dead.store.get(KEYS.device, null), {});
+  assert.match(dead.client.other().message, /^Your link for this meet has ended\./);
+  const gated = await withOther(kind, () => ({ status: 403, body: { error: 'not_available', text: 'Placeholder gate.' } }));
+  await gated.client.openOther();
+  assert.equal(gated.client.other(), null); assert.equal(gated.client.message(), 'Placeholder gate.');
+  assert.deepEqual(gated.client.hide.hiddenMeets(), [MEET]);
+});
+
+// Why: a judge who closed the list while the call was out has gone on with something else: the page must not change.
+each('other app: an answer after the judge closed the list opens nothing', async (kind) => {
+  let answer;
+  const { client, w } = await withOther(kind, () => new Promise((r) => { answer = () => r({ status: 201, body: { link: passLink(kind) } }); }));
+  const p = client.openOther(); await settle();
+  client.dropOther(); answer(); await p;
+  assert.deepEqual(w.went, []); assert.equal(client.other().opening, false);
+});
+
+// Why: a judge with an account is signed in to both apps already: a link would only be one more key that could leak. The
+// other app then has to find the meet by itself, on a device that never held it.
+each('other app: an account needs no link, and the other app finds the meet', async (kind) => {
+  const profile = { state: 'in', profile: P('JudgeOne') };
+  const { client, store, w, state } = rig(kind, { profile, server: { '/my-rounds': () => ({ status: 200, body: { ...ROUNDS, kinds: ['debate', 'speech'], rounds: [{ ...ROUND('panel-0009'), kind: other(kind) }] } }) } });
+  w.location.hostname = SITE[kind]; w.went = []; w.location.assign = (u) => w.went.push(u);
+  store.set(KEYS.accepted, { [MEET]: STATEMENT.version });
+  assert.equal(await client.findMeet('meet-7777'), false, 'a meet the server does not list opens nothing');
+  assert.equal(client.meet(), null);
+  assert.equal(await client.findMeet(MEET), true);
+  await client.loadChecked(); await settle();
+  await client.openOther();
+  assert.deepEqual(w.went, ['https://' + SITE[other(kind)] + '/#/meet/' + MEET]);
+  assert.equal(w.calls.some((c) => c.path.endsWith('/handoff')), false);
+  state.profile = { state: 'out' }; state.now += 60000; client.dropOther();
+  await client.openOther(); // signed out meanwhile
+  assert.equal(w.went.length, 1);
+});
+
+// Why: with the switch off nothing new may be called.
+each('other app: switch off, nothing is asked and nothing opens', async (kind) => {
+  const { client, store, w } = rig(kind, { on: false });
+  w.went = []; w.location.assign = (u) => w.went.push(u);
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET });
+  await client.openOther(); await client.findMeet(OTHER);
+  assert.deepEqual(w.calls, []); assert.deepEqual(w.went, []);
+});
