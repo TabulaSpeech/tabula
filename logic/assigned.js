@@ -17,6 +17,12 @@
     return id && F.FORMAT_IDS.includes(id) ? F.getFormat(id) : null;
   }
 
+  // The room of a round for the list: 'Room B-114', or the name as it is when it begins with the word itself.
+  function assignedRoomLabel(name) {
+    const s = str(name, 80);
+    return !s || /^room(?![a-z])/i.test(s) ? s : 'Room ' + s;
+  }
+
   // The fields of a new round (js/core.js freshRound) that come from the assigned round. round: a round from
   // core/assigned.js parseRounds; its source holds sides { aff: { code, speakers: [names] }, neg: {...} } and room.
   // owner: the owner the round is opened under (core/assigned-client.js ownerFor: the link's device owner for a meet
@@ -123,7 +129,7 @@
     return { payload: { aff_code: String(codes.aff || ''), neg_code: String(codes.neg || ''), winner: b.winner, low_point_win: lowPointWin, points, ranks: out, rfd, comments: { aff: String(b.affFb || ''), neg: String(b.negFb || '') } } };
   }
 
-  const api = { assignedFormat, assignedRoundFields, refreshAssignedRound, assignedRoundChanged, assignedCodesOk, assignedOutboxRound, assignedPayload };
+  const api = { assignedFormat, assignedRoomLabel, assignedRoundFields, refreshAssignedRound, assignedRoundChanged, assignedCodesOk, assignedOutboxRound, assignedPayload };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else (root.PolicyLogicParts = root.PolicyLogicParts || {}).assigned = api;
 })(typeof window !== 'undefined' ? window : globalThis);

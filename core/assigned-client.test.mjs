@@ -115,6 +115,7 @@ each('link page: nothing before Continue; the exchange keeps only the device tok
   assert.equal([...store.m.values()].join('').includes(TOKEN), false, 'the link token is never stored');
   assert.deepEqual(extra.linked, [MEET]);
   assert.ok(client.statement(), 'the statement comes first');
+  assert.deepEqual([client.note(), extra.toasts], [A.TEXT.linked, []], 'said on the page, not in a toast that covers its buttons');
   await settle(); await settle();
   // assert.ok(w.calls.some((c) => c.path === '/api/v1/meets/meet-0001/push'), 'push is registered for the meet (its kind not known yet)'); // CHANGED: push waits until the server says the meet's kind
   assert.equal(w.calls.some((c) => c.path === '/api/v1/meets/meet-0001/push'), false, 'no push before the meet\'s kind is known');

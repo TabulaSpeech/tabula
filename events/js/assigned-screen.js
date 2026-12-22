@@ -5,6 +5,7 @@ import { escapeHtml as esc } from '../../core/sheets.js';
 import { icon } from './icons.js';
 import { statusPillHtml } from './status-pill.js';
 import { roundStatus, STATUS_LABEL, TEXT, handoffText } from '../../core/assigned.js';
+import { roomLabel } from './assigned.js';
 import { homeScreenNeeded } from '../../core/assigned-client.js';
 
 const TONE = Object.freeze({ upcoming: 'outline', now: 'live', due: 'caution', submitted: 'ok', confirmed: 'ok' });
@@ -16,7 +17,7 @@ export function roundRowHtml(r, item, now, known, busy = false) {
   const src = r.source || {};
   const time = r.start == null ? '' : new Date(r.start).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   const codes = (Array.isArray(src.speakers) ? src.speakers : []).map((s) => s && s.code).filter((c) => typeof c === 'string');
-  const meta = [time, src.room ? 'Room ' + String(src.room) : '', r.event.name].filter(Boolean).map(esc).join(' · ');
+  const meta = [time, roomLabel(src.room), r.event.name].filter(Boolean).map(esc).join(' · ');
   const btn = known ? `<button class="b${st === 'now' || st === 'due' ? ' primary' : ''}" type="button" data-asg-open="${esc(r.panelId)}"${busy ? ' disabled' : ''}>${TEXT.open}</button>`
     : '<span class="muted">This copy of Tabula does not have this event.</span>';
   return `<li class="asg-row" data-asg-row="${esc(r.panelId)}"><div class="asg-main"><strong>${esc(r.label || TEXT.round)}</strong>
@@ -67,7 +68,8 @@ export function createAssignedScreen(env) {
     if (!part.meet()) { box.innerHTML = `<p class="muted">${TEXT.noMeet}</p>` + pasteHtml(); if (typed) $('#asg-paste').value = typed; return; }
     // The statement comes from the server as plain text; it is shown as text, never as HTML.
     if (st) {
-      box.innerHTML = (msg ? `<p class="warn" role="alert" data-asg-msg>${esc(msg)}</p>` : '') + `<div class="asg-statement" data-asg-statement>${esc(st.text).replace(/\n/g, '<br>')}</div>`
+      const said = part.note();
+      box.innerHTML = (msg ? `<p class="warn" role="alert" data-asg-msg>${esc(msg)}</p>` : '') + (said ? `<p class="muted" role="status" data-asg-note>${esc(said)}</p>` : '') + `<div class="asg-statement" data-asg-statement>${esc(st.text).replace(/\n/g, '<br>')}</div>`
         + `<div class="row mt-3"><a class="b" href="#/">${TEXT.notNow}</a><button class="b primary" type="button" data-asg-accept${part.busy() ? ' disabled' : ''}>${TEXT.accept}</button></div>` + otherHtml();
       return;
     }

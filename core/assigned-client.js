@@ -511,8 +511,9 @@ export function createAssignedClient(env) {
       outbox.release(); // a new device token: held ballots go again
       pushMeets([l.meetId]); // once a list showed a round of this app's kind (load registers it then)
       if (env.linked) env.linked(l.meetId);
-      env.toast(TEXT.linked, {});
       rounds = null; tell(); await load();
+      // On the page itself, not in a toast: on a phone a toast covers the buttons under the statement.
+      if (meet() === l.meetId && token(l.meetId)) { note = TEXT.linked; tell(); }
       return;
     }
     if (out.text) { linkMsg = out.text + ' ' + TRY_AGAIN; link = null; }

@@ -26,6 +26,8 @@
   header .hrow nav { min-width: 0; }
   header .hrow nav button { min-width: 0; min-height: 44px; padding: 0; font-size: var(--fs-1); }
   header .hrow .family-navigation { grid-area: apps; justify-self: end; }
+  /* My rounds has a row of its own, so it takes no width from the menu words. */
+  header .hrow > #asg-pill { grid-area: 2 / 1 / 3 / -1; justify-self: end; }
   .hrow .account-nav { position: static; }
   .hrow #family-account > .account-nav-panel { inset-inline: var(--s2); width: auto; top: 52px; max-height: calc(100dvh - 64px); }
   .family-mobile-tools { display: flex; flex-direction: column; }

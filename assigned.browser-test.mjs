@@ -184,6 +184,55 @@ test('409 not_your_panel: the moved words show and the ballot stays', async (t) 
   assert.deepEqual(errors, []);
 });
 
+// Why: a judge who comes by a meet link for the first time saw the Welcome behind the meet's dialog, and again after it.
+// The meet comes first and the Welcome stays away for the visit; a judge who comes with no link still gets it.
+test('first visit by a meet link: the meet first and no Welcome; with no link the Welcome shows', async (t) => {
+  const first = async (address) => {
+    const { page, errors } = await open(t, { viewport: { width: 390, height: 844 } });
+    await page.addInitScript(() => { if (!sessionStorage.getItem('test.fresh')) { sessionStorage.setItem('test.fresh', '1'); localStorage.setItem('policyJudge.settings.v1', '{}'); } });
+    await page.goto(server.url + address);
+    return { page, errors };
+  };
+  const welcome = (page) => page.getByText('Welcome to Tabula', { exact: false });
+  const byLink = await first('?flags=assignedRounds:on' + LINK);
+  await byLink.page.locator('#asg-card [data-asg="continue"]').waitFor();
+  await byLink.page.waitForTimeout(1200); // the Welcome waits for the account check
+  assert.equal(await welcome(byLink.page).count(), 0, 'not behind the meet');
+  await byLink.page.locator('#asg-card [data-asg="continue"]').click();
+  // The line that says it is done stands in the dialog, and nothing covers its buttons.
+  await byLink.page.locator('#asg-card [data-asg-note]', { hasText: 'You are signed in to this meet on this device.' }).waitFor();
+  assert.equal(await byLink.page.locator('.toast').count(), 0);
+  if (process.env.SHOT) await byLink.page.screenshot({ path: process.env.SHOT + '-linked.png' });
+  await byLink.page.locator('#asg-card').getByText('Not now', { exact: true }).click();
+  await byLink.page.waitForTimeout(500);
+  assert.equal(await welcome(byLink.page).count(), 0, 'not after the meet');
+  await byLink.page.reload();
+  await byLink.page.waitForTimeout(1200);
+  assert.equal(await welcome(byLink.page).count(), 0, 'not after a reload in the same visit');
+  const plain = await first('?flags=assignedRounds:on');
+  await welcome(plain.page).first().waitFor();
+  const off = await first(LINK); // the switch is off: the link means nothing, and the start is the usual one
+  await welcome(off.page).first().waitFor();
+  assert.deepEqual([byLink.errors, plain.errors, off.errors], [[], [], []]);
+});
+
+// Why: with "My rounds" in the phone header the menu words ran into each other ("DecideHistory").
+test('phone header: every menu word has its own space beside "My rounds"', async (t) => {
+  const { page, errors } = await open(t, { viewport: { width: 390, height: 844 } });
+  await page.goto(server.url + '?flags=assignedRounds:on');
+  await page.locator('#asg-pill').waitFor();
+  for (const width of [320, 360, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    const words = await page.locator('#nav button').evaluateAll((els) => els.map((e) => { const r = document.createRange(); r.selectNodeContents(e); const b = r.getBoundingClientRect(); return { word: e.textContent.trim(), left: b.left, right: b.right, over: e.scrollWidth > e.clientWidth + 1 }; }));
+    assert.equal(words.length, 4);
+    words.forEach((w, i) => { assert.equal(w.over, false, w.word + ' fits its button at ' + width); if (i) assert.ok(w.left - words[i - 1].right >= 4, words[i - 1].word + ' and ' + w.word + ' stand apart at ' + width); });
+    const pill = await page.locator('#asg-pill').boundingBox();
+    assert.ok(pill.x >= 0 && pill.x + pill.width <= width && pill.height >= 44, 'My rounds is on the screen and big enough to tap');
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no sideways scroll at ' + width);
+  }
+  assert.deepEqual(errors, []);
+});
+
 // Why: the points buttons moved by 0.1 although the event's step is 0.5, so the organiser refused the ballot. The buttons,
 // the arrow keys and the check must use the round's own rule, and a judge's own round must keep its 0.1.
 test('points: the buttons, the keys and the check use the step of the assigned round', async (t) => {

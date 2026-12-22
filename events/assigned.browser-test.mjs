@@ -223,6 +223,20 @@ test('switch on: open a round in speaking order, submit offline, then it sends o
   assert.deepEqual(errors, []);
 });
 
+// Why: the message "You are signed in to this meet" lay over "Not now" on a phone. It must stand on the page, and
+// nothing may lie over the buttons under the statement.
+test('after the link the signed-in line is on the page and the statement buttons are free', async (t) => {
+  const { page, errors } = await fixture(t, { width: 390 });
+  await page.goto(ORIGIN + '/' + LINK);
+  await ready(page);
+  await page.locator('[data-asg-continue]').click();
+  await page.locator('[data-asg-note]', { hasText: 'You are signed in to this meet on this device.' }).waitFor();
+  assert.equal(await page.locator('.toast').count(), 0);
+  await page.locator('[data-asg-statement]').waitFor();
+  for (const name of ['Not now', 'Accept']) await page.locator('#asg-body').getByText(name, { exact: true }).click({ trial: true });
+  assert.deepEqual(errors, []);
+});
+
 // Why: after Submit went through, the page still said "saved only on this device" and "Ranks not sent". Each state must
 // read true on the whole page with no reload, and an own round's words must not show.
 test('Review says where the ballot is: not sent, waiting, sent, changed, refused', async (t) => {

@@ -200,6 +200,18 @@ function asgAccountChanged(profile) {
   asgClient.sessionSeen(profile);
 }
 
+// A judge who comes by a meet link came for the meet: the Welcome (js/help.js welcomeWhenKnown) stays away for this
+// visit, also after a reload in the same window. on: this visit has a meet link. -> does it? The stored '1' says no
+// more than that: no meet and no token.
+const ASG_MEET_VISIT = 'tabula.meetVisit';
+let asgMeetVisit = false;
+function asgMeetFirst(on) {
+  if (!asgReady) return false;
+  if (on) { asgMeetVisit = true; try { sessionStorage.setItem(ASG_MEET_VISIT, '1'); } catch {} }
+  if (asgMeetVisit) return true;
+  try { return asgOn && sessionStorage.getItem(ASG_MEET_VISIT) === '1'; } catch { return false; }
+}
+
 // ---------- the link page ----------
 // #/meet/<meet id>/link/<token>: the token leaves the address at once (to #/meet/<meet id>), before anything draws or
 // calls out, and lives only in memory. Nothing is sent until the judge taps Continue. With the switch off the link
@@ -209,6 +221,7 @@ function asgTakeLink(early) {
   if (typeof early === 'string' && ASG.hashHasLink(early)) {
     const link = ASG.linkFromHash(early);
     if (!asgOn || !link) { asgClearMeetHash(); return; }
+    asgMeetFirst(true);
     asgClient.startLink(link);
     openAssignedSheet();
     return;
@@ -223,6 +236,7 @@ function asgTakeLink(early) {
   const link = ASG.linkFromHash(location.hash);
   history.replaceState(null, '', location.pathname + location.search + (asgOn && link ? ASG.meetHash(link.meetId) : ''));
   if (!asgOn || !link) return;
+  asgMeetFirst(true);
   asgClient.startLink(link);
   openAssignedSheet();
 }
@@ -233,6 +247,7 @@ function asgClearMeetHash() { if (ASG_MEET_HASH.test(location.hash)) history.rep
 function asgOpenMeetHash() {
   const m = ASG_MEET_HASH.exec(location.hash);
   if (!asgOn || !m) return;
+  asgMeetFirst(true);
   asgClearMeetHash(); // also for a meet this device does not hold: the address goes back to the page's own
   // A judge with an account who comes from the other app for the first time: the account's meets are read first.
   if (!asgClient.useMeet(m[1])) { asgClient.findMeet(m[1]).then((held) => { if (held) openAssignedSheet(); }); return; }
@@ -265,7 +280,7 @@ function asgRowHtml(r, now) {
     : `<button class="b${st === 'now' || st === 'due' ? ' primary' : ''}" type="button" data-asg-open="${escapeHtml(r.panelId)}"${open || asgClient.busy() ? ' disabled' : ''}>${open ? ASG.TEXT.openNow : ASG.TEXT.open}</button>`;
   return `<li class="asg-row" data-asg-row="${escapeHtml(r.panelId)}"><div class="asg-main"><strong>${escapeHtml(r.label || ASG.TEXT.round)}</strong>
     <span class="asg-pill" data-asg-status="${st}">${ASG.STATUS_LABEL[st]}</span>
-    <span class="muted asg-meta">${[time, src.room ? 'Room ' + escapeHtml(String(src.room)) : '', escapeHtml(r.event.name || '')].filter(Boolean).join(' · ')}</span>
+    <span class="muted asg-meta">${[time, escapeHtml(L.assignedRoomLabel(src.room)), escapeHtml(r.event.name || '')].filter(Boolean).join(' · ')}</span>
     <span class="asg-codes">${code('aff')} vs ${code('neg')}</span></div>${btn}</li>`;
 }
 

@@ -60,6 +60,12 @@ const rated = (profile, round) => {
 };
 const holding = (profile, n) => (n > entryCap(profile) ? { ...profile, maxEntries: n } : profile);
 
+// The room of a round for the list: 'Room D-12', or the name as it is when it begins with the word itself.
+export function roomLabel(name) {
+  const s = name == null ? '' : String(name).trim();
+  return !s || /^room(?![a-z])/i.test(s) ? s : 'Room ' + s;
+}
+
 // The speaking order of an assigned round: its source holds speakers [{ code, order }]. -> [{ code }] in order.
 export function speakingOrder(round) {
   const list = Array.isArray(round && round.source && round.source.speakers) ? round.source.speakers : [];

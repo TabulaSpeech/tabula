@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { ASSIGNED_ROUNDS_ON } from './js/assigned-flags.js';
 import { parseRoute, SCREENS } from './js/routes.js';
-import { speakingOrder, assignedPayload, refreshAssignedRoom, assignedRoomChanged, serverCodes, codesCollide, roundProblem, assignedRoomOpts, takeLink, submitLineHtml, sendState, sweepAssigned, assignedGone, DEVICE_KEY, ACCEPTED_KEY, MEET_KEY, CODES_NOTE } from './js/assigned.js';
+import { speakingOrder, assignedPayload, refreshAssignedRoom, assignedRoomChanged, serverCodes, codesCollide, roundProblem, assignedRoomOpts, takeLink, submitLineHtml, sendState, roomLabel, sweepAssigned, assignedGone, DEVICE_KEY, ACCEPTED_KEY, MEET_KEY, CODES_NOTE } from './js/assigned.js';
 import { ratingScale, ratingError } from './js/rank.js';
 import { parseRounds } from '../core/assigned.js';
 import { ranksBlock } from './js/ballot.js';
@@ -515,4 +515,11 @@ test('ratings: a round with a points range offers them in that range, all or non
   const kept = refreshAssignedRoom({ ...board('88.5', '81'), profile: data.profiles.get('nsda-district') }, round({ min: 70, max: 100, step: 1 }));
   assert.equal(ratingScale(kept.profile).max, 100);
   assert.equal(kept.entries[0].rating, '88.5');
+});
+
+// Why: a room named "Room 103" showed as "Room Room 103". The word is added only to a name that lacks it.
+test('roomLabel: "Room" is not said twice', () => {
+  for (const [name, want] of [['103', 'Room 103'], ['D-12', 'Room D-12'], ['Room 103', 'Room 103'], ['ROOM 7', 'ROOM 7'], ['room9', 'room9'], ['Roomy Hall', 'Room Roomy Hall'], ['', ''], [undefined, '']]) {
+    assert.equal(roomLabel(name), want, String(name));
+  }
 });
