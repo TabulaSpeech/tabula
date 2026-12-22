@@ -451,7 +451,19 @@ test('ratings: a round with a points range offers them in that range, all or non
   assert.match(optionalLine(ratingScale(profile)), /Points from 80 to 90 are optional\. Give them to every speaker, or to none\./);
   assert.equal(optionalLine(ratingScale(made(null))), '');
 
-  // A room kept from before, or a changed round, takes the round's range too and keeps the ratings given.
+  // A range this app cannot show, or a broken one, must never stop the ballot: the round offers no ratings.
+  for (const bad of [{ min: 0.5, max: 9.5, step: 0.5 }, {}, { min: 90, max: 80, step: 1 }]) {
+    const p = made(bad);
+    assert.equal(ratingScale(p).kind, 'none');
+    assert.equal(assignedPayload({ ...board(null, null), profile: p }).err, undefined);
+  }
+  // The organiser takes the range away: the field and the ratings given both go.
+  const none = refreshAssignedRoom(board('88.5', '81'), round(null));
+  assert.equal(ratingScale(none.profile).kind, 'none');
+  assert.equal('ratingOptional' in none.profile, false);
+  assert.deepEqual(assignedPayload(none).payload.ratings, {});
+
+  // A changed round takes the new range and keeps the ratings given.
   const kept = refreshAssignedRoom({ ...board('88.5', '81'), profile: data.profiles.get('nsda-district') }, round({ min: 70, max: 100, step: 1 }));
   assert.equal(ratingScale(kept.profile).max, 100);
   assert.equal(kept.entries[0].rating, '88.5');

@@ -8,6 +8,7 @@
 // On an assigned round the page has no AI (app.js gives the round a gate with nothing on) and no practice path.
 // The builders at the top are pure (Node tests call them); createAssigned does the storage and the network.
 import { createRoom, roomEvent, present, makeEntry, newId, normCode, entryCap, MAX_ENTRIES_LIMIT, DEFAULT_PROFILE } from './room.js';
+import { rangeError } from '../../core/points.js';
 import { ballotComment } from './comments.js';
 import { ASSIGNED_DEVICE_KEY, ASSIGNED_OUTBOX_KEY, ASSIGNED_MEET_KEY, ASSIGNED_ACCEPTED_KEY, ASSIGNED_MEETS_KEY, ASSIGNED_PUSH_KEY, ASSIGNED_HIDDEN_KEY, ASSIGNED_SESSION_KEY, ASSIGNED_LISTED_KEY, ROOMS_KEY } from './store.js';
 import { ranksProblems, noShows } from './ballot.js';
@@ -45,11 +46,17 @@ export function roundProblem(round) {
   return codesCollide(round) ? TEXT.codesCollide : '';
 }
 // A room's rules profile with a cap that holds n entries (an assigned round may be larger than the profile's own cap).
-// The ratings follow the round: a round that sends a points range offers ratings in it, and the judge may leave them all
-// out. A round that sends none keeps the profile's own rule.
+// The ratings follow the round: a round that sends a points range this app can show (whole-number ends) offers ratings
+// in it, and the judge may leave them all out. Any other round offers none: the room's own rule comes back.
+const offersRatings = (round) => {
+  const p = round.rules && round.rules.source && round.rules.source.points;
+  return Boolean(p && typeof p === 'object' && Number.isFinite(p.min) && Number.isFinite(p.max) && !rangeError(p.min, p.max));
+};
 const rated = (profile, round) => {
-  const src = round.rules && round.rules.source;
-  return src && src.points && typeof src.points === 'object' ? { ...profile, rating: { ...round.rules.points }, ratingOptional: true } : profile;
+  if (offersRatings(round)) return { ...profile, rating: { ...round.rules.points }, ratingOptional: true };
+  if (profile.ratingOptional !== true) return profile;
+  const { ratingOptional, ...rest } = profile;
+  return { ...rest, rating: 'none' };
 };
 const holding = (profile, n) => (n > entryCap(profile) ? { ...profile, maxEntries: n } : profile);
 
@@ -111,7 +118,9 @@ export function refreshAssignedRoom(room, round, listSeq = null) {
     seen.add(c);
     entries.push(had.get(c) || makeEntry(c, '', newId('e')));
   }
-  const list = entries.map((e, i) => ({ ...e, order: i + 1 }));
+  // No ratings in the round now: a rating given before goes too, or it would be sent from no field on the screen.
+  const gone = room.profile.ratingOptional === true && !offersRatings(round);
+  const list = entries.map((e, i) => ({ ...e, ...(gone ? { rating: null } : {}), order: i + 1 }));
   return { ...room, profile: rated(holding(room.profile, list.length), round), round: str(round.label), entries: list, current: list.some((e) => e.id === room.current) ? room.current : (list[0] ? list[0].id : null),
     assigned: { ...a, panelVersion: round.panelVersion, schemaVersion: round.schemaVersion, kind: round.kind, label: str(round.label),
       room: str(round.source && round.source.room, 40), rules: JSON.parse(JSON.stringify(round.rules)), recordingAllowed: round.recordingAllowed === true, codes: serverCodes(round), listSeq, changed: true } };
