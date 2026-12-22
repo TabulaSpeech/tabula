@@ -14,10 +14,13 @@ before(async () => { temp = mkdtempSync(join(tmpdir(), 'ballot-questions-test-')
 after(async () => { await browser?.close(); await server?.close(); if (temp) rmSync(temp, { recursive: true, force: true }); });
 
 const FIRST = 'What was the main fight in the last speeches?';
+const GUIDES = 'https://tabulaspeech.com/learn/debate/';
 async function ballotPage(fn, { width = 390, height = 844, scheme = 'light', aiTools = false } = {}) {
   const mobile = width < 820;
   const context = await browser.newContext({ viewport: { width, height }, isMobile: mobile, hasTouch: mobile, colorScheme: scheme });
   await context.addInitScript((ai) => { if (!localStorage.getItem('policyJudge.settings.v1')) localStorage.setItem('policyJudge.settings.v1', JSON.stringify({ setupDone: true, tourOffered: true, d2NoteShown: true, aiToolsNote: 'shown', aiTools: ai })); }, aiTools);
+  // The guide is on the public site: the test answers for it, so it needs no internet.
+  await context.route(GUIDES + '**', (r) => r.fulfill({ contentType: 'text/html', body: '<h2 id="after-the-round-deciding">Guide</h2>' }));
   const page = await context.newPage(), errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.setDefaultTimeout(10000);
@@ -99,13 +102,19 @@ test('the guide opens in a new tab, online and offline, and the ballot keeps its
   const link = page.locator('#b-ask a');
   const [guide] = await Promise.all([context.waitForEvent('page'), link.click()]);
   await guide.waitForLoadState();
-  assert.equal(await guide.locator('#after-the-round-deciding').textContent(), 'After the round: deciding');
+  assert.equal(guide.url(), GUIDES + 'policy/first-round-judge/#after-the-round-deciding');
   await guide.close();
   await context.setOffline(true);
   const [none] = await Promise.all([context.waitForEvent('page'), link.click()]);
   await none.close();
   assert.equal(await page.getByText(FIRST).isVisible(), true, 'the questions still read offline');
   assert.equal(await page.locator('#b-rfd').inputValue(), 'Half a reason');
+}));
+
+// Why: a judge of an LD or PF round must not be sent to the policy guide, which teaches a different round.
+test('the link follows the format of the round', () => ballotPage(async (page) => {
+  const hrefs = await page.evaluate(() => ['policy-hs', 'ld', 'pf'].map((format) => { R.format = format; renderAskLink(); return document.querySelector('#b-ask a').href; }));
+  assert.deepEqual(hrefs, [GUIDES + 'policy/first-round-judge/#after-the-round-deciding', GUIDES + 'lincoln-douglas/first-round-judge/', GUIDES + 'public-forum/first-round-judge/']);
 }));
 
 // Why: judges hold a phone in one hand; a small target or a page that slides sideways makes the help useless there.

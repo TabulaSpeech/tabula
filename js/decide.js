@@ -493,7 +493,16 @@ document.addEventListener('click', (e) => {
   toggleBallotProtection(b.dataset.protect);
 });
 
+// The guide link under "Questions to ask yourself" goes to the first-round guide of this round's format. Only the policy
+// guide has a part named "After the round: deciding"; the LD and PF links open their guide at the top.
+function renderAskLink() {
+  if (!L.learningCutover) return; // the link in the page goes to the app's own copy, which covers all three formats
+  const mode = location.hostname.endsWith('.tabulaspeech.dev') ? 'staging' : 'prod';
+  const id = L.formatOf(R).id;
+  $('#b-ask a').href = L.learningLink(id, { slug: 'first-round-judge' }, { mode }).href + (id === 'policy-hs' ? '#after-the-round-deciding' : '');
+}
 function renderBallot() {
+  renderAskLink();
   if (typeof renderPracticeFeedback === 'function') renderPracticeFeedback();
   const r = ptsRangeNow();
   $('#ballot-ai-help').innerHTML = `<strong>AI editing</strong><span class="tip-line">${LOCK_SVG} Lock: AI cannot change this field.</span><span class="tip-line">${AI_SPARKLE_SVG} Star: AI can change this field.</span><span class="tip-line">${AI_SPARKLE_SVG} Star with a dot: AI can change some fields in this section. Click to protect all of them.</span><span class="tip-line">Each section has one switch for all its fields. Typing protects a field automatically.</span>`;

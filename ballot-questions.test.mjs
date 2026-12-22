@@ -18,7 +18,7 @@ test('the questions are the guide\'s own list, word for word and in order', () =
 });
 
 // Why: a link to a place that is gone drops the judge at the top of a long page in the middle of a decision.
-test('the link goes to the deciding part of that guide, which exists', () => {
+test('the link in the page goes to the deciding part of the app\'s own guide, which exists', () => {
   const [, page, id] = /href="(learn\/first-round-judge\/)#([^"]+)"/.exec(PANEL);
   assert.equal(page, 'learn/first-round-judge/');
   assert.match(GUIDE, new RegExp('<h2 id="' + id + '">After the round: deciding</h2>'));
