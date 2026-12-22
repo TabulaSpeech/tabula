@@ -307,7 +307,7 @@
     const r = round || {};
     const b = r.ballot || {};
     const fmt = F.formatOf(r);
-    const range = o.range === null ? null : ptsRange(o.range);
+    const range = o.range === null ? null : o.range && o.range.step > 0 ? o.range : ptsRange(o.range); // with a step: an assigned round's rule
     const title = ['Ballot', r.roundName].filter(Boolean).join(' · ');
     const sections = [];
     // A format this copy does not have prints as policy (the fallback), so the sheet says so instead of passing it off.

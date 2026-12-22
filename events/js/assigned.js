@@ -169,13 +169,16 @@ export function assignedPayload(room) {
 export function sendState(room, item) {
   const s = (id, tone, icon, label, save) => ({ id, tone, icon, label, save });
   if (!item) return s('none', 'caution', 'circle', 'Not sent', 'Your ballot is only on this device. It is not sent yet.');
-  if (item.status === 'moved') return s('sent', 'ok', 'circle-check', 'Sent', 'The organiser has your ballot.');
   if (item.status === 'final') return s('closed', 'caution', 'circle-alert', 'Closed', 'The organiser has a ballot for this round and takes no more changes. This page may differ from it.');
   const has = Boolean(item.receipt); // an earlier rev of this ballot is in
   if (item.status === 'refused') return s('refused', 'err', 'circle-alert', 'Refused', (has ? 'The organiser has your earlier ballot, but did not take this one.' : 'The organiser did not take your ballot.') + ' This one is only on this device.');
   const now = assignedPayload(room);
-  if (Boolean(now.err) || JSON.stringify(now.payload) !== JSON.stringify(item.payload)) {
-    return s('changed', 'caution', 'circle', 'Changes not sent', (item.status === 'sent' ? 'The organiser has the ballot you sent.' : 'The ballot you submitted waits to be sent.') + ' This page has changes that are not sent. To send them, press "' + (has ? TEXT.fix : TEXT.submit) + '".');
+  const edited = Boolean(now.err) || JSON.stringify(now.payload) !== JSON.stringify(item.payload);
+  if (item.status === 'moved') return s('sent', 'ok', 'circle-check', 'Sent', 'The organiser has your ballot.' + (edited ? ' It takes no more changes, so this page may differ from it.' : ''));
+  // A new version of the round with the same codes: the ballot on the page is the same, but it was for the old version.
+  const newRound = Number.isInteger(item.panelVersion) && item.panelVersion !== room.assigned.panelVersion;
+  if (edited || newRound) {
+    return s('changed', 'caution', 'circle', 'Changes not sent', (item.status === 'sent' ? 'The organiser has the ballot you sent.' : 'The ballot you submitted waits to be sent.') + (newRound ? ' The organiser changed the round after that. Check it, then press "' : ' This page has changes that are not sent. To send them, press "') + (has ? TEXT.fix : TEXT.submit) + '".');
   }
   if (item.status === 'sent') return s('sent', 'ok', 'circle-check', 'Sent', 'The organiser has your ballot.');
   return s('waiting', 'caution', 'circle', 'Waiting to be sent', (has ? 'Your fix' : 'Your ballot') + ' is saved on this device and waits to be sent.');

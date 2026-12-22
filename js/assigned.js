@@ -250,7 +250,10 @@ function asgOpenMeetHash() {
   asgMeetFirst(true);
   asgClearMeetHash(); // also for a meet this device does not hold: the address goes back to the page's own
   // A judge with an account who comes from the other app for the first time: the account's meets are read first.
-  if (!asgClient.useMeet(m[1])) { asgClient.findMeet(m[1]).then((held) => { if (held) openAssignedSheet(); }); return; }
+  if (!asgClient.useMeet(m[1])) { asgClient.findMeet(m[1]).then((held) => {
+    if (held) openAssignedSheet();
+    else if (held === false && asgClient.linkMsg()) { toast(asgClient.linkMsg(), { kind: 'error', key: 'assigned' }); asgClient.clearLinkMsg(); } // it opens nothing, but the judge reads why
+  }); return; }
   openAssignedSheet();
 }
 // iPhone Safari outside the home-screen app: push needs the home-screen app, so the page offers both ways.

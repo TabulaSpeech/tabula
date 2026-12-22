@@ -248,6 +248,7 @@ test('points: the buttons, the keys and the check use the step of the assigned r
   await box.press('ArrowUp'); assert.equal(await box.inputValue(), '28');
   assert.match(await up.getAttribute('aria-label'), /points by 0\.5$/);
   assert.equal(await page.locator('#pts-head').textContent(), 'Points (25–30, steps of 0.5)');
+  assert.deepEqual(await page.locator('#pts-min, #pts-max').evaluateAll((els) => els.map((e) => e.readOnly)), [true, true], 'the range is the organiser\'s');
   await box.fill('28.3'); await box.blur();
   await page.locator('#ballot-check', { hasText: /has 28\.3\. Use steps of 0\.5, from 25 to 30\./ }).waitFor();
   await up.click(); assert.equal(await box.inputValue(), '28.5');

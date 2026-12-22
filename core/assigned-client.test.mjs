@@ -2312,7 +2312,9 @@ each('other app: an account needs no link, and the other app finds the meet', as
   store.set(KEYS.accepted, { [MEET]: STATEMENT.version });
   assert.equal(await client.findMeet('meet-7777'), false, 'a meet the server does not list opens nothing');
   assert.equal(client.meet(), null);
+  assert.equal(client.linkMsg(), A.TEXT.signin, 'the judge reads why');
   assert.equal(await client.findMeet(MEET), true);
+  assert.equal(client.linkMsg(), '');
   await client.loadChecked(); await settle();
   await client.openOther();
   assert.deepEqual(w.went, ['https://' + SITE[other(kind)] + '/#/meet/' + MEET]);
@@ -2320,6 +2322,31 @@ each('other app: an account needs no link, and the other app finds the meet', as
   state.profile = { state: 'out' }; state.now += 60000; client.dropOther();
   await client.openOther(); // signed out meanwhile
   assert.equal(w.went.length, 1);
+});
+
+// Why: the lookup of a meet can answer late. It must not replace the meet the judge opened meanwhile, or a screen left.
+each('other app: a late lookup of a meet changes nothing once the judge went on', async (kind) => {
+  for (const goOn of [(c) => c.useMeet(OTHER), (c) => c.dropOther()]) {
+    let answer;
+    const { client, store, state } = rig(kind, { profile: { state: 'in', profile: P('JudgeOne') }, server: { '/api/v1/meets': () => new Promise((r) => { answer = () => r({ status: 200, body: { meets: [{ id: MEET }] } }); }) } });
+    store.set(KEYS.device, { [OTHER]: DEVICE }); store.set(KEYS.meet, { meetId: OTHER }); state.now += 60000;
+    const p = client.findMeet(MEET);
+    for (let i = 0; i < 20 && !answer; i++) await settle();
+    assert.ok(answer, 'the lookup is out');
+    goOn(client); answer();
+    assert.equal(await p, null);
+    assert.equal(client.meet(), OTHER); assert.equal(client.linkMsg(), '');
+  }
+});
+
+// Why: a judge who leaves must know that a ballot still waits, also when the sign-in for the meet has ended.
+each('other app: a ballot that waits for a new sign-in is named, also right after the key ended', async (kind) => {
+  const { client, store } = await withOther(kind, () => ({ status: 401, body: { error: 'device_invalid' } }));
+  const item = { id: 'ballot-1', meetId: MEET, panelId: 'panel-0001', panelVersion: 1, schemaVersion: A.SCHEMA_VERSION, rev: 1, payload: {}, status: 'refused', error: 'signin', owner: client.ownerFor(MEET), tries: 0, nextAt: 0, receipt: null };
+  store.set(KEYS.outbox, { 'ballot-1': item });
+  assert.match(client.other().waiting, /still waits to be sent/);
+  await client.openOther(); await settle();
+  assert.match(client.other().waiting, /still waits to be sent/);
 });
 
 // Why: with the switch off nothing new may be called.
