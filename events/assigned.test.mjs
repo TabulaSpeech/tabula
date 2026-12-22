@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { ASSIGNED_ROUNDS_ON } from './js/assigned-flags.js';
 import { parseRoute, SCREENS } from './js/routes.js';
-import { speakingOrder, assignedPayload, refreshAssignedRoom, assignedRoomChanged, serverCodes, codesCollide, roundProblem, assignedRoomOpts, takeLink, submitLineHtml, sendState, roomLabel, sweepAssigned, assignedGone, DEVICE_KEY, ACCEPTED_KEY, MEET_KEY, CODES_NOTE } from './js/assigned.js';
+import { speakingOrder, assignedPayload, refreshAssignedRoom, assignedRoomChanged, serverCodes, codesCollide, roundProblem, assignedRoomOpts, takeLink, submitLineHtml, unsentBallots, sendState, roomLabel, sweepAssigned, assignedGone, DEVICE_KEY, ACCEPTED_KEY, MEET_KEY, CODES_NOTE } from './js/assigned.js';
 import { ratingScale, ratingError } from './js/rank.js';
 import { stepRating } from './js/board.js';
 import { parseRounds } from '../core/assigned.js';
@@ -549,4 +549,13 @@ test('sendState: a ballot the sign-in stopped is not sent yet, and the line says
   assert.equal(sendState({ ...r, reasonForRank: 'Another reason.' }, { ...it, receipt: { rev: 1 } }).id, 'changed');
   assert.deepEqual([fix.id, fix.label], ['changed', 'Changes not sent']);
   assert.equal(fix.save, 'The organiser has your earlier ballot. This one is only on this device and is not sent yet. Sign in if the page asks, then press "Send the fix".');
+});
+
+// Why: "Clear this device" said nothing about a ballot that a 401 had stopped, and it was lost.
+test('unsentBallots: a ballot the sign-in stopped counts, unless the organiser has this very ballot', () => {
+  const count = (...list) => unsentBallots({ get: () => Object.fromEntries(list.map((x, i) => ['b' + i, x])) });
+  const it = { status: 'refused', error: 'signin', rev: 2 };
+  assert.equal(count(it, { ...it, receipt: { rev: 1 } }), 2);
+  assert.equal(count({ ...it, receipt: { rev: 2 } }, { status: 'sent' }, { status: 'refused', error: 'panel_changed' }), 0);
+  assert.equal(count({ status: 'waiting' }, { status: 'sending' }, { status: 'held' }), 3);
 });

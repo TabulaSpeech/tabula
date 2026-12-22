@@ -822,9 +822,9 @@ export function createOutbox(o) {
   // After a session change or a new device token: every held ballot, and every ballot refused for want of a session
   // (401), is waiting again, and goes with the new session or token.
   // only(item) (optional): just these ones.
-  function release(only = () => true) {
+  function release(only = () => true) { // not one the organiser has (stoppedBySignin)
     const all = items(); let n = 0;
-    for (const x of Object.values(all)) if ((x.status === 'held' || (x.status === 'refused' && x.error === 'signin')) && only(x)) { all[x.id] = { ...x, status: 'waiting', tries: 0, nextAt: 0 }; n++; }
+    for (const x of Object.values(all)) if ((x.status === 'held' || stoppedBySignin(x)) && only(x)) { all[x.id] = { ...x, status: 'waiting', tries: 0, nextAt: 0 }; n++; }
     if (n) { put(all); changed(); flush(); }
     return n;
   }
@@ -1067,6 +1067,9 @@ export const queued = (item) => Boolean(item && (item.status === 'waiting' || it
 // that goes or went, or one refused as changed whose round copy came from a newer list (listSeq). Never over the
 // server's own text (a held ballot's gated text, a sign-in line, a refusal not released, or its last word).
 export const changedLineShows = (item, listSeq) => !item || ['waiting', 'sending', 'sent'].includes(item.status) || (item.status === 'refused' && item.error === 'panel_changed' && !item.unlisted && released(item, listSeq));
+// True for a ballot that a 401 stopped and the organiser does not have: not when the receipt is for this very rev (the
+// same ballot pressed twice, the second one stopped).
+export const stoppedBySignin = (item) => Boolean(item && item.status === 'refused' && item.error === 'signin' && !(item.receipt && item.receipt.rev === item.rev));
 // True when the server answered this ballot for good: moved, final, or refused as the other app's kind (422
 // wrong_kind). Another tap sends nothing; the submit button is off.
 export const sentForGood = (item) => Boolean(item && (item.status === 'final' || item.status === 'moved' || (item.status === 'refused' && item.error === 'wrong_kind')));
@@ -1077,9 +1080,8 @@ export function itemLine(item, listSeq) {
   if (item.status === 'moved') return TEXT.moved;
   if (item.status === 'final') return item.error === 'ballot_exists' ? TEXT.exists : TEXT.final;
   if (item.status === 'sending') return TEXT.sending;
-  // The same ballot pressed twice, the second one stopped by the sign-in: the organiser has it.
-  if (item.status === 'refused' && item.error === 'signin' && item.receipt && item.receipt.rev === item.rev) return receiptText(item.receipt.at);
-  if (item.status === 'refused') return item.error === 'signin' ? TEXT.ballotSignin : item.error === 'wrong_kind' ? TEXT.wrongKind : item.error === 'panel_changed' ? item.unlisted ? TEXT.notListed : (released(item, listSeq) ? TEXT.roundChanged : TEXT.panelChanged) : TEXT.refused;
+  if (stoppedBySignin(item)) return TEXT.ballotSignin;
+  if (item.status === 'refused') return item.error === 'signin' ? receiptText(item.receipt.at) : item.error === 'wrong_kind' ? TEXT.wrongKind : item.error === 'panel_changed' ? item.unlisted ? TEXT.notListed : (released(item, listSeq) ? TEXT.roundChanged : TEXT.panelChanged) : TEXT.refused;
   if (item.status === 'held') return item.errorText || TEXT.refused;
   if (item.status === 'waiting') return TEXT.waiting;
   return '';
@@ -1087,4 +1089,4 @@ export function itemLine(item, listSeq) {
 
 (globalThis.TabulaCore = globalThis.TabulaCore || {}).assigned = Object.freeze({ SCHEMA_VERSION, schemaOk, KINDS, kindsFrom, meetKindsFrom, MARK_ACCOUNT, MARK_UNKNOWN, NO_END_KEEP_MS, API_BASE, DEVICE_HEADER, meetIdOk, tokenOk, TEXT,
   STATUS_LABEL, receiptText, linkFromHash, hashHasLink, deviceRequest, roundsRequest, acceptRequest, pushRequest, checkInRequest, serverText, deviceOutcome, acceptOutcome, checkInOutcome, freePushRequest, shortHash, sessionChanged, cacheableProfile, MEETS_TOKENS_MAX, MEETS_HEADER_MAX, pushTokenFrom, pushEndpoint, pushKeyRequest, pushKeyFrom, subscribePush, accountMarkOk, sessionMarkOf, retireRequest, meetsRequest, meetIdsFrom, renewRequest, noticeRequest, meetHash, linkUrl, pastedLink, TRY_AGAIN, createLinkPage, createPushQueue, createHideState, writeWorkerState, clearWorker, workerKey, closeMeetNotifications, ballotRequest, deviceTokenFrom, pointsRule, statementFrom, roundsOutcome, parseRounds, KEEP_AFTER_MEET_MS,
-  roundStatus, RETRY_MS, retryDelay, createOutbox, APP_OF_KIND, otherApp, otherAppPlace, handoffLink, otherAppMeet, handoffOutcome, handoffText, handoffRequest, itemLine, sentForGood, queued, changedLineShows, subscriptionKeyOk });
+  roundStatus, RETRY_MS, retryDelay, createOutbox, APP_OF_KIND, otherApp, otherAppPlace, handoffLink, otherAppMeet, handoffOutcome, handoffText, handoffRequest, itemLine, sentForGood, stoppedBySignin, queued, changedLineShows, subscriptionKeyOk });

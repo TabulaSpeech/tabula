@@ -31,7 +31,7 @@
 import { meetIdOk, tokenOk, TEXT, TRY_AGAIN, roundsRequest, acceptRequest, checkInRequest, acceptOutcome, checkInOutcome, roundsOutcome,
   createOutbox, createPushQueue, createHideState, createLinkPage, meetsRequest, meetIdsFrom, meetHash, pastedLink, writeWorkerState,
   closeMeetNotifications, subscribePush, subscriptionKeyOk, pushTokenFrom, pushEndpoint, sessionMarkOf, sessionChanged, clearWorker, DEVICE_HEADER, meetKindsFrom, MARK_ACCOUNT, shortHash,
-  otherApp, handoffLink, otherAppMeet, handoffOutcome, handoffText, handoffRequest, queued } from './assigned.js';
+  otherApp, handoffLink, otherAppMeet, handoffOutcome, handoffText, handoffRequest, queued, stoppedBySignin } from './assigned.js';
 
 // The one profile route both apps read (GET /api/v1/me/profile, same origin): only a 401 is signed out; any other
 // answer but a 200 with an object is unknown. -> { state, profile }
@@ -203,8 +203,7 @@ export function createAssignedClient(env) {
     canSend: (x) => (isDevice(x.owner) ? x.owner === ownerFor(x.meetId) : sessionOk && liveMark === lastMark() && Boolean(x.owner) && x.owner === account()),
     refresh: (due) => (due.some((x) => !isDevice(x.owner)) ? recentCheck() : null),
     // Before a refusal of an account's ballot is taken for good: a fresh check that the session is still its owner's.
-    // A check already out may have been sent before the refusal: it is waited for, then a new one runs.
-    confirm: async (x) => { if (isDevice(x.owner)) return true; if (checking) await checking; await liveCheck(); return sessionOk && x.owner === account(); },
+    confirm: async (x) => { if (isDevice(x.owner)) return true; await freshCheck(); return sessionOk && x.owner === account(); },
     mark: () => lastMark(),
     tokenDead: (meetId) => dropToken(meetId),
   });
@@ -374,6 +373,8 @@ export function createAssignedClient(env) {
     retryMs = Math.min(300000, retryMs ? retryMs * 2 : 5000);
     retryTimer = w.setTimeout(() => { retryTimer = null; liveCheck(); }, retryMs);
   }
+  // A check already out may be from before now: it is waited for, then a new one runs.
+  async function freshCheck() { if (checking) await checking; await liveCheck(); }
   function liveCheck() {
     if (!live()) return Promise.resolve(); // a page that lost the right to write checks and writes nothing
     if (checking) return checking;
@@ -614,9 +615,12 @@ export function createAssignedClient(env) {
   }
   // A ballot a 401 stopped while the account check still said signed in: the mark may never change, so sessionSeen does
   // not free it. It goes again once at a start and at each Check again, when that check says its own account is in.
-  function releaseSignin() {
+  // Always a new check: the cookie may be another account's since one a few seconds old.
+  async function releaseSignin() {
+    if (!active() || !Object.values(outbox.items()).some((x) => stoppedBySignin(x) && x.owner === account())) return;
+    await freshCheck();
     const me = active() && sessionOk && liveMark === lastMark() ? account() : null;
-    if (me) outbox.release((x) => x.status === 'refused' && x.owner === me);
+    if (me) outbox.release((x) => stoppedBySignin(x) && x.owner === me);
   }
   // The judge's own Check again: the same, and the meets call, which goes with the session (a check first, also for a
   // link meet: another site page may have signed in). A tap while one runs for the same meet joins it.
@@ -627,8 +631,8 @@ export function createAssignedClient(env) {
     againMeet = meet();
     const run = (async () => {
       const linked = Boolean(token(meet()));
-      if (!linked) { await checkFirst(); releaseSignin(); }
-      await Promise.all([load(), (async () => { if (linked) { await recentCheck(); releaseSignin(); } await meetsCall(); })()]);
+      if (!linked) { await checkFirst(); await releaseSignin(); }
+      await Promise.all([load(), (async () => { if (linked) { await recentCheck(); await releaseSignin(); } await meetsCall(); })()]);
     })().finally(() => { if (again === run) { again = null; againMeet = null; } });
     again = run;
     return run;
@@ -677,7 +681,7 @@ export function createAssignedClient(env) {
     if (!meet() || (!statement && (!rounds || roundsMeet !== meet()))) return null;
     // Also a ballot of this meet's ended device key: its owner is not the one of now, but it is still here, not sent.
     const cur = meet(), left = (x) => x.meetId === cur && !token(cur) && String(x.owner || '').startsWith('device:' + cur + ':');
-    const waiting = Object.values(outbox.items()).some((x) => (queued(x) || (x.status === 'refused' && x.error === 'signin')) && (x.owner === ownerFor(x.meetId) || left(x)));
+    const waiting = Object.values(outbox.items()).some((x) => (queued(x) || stoppedBySignin(x)) && (x.owner === ownerFor(x.meetId) || left(x)));
     const o = otherApp({ own: env.kind, kinds: kinds || seenKinds[meet()], mine: (rounds || []).length, others, done: othersDone, waiting });
     return o && { ...o, opening, message: otherMsg };
   }
@@ -774,7 +778,7 @@ export function createAssignedClient(env) {
     await adoptSubscription(); // a meet-free call left waiting (no meet of this kind here) goes with the existing subscription
     registerHeld();
     await liveCheck();
-    releaseSignin();
+    await releaseSignin();
     // A meet the device holds that GET /meets leaves out is gated: hidden. Not twice: a first view signed in made one.
     if (allMeets().length && meetsCalls === calls) await meetsCall();
   }

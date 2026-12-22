@@ -2449,3 +2449,43 @@ each('a ballot stopped by a 401 never goes for another account, nor with no sess
   state.now += 6000; await client.checkAgain(); await rest();
   assert.equal(sent(), 2, 'its own account again: it goes');
 });
+
+// Why: a shared device: the cookie can become another account's with no word to this page. Check again used a check a
+// few seconds old and sent Ana's stopped ballot with Ben's cookie. CLOCK: it does not move here, on purpose.
+each('Check again right after a check: a stopped ballot never goes with another account\'s cookie', async (kind) => {
+  for (const linked of [false, true]) {
+    let ok = false;
+    const { client, store, w, state } = rig(kind, { profile: { state: 'in', profile: P('Ana') }, server: { '/ballots': () => (ok ? { status: 200, body: { state: 'submitted' } } : { status: 401, body: { error: 'unauthorized' } }) } });
+    store.set(KEYS.meet, { meetId: MEET }); store.set(KEYS.accepted, { [MEET]: STATEMENT.version }); state.accepted = true;
+    const rest = async () => { for (let i = 0; i < 12; i++) await settle(); };
+    const sent = () => w.calls.filter((c) => c.path.endsWith('/ballots')).length;
+    as(state, client, P('Ana')); await client.start(); await rest();
+    client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2, codes: ['A12'], listSeq: null }, { codes: ['A12'] }); await rest();
+    assert.equal(sent(), 1);
+    if (linked) store.set(KEYS.device, { [MEET]: DEVICE }); // the meet on screen is a link's now; Ana's ballot is still here
+    await client.liveCheck(); ok = true;
+    state.profile = { state: 'in', profile: P('Ben') };
+    await client.checkAgain(); await rest();
+    assert.equal(sent(), 1, 'not with the cookie of Ben');
+    state.profile = { state: 'in', profile: P('Ana') };
+    await client.liveCheck(); await rest();
+    assert.equal(sent(), 2, 'Ana again: it goes');
+  }
+});
+
+// Why: the same ballot pressed twice, the second stopped by a 401: the organiser has it, so nothing sends it again.
+each('a stopped ballot whose receipt is for this very rev is not sent again by itself', async (kind) => {
+  let n = 0;
+  const { client, store, w, state } = rig(kind, { profile: { state: 'in', profile: P('Ana') }, server: { '/ballots': () => (++n === 1 ? { status: 200, body: { state: 'submitted' } } : { status: 401, body: { error: 'unauthorized' } }) } });
+  store.set(KEYS.meet, { meetId: MEET }); store.set(KEYS.accepted, { [MEET]: STATEMENT.version }); state.accepted = true;
+  const rest = async () => { for (let i = 0; i < 12; i++) await settle(); };
+  const sent = () => w.calls.filter((c) => c.path.endsWith('/ballots')).length;
+  const press = () => client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2, codes: ['A12'], listSeq: null }, { codes: ['A12'] });
+  as(state, client, P('Ana')); await client.start(); await rest();
+  press(); await rest(); press(); await rest();
+  assert.equal(sent(), 2);
+  await client.checkAgain(); await rest(); await client.start(); await rest();
+  as(state, client, null); as(state, client, P('Ana')); await client.start(); await rest();
+  assert.equal(sent(), 2);
+  assert.match(A.itemLine(client.itemOf(MEET, 'panel-0001')), /^Received at /);
+});
