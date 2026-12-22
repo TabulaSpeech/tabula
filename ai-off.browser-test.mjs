@@ -13,6 +13,7 @@ import { build as buildEvents } from './build-events.mjs';
 import { loadEventData } from './events/js/data.js';
 import { densitySeed } from './events/density-seed.mjs';
 import { debateRecord, eventsRecord, fixtureFile } from './test-caps.mjs';
+import { sessionMarkOf } from './core/assigned.js';
 const { chromium } = createRequire(import.meta.url)('playwright');
 
 const DATA = await loadEventData(async (path) => JSON.parse(readFileSync(new URL('./events/' + path, import.meta.url), 'utf8')));
@@ -311,12 +312,13 @@ test('Speech Events, signed in and allowed, then the next answer says off: AI cl
 // WHY: a judge whose sign-in ended, or a second judge on the same device, must not go on with the first judge's AI after
 // My rounds saw it. Assigned rounds are off in the shipped app, so this page gets the switch turned on.
 const PERSON = (x) => ({ json: { displayName: x, paradigm: '', programs: [], account_mark: 'mark-person-' + x + '-0001' } });
-for (const [name, next, asks, first] of [['signed out', { status: 401, json: {} }, 401, PERSON('A')], ['another person signed in', PERSON('B'), 200, PERSON('A')],
-  ['another person signed in after a check with no answer', PERSON('B'), 200, { status: 500, json: {} }]]) {
+for (const [name, next, asks, first, kept = {}] of [['signed out', { status: 401, json: {} }, 401, PERSON('A')], ['another person signed in', PERSON('B'), 200, PERSON('A')],
+  // B's mark is on the device from an earlier day, so the mark alone does not show the change.
+  ['another person signed in after a check with no answer', PERSON('B'), 200, { status: 500, json: {} }, { 'tabulaEvents.assignedSession.v1': { mark: sessionMarkOf(PERSON('B').json) } }]]) {
   test(`Speech Events, My rounds sees that the session changed (${name}): AI is off at once`, { timeout: 60000 }, async () => {
     const asked = [], held = [], { storage } = eventsSeed();
     let changed = false;
-    const { context, page, errors } = await open('events', { storage: { ...storage, 'tabulaEvents.assignedMeet.v1': { meetId: 'meet-0001' } }, clock: true, caps: (r) => { asked.push(1); return changed ? held.push(r) : r.fulfill({ json: eventsRecord() }); } });
+    const { context, page, errors } = await open('events', { storage: { ...storage, 'tabulaEvents.assignedMeet.v1': { meetId: 'meet-0001' }, ...kept }, clock: true, caps: (r) => { asked.push(1); return changed ? held.push(r) : r.fulfill({ json: eventsRecord() }); } });
     try {
       await context.route('**/js/assigned-flags.js', (r) => r.fulfill({ contentType: 'text/javascript', body: readFileSync(join(built.events, 'js/assigned-flags.js'), 'utf8').replace('ASSIGNED_ROUNDS_ON = false', 'ASSIGNED_ROUNDS_ON = true') }));
       await context.route('**/api/v1/me/profile*', (r) => r.fulfill(changed ? next : first));
