@@ -1290,6 +1290,7 @@ test('otherApp: what the block says for each mix of rounds', () => {
   assert.equal(o({ mine: 1, others: 2 }).line, 'You also have 2 rounds in Speech Events.');
   assert.deepEqual([o({}).line, o({}).first], ['The speech rounds of this meet show in Speech Events.', false], 'no round yet: that line stays, and this one follows');
   assert.equal(o({ kinds: null, others: 1 }).kind, 'speech', 'a server that does not say the kinds');
+  assert.deepEqual([o({ done: 1 }).line, o({ done: 1 }).first], ['The speech rounds of this meet show in Speech Events.', true], 'only finished rounds there: "no round yet" would be untrue');
   assert.equal(o({ kinds: ['debate'] }), null); assert.equal(o({ kinds: null }), null);
   assert.equal(A.otherApp({ own: 'speech', kinds: ['debate'], others: 1 }).button, 'Open Tabula Debate');
   assert.equal(o({ others: 1 }).waiting, ''); assert.match(o({ others: 1, waiting: true }).waiting, /^A ballot still waits to be sent here\./);

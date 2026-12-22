@@ -154,7 +154,7 @@ export function createAssignedClient(env) {
   // The other app (otherApp): the rounds of the other kind in the list, the meet's kinds as the server last said, a call
   // out for a link (opening), its message, and its number (a call the judge left behind opens nothing).
   // seenKinds: the kinds of each meet from GET /meets, for a list answer that does not say.
-  let others = 0, kinds = null, seenKinds = {}, opening = false, otherMsg = '', otherCall = 0, findCall = 0;
+  let others = 0, othersDone = 0, kinds = null, seenKinds = {}, opening = false, otherMsg = '', otherCall = 0, findCall = 0;
   let link = null, linkMsg = ''; // the link page: the token lives only in link, in memory
   // resets counts Clear this device only (gen counts it too).
   let pushToken = null, canPush = false, sessionOk = false, gen = 0, resets = 0;
@@ -174,7 +174,7 @@ export function createAssignedClient(env) {
   function hideMeets(meetIds) {
     if (!meetIds.length) return;
     hide.hideMeets(meetIds);
-    if (meetIds.includes(meet())) { rounds = null; statement = null; message = ''; note = ''; others = 0; kinds = null; dropOther(); } // nothing of it stays on screen
+    if (meetIds.includes(meet())) { rounds = null; statement = null; message = ''; note = ''; others = othersDone = 0; kinds = null; dropOther(); } // nothing of it stays on screen
     closeNotices(meetIds);
     env.hidden(meetIds);
     tell();
@@ -575,7 +575,7 @@ export function createAssignedClient(env) {
     const accepted = (store.get(K.accepted, null) || {})[meetId] || '';
     const out = roundsOutcome(r.status, r.body, { accepted, fallback: env.pointsFallback, kind: env.kind });
     statement = out.state === 'accept' ? out.statement : null;
-    if (out.state === 'accept') { others = 0; kinds = out.kinds || null; }
+    if (out.state === 'accept') { others = othersDone = 0; kinds = out.kinds || null; }
     if (out.state === 'rounds') {
       // An empty list is a gated answer (or nothing yet): the cache stays hidden. A list of only the other app's rounds
       // is neither: nothing is hidden, and the meet is not this app's.
@@ -583,10 +583,10 @@ export function createAssignedClient(env) {
       else if (out.rounds.length) { hide.show(meetId, out.rounds.map((x) => x.panelId)); env.hidden([]); } // only what this call returned comes back
       // Whether the meet is this app's: only from the meet's kinds (the server always sends them); no kinds: no change.
       outbox.setMeetSeen(meetId);
-      outbox.setListed(meetId, out.rounds.map((x) => x.panelId));
+      outbox.setListed(meetId, r.body.rounds.map((x) => x && x.panel_id).filter((x) => typeof x === 'string')); // also a round this copy cannot read
       if (out.kinds) outbox.setMeetMine(meetId, out.kinds.includes(env.kind));
       if (outbox.isMine(meetId) && pushQ.unregistered([meetId]).length) pushMeets([meetId]);
-      rounds = out.rounds; roundsMeet = meetId; roundsSeq = askedSeq; others = out.othersOpen || 0; kinds = out.kinds;
+      rounds = out.rounds; roundsMeet = meetId; roundsSeq = askedSeq; others = out.othersOpen || 0; othersDone = (out.others || 0) - others; kinds = out.kinds;
       outbox.setMeetEnd(meetId, out.meetEnds);
       outbox.prune(meetId, rounds.filter((x) => x.state === 'locked').map((x) => x.panelId));
       outbox.expire();
@@ -668,7 +668,7 @@ export function createAssignedClient(env) {
     // Also a ballot of this meet's ended device key: its owner is not the one of now, but it is still here, not sent.
     const cur = meet(), left = (x) => x.meetId === cur && !token(cur) && String(x.owner || '').startsWith('device:' + cur + ':');
     const waiting = Object.values(outbox.items()).some((x) => (queued(x) || (x.status === 'refused' && x.error === 'signin')) && (x.owner === ownerFor(x.meetId) || left(x)));
-    const o = otherApp({ own: env.kind, kinds: kinds || seenKinds[meet()], mine: (rounds || []).length, others, waiting });
+    const o = otherApp({ own: env.kind, kinds: kinds || seenKinds[meet()], mine: (rounds || []).length, others, done: othersDone, waiting });
     return o && { ...o, opening, message: otherMsg };
   }
   // A call out is left behind (the judge closed the list, or the page changed): its answer opens nothing.
@@ -813,7 +813,7 @@ export function createAssignedClient(env) {
   function reset() {
     if (link) link.drop();
     link = null; linkMsg = ''; rounds = null; roundsMeet = null; statement = null; message = ''; note = '';
-    others = 0; kinds = null; seenKinds = {}; dropOther();
+    others = othersDone = 0; kinds = null; seenKinds = {}; dropOther();
     pushToken = null; adopted = false; sessionOk = false; recordOk = false; recordAt = 0; recordMark = null; liveMark = null; subscribing = null; gen++; resets++;
     tell();
   }

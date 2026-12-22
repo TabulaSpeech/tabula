@@ -6,6 +6,7 @@
 const same = (a, b) => a.nodeType === b.nodeType && a.nodeName === b.nodeName;
 // Make el's children read like those of next, and keep each element that is still there. A typed value and an open
 // fold belong to the judge: they are not touched.
+const MENU = ['aria-haspopup', 'aria-expanded', 'aria-controls']; // set on a menu button after the draw (core/menu.js)
 function patch(el, next) {
   const had = [...el.childNodes];
   [...next.childNodes].forEach((n, i) => {
@@ -13,7 +14,7 @@ function patch(el, next) {
     if (!o) return el.append(n);
     if (!same(o, n)) return o.replaceWith(n);
     if (n.nodeType !== 1) { if (o.nodeValue !== n.nodeValue) o.nodeValue = n.nodeValue; return; }
-    for (const a of [...o.attributes]) if (a.name !== 'open' && !n.hasAttribute(a.name)) o.removeAttribute(a.name);
+    for (const a of [...o.attributes]) if (a.name !== 'open' && !MENU.includes(a.name) && !n.hasAttribute(a.name)) o.removeAttribute(a.name);
     const at = el.ownerDocument.activeElement; // a button that has the focus never turns off under it
     for (const a of [...n.attributes]) if (a.name !== 'open' && !(a.name === 'disabled' && o === at) && o.getAttribute(a.name) !== a.value) o.setAttribute(a.name, a.value);
     patch(o, n);
@@ -36,10 +37,12 @@ export function createPressGate(doc) {
   const later = () => { clearTimeout(timer); timer = setTimeout(() => { down = false; flush(); }, 0); };
   const on = [['pointerdown', start], ['mousedown', start], ['pointerup', later], ['mouseup', later], ['pointercancel', later], ['dragend', later], ['contextmenu', later]];
   for (const [t, f] of on) doc.addEventListener(t, f, true);
+  const win = doc.defaultView;
+  win.addEventListener('blur', later); // a release outside the page may never be seen
   return {
     run(fn) { job = fn; if (!down) later(); },
     flush,
-    stop() { clearTimeout(timer); job = null; for (const [t, f] of on) doc.removeEventListener(t, f, true); },
+    stop() { clearTimeout(timer); job = null; win.removeEventListener('blur', later); for (const [t, f] of on) doc.removeEventListener(t, f, true); },
   };
 }
 

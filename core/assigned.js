@@ -174,15 +174,16 @@ export function createLinkPage(o) {
 // that opens the same meet in the other app.
 const otherKind = (kind) => (kind === 'speech' ? 'debate' : 'speech');
 // What the block says, or null for no block. own: this app's kind; kinds: the meet's kinds (null: not known); mine and
-// others: how many rounds of this kind and of the other kind the list holds; waiting: a ballot of this judge still waits
+// others: how many rounds of this kind and of the other kind (still open) the list holds; done: the other kind's that
+// need nothing more; waiting: a ballot of this judge still waits
 // in the outbox. -> { kind, app, first (it stands in place of "no round yet"), line, button, waiting }
-export function otherApp({ own, kinds, mine = 0, others = 0, waiting = false }) {
+export function otherApp({ own, kinds, mine = 0, others = 0, done = 0, waiting = false }) {
   const kind = otherKind(own);
-  if (!(others > 0) && !(Array.isArray(kinds) && kinds.includes(kind))) return null;
+  if (!(others > 0) && !(done > 0) && !(Array.isArray(kinds) && kinds.includes(kind))) return null;
   const app = APP_OF_KIND[kind], also = mine > 0 ? 'also ' : '';
   const line = others > 0 ? 'You ' + also + 'have ' + (others === 1 ? 'a round' : others + ' rounds') + ' in ' + app + '.'
     : 'The ' + kind + ' rounds of this meet show in ' + app + '.';
-  return { kind, app, first: others > 0 && !mine, line, button: 'Open ' + app, waiting: waiting ? 'A ballot still waits to be sent here. It is safe on this device.' : '' };
+  return { kind, app, first: others + done > 0 && !mine, line, button: 'Open ' + app, waiting: waiting ? 'A ballot still waits to be sent here. It is safe on this device.' : '' };
 }
 // Where the other app lives, from the address of this page: the other app of the same site (live or test), the same
 // computer for a copy that runs on this computer, and null for any other site. -> { site } or { hostname } or null.

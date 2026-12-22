@@ -2367,3 +2367,18 @@ each('other app: switch off, nothing is asked and nothing opens', async (kind) =
   await client.openOther(); await client.findMeet(OTHER);
   assert.deepEqual(w.calls, []); assert.deepEqual(w.went, []);
 });
+
+// Why: a round on the list in a form this copy cannot read is still the judge's round; "not on your list now" would be false.
+each('a refused round: "not on your list" only when the list has no such round, readable or not', async (kind) => {
+  let rounds = ROUNDS.rounds;
+  const { client, store, state } = rig(kind, { server: { '/my-rounds': () => ({ status: 200, body: { ...ROUNDS, rounds } }), '/ballots': () => ({ status: 409, body: { error: 'panel_changed' } }) } });
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET }); store.set(KEYS.accepted, { [MEET]: STATEMENT.version }); state.accepted = true;
+  await client.load();
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2, codes: ['A12'], listSeq: client.listSeq() }, { codes: ['A12'] }); await settle(); await settle();
+  const line = () => A.itemLine(client.itemOf(MEET, 'panel-0001'), null);
+  const second = { ...ROUND('panel-0002'), kind };
+  rounds = [{ ...ROUND('panel-0001'), kind, schema_version: 99 }, second]; await client.load();
+  assert.equal(line(), A.TEXT.panelChanged);
+  rounds = [second]; await client.load();
+  assert.equal(line(), A.TEXT.notListed);
+});

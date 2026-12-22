@@ -844,6 +844,7 @@ test('My day: the card of an assigned round says that the ballot waits to be sen
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
   await card.getByText('Ballot sent', { exact: true }).waitFor(); // with no reload
   assert.match(await page.evaluate(() => document.activeElement.textContent), /Open the ballot/, 'the focus stays');
+  assert.equal(await card.locator('button[aria-haspopup="menu"]').count(), 1, 'the menu button still says that it is one');
   assert.doesNotMatch(await card.innerText(), /Mark submitted|Continue|of 4 done|Judging/);
   await card.getByRole('link', { name: /Open the ballot/ }).click();
   await page.locator('[data-asg-line]', { hasText: RECEIVED }).waitFor();
