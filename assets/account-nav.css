@@ -28,7 +28,8 @@
   header .hrow nav button { flex: 1 1 20%; min-width: max-content; min-height: 44px; padding: 0; font-size: var(--fs-1); }
   header .hrow .family-navigation { grid-area: apps; justify-self: end; }
   .hrow .account-nav { position: static; }
-  .hrow #family-account > .account-nav-panel { inset-inline: var(--s2); width: auto; top: 100%; max-height: calc(100dvh - 64px); }
+  .hrow #family-account > .account-nav-panel { inset-inline: var(--s2); width: auto; top: 100%; max-height: max(160px, calc(100dvh - var(--header-h, 52px) - var(--rb-h, 0px) - var(--s3))); }
+  .hrow > .asg-pill-btn { grid-column: 1 / -1; justify-self: end; }
   .family-mobile-tools { display: flex; flex-direction: column; }
   /* App rows come after the account rows, below a divider, and look the same as the account links. */
   #family-account > .account-nav-panel > #family-mobile-tools { margin-top: var(--s2); padding-top: var(--s2); border-top: 1px solid var(--border); }

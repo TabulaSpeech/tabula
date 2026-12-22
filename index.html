@@ -38,7 +38,7 @@
   /* 5.1: one row of 52 px (brand · nav · spacer · chip · offline · ? · gear); it wraps only in the narrow layout. The
      recording strip is its own full-width row under it. */
   header { display: block; background: var(--canvas); border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: var(--z-bar); font-size: var(--fs-2); }
-  .hrow { display: flex; flex-wrap: nowrap; gap: var(--s2) var(--s4); align-items: center; min-height: calc(var(--h-lg) + var(--s3)); padding: 0 var(--s4); }
+  .hrow { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s4); align-items: center; min-height: calc(var(--h-lg) + var(--s3)); padding: 0 var(--s4); }
   .brand { display: inline-flex; align-items: center; gap: var(--s2); color: var(--text); text-decoration: none; margin-right: var(--s2); }
   .brand img { display: block; height: 26px; width: auto; }
   .wordmark, .display { font-family: var(--font-display); font-weight: var(--fw-5); font-style: italic; letter-spacing: -0.02em; }
@@ -257,7 +257,7 @@
   .iconbtn:hover { color: var(--text); background: var(--sunk); border-color: var(--text-2); }
   .iconbtn[aria-current="page"] { background: var(--border); color: var(--text); }
   button.b.small { min-height: var(--h-sm); padding: 0 var(--s2); font-size: var(--fs-1); }
-  .subnav { display: flex; gap: var(--s0); margin: 0 0 var(--s3); border-bottom: 1px solid var(--border); padding-bottom: var(--s2); font-size: var(--fs-2); }
+  .subnav { display: flex; flex-wrap: wrap; gap: var(--s0); margin: 0 0 var(--s3); border-bottom: 1px solid var(--border); padding-bottom: var(--s2); font-size: var(--fs-2); }
   .subnav[hidden] { display: none; }
   /* The Flow workspace: speeches pane, the grid, Insights. Panes sit flat on the page colour (Q1): no fill, border or shadow.
      Insights is the 270 px pane when open, else a 32 px edge (V9, Q8). */
@@ -456,7 +456,7 @@
   }
   .field-help { margin: var(--s1) 0 0; font-size: var(--fs-2); }
   .remember-row { margin: var(--s2) 0 0; color: var(--text); font-size: var(--fs-2); }
-  .check-row:not(:has(.muted)) { flex-wrap: nowrap; } /* the words stay beside the box; a grey note may take its own line */
+  .check-row:not(:has(> .muted)) { flex-wrap: nowrap; } /* the words stay beside the box; a grey note may take its own line */
   .check-row { margin: 0; color: var(--text); font-size: var(--fs-2); }
   .sub-pick { margin-top: var(--s4); padding-top: var(--s3); border-top: 1px solid var(--border); }
   .sub-pick h3 { font-family: var(--font-display); font-size: var(--fs-3); font-weight: var(--fw-4); margin: 0 0 var(--s1); }
@@ -913,6 +913,9 @@
      screen readers. The whole wordmark goes, never only the product word. */
   @media (max-width: 359.98px) { .hrow .wordmark { display: none; } }
   @media (max-width: 479.98px) { .hrow:has(> .clock-chip:not([hidden])) .wordmark { display: none; } }
+  /* A tablet: the format button must not cover the last place in the menu, so the name and the format get shorter. */
+  @media (min-width: 820px) and (max-width: 899.98px) { .hrow .wordmark { display: none; } }
+  @media (min-width: 820px) and (max-width: 999.98px) { .hrow .fmt-chip .fmt-full { display: none; } .hrow .fmt-chip .fmt-short { display: inline; } }
   /* 5.6 The narrow layout (under 820 px, Q-10). a: row 1 (48 px) brand mark, chip, offline dot, ?, gear; row 2 (40 px)
      four equal nav buttons; the strip under it. b: Flow is the clock view (no grid, panes or round bar). */
   @media (max-width: 819.98px) {
@@ -956,7 +959,7 @@
     /* "Now" keeps a filled look in system colours, so it still differs from the outline "Viewing" pill. */
     .col-mark.is-now { forced-color-adjust: none; background: CanvasText; color: Canvas; }
     /* The open place, tab or sheet, and a pressed choice, keep a filled look: forced colours remove the backgrounds. */
-    nav button[aria-current="page"], .subnav button[aria-current="page"], .iconbtn[aria-current="page"], .seg button[aria-pressed="true"], .sub-btn[aria-pressed="true"], #flow-tabs button.on {
+    nav button[aria-current="page"], .subnav button[aria-current="page"], .iconbtn[aria-current="page"], .seg button[aria-pressed="true"], .sub-btn[aria-pressed="true"], .mobile-flow-actions button[aria-pressed="true"], #flow-tabs button.on {
       forced-color-adjust: none; background: Highlight !important; color: HighlightText !important; outline-color: CanvasText; }
     .flow-hl { display: none; }
     .rec-strip { border-top: 1px solid CanvasText; }

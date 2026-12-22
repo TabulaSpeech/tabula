@@ -248,13 +248,13 @@ test('desktop header keeps its icon buttons and hides the phone tool list', { ti
 });
 
 // The same pages with large text, in forced colours and for a screen reader.
-async function open(t, { width = 390, height = 844, forcedColors = 'none' } = {}) {
+async function open(t, { width = 390, height = 844, forcedColors = 'none', query = '' } = {}) {
   const context = await browser.newContext({ serviceWorkers: 'block', viewport: { width, height }, isMobile: width < 820, hasTouch: width < 820, forcedColors, colorScheme: 'dark' });
   t.after(() => context.close());
   await context.addInitScript(() => localStorage.setItem('policyJudge.settings.v1', JSON.stringify({ setupDone: true, tourOffered: true, d2NoteShown: true, aiToolsNote: 'shown', recOn: false })));
   await context.route('**/api/**', (r) => r.fulfill({ status: 401, json: {} }));
   const page = await context.newPage();
-  await page.goto(server.url); await page.evaluate(() => acctBoot); await page.locator('#start-flow').click();
+  await page.goto(server.url + query); await page.evaluate(() => acctBoot); if (!query) await page.locator('#start-flow').click();
   return page;
 }
 // Only what is not large yet: a tab draws some rows again when it opens.
@@ -331,6 +331,10 @@ test('in forced colours the open place, Decide tab and argument sheet look diffe
     await page.locator(sel).focus();
     assert.equal(await page.locator(sel).evaluate((el) => { const probe = document.createElement('i'); probe.style.cssText = 'forced-color-adjust:none;color:CanvasText'; document.body.append(probe); const same = getComputedStyle(el).outlineColor === getComputedStyle(probe).color; probe.remove(); return same; }), true, 'ring on ' + sel);
   }
+  // The phone's Compare and Check buttons too: pressed is filled.
+  const phone = await open(t, { forcedColors: 'active' });
+  await phone.locator('#mobile-compare').click();
+  assert.equal(await phone.evaluate(() => getComputedStyle(document.querySelector('#mobile-compare')).backgroundColor !== getComputedStyle(document.querySelector('#mobile-check')).backgroundColor), true, 'Compare');
   await page.evaluate(() => showTab('ballot'));
   assert.equal(await differs('#subnav button[aria-current]', '#subnav button:not([aria-current])'), true, 'Decide tab');
 });
@@ -355,4 +359,50 @@ test('on a phone each print choice has its words beside the checkbox', async (t)
   await page.evaluate(() => { showTab('ballot'); document.querySelector('#print-btn').click(); });
   const beside = await page.locator('#print-ai').evaluate((box) => { const g = document.createRange(); g.selectNodeContents(box.parentElement.lastChild); return g.getBoundingClientRect().left >= box.getBoundingClientRect().right; });
   assert.equal(beside, true);
+});
+
+// Why: a judge with large text could not reach Settings or About: the end of the menu was under the clock bar.
+test('with text at 200% on a phone the last row of the account menu can be reached', async (t) => {
+  for (const [width, height] of [[320, 568], [390, 664], [390, 844]]) {
+    const page = await open(t, { width, height });
+    await doubleText(page);
+    for (const tab of ['flow', 'ballot']) {
+      await page.evaluate((id) => { showTab(id); document.querySelector('#family-account').open = true; }, tab); await doubleText(page);
+      await page.waitForTimeout(100); // the measured header and clock bar heights
+      const v = await page.evaluate(() => { const panel = document.querySelector('#family-account > .account-nav-panel'); panel.scrollTop = panel.scrollHeight; const r = panel.querySelector('.account-about').getBoundingClientRect(), bar = document.querySelector('.roundbar'); return { bottom: r.bottom, end: bar.checkVisibility() ? bar.getBoundingClientRect().top : innerHeight, top: panel.getBoundingClientRect().top - document.querySelector('header').getBoundingClientRect().bottom }; });
+      assert.ok(v.bottom <= v.end && v.top >= -2, tab + ' at ' + width + 'x' + height + ': ' + JSON.stringify(v));
+      await page.evaluate(() => { document.querySelector('#family-account').open = false; });
+    }
+  }
+});
+
+// Why: a format button over "History" hides the word and takes the tap: the judge opens Round setup and not the saved ballots.
+test('the format button never covers a word of the menu: on a tablet, and on a laptop with text at 200%', async (t) => {
+  for (const [width, big] of [[820, false], [900, false], [960, false], [1024, false], [1366, false], [820, true], [1366, true]]) {
+    const page = await open(t, { width, height: 768 });
+    for (const format of ['policy-hs', 'ld', 'pf']) {
+      await page.evaluate((f) => { R = freshRound(undefined, L.getFormat(f)); showTab('setup'); }, format);
+      if (big) await doubleText(page);
+      const v = await page.evaluate(() => { const chip = document.querySelector('#format-chip').getBoundingClientRect(), r = [...document.querySelectorAll('#nav button')].map((el) => el.getBoundingClientRect()); return { covered: r.some((b) => b.right > chip.left + 1 && b.left < chip.right - 1 && b.bottom > chip.top + 1 && b.top < chip.bottom - 1), header: document.querySelector('header').getBoundingClientRect().height, wide: document.documentElement.scrollWidth }; });
+      assert.equal(v.covered, false, format + ' at ' + width + (big ? ' large' : ''));
+      assert.ok(v.wide <= width); if (!big) assert.ok(v.header <= 53, 'one line at normal size: ' + v.header);
+    }
+  }
+});
+
+// Why: a third Decide tab made the whole ballot page scroll sideways with large text.
+test('with text at 200% on a phone the Decide tabs wrap and the ballot does not scroll sideways, in the demo too', async (t) => {
+  const page = await open(t, { width: 320, query: '?demo=policy' });
+  await page.waitForFunction(() => typeof demoOn !== 'undefined' && demoOn);
+  await page.evaluate(() => showTab('ballot')); await doubleText(page);
+  assert.ok(await page.locator('#subnav button:visible').count() >= 3, 'the demo shows three Decide tabs');
+  assert.ok(await page.evaluate(() => Math.max(...[...document.querySelectorAll('#subnav button')].map((b) => b.getBoundingClientRect().right))) <= 320);
+});
+
+// Why: a note squeezed into a narrow column beside its words is hard to read on a phone.
+test('on a phone a setting with a grey note keeps its words in one full column', async (t) => {
+  const page = await open(t, { width: 320 });
+  await page.evaluate(() => showTab('ai'));
+  const rows = await page.locator('#tab-ai .check-row:has(> .muted)').evaluateAll((els) => els.map((el) => getComputedStyle(el).flexWrap));
+  assert.ok(rows.length > 0); assert.deepEqual([...new Set(rows)], ['wrap']);
 });
