@@ -930,13 +930,16 @@
     .hrow:has(> .clock-chip:not([hidden])) { gap: var(--s2); }
     .hrow:has(> .clock-chip:not([hidden])) > nav button { padding: 0 var(--s2); }
   }
-  @media (min-width: 820px) and (max-width: 959.98px) { .hrow:has(> :is(#clock-chip, #asg-pill):not([hidden])) > #signin-link { display: none; } } /* the account menu has Sign in too */
-  @media (min-width: 820px) and (max-width: 879.98px) { .hrow:has(> :is(#clock-chip, #asg-pill):not([hidden])) > #format-chip { display: none; } } /* Round shows the format too */
+  /* A tablet with a wide system font must show the whole menu too. The account menu has Sign in, and Round shows the format. */
+  @media (min-width: 820px) and (max-width: 1099.98px) { .hrow:has(> :is(#clock-chip, #asg-pill):not([hidden])) > #signin-link { display: none; } }
+  @media (min-width: 820px) and (max-width: 879.98px) { .hrow > #signin-link { display: none; } }
+  @media (min-width: 820px) and (max-width: 911.98px) { .hrow:has(> :is(#clock-chip, #asg-pill):not([hidden])) > #format-chip { display: none; } }
   @media (min-width: 820px) and (max-width: 999.98px) {
     .hrow { gap: var(--s2); }
     .hrow > nav button { padding: 0 var(--s2); }
     .hrow .fmt-chip .fmt-full { display: none; } .hrow .fmt-chip .fmt-short { display: inline; }
   }
+  @media (min-width: 820px) and (max-width: 879.98px) { .hrow:has(> .clock-chip:not([hidden])) > nav button { padding: 0 var(--s1); } }
   /* 5.6 The narrow layout (under 820 px, Q-10). a: row 1 (48 px) brand mark, chip, offline dot, ?, gear; row 2 (40 px)
      four equal nav buttons; the strip under it. b: Flow is the clock view (no grid, panes or round bar). */
   @media (max-width: 819.98px) {
