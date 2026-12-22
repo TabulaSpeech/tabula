@@ -743,7 +743,8 @@
     .win-card, .win-card:has(input:checked) { border: 0; border-radius: 0; }
     .win-card + .win-card, .win-card + .win-card:has(input:checked) { border-left: 1px solid var(--border-ctl); }
     .win-card input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
-    .win-card .win-word { flex: none; white-space: nowrap; }
+    .fb-code { overflow-wrap: anywhere; }
+    .win-card .win-word { flex: 0 1 auto; min-width: 0; text-align: center; }
     /* The code has its own line and one weight, so picking a winner never changes the height. */
     .win-card .win-code:not(:empty) { flex-basis: 100%; }
     .win-card .win-code { min-width: 0; max-width: 100%; font-weight: var(--fw-2); overflow-wrap: anywhere; text-align: center; font-size: var(--fs-2); }
@@ -1545,8 +1546,8 @@
         <div class="b-field"><div class="b-label"><label for="b-rfd">RFD · everyone sees it</label><span class="b-tag" data-tag="rfd"></span></div><textarea id="b-rfd" data-bind="ballot.rfd" rows="6"></textarea></div>
         <div class="b-sec-head b-field"><h3 class="b-sec-title">Team comments</h3><span class="b-tag" data-tag="comments"></span></div>
         <div class="b-comments">
-          <div class="b-field"><div class="b-label"><label for="b-affFb" class="aff"><span data-side-word="aff" data-side-after=" team comments">Aff team comments</span> <span id="fb-aff-code"></span></label></div><textarea id="b-affFb" data-bind="ballot.affFb" rows="5"></textarea></div>
-          <div class="b-field"><div class="b-label"><label for="b-negFb" class="neg"><span data-side-word="neg" data-side-after=" team comments">Neg team comments</span> <span id="fb-neg-code"></span></label></div><textarea id="b-negFb" data-bind="ballot.negFb" rows="5"></textarea></div>
+          <div class="b-field"><div class="b-label"><label for="b-affFb" class="aff"><span data-side-word="aff" data-side-after=" team comments">Aff team comments</span> <span id="fb-aff-code" class="fb-code"></span></label></div><textarea id="b-affFb" data-bind="ballot.affFb" rows="5"></textarea></div>
+          <div class="b-field"><div class="b-label"><label for="b-negFb" class="neg"><span data-side-word="neg" data-side-after=" team comments">Neg team comments</span> <span id="fb-neg-code" class="fb-code"></span></label></div><textarea id="b-negFb" data-bind="ballot.negFb" rows="5"></textarea></div>
         </div>
         <div id="ballot-check" class="ballot-check" role="status"></div>
       </div>

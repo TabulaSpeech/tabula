@@ -285,4 +285,7 @@ test('in forced colours the open page and the Congress step on now look differen
   assert.equal(await differs('#nav-myday', '#nav-history'), true);
   await open(page, seed.screens.find((s) => s.name === 'congress').hash, '.cg-steps', 390); await page.emulateMedia({ forcedColors: 'active' });
   assert.equal(await differs('.cg-steps li.on', '.cg-steps li:not(.on)'), true);
+  // The focus ring is drawn on the fill, so it has the colour of the words there.
+  await page.locator('.cg-steps li.on a').focus(); await page.keyboard.press('Shift+Tab'); await page.keyboard.press('Tab');
+  assert.deepEqual(await page.evaluate(() => { const a = document.activeElement, css = getComputedStyle(a), probe = document.createElement('i'); probe.style.cssText = 'forced-color-adjust:none;color:HighlightText'; document.body.append(probe); const want = getComputedStyle(probe).color; probe.remove(); return [Boolean(a.closest('.cg-steps li.on')), css.outlineStyle !== 'none', css.outlineColor === want]; }), [true, true, true]);
 });

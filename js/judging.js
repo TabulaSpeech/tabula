@@ -203,7 +203,8 @@ function slotBallot() {
 
 function slotSheetHtml() {
   const team = ((acctProfile && acctProfile.programs.find((p) => p.id === R.programId)) || {}).name || '';
-  const msg = slot.msg ? `<p class="warn" role="alert">${escapeHtml(slot.msg)}</p>` : '';
+  const msg = slot.busy ? `<p id="slot-wait" role="status" tabindex="-1">${slot.round ? 'Sending the ballot…' : 'Opening the round…'}</p>`
+    : slot.msg ? `<p class="warn" role="alert">${escapeHtml(slot.msg)}</p>` : '';
   const head = `<h2 id="slot-title">Send this ballot to the debaters</h2><button class="iconbtn ask-x" type="button" data-slot="no" aria-label="Close">×</button>
     <p class="muted">Judging for ${escapeHtml(team)}. Nothing is sent until you press Send.</p>`;
   if (slot.sent) return head + `<p role="status">Sent to ${slot.sent.n} of ${slot.sent.of} debaters.</p><div class="ask-btns"><button class="b primary" id="slot-done" type="button" data-slot="no">Done</button></div>`;
@@ -257,8 +258,10 @@ async function slotOpenRound() {
   // 8 characters that are not all code characters go to the server as before, so its "No round has that code" shows.
   const code = slotCodeFrom(typed) || (/^\S{8}$/.test(typed) ? typed : '');
   if (!code) { slot.msg = 'The round code has 8 characters.'; return drawSlotSheet('slot-code'); }
-  slot.busy = true; slot.msg = ''; drawSlotSheet();
+  const mine = slot; // the sheet can be closed and opened again before the answer comes
+  slot.busy = true; slot.msg = ''; drawSlotSheet('slot-wait');
   const r = await slotCall('open', { code });
+  if (slot !== mine) return;
   slot.busy = false;
   const ok = r.status === 200 && r.body && Array.isArray(r.body.aff) && Array.isArray(r.body.neg);
   if (ok) { slot.code = code; slot.count = slotBallotCount(r.body); slot.round = slotKeepRound(r.body); slotPrefillPoints(); } else slot.msg = slotErrorText(r.status, r.body);
@@ -270,8 +273,10 @@ async function slotSend() {
   if (!slot.round || slot.busy || slot.sent) return;
   const b = slotBallot();
   if (b.err) { slot.msg = b.err; return drawSlotSheet('slot-send'); }
-  slot.busy = true; slot.msg = ''; drawSlotSheet();
+  const mine = slot;
+  slot.busy = true; slot.msg = ''; drawSlotSheet('slot-wait');
   const r = await slotCall(encodeURIComponent(slot.round.id) + '/ballot', b.body);
+  if (slot !== mine) return; // the answer belongs to a closed sheet
   slot.busy = false;
   if (r.status === 200 && r.body && r.body.ok) slot.sent = { n: Math.min(slotSentCount(r.body), slot.count.of), of: slot.count.of };
   else slot.msg = slotErrorText(r.status, r.body);
@@ -335,10 +340,10 @@ document.addEventListener('click', (e) => {
   else if (act && act.dataset.slot === 'send') slotSend();
   else if (act && act.dataset.slot === 'no') slotNotNow();
 });
-// Enter in the code box is Open.
+// Enter in the code box is Open, once for each press.
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Enter' || e.isComposing || !e.target || !e.target.matches || !e.target.matches('#slot-code') || slot.busy || slot.round) return;
-  e.preventDefault(); slotOpenRound();
+  e.preventDefault(); if (!e.repeat) slotOpenRound();
 });
 document.addEventListener('input', (e) => {
   const t = e.target;

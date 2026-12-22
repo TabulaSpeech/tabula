@@ -469,6 +469,19 @@ test('Send to students by keyboard: Enter opens the code, and the focus goes to 
   await page.locator('#slot-card [role="alert"]').waitFor(); assert.equal(await focus(), 'slot-code');
   await page.keyboard.press('Control+A'); await page.keyboard.type('ABCD2345'); await page.keyboard.press('Enter');
   await page.locator('#slot-card [role="alert"]', { hasText: 'No round has that code' }).waitFor(); assert.equal(await focus(), 'slot-code');
+  // Enter held down asks once, and while the answer is slow the focus and the words stay in the sheet.
+  let calls = 0, go;
+  await page.unroute('**/api/v1/practice/slots/**');
+  await page.route('**/api/v1/practice/slots/**', async (r) => { calls++; await new Promise((ok) => { go = ok; }); await r.fulfill(answer); });
+  await page.keyboard.down('Enter'); await page.locator('#slot-wait').waitFor(); assert.equal(await focus(), 'slot-wait');
+  // The answer for a closed sheet never shows in the next one.
+  await page.keyboard.up('Enter'); await page.keyboard.press('Escape'); await page.locator('#slot-btn').focus(); await page.keyboard.press('Enter');
+  const late = page.waitForResponse('**/api/v1/practice/slots/**'); go(); await late; await page.waitForTimeout(50);
+  assert.equal(await page.locator('#slot-card [role="alert"]').count(), 0); assert.equal(await focus(), 'slot-code');
+  await page.keyboard.type('ABCD2345');
+  for (let i = 0; i < 4; i++) { const next = page.waitForResponse('**/api/v1/practice/slots/**', { timeout: 500 }).catch(() => null); await page.keyboard.down('Enter'); await page.waitForTimeout(20); go(); await next; }
+  await page.keyboard.up('Enter'); assert.equal(calls, 2, 'one press asks once');
+  await page.unroute('**/api/v1/practice/slots/**'); await page.route('**/api/v1/practice/slots/**', (r) => r.fulfill(answer));
   answer = { status: 200, json: { id: 'round_1234', aff: debaters(['Avery Chen', 'Kai Moss']), neg: debaters(['Sam Ortiz', 'Lee Park']), ballotCount: 2, debaterCount: 4 } };
   await page.keyboard.press('Enter');
   await page.locator('#slot-count').waitFor(); assert.equal(await focus(), 'slot-count', 'the line that says who gets the ballot');
@@ -482,8 +495,17 @@ test('with text at 200% on a phone the team code in the winner buttons shows in 
     const page = await open(t, { width });
     await page.evaluate(() => { R.aff.team = 'Lakeside AB'; R.neg.team = 'Hillview CD'; showTab('ballot'); }); await doubleText(page);
     const v = await page.locator('.win-code').evaluateAll((els) => els.map((el) => [el.textContent, el.scrollWidth <= el.clientWidth + 1]));
+    await page.locator('input[name="winner"][value="neg"]').check({ force: true });
+    assert.equal(await page.locator('.win-card').evaluateAll((els) => els.every((el) => el.scrollWidth <= el.clientWidth + 1)), true, 'the picked words fit at ' + width);
     assert.equal(v.length, 2); for (const [text, whole] of v) assert.equal(whole, true, text + ' at ' + width);
   }
+});
+
+// Why: one long team code without spaces made the whole ballot scroll sideways.
+test('a long team code without spaces does not widen the ballot on a phone', async (t) => {
+  const page = await open(t, { width: 390 });
+  await page.evaluate(() => { R.aff.team = 'W'.repeat(45); showTab('ballot'); });
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth) <= 390);
 });
 
 // Why: when the picked half grew, the ballot below it moved under the judge's finger.

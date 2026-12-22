@@ -629,6 +629,8 @@ main:has(#setup-form) { max-width: 1040px; }
   .bar-nav a[aria-current="page"], .phase-bar li.on, .phase.is-on { forced-color-adjust: none; background: Highlight !important; color: HighlightText !important; border-color: Highlight; outline-color: CanvasText !important; }
 }
 
+@media (forced-colors: active) { .phase-bar li.on a { color: HighlightText !important; outline-color: HighlightText !important; } } /* the ring is inside the fill */
+
 /* ---------- Control ladder (design build 2026-11-24; docs/design/EVENTS-COLOR-ICON-REVIEW.md §5.1, owner D1 B) ----------
    Neutral chrome, one solid fill per view. Primary: the next step only. Secondary: panel and a 1 px control edge.
    Quiet: no fill and no edge. Tool group: one quiet track. Toggle chip and segment: never the solid fill. Status pill:
