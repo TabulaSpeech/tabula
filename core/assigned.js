@@ -709,7 +709,9 @@ export function createOutbox(o) {
     const refusal = status === 409 || status === 403 || status === 401;
     if (refusal && ((o.mark && o.mark() !== markAt) || (o.confirm && !(await o.confirm(snap))))) {
       const now = items();
-      if (now[snap.id]) { now[snap.id] = { ...now[snap.id], status: 'waiting', nextAt: 0 }; put(now); }
+      // The same session as before: the check had no answer. Later and later, not each time a check says "in" again.
+      const same = !o.mark || o.mark() === markAt, x = now[snap.id];
+      if (x) { const tries = same ? x.tries + 1 : x.tries; now[snap.id] = { ...x, status: 'waiting', tries, nextAt: same && x.rev === snap.rev ? o.now() + retryDelay(tries, o.random) : 0 }; put(now); }
       return;
     }
     const all = items(), cur = all[snap.id];

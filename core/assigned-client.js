@@ -355,8 +355,9 @@ export function createAssignedClient(env) {
     return true;
   }
   // One light live check of the session: at each start, when the page shows again (at least 5 seconds apart), back
-  // from the back-forward cache, before a ballot of an account goes and before a push registration (recentCheck: a
-  // check of the last 5 seconds is used again), and before a refusal of an account's ballot is taken for good.
+  // from the back-forward cache, before a ballot of an account goes (sendCheck: under 1 second), before a push
+  // registration and a list (recentCheck: a check of the last 5 seconds is used again), and before a refusal of an
+  // account's ballot is taken for good.
   // sessionOk comes only from here. No answer (offline, a server error): sessionOk is false and, while a ballot of
   // an account waits, the check runs again later (5 s, doubling up to 5 min).
   let checking = null, checkedLast = -Infinity, checkFrom = -Infinity, noAnswer = false, retryMs = 0, retryTimer = null, owed = false;
@@ -376,8 +377,8 @@ export function createAssignedClient(env) {
   // clears its time; a slow answer may be from before a sign-in elsewhere), else a new one runs. The cookie may be another account's now, and this page is not told.
   async function sendCheck() {
     if (checking) await checking;
-    const age = env.now() - checkFrom;
-    if (checkedLast === -Infinity || !(age >= 0 && age < 1000)) return liveCheck();
+    const age = env.now() - checkFrom; // checking: another one that waited has begun a new check already: wait for that
+    if (checking || checkedLast === -Infinity || !(age >= 0 && age < 1000)) return liveCheck();
     if (noAnswer) checkLater();
   }
   // A check already out may be from before now: it is waited for, then a new one runs.
