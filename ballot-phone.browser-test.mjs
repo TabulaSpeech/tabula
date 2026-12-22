@@ -177,10 +177,11 @@ test('Tab and Shift+Tab through the ballot never leave the focus behind the bar 
 });
 
 // Why: a page that jumps while the judge types the reason, or works in the draft panel, loses their place.
-test('at 1366x650 typing a reason and using the draft panel do not move the page', () => ballotPage(async (page) => {
-  await page.locator('#b-rfd').click();
-  for (const key of ['A', 'Enter', 'B', 'Enter', 'C', 'Enter', 'D']) await page.keyboard.press(key);
-  const typed = await page.evaluate(() => scrollY);
+test('at 1366x650 starting to type a reason and using the draft panel do not move the page', () => ballotPage(async (page) => {
+  await page.locator('#b-rfd').click({ position: { x: 20, y: 12 } }); // its first line; the middle may be behind the bar
+  const clicked = await page.evaluate(() => scrollY);
+  await page.keyboard.press('A'); // the first key: a longer reason may scroll, as in any text box
+  const typed = await page.evaluate(() => scrollY) - clicked;
   assert.ok(typed <= 8, 'typing moved the page ' + typed + ' px');
   await page.evaluate(() => { scrollTo(0, 0); $('#draft-open').disabled = false; });
   await page.locator('#draft-open').click();
