@@ -65,6 +65,22 @@ test('Enter and Space open and close it; the focus stays; Tab goes to the link a
   assert.equal(await page.evaluate(() => Boolean(document.activeElement.closest('.ballot-card')) && !document.activeElement.closest('#b-ask')), true);
 }, { width: 1280, height: 800 }));
 
+// Why: a judge who tabs to the guide link must see where they are; the sticky bar at the bottom covered it at these sizes.
+test('the focused line and link are never behind the bottom bar', async () => {
+  for (const [width, height] of [[1366, 650], [390, 844], [320, 568], [640, 400]]) await ballotPage(async (page) => {
+    // From the control before the panel, by Tab only: a direct focus() would scroll in its own way.
+    await page.evaluate(() => { window.scrollTo(0, 0); const all = [...document.querySelectorAll('#pts-body input, #pts-body select, #pts-body button')].filter((el) => el.offsetParent); all.at(-1).focus({ preventScroll: true }); });
+    const clear = () => page.evaluate(() => { const r = document.activeElement.getBoundingClientRect(); return r.top >= 0 && r.bottom <= document.querySelector('.ballot-bar').getBoundingClientRect().top; });
+    for (let i = 0; i < 5 && !await page.evaluate(() => document.activeElement.matches('#b-ask summary')); i++) await page.keyboard.press('Tab');
+    assert.equal(await page.evaluate(() => document.activeElement.matches('#b-ask summary')), true);
+    assert.equal(await clear(), true, `the line at ${width}x${height}`);
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Tab');
+    assert.equal(await page.evaluate(() => document.activeElement.matches('#b-ask a')), true);
+    assert.equal(await clear(), true, `the link at ${width}x${height}`);
+  }, { width, height });
+});
+
 // Why: help that changed the ballot, its "Still needed" line or the saved round could cost a judge a ballot.
 test('opening it changes no saved data, sends nothing, and leaves the typed reason and the check line alone', () => ballotPage(async (page) => {
   await page.locator('#b-rfd').pressSequentially('Aff wins on cost.');
