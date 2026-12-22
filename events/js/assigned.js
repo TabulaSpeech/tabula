@@ -247,11 +247,12 @@ export function createAssigned(env) {
   const store = env.store;
   const keptMeets = () => (store.get(ROOMS_KEY, []) || []).map((r) => r && r.assigned && r.assigned.meetId);
   // The session check also tells the AI part (page-ai.js): signed out, or another account than the last check saw, closes
-  // AI at once and asks again. No answer says nothing about the person.
-  let seen;
+  // AI at once and asks again. The first check compares with the mark stored on the device; when the first check got no
+  // answer, the next answer counts as a change, because nobody knows whose AI answer the page holds.
+  let seen = (store.get(ASSIGNED_SESSION_KEY, null) || {}).mark;
   const checkProfile = async (fetch) => {
     const out = await readProfile(fetch);
-    if (out.state === 'unknown') return out;
+    if (out.state === 'unknown') { if (seen === undefined) seen = null; return out; }
     const mark = sessionMarkOf(out.profile), other = seen !== undefined && seen !== mark;
     seen = mark;
     if (out.state === 'out' || other) env.ai?.signedOut?.();

@@ -309,20 +309,30 @@ test('Speech Events, signed in and allowed, then the next answer says off: AI cl
 
 // WHY: a judge whose sign-in ended, or a second judge on the same device, must not go on with the first judge's AI after
 // My rounds saw it. Assigned rounds are off in the shipped app, so this page gets the switch turned on.
-for (const [name, next, asks] of [['signed out', { status: 401, json: {} }, 401], ['another person signed in', { json: { displayName: 'B', paradigm: '', programs: [], account_mark: 'mark-person-b-0002' } }, 200]]) {
+const PERSON = (x) => ({ json: { displayName: x, paradigm: '', programs: [], account_mark: 'mark-person-' + x + '-0001' } });
+for (const [name, next, asks, first] of [['signed out', { status: 401, json: {} }, 401, PERSON('A')], ['another person signed in', PERSON('B'), 200, PERSON('A')],
+  ['another person signed in after a check with no answer', PERSON('B'), 200, { status: 500, json: {} }]]) {
   test(`Speech Events, My rounds sees that the session changed (${name}): AI is off at once`, { timeout: 60000 }, async () => {
     const asked = [], held = [], { storage } = eventsSeed();
     let changed = false;
     const { context, page, errors } = await open('events', { storage: { ...storage, 'tabulaEvents.assignedMeet.v1': { meetId: 'meet-0001' } }, clock: true, caps: (r) => { asked.push(1); return changed ? held.push(r) : r.fulfill({ json: eventsRecord() }); } });
     try {
       await context.route('**/js/assigned-flags.js', (r) => r.fulfill({ contentType: 'text/javascript', body: readFileSync(join(built.events, 'js/assigned-flags.js'), 'utf8').replace('ASSIGNED_ROUNDS_ON = false', 'ASSIGNED_ROUNDS_ON = true') }));
-      await context.route('**/api/v1/me/profile*', (r) => r.fulfill(changed ? next : { json: { displayName: 'A', paradigm: '', programs: [], account_mark: 'mark-person-a-0001' } }));
+      await context.route('**/api/v1/me/profile*', (r) => r.fulfill(changed ? next : first));
       await page.reload();
       await page.locator('#nav-meet').waitFor();
       await page.evaluate(() => { location.hash = '#/settings/ai'; });
       await page.waitForFunction(() => /\bAI\b/.test(document.querySelector('#screen').innerText));
       await page.waitForTimeout(300);
       const before = asked.length;
+      if (first.json.account_mark) { // the same person again: AI stays on and nothing is asked
+        await page.clock.fastForward(6000);
+        await page.locator('#nav-meet').click();
+        await page.waitForTimeout(300);
+        assert.equal(asked.length, before);
+        await page.evaluate(() => { location.hash = '#/settings/ai'; });
+        await page.waitForFunction(() => /\bAI\b/.test(document.querySelector('#screen').innerText));
+      }
       changed = true;
       await page.clock.fastForward(6000); // less than a minute: the AI part does not ask by itself yet
       await page.locator('#nav-meet').click();
