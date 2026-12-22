@@ -313,21 +313,22 @@ test('Speech Events, signed in and allowed, then the next answer says off: AI cl
 const PERSON = (x) => ({ json: { displayName: x, paradigm: '', programs: [], account_mark: 'mark-person-' + x + '-0001' } });
 for (const [name, next, asks, first, kept = {}] of [['signed out', { status: 401, json: {} }, 401, PERSON('A')], ['another person signed in', PERSON('B'), 200, PERSON('A')],
   // B's mark is on the device from an earlier day, so the mark alone does not show the change.
-  ['another person signed in after a check with no answer', PERSON('B'), 200, { status: 500, json: {} }, { 'tabulaEvents.assignedSession.v1': { mark: sessionMarkOf(PERSON('B').json) } }]]) {
+  ['another person signed in after a check with no answer', PERSON('B'), 200, { status: 500, json: {} }, { 'tabulaEvents.assignedSession.v1': { mark: sessionMarkOf(PERSON('B').json) } }],
+  ['another person signed in after a check that found no connection', PERSON('B'), 200, null, { 'tabulaEvents.assignedSession.v1': { mark: sessionMarkOf(PERSON('B').json) } }]]) {
   test(`Speech Events, My rounds sees that the session changed (${name}): AI is off at once`, { timeout: 60000 }, async () => {
     const asked = [], held = [], { storage } = eventsSeed();
     let changed = false;
     const { context, page, errors } = await open('events', { storage: { ...storage, 'tabulaEvents.assignedMeet.v1': { meetId: 'meet-0001' }, ...kept }, clock: true, caps: (r) => { asked.push(1); return changed ? held.push(r) : r.fulfill({ json: eventsRecord() }); } });
     try {
       await context.route('**/js/assigned-flags.js', (r) => r.fulfill({ contentType: 'text/javascript', body: readFileSync(join(built.events, 'js/assigned-flags.js'), 'utf8').replace('ASSIGNED_ROUNDS_ON = false', 'ASSIGNED_ROUNDS_ON = true') }));
-      await context.route('**/api/v1/me/profile*', (r) => r.fulfill(changed ? next : first));
+      await context.route('**/api/v1/me/profile*', (r) => changed ? r.fulfill(next) : first ? r.fulfill(first) : r.abort());
       await page.reload();
       await page.locator('#nav-meet').waitFor();
       await page.evaluate(() => { location.hash = '#/settings/ai'; });
       await page.waitForFunction(() => /\bAI\b/.test(document.querySelector('#screen').innerText));
       await page.waitForTimeout(300);
       const before = asked.length;
-      if (first.json.account_mark) { // the same person again: AI stays on and nothing is asked
+      if (first?.json.account_mark) { // the same person again: AI stays on and nothing is asked
         await page.clock.fastForward(6000);
         await page.locator('#nav-meet').click();
         await page.waitForTimeout(300);
