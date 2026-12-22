@@ -799,7 +799,7 @@ export function createOutbox(o) {
           const ok = (x) => !o.canSend || o.canSend(x);
           // o.refresh(items) (optional): a live session check before a send that needs the session (the first pass only).
           if (pass === 0 && o.refresh) { const want = Object.values(all).filter(ready); if (want.length) { try { await o.refresh(want); } catch {} } }
-          const due = Object.values(items()).filter((x) => ready(x) && ok(x));
+          const due = Object.values(items()).filter((x) => ready(x) && ok(x)).sort((a, b) => a.nextAt - b.nextAt); // the one that waits longest first
           pass++;
           for (let i = 0; i < due.length; i++) {
             const x = due[i];

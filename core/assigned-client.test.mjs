@@ -2532,12 +2532,14 @@ each('Check again just after one with no answer asks anew, and a stopped ballot 
   }
 });
 
+// As settle, but with no real wait: some tests below run many timers.
+const turns = async (n) => { for (let i = 0; i < n; i++) await new Promise((r) => setImmediate(r)); };
 // For the tests below: a signed-in Ana, a ballot n, the ballots sent, and a hold for the next session checks.
 async function anaRig(kind, server = {}) {
   const h = { hold: null, reads: 0 };
   const r = rig(kind, { profile: { state: 'in', profile: P('Ana') }, more: { readProfile: async () => { h.reads++; const was = h.next ? h.next() : r.state.profile; if (h.hold) await h.hold; return was; } }, server });
   r.store.set(KEYS.meet, { meetId: MEET }); r.store.set(KEYS.accepted, { [MEET]: STATEMENT.version }); r.state.accepted = true;
-  const rest = async () => { for (let i = 0; i < 12; i++) await settle(); };
+  const rest = () => turns(48);
   const sent = () => r.w.calls.filter((c) => c.path.endsWith('/ballots')).length;
   const press = (n, payload = { codes: ['A12'] }) => r.client.submit(MEET, { panelId: 'panel-000' + n, panelVersion: 1, schemaVersion: 2, codes: ['A12'], listSeq: null }, payload);
   as(r.state, r.client, P('Ana')); await r.client.start(); await rest();
@@ -2643,7 +2645,7 @@ async function linkRig(kind, answer) {
   clock = r.state;
   r.w.navigator.locks = { request: (name, fn) => { const run = tail.then(async () => { const at = clock.now, n = sends.length; try { return await fn(); } finally { if (sends.length > n) held.push({ ms: clock.now - at, sends: sends.length - n }); } }); tail = run.catch(() => {}); return run; } };
   r.store.set(KEYS.meet, { meetId: MEET }); r.store.set(KEYS.device, { [MEET]: DEVICE });
-  const rest = async () => { for (let i = 0; i < 30; i++) await settle(); };
+  const rest = () => turns(120);
   await r.client.start(); await rest();
   for (let i = 1; i <= 6; i++) r.client.submit(MEET, { panelId: 'panel-000' + i, panelVersion: 1, schemaVersion: 2, codes: ['A12'], listSeq: null }, { codes: ['A12'] });
   await rest();
@@ -2698,4 +2700,20 @@ each('a link made the ballot the device\'s while a 401 was on its way: it goes w
   assert.deepEqual([sent(), Object.values(client.outbox.items())[0].owner.startsWith('device:')], [1, true]);
   go(); await rest(); await client.checkAgain(); await rest();
   assert.deepEqual([sent(), Object.values(client.outbox.items())[0].status], [2, 'sent']);
+});
+
+// Why: five ballots that always hang were due again before the sixth had its first try, and it waited for minutes.
+each('five link ballots that always time out: the sixth arrives after one try of each', async (kind) => {
+  let start = null, at = null;
+  const { w, state, rest } = await linkRig(kind, (panel, clock) => { start ??= clock.now; if (panel !== 'panel-0006') return HUNG(clock); at ??= clock.now; return TAKEN; });
+  await runClock(w, state, rest, 900_000);
+  assert.ok(at !== null && at - start <= 75_000, 'arrived after ' + (at - start) + ' ms');
+});
+
+// Why: an error answer comes at once. It must not end the flush: the other ballots go in the same one.
+each('six link ballots and a server that answers 503: all are tried in one flush', async (kind) => {
+  const { client, state, rest, held, sends } = await linkRig(kind, () => ({ status: 503 }));
+  state.now += 600_000; held.length = 0; sends.length = 0;
+  await client.outbox.flush(); await rest();
+  assert.deepEqual(held.map((x) => x.sends), [6]);
 });
