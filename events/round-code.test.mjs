@@ -283,6 +283,35 @@ test('page part: no cookie, no request; a profile without the key is off; with i
   assert.equal(store.get(CODES_KEY)[MARK_FIELD], MARK, 'the device keeps the last mark, for a page opened offline');
 });
 
+// Why: when the session ended or another person signed in, the last answer must not keep AI open in the judge's other rounds.
+test('page part: a signed-out answer, a lost cookie or another account closes AI; the same account does not', async () => {
+  const room = judged(), text = ballotBody(room, { programId: 'team-0001', code: 'KQXWMRTZ', showName: false }).text;
+  const page = async ({ mark, profile = () => ({ status: 200, body: PROFILE }), ballot = () => ({ status: 401, body: {} }) }) => {
+    const store = memStore({ [ROOMS_KEY]: [room], [CODES_KEY]: { [room.id]: { code: 'KQXWMRTZ', uncertain: false }, ...(mark ? { [MARK_FIELD]: mark } : {}) } });
+    const win = fakeWin({ cookie: 'tabula_si=1', answers: { '/api/v1/me/profile': profile, ['/api/v1/practice/speech-rounds/' + room.teamRound.roundId + '/ballot']: ballot } });
+    let closed = 0;
+    const rc = createRoundCode({ ...fakeEnv(store), ai: { signedOut() { closed++; } } }, null, win);
+    await tick(); await tick();
+    return { rc, win, closed: () => closed };
+  };
+  assert.equal((await page({})).closed(), 0, 'the first sign-in on this device');
+  assert.equal((await page({ mark: 'out' })).closed(), 0, 'a sign-in after a sign-out');
+  const same = await page({ mark: MARK });
+  assert.equal(same.closed(), 0, 'the same account');
+  assert.equal((await page({ mark: MARK, profile: () => ({ status: 401, body: {} }) })).closed(), 1, 'the profile says signed out');
+  assert.equal((await page({ mark: 'in:a1:other' })).closed(), 1, 'another person signed in');
+  assert.equal((await page({ mark: MARK, profile: () => ({ status: 503, body: {} }) })).closed(), 0, 'no answer: page-ai.js decides by its own answer');
+  await same.rc._sendForTest(room, text);
+  assert.equal(same.win.calls.filter((c) => c.url.endsWith('/ballot')).length, 1);
+  assert.equal(same.closed(), 1, 'Send says signed out');
+  const gone = await page({ mark: MARK });
+  gone.win.document.cookie = '';
+  gone.win.listeners.pageshow[0]();
+  assert.equal(gone.closed(), 1, 'the cookie went');
+  gone.win.listeners.pageshow[0]();
+  assert.equal(gone.closed(), 1, 'once');
+});
+
 // Why: only one module may reach the network for this feature, and it must not borrow the debate app's code.
 test('source: no fetch outside the adapter; no import from the repo root js/', () => {
   for (const f of readdirSync(new URL('./js/', import.meta.url)).filter((f) => f.startsWith('round-code'))) {

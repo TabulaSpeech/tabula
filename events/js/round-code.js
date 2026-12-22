@@ -335,8 +335,11 @@ export function createRoundCode(env, program = null, win = globalThis) {
     if (!(MARK_FIELD in all) && !teams.length && !allRooms().some((r) => r && r.teamRound)) return;
     all[MARK_FIELD] = m; writeCodes(store, all);
   };
+  // The session ended or changed: AI closes on the whole page and asks the account server again (page-ai.js).
+  const closeAI = () => env.ai?.signedOut?.();
+  const call = async (path, text) => { const r = await roundCall(path, text, fetcher); if (r.status === 401) closeAI(); return r; };
   // No cookie: signed out. The stored mark says so too, so a later page opened offline never shows the last account.
-  const signedOut = () => { teams = []; fresh = false; mark = 'out'; if (storedMark() !== 'out') keepMark('out'); parkCards(mark); };
+  const signedOut = () => { teams = []; fresh = false; if (mark.startsWith('in:')) closeAI(); mark = 'out'; if (storedMark() !== 'out') keepMark('out'); parkCards(mark); };
   // The card of a hidden round leaves My day: it waits in the room (no names, no code) until its owner is back.
   function parkCards(m) {
     let cards = store.get(CARDS_KEY, []) || [], moved = false;
@@ -362,6 +365,7 @@ export function createRoundCode(env, program = null, win = globalThis) {
   function setMark(m) {
     const was = mark;
     mark = m;
+    if (m === 'out' || (was.startsWith('in:') && was !== m)) closeAI();
     keepMark(m);
     parkCards(m);
     const all = readCodes(store);
@@ -438,7 +442,7 @@ export function createRoundCode(env, program = null, win = globalThis) {
     const busyBtn = (on2) => { const b = doc.getElementById('rc-open'); if (b) b.setAttribute('aria-disabled', String(on2)); };
     busyBtn(true);
     const by = mark;
-    const r = await roundCall('open', JSON.stringify({ programId, code }), fetcher);
+    const r = await call('open', JSON.stringify({ programId, code }));
     busy = false;
     busyBtn(false);
     if (by !== mark) { say(fold, ''); return; } // the account changed while it was out
@@ -559,7 +563,7 @@ export function createRoundCode(env, program = null, win = globalThis) {
     if (!item || busy || offNow || !teamOn(r)) { redraw(); return; }
     if (!cookie()) { lines.set(r.id, TEXT.signedOut); redraw('rc-line'); return; }
     busy = true; lines.set(r.id, TEXT.sending); redraw();
-    const res = await roundCall(encodeURIComponent(roundId) + '/ballot', text, fetcher);
+    const res = await call(encodeURIComponent(roundId) + '/ballot', text);
     busy = false;
     const now = allRooms().find((x) => x && x.id === r.id);
     if (!now) return;
