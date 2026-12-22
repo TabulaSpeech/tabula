@@ -71,6 +71,18 @@ for (const [name, answer] of Object.entries(NO)) for (const search of ['', '?ai=
   });
 }
 
+// Why: a tablet with a wrong clock gets answers that look run out. Asking again at once, without end, would drain it in a round.
+test('an answer that has run out when it comes, or lives very short, is not asked again in a loop', async (t) => {
+  for (const [life, most] of [[-3600e3, 1], [undefined, 1], [30, 1]]) {
+    await t.test(String(life), async (t2) => {
+      const p = await page(t2, () => ok(eventsRecord(life === undefined ? { expiresAt: undefined } : { expiresAt: Date.now() + life })));
+      await new Promise((r) => realTimeout(r, 300));
+      assert.ok(p.calls.length <= most, p.calls.length + ' questions');
+      assert.equal(p.ai.gate.mode, 'none');
+    });
+  }
+});
+
 // Why: when another call of the page finds the session ended, AI must not stay on for the next check.
 test('signedOut closes AI at once and asks again', async (t) => {
   let answer = ok(eventsRecord());
@@ -86,10 +98,13 @@ test('signedOut closes AI at once and asks again', async (t) => {
 
 // Why: a judge must not keep AI, or see its buttons, after the server's answer ran out.
 test('an answer that runs out closes AI, tells the screen and asks again', async (t) => {
+  let ms = 0;
+  t.mock.method(performance, 'now', () => ms);
   let answer = ok(eventsRecord({ expiresAt: Date.now() + 300 }));
   const p = await page(t, () => answer);
   assert.equal(p.ai.gate.mode, 'record');
   answer = ok({}, 401);
+  ms = 31000; // a normal answer lives long
   await new Promise((r) => realTimeout(r, 500)); await flush();
   assert.equal(p.ai.gate.mode, 'none');
   assert.equal(p.changes(), 2, 'on, then off');

@@ -135,11 +135,13 @@ let capsEnds = 0;
 // (the device's clock was set back) is set again.
 function watchCapsEnd() {
   clearTimeout(capsEnds);
-  if (!capsRecord) return;
+  const left = capsRecord ? capsRecord.expiresAt - Date.now() : 0;
+  if (!(left > 0)) return; // no answer, or one that had run out when it came (a wrong device clock): off, and no question in a loop
   capsEnds = setTimeout(() => {
     if (capsRecord && capsRecord.expiresAt > Date.now()) return watchCapsEnd();
-    clearCaps(); refreshCaps(R.programId);
-  }, Math.min(Math.max(capsRecord.expiresAt - Date.now(), 0) + 1, 2 ** 31 - 1));
+    clearCaps();
+    if (performance.now() - capsAskedAt > 30000) refreshCaps(R.programId); else capsRetry = true; // a very short answer waits for the next check
+  }, Math.min(left + 1, 2 ** 31 - 1));
 }
 function takeCaps(record) {
   capsRecord = record;
@@ -156,11 +158,13 @@ function takeCaps(record) {
 // Reads the record for the round's school (or own round). Called at app start and sign-in (js/account.js), and when
 // "Judging for" changes before the lock (js/judging.js). New rounds reload the page, so they start here too.
 let capsAsk = 0;
+let capsAskedAt = -Infinity; // when the last question went out, on the page's own clock
 let capsRetry = false; // the last question got no usable answer: ask again at the next check
 async function refreshCaps(programId) {
   if (capsFixtureName || demoOn) return; // a dev fixture stands in for the server
   dropStaleCaps(); // the answer on the page is for another round: off while the new one is on its way
   const ask = ++capsAsk;
+  capsAskedAt = performance.now();
   const req = L.capsRequest(programId);
   let out;
   try {

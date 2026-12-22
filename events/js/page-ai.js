@@ -33,15 +33,17 @@ export function createPageAI(store, { assignedOpen = () => false, demo = false, 
   const live = () => policy.gateFor({ record, live: Boolean(record) && online(), programId: null, now: Date.now(), off: off || assignedOpen() });
   const words = () => { const g = policy.gateFor({ record, live: Boolean(record), programId: null, now: Date.now(), off }); return JSON.stringify([g.mode, Object.keys(g.features).sort(), g.aiSetup === true, g.hosted === true]); };
   let shown = words();
-  let ends = 0, retry = false;
+  let ends = 0, retry = false, sentAt = -Infinity;
   // The moment the answer runs out, AI closes and the page asks again. A timer that comes early is set again.
   function watchEnd() {
     clearTimeout(ends);
-    if (!record) return;
+    const left = record ? record.expiresAt - Date.now() : 0;
+    if (!(left > 0)) return; // no answer, or one that had run out when it came (a wrong device clock): off, and no question in a loop
     ends = setTimeout(() => {
       if (record && record.expiresAt > Date.now()) return watchEnd();
-      close(); ask();
-    }, Math.min(Math.max(record.expiresAt - Date.now(), 0) + 1, 2 ** 31 - 1));
+      close();
+      if (performance.now() - sentAt > 30000) ask(); else retry = true; // a very short answer waits for the next check
+    }, Math.min(left + 1, 2 ** 31 - 1));
   }
   function take(next) {
     record = next;
@@ -56,6 +58,7 @@ export function createPageAI(store, { assignedOpen = () => false, demo = false, 
     if (!online()) { close(); return; }
     const mine = ++asked;
     askedAt = Date.now();
+    sentAt = performance.now();
     const req = policy.capsRequest(PRODUCT, null);
     let out;
     try {

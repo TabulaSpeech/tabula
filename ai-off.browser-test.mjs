@@ -380,6 +380,18 @@ test('Debate, the school left the account: its answer ends, and the page asks fo
   assert.doesNotMatch(state.asked.at(-1), /programId=school/);
   await closed(page, state, 'the own round has no answer yet');
 }));
+// WHY: a laptop with a wrong clock gets answers that look run out. Asking again at once, without end, would drain it in a
+// round and load the server.
+test('both apps: an answer that has run out when it comes, or lives very short, is not asked again in a loop', { timeout: 90000 }, async () => {
+  for (const [app, record] of [['debate', debateRecord], ['events', eventsRecord]]) for (const life of [-3600e3, undefined, 50]) {
+    let asked = 0;
+    const { context, page } = await open(app, { storage: {}, caps: (r) => { asked++; return r.fulfill({ json: record({ expiresAt: life === undefined ? undefined : Date.now() + life }) }); } });
+    try {
+      await page.waitForTimeout(1500);
+      assert.ok(asked >= 1 && asked <= 2, app + ' ' + life + ': ' + asked + ' questions');
+    } finally { await context.close(); }
+  }
+});
 test('Debate, the clock was set back a little before the answer runs out: the recording still stops', { timeout: 60000 }, () => allowed(async (page, state) => {
   await page.evaluate(() => { S.trEngine = 'browser'; });
   await page.locator('#t-start').click();
