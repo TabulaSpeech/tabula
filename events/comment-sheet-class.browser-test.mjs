@@ -107,3 +107,74 @@ test('no Speech Events element but the shared detail sheet carries class "sheet"
   assert.deepEqual(errors, []);
 });
 
+
+// Why: searching for the ballot while a speaker is talking can cost the judge both a note and sight of the clock.
+test('Comments reaches the current ballot and leaves the live clock in reach', async (t) => {
+  const { page, seed } = await fixture(t);
+  await open(page, seed.screens.find(s => s.name === 'room'), 390);
+  await page.getByText('Skip tips', { exact: true }).click();
+  await page.locator('.timer-go').click();
+  await page.locator('#room-comments').press('Enter');
+  await page.locator('#timer-mini.is-on').waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'notes');
+  assert.equal(await page.locator('#timer-mini [data-tact="startstop"]').innerText(), 'Stop');
+  await page.keyboard.type('Hold the pause.');
+  await page.reload();
+  await page.locator('#notes').waitFor();
+  assert.equal(await page.locator('#notes').inputValue(), 'Hold the pause.');
+});
+
+// Why: a clipped code can lead a keyboard user to choose the wrong speaker.
+test('Tab reveals the full next code without changing the active speaker', async (t) => {
+  const { page, seed } = await fixture(t);
+  await open(page, seed.screens.find(s => s.name === 'room'), 320);
+  await page.locator('.strip-pill.is-current').focus();
+  const next = page.locator('.strip-pill.is-current + .strip-pill');
+  assert.ok(await next.evaluate(el => {
+    const strip = el.parentElement, edge = strip.getBoundingClientRect().right;
+    strip.scrollLeft += el.getBoundingClientRect().left - edge + 12;
+    const r = el.getBoundingClientRect();
+    return r.left < edge && r.right > edge;
+  }), 'the next speaker starts partly clipped');
+  await page.keyboard.press('Tab');
+  const chip = page.locator('.strip-pill:focus');
+  assert.equal(await chip.locator('.code').innerText(), 'E19');
+  assert.ok(await chip.evaluate(el => {
+    const r = el.getBoundingClientRect(), strip = el.parentElement.getBoundingClientRect();
+    return r.left >= strip.left && r.right <= strip.right;
+  }));
+  assert.equal(await page.locator('#stage-code').innerText(), 'D04');
+});
+
+// Why: a judge moving back from live notes must see the focused tag or Stop button below the pinned clock.
+test('Shift+Tab from Comments keeps every control visible up to the main Stop button', async (t) => {
+  const { page, seed } = await fixture(t);
+  const room = seed.screens.find(s => s.name === 'room');
+  for (const [width, height] of [[320, 568], [390, 844]]) {
+    await open(page, room, width);
+    await page.setViewportSize({ width, height });
+    const tips = page.getByText('Skip tips', { exact: true });
+    if (await tips.isVisible()) await tips.click();
+    await page.locator('.timer-go').press('Enter');
+    await page.locator('#room-comments').press('Enter');
+    await page.locator('#timer-mini.is-on').waitFor();
+    await page.keyboard.type('Pause.');
+    for (let i = 0; i < 20; i++) {
+      await page.keyboard.press('Shift+Tab');
+      const focus = await page.evaluate(async () => {
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const el = document.activeElement, r = el.getBoundingClientRect();
+        const bar = document.querySelector('#timer-mini');
+        return {
+          label: el.id || el.innerText, main: el.matches('.timer-go'),
+          visible: (bar.contains(el) || r.top >= bar.getBoundingClientRect().bottom) &&
+            el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)),
+        };
+      });
+      assert.ok(focus.visible, width + 'px: ' + focus.label + ' is visible');
+      if (focus.main) break;
+    }
+    assert.equal(await page.locator('.timer-go:focus').innerText(), 'Stop');
+    await page.keyboard.press('Enter');
+  }
+});
