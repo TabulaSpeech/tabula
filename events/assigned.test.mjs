@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { ASSIGNED_ROUNDS_ON } from './js/assigned-flags.js';
 import { parseRoute, SCREENS } from './js/routes.js';
-import { speakingOrder, assignedPayload, refreshAssignedRoom, assignedRoomChanged, serverCodes, codesCollide, roundProblem, assignedRoomOpts, takeLink, submitLineHtml, sendState, roomLabel, sweepAssigned, assignedGone, DEVICE_KEY, ACCEPTED_KEY, MEET_KEY, CODES_NOTE } from './js/assigned.js';
+import { speakingOrder, assignedPayload, refreshAssignedRoom, assignedRoomChanged, serverCodes, codesCollide, roundProblem, assignedRoomOpts, takeLink, submitLineHtml, unsentBallots, sendState, roomLabel, sweepAssigned, assignedGone, DEVICE_KEY, ACCEPTED_KEY, MEET_KEY, CODES_NOTE } from './js/assigned.js';
 import { ratingScale, ratingError } from './js/rank.js';
 import { stepRating } from './js/board.js';
 import { parseRounds } from '../core/assigned.js';
@@ -147,7 +147,8 @@ test('makeBackup: the device token for assigned rounds is never in a backup file
 // Why: on an assigned round the finish line must offer Submit to organiser and show the server's answer, not the copy-and-paste line for other rounds.
 test('submitLineHtml: Submit to organiser, then the receipt, the moved words or the final words', () => {
   assert.match(submitLineHtml(null, escapeHtml), /data-vact="asg-submit"[^>]*>Submit to organiser</);
-  assert.match(submitLineHtml({ status: 'sent', rev: 1, receipt: { at: new Date(2026, 11, 19, 10, 42).getTime(), rev: 1 } }, escapeHtml), /Received at 10:42\.[\s\S]*Send the fix/);
+  // CHANGED: the time is in the device's own clock style (was 10:42. only).
+  assert.match(submitLineHtml({ status: 'sent', rev: 1, receipt: { at: new Date(2026, 11, 19, 10, 42).getTime(), rev: 1 } }, escapeHtml), /Received at 10:42(\s[AP]M)?\.[\s\S]*Send the fix/);
   assert.match(submitLineHtml({ status: 'moved' }, escapeHtml), /The organiser moved you\. They have your ballot and will place it\./);
   assert.match(submitLineHtml({ status: 'final' }, escapeHtml), /The organiser has this ballot\. Ask them to change it\./);
 });
@@ -535,4 +536,26 @@ test('roomLabel: "Room" is not said twice', () => {
   for (const [name, want] of [['103', 'Room 103'], ['D-12', 'Room D-12'], ['Room 103', 'Room 103'], ['ROOM 7', 'ROOM 7'], ['room9', 'room9'], ['Roomy Hall', 'Room Roomy Hall'], ['', ''], [undefined, '']]) {
     assert.equal(roomLabel(name), want, String(name));
   }
+});
+
+// Why: after a 401 Review said "The organiser did not take your ballot." The organiser never saw it; only the sign-in failed.
+test('sendState: a ballot the sign-in stopped is not sent yet, and the line says what to do', () => {
+  const r = room([entry('A12', '1'), entry('B07', '2')]);
+  const it = { status: 'refused', error: 'signin', rev: 1, payload: assignedPayload(r).payload };
+  const s = sendState(r, it);
+  assert.deepEqual([s.id, s.label, s.save], ['signin', 'Not sent yet', 'Your ballot is only on this device and is not sent yet. Sign in if the page asks, then press "Submit to organiser".']);
+  const fix = sendState(r, { ...it, rev: 2, receipt: { rev: 1 } });
+  assert.equal(sendState(r, { ...it, receipt: { rev: 1 } }).id, 'sent', 'the same ballot pressed again: the organiser has it');
+  assert.equal(sendState({ ...r, reasonForRank: 'Another reason.' }, { ...it, receipt: { rev: 1 } }).id, 'changed');
+  assert.deepEqual([fix.id, fix.label], ['changed', 'Changes not sent']);
+  assert.equal(fix.save, 'The organiser has your earlier ballot. This one is only on this device and is not sent yet. Sign in if the page asks, then press "Send the fix".');
+});
+
+// Why: "Clear this device" said nothing about a ballot that a 401 had stopped, and it was lost.
+test('unsentBallots: a ballot the sign-in stopped counts, unless the organiser has this very ballot', () => {
+  const count = (...list) => unsentBallots({ get: () => Object.fromEntries(list.map((x, i) => ['b' + i, x])) });
+  const it = { status: 'refused', error: 'signin', rev: 2 };
+  assert.equal(count(it, { ...it, receipt: { rev: 1 } }), 2);
+  assert.equal(count({ ...it, receipt: { rev: 2 } }, { status: 'sent' }, { status: 'refused', error: 'panel_changed' }), 0);
+  assert.equal(count({ status: 'waiting' }, { status: 'sending' }, { status: 'held' }), 3);
 });

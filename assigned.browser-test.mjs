@@ -15,6 +15,8 @@ after(async () => { await browser?.close(); await server?.close(); if (temp) rmS
 
 const TOKEN = 'L'.repeat(40), DEVICE = 'D'.repeat(40);
 const LINK = '#/meet/meet-0001/link/' + TOKEN;
+// CHANGED: the time is in the device's own clock style (was 24-hour, /^Received at \d\d:\d\d\.$/), as the "Saved" line beside it.
+const RECEIVED = /^Received at \d{1,2}:\d\d\s[AP]M\.$/;
 // A neutral placeholder: the real statement text never appears in public code.
 const STATEMENT = { version: 'test-1', text: 'Placeholder statement.' };
 // The server always sends each round's kind and the meet's kinds.
@@ -159,7 +161,7 @@ test('an opened assigned round hides AI, recording and Send to both sides; Submi
   assert.equal(await visible(page, '#b-save'), 0);
   await page.evaluate(() => { R.ballot = { ...R.ballot, winner: 'aff', pts: { Aff: 28.5, Neg: 28 }, rfd: 'Aff won the framework.' }; save(); showTab('ballot'); });
   await page.locator('#asg-submit').click();
-  await page.locator('#asg-line', { hasText: /^Received at \d\d:\d\d\.$/ }).waitFor();
+  await page.locator('#asg-line', { hasText: RECEIVED }).waitFor();
   const sent = calls.filter((c) => c.path.endsWith('/ballots'));
   assert.equal(sent.length, 1);
   assert.equal(sent[0].body.rev, 1);
@@ -1037,7 +1039,7 @@ test('a changed team: winner and points clear, the RFD stays, the check line sho
   assert.equal(await page.locator('#asg-line').textContent(), 'The organiser changed this round. Check it before you send.');
   await page.evaluate(() => { R.ballot = { ...R.ballot, winner: 'neg', pts: { Aff: 27, Neg: 28 } }; save(); showTab('ballot'); });
   await page.locator('#asg-submit').click();
-  await page.locator('#asg-line', { hasText: /^Received at \d\d:\d\d\.$/ }).waitFor();
+  await page.locator('#asg-line', { hasText: RECEIVED }).waitFor();
   const sent = calls.filter((c) => c.path.endsWith('/ballots'));
   assert.deepEqual([sent.at(-1).body.panel_version, sent.at(-1).body.payload.aff_code, sent.at(-1).body.payload.neg_code], [2, 'AB12', 'XY99']);
   assert.equal(await page.evaluate(() => R.assigned.changed), false);
@@ -1061,7 +1063,7 @@ test('panel_changed at the same version: Open again is on, and the next submit g
   await page.waitForFunction(() => typeof R !== 'undefined' && R.assigned && document.getElementById('asg-submit'));
   await page.evaluate(() => { R.ballot = { ...R.ballot, winner: 'aff', pts: { Aff: 28.5, Neg: 28 } }; save(); showTab('ballot'); });
   await page.locator('#asg-submit').click();
-  await page.locator('#asg-line', { hasText: /^Received at \d\d:\d\d\.$/ }).waitFor();
+  await page.locator('#asg-line', { hasText: RECEIVED }).waitFor();
   const sent = calls.filter((c) => c.path.endsWith('/ballots'));
   assert.deepEqual([sent.length, sent.at(-1).body.rev, sent.at(-1).body.panel_version], [2, 2, 1]);
   assert.deepEqual(errors, []);
@@ -1155,4 +1157,51 @@ test('a failed docs delete notes the round as lost', async (t) => {
   assert.deepEqual(out.during, [{ id: 'round-x-1', meetId: 'meet-0001' }, { id: 'round-y-1', meetId: 'meet-0001' }], 'noted before the delete ends');
   assert.deepEqual(out.after, [{ id: 'round-y-1', meetId: 'meet-0001' }]);
   assert.deepEqual(errors, []);
+});
+
+// Why: a round taken off the judge's list told them to open it again from a list that does not hold it. The line must be
+// true, give no reason, and nothing the judge wrote may be lost when the round comes back.
+for (const [how, others] of [['the list still has another round', true], ['the list is empty', false]]) {
+  test('a refused round that left the list and came back, ' + how + ': the line is true, and the ballot is there', async (t) => {
+    let left = false;
+    const { page, errors } = await open(t, { ballot: () => ({ status: 409, body: { error: 'panel_changed' } }) });
+    await openAndFill(page, 'Kept words.');
+    await page.route(/\/my-rounds$/, (route) => route.fulfill({ json: { ...ROUNDS, rounds: ROUNDS.rounds.filter((r) => !left || (others && r.panel_id !== 'panel-0001')) } }));
+    await page.locator('#asg-submit').click();
+    await page.locator('#asg-line', { hasText: 'Open it again from My rounds.' }).waitFor();
+    left = true;
+    const put = others ? null : page.waitForEvent('load'); // an empty list puts the round away, as before
+    await page.locator('#asg-pill').click();
+    if (others) {
+      await page.locator('#asg-line', { hasText: /^This round is not on your list now\. Ask the organiser\.$/ }).waitFor();
+      assert.equal(await page.locator('#asg-card [data-asg-open="panel-0001"]').count(), 0);
+      assert.equal(await page.evaluate(() => R.ballot.rfd), 'Kept words.');
+      left = false;
+      await page.locator('#asg-card [data-asg="reload"]').click();
+    } else {
+      await put;
+      await page.waitForFunction(() => typeof R !== 'undefined' && !R.assigned && asgReady);
+      left = false;
+      await page.locator('#asg-pill').click();
+    }
+    const btn = page.locator('#asg-card [data-asg-open="panel-0001"]:not([disabled])');
+    await btn.waitFor();
+    await Promise.all([page.waitForEvent('load'), btn.click()]);
+    await page.waitForFunction(() => typeof R !== 'undefined' && R.assigned);
+    assert.deepEqual(await page.evaluate(() => [R.assigned.panelId, R.ballot.winner, String(R.ballot.pts.Aff), String(R.ballot.pts.Neg), R.ballot.rfd]), ['panel-0001', 'aff', '28.5', '28', 'Kept words.']);
+    assert.deepEqual(errors, []);
+  });
+}
+
+// Why: the same in this app: a ballot that a 401 stopped said "You are not signed in" to a judge who was, and nothing sent it.
+test('a ballot stopped by a 401 says that it is not sent yet, and the next press sends it', async (t) => {
+  let n = 0;
+  const { page, calls, errors } = await open(t, { ballot: () => (++n === 1 ? { status: 401, body: { error: 'unauthorized' } } : { status: 200, body: { state: 'submitted', ballot_id: 'b-1' } }) });
+  await openAndFill(page, 'Kept words.');
+  await page.locator('#asg-submit').click();
+  await page.locator('#asg-line', { hasText: /^Not sent yet\. It is saved on this device\. Press the button again\./ }).waitFor();
+  await page.locator('#asg-submit').click();
+  await page.locator('#asg-line', { hasText: RECEIVED }).waitFor();
+  assert.equal(calls.filter((c) => c.path.endsWith('/ballots')).length, 2);
+  assert.deepEqual(errors.filter((e) => !/401/.test(e)), []);
 });

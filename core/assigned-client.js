@@ -31,7 +31,7 @@
 import { meetIdOk, tokenOk, TEXT, TRY_AGAIN, roundsRequest, acceptRequest, checkInRequest, acceptOutcome, checkInOutcome, roundsOutcome,
   createOutbox, createPushQueue, createHideState, createLinkPage, meetsRequest, meetIdsFrom, meetHash, pastedLink, writeWorkerState,
   closeMeetNotifications, subscribePush, subscriptionKeyOk, pushTokenFrom, pushEndpoint, sessionMarkOf, sessionChanged, clearWorker, DEVICE_HEADER, meetKindsFrom, MARK_ACCOUNT, shortHash,
-  otherApp, handoffLink, otherAppMeet, handoffOutcome, handoffText, handoffRequest, queued } from './assigned.js';
+  otherApp, handoffLink, otherAppMeet, handoffOutcome, handoffText, handoffRequest, queued, stoppedBySignin } from './assigned.js';
 
 // The one profile route both apps read (GET /api/v1/me/profile, same origin): only a 401 is signed out; any other
 // answer but a 200 with an object is unknown. -> { state, profile }
@@ -154,7 +154,7 @@ export function createAssignedClient(env) {
   // The other app (otherApp): the rounds of the other kind in the list, the meet's kinds as the server last said, a call
   // out for a link (opening), its message, and its number (a call the judge left behind opens nothing).
   // seenKinds: the kinds of each meet from GET /meets, for a list answer that does not say.
-  let others = 0, kinds = null, seenKinds = {}, opening = false, otherMsg = '', otherCall = 0, findCall = 0;
+  let others = 0, othersDone = 0, kinds = null, seenKinds = {}, opening = false, otherMsg = '', otherCall = 0, findCall = 0;
   let link = null, linkMsg = ''; // the link page: the token lives only in link, in memory
   // resets counts Clear this device only (gen counts it too).
   let pushToken = null, canPush = false, sessionOk = false, gen = 0, resets = 0;
@@ -174,7 +174,7 @@ export function createAssignedClient(env) {
   function hideMeets(meetIds) {
     if (!meetIds.length) return;
     hide.hideMeets(meetIds);
-    if (meetIds.includes(meet())) { rounds = null; statement = null; message = ''; note = ''; others = 0; kinds = null; dropOther(); } // nothing of it stays on screen
+    if (meetIds.includes(meet())) { rounds = null; statement = null; message = ''; note = ''; others = othersDone = 0; kinds = null; dropOther(); } // nothing of it stays on screen
     closeNotices(meetIds);
     env.hidden(meetIds);
     tell();
@@ -203,8 +203,7 @@ export function createAssignedClient(env) {
     canSend: (x) => (isDevice(x.owner) ? x.owner === ownerFor(x.meetId) : sessionOk && liveMark === lastMark() && Boolean(x.owner) && x.owner === account()),
     refresh: (due) => (due.some((x) => !isDevice(x.owner)) ? recentCheck() : null),
     // Before a refusal of an account's ballot is taken for good: a fresh check that the session is still its owner's.
-    // A check already out may have been sent before the refusal: it is waited for, then a new one runs.
-    confirm: async (x) => { if (isDevice(x.owner)) return true; if (checking) await checking; await liveCheck(); return sessionOk && x.owner === account(); },
+    confirm: async (x) => { if (isDevice(x.owner)) return true; await freshCheck(); return sessionOk && x.owner === account(); },
     mark: () => lastMark(),
     tokenDead: (meetId) => dropToken(meetId),
   });
@@ -374,6 +373,8 @@ export function createAssignedClient(env) {
     retryMs = Math.min(300000, retryMs ? retryMs * 2 : 5000);
     retryTimer = w.setTimeout(() => { retryTimer = null; liveCheck(); }, retryMs);
   }
+  // A check already out may be from before now: it is waited for, then a new one runs.
+  async function freshCheck() { if (checking) await checking; await liveCheck(); }
   function liveCheck() {
     if (!live()) return Promise.resolve(); // a page that lost the right to write checks and writes nothing
     if (checking) return checking;
@@ -574,8 +575,13 @@ export function createAssignedClient(env) {
     if (sent !== gen || sentMark !== lastMark() || meet() !== meetId) { tell(); return; }
     const accepted = (store.get(K.accepted, null) || {})[meetId] || '';
     const out = roundsOutcome(r.status, r.body, { accepted, fallback: env.pointsFallback, kind: env.kind });
+    // What the list holds, also a round this copy cannot read, or one behind a new statement. An empty
+    // list counts only when it is the answer (it hides the meet): with a new statement or an unknown schema it says nothing. A list
+    // with a round that has no id here makes it unknown (null) what the list holds.
+    const ids = r.status === 200 && r.body && Array.isArray(r.body.rounds) ? r.body.rounds.map((x) => x && x.panel_id) : null;
+    if (ids && (ids.length || out.state === 'rounds') && outbox.hasMeet(meetId)) outbox.setListed(meetId, ids.every((x) => typeof x === 'string') ? ids : null);
     statement = out.state === 'accept' ? out.statement : null;
-    if (out.state === 'accept') { others = 0; kinds = out.kinds || null; }
+    if (out.state === 'accept') { others = othersDone = 0; kinds = out.kinds || null; }
     if (out.state === 'rounds') {
       // An empty list is a gated answer (or nothing yet): the cache stays hidden. A list of only the other app's rounds
       // is neither: nothing is hidden, and the meet is not this app's.
@@ -585,7 +591,7 @@ export function createAssignedClient(env) {
       outbox.setMeetSeen(meetId);
       if (out.kinds) outbox.setMeetMine(meetId, out.kinds.includes(env.kind));
       if (outbox.isMine(meetId) && pushQ.unregistered([meetId]).length) pushMeets([meetId]);
-      rounds = out.rounds; roundsMeet = meetId; roundsSeq = askedSeq; others = out.others || 0; kinds = out.kinds;
+      rounds = out.rounds; roundsMeet = meetId; roundsSeq = askedSeq; others = out.othersOpen || 0; othersDone = (out.others || 0) - others; kinds = out.kinds;
       outbox.setMeetEnd(meetId, out.meetEnds);
       outbox.prune(meetId, rounds.filter((x) => x.state === 'locked').map((x) => x.panelId));
       outbox.expire();
@@ -607,6 +613,15 @@ export function createAssignedClient(env) {
     waiting++; tell();
     try { await recentCheck(); } finally { waiting--; tell(); }
   }
+  // A ballot a 401 stopped while the account check still said signed in: the mark may never change, so sessionSeen does
+  // not free it. It goes again once at a start and at each Check again, when that check says its own account is in.
+  // Always a new check: the cookie may be another account's since one a few seconds old.
+  async function releaseSignin() {
+    if (!active() || !Object.values(outbox.items()).some((x) => stoppedBySignin(x) && x.owner === account())) return;
+    await freshCheck();
+    const me = active() && sessionOk && liveMark === lastMark() ? account() : null;
+    if (me) outbox.release((x) => stoppedBySignin(x) && x.owner === me);
+  }
   // The judge's own Check again: the same, and the meets call, which goes with the session (a check first, also for a
   // link meet: another site page may have signed in). A tap while one runs for the same meet joins it.
   let again = null, againMeet = null;
@@ -616,8 +631,8 @@ export function createAssignedClient(env) {
     againMeet = meet();
     const run = (async () => {
       const linked = Boolean(token(meet()));
-      if (!linked) await checkFirst();
-      await Promise.all([load(), (async () => { if (linked) await recentCheck(); await meetsCall(); })()]);
+      if (!linked) { await checkFirst(); await releaseSignin(); }
+      await Promise.all([load(), (async () => { if (linked) { await recentCheck(); await releaseSignin(); } await meetsCall(); })()]);
     })().finally(() => { if (again === run) { again = null; againMeet = null; } });
     again = run;
     return run;
@@ -666,8 +681,8 @@ export function createAssignedClient(env) {
     if (!meet() || (!statement && (!rounds || roundsMeet !== meet()))) return null;
     // Also a ballot of this meet's ended device key: its owner is not the one of now, but it is still here, not sent.
     const cur = meet(), left = (x) => x.meetId === cur && !token(cur) && String(x.owner || '').startsWith('device:' + cur + ':');
-    const waiting = Object.values(outbox.items()).some((x) => (queued(x) || (x.status === 'refused' && x.error === 'signin')) && (x.owner === ownerFor(x.meetId) || left(x)));
-    const o = otherApp({ own: env.kind, kinds: kinds || seenKinds[meet()], mine: (rounds || []).length, others, waiting });
+    const waiting = Object.values(outbox.items()).some((x) => (queued(x) || stoppedBySignin(x)) && (x.owner === ownerFor(x.meetId) || left(x)));
+    const o = otherApp({ own: env.kind, kinds: kinds || seenKinds[meet()], mine: (rounds || []).length, others, done: othersDone, waiting });
     return o && { ...o, opening, message: otherMsg };
   }
   // A call out is left behind (the judge closed the list, or the page changed): its answer opens nothing.
@@ -733,7 +748,9 @@ export function createAssignedClient(env) {
     if (call !== findCall || link) return null;
     linkMsg = '';
     if (useMeet(meetId)) return true;
-    linkMsg = noAnswer || (account() && !ids) ? TEXT.noServer : TEXT.signin; // no answer is not a sign-in fault
+    // No answer is not a sign-in fault. A judge who came from the other app and reloaded the page lost the link: the
+    // button there gives a new one.
+    linkMsg = noAnswer || (account() && !ids) ? TEXT.noServer : TEXT.signin + ' ' + TEXT.linkFromApp;
     tell();
     return false;
   }
@@ -761,6 +778,7 @@ export function createAssignedClient(env) {
     await adoptSubscription(); // a meet-free call left waiting (no meet of this kind here) goes with the existing subscription
     registerHeld();
     await liveCheck();
+    await releaseSignin();
     // A meet the device holds that GET /meets leaves out is gated: hidden. Not twice: a first view signed in made one.
     if (allMeets().length && meetsCalls === calls) await meetsCall();
   }
@@ -810,7 +828,7 @@ export function createAssignedClient(env) {
   function reset() {
     if (link) link.drop();
     link = null; linkMsg = ''; rounds = null; roundsMeet = null; statement = null; message = ''; note = '';
-    others = 0; kinds = null; seenKinds = {}; dropOther();
+    others = othersDone = 0; kinds = null; seenKinds = {}; dropOther();
     pushToken = null; adopted = false; sessionOk = false; recordOk = false; recordAt = 0; recordMark = null; liveMark = null; subscribing = null; gen++; resets++;
     tell();
   }
@@ -823,7 +841,8 @@ export function createAssignedClient(env) {
     // this account's (owner); another account's ballot for the same round is never shown or reused.
     // No owner (signed out or an unknown session, and no device token for the meet): nothing is made or found.
     submit: (meetId, round, payload) => { const by = ownerFor(meetId); return active() && by ? outbox.submit(meetId, round, payload, by) : null; },
-    itemOf: (meetId, panelId) => { const by = ownerFor(meetId); return by ? outbox.find(meetId, panelId, by) : null; },
+    // unlisted: refused as changed, and the last list does not hold the round (itemLine then says so).
+    itemOf: (meetId, panelId) => { const by = ownerFor(meetId), it = by ? outbox.find(meetId, panelId, by) : null; return it && it.status === 'refused' && it.error === 'panel_changed' && !outbox.isListed(meetId, panelId) ? { ...it, unlisted: true } : it; },
     // The number of the call for the list on screen (null with none, or another meet's): a round copy made or refreshed
     // from the list keeps it, and passes it on submit (a refusal as changed before it no longer holds the ballot).
     listSeq: () => (rounds && roundsMeet === meet() ? roundsSeq : null),

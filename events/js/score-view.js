@@ -224,5 +224,9 @@ export function scoreInput(t, room, now) {
   return null;
 }
 
+// The judge typed in a score box: its − and + work again at once (one may be off for the value before; stepping stays
+// in the range). They turn off again when the box is left.
+export function freeSteps(t) { for (const b of t.parentElement.querySelectorAll('button')) b.disabled = false; }
+
 // Is this a score box whose error shows when the judge leaves it?
 export const isScoreBox = (t) => Boolean(t && t.dataset && (t.dataset.ract === 'num' || t.dataset.rub === 'num'));

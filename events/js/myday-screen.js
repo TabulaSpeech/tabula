@@ -16,6 +16,8 @@ import { eventPillHtml } from './event-pill.js';
 import { mydayModel, cardEvent, cardEventId, duePill, roomText, upNextItem, cancelCard, moveRoom, findById, ROOM_MAX } from './cards.js';
 import { CARD_TOAST_KEY, cardChange, markSubmitted } from './card-change.js';
 import { goStep } from './round-links.js';
+import { sendState } from './assigned.js';
+import { patchHtml } from './score-patch.js';
 import { roomEvent, present, CUSTOM_EVENT } from './room.js';
 import { dayOf } from './rooms.js';
 import { routeHash } from './routes.js';
@@ -41,6 +43,11 @@ export function sinceText(from, now) {
 // The key of an item: its card id, or its round id when it has no card yet.
 export const itemKey = (it) => (it.card ? 'c:' + it.card.id : 'r:' + it.round.id);
 
+// An assigned round whose ballot was submitted (assigned.js sendState id; 'none': not submitted yet): the card says where
+// the ballot is, not how many speakers were timed. [status for the pill, word, short word]
+const BALLOT_WORDS = Object.freeze({ sent: ['submitted', 'Ballot sent', 'Sent'], waiting: ['ballotOpen', 'Ballot waits to be sent', 'Not sent yet'], changed: ['ballotOpen', 'Changes not sent', 'Changes not sent'],
+  refused: ['ballotOpen', 'Ballot refused', 'Refused'], signin: ['ballotOpen', 'Ballot not sent yet', 'Not sent yet'], closed: ['ballotOpen', 'Round closed', 'Closed'] });
+
 // What one item shows: { key, eventId, short, name, title, meta, facts, tournament, status, word, shortWord, due,
 // progress, startHash, openHash, goHash, goWord, canEdit, canSubmit }. goHash and goWord are the one main step
 // (round-links.js goStep). meta (Up next) names the tournament; facts (a row, under its group heading) does not.
@@ -58,19 +65,20 @@ export function itemView(it, events) {
   const here = r ? present(r) : [];
   const startHash = c && it.status === 'notStarted' ? routeHash('start', c.id) : '';
   const openHash = r ? routeHash('round', r.id) : '';
-  const go = goStep(it);
+  const ballot = live ? BALLOT_WORDS[it.ballot] : null; // set by draw() on an assigned round
+  const go = ballot ? { word: 'Open the ballot', hash: openHash + '/review' } : goStep(it);
   return {
     key: itemKey(it),
     eventId,
     short: custom ? (r && r.customEvent && r.customEvent.short) || 'Custom' : ev ? ev.short || ev.name : eventId.toUpperCase(),
     name: custom ? 'Custom event' : ev ? ev.name : 'Event not on this device',
-    title, meta, facts, tournament: tournamentOf(it), status: it.status, word: it.word, shortWord: CARD_SHORT_WORDS[it.status] || it.word, due: it.due,
-    progress: here.length ? here.filter((e) => e.status === 'done').length + ' of ' + here.length + ' done' : '',
+    title, meta, facts, tournament: tournamentOf(it), status: ballot ? ballot[0] : it.status, word: ballot ? ballot[1] : it.word, shortWord: ballot ? ballot[2] : CARD_SHORT_WORDS[it.status] || it.word, due: ballot ? null : it.due,
+    progress: here.length && !ballot ? here.filter((e) => e.status === 'done').length + ' of ' + here.length + ' done' : '',
     startHash, openHash,
     goHash: go.hash, // round-links.js goStep: Start, Continue, Rank (or Rate) the room, Review and copy, or Open
     goWord: go.word,
     canEdit: live && it.status !== 'submitted',
-    canSubmit: it.status === 'judging' || it.status === 'ranksIn',
+    canSubmit: !ballot && (it.status === 'judging' || it.status === 'ranksIn'),
   };
 }
 
@@ -101,7 +109,7 @@ export function mydayGroups(m, next) {
 
 // The status pill of a round (top 10 #4, D2-A): a tint, an icon and the word, never the solid fill (the one solid
 // shape on My day is the Up next card's main button). Finished work is green; in progress is a quiet tint.
-const PILL = Object.freeze({ notStarted: ['outline', 'circle'], judging: ['live', 'circle-dashed'], ranksIn: ['live', 'list-ordered'], submitted: ['ok', 'circle-check'], done: ['ok', 'circle-check'], cancelled: ['outline', ''] });
+const PILL = Object.freeze({ notStarted: ['outline', 'circle'], judging: ['live', 'circle-dashed'], ranksIn: ['live', 'list-ordered'], submitted: ['ok', 'circle-check'], done: ['ok', 'circle-check'], cancelled: ['outline', ''], ballotOpen: ['caution', 'circle'] });
 export const roundPill = (v, word) => { const [tone, ic] = PILL[v.status] || ['', '']; return statusPillHtml(tone, word || v.word, ic); };
 const DUE_TONE = { caution: 'caution', late: 'err' };
 
@@ -229,6 +237,7 @@ export function createMydayScreen(env) {
   let kept = 'unknown'; // storageKept's answer, read each time My day shows
   let redrawAfterSheet = false; // the storage answer came while the sheet was open
   let lateRedraw = false; // the storage answer came while a row menu or the backup sheet was open
+  let drawnBallots = ''; // where the ballots of the assigned rounds were at the last draw
   let fromChip = false; // the install sheet was opened from the backup sheet ("How to keep it")
   // When the sheet closes after a deferred redraw, the element it would give focus back to is gone: focus the title.
   const sheet = createInstallSheet(env, () => downloadBackup(env, false), () => {
@@ -246,12 +255,18 @@ export function createMydayScreen(env) {
   const layerOpen = () => Boolean(backup && backup.isOpen()) || menus.some((m) => m.isOpen());
   const mayClear = () => kept === 'may-clear' && !isStandalone();
 
+  // Where the submitted ballot of an assigned round is now ('' for any other round).
+  const ballotOf = (r) => (env.assigned && r && r.assigned ? sendState(r, env.assigned.itemOfRoom(r)).id : '');
+  const ballotsOf = (rounds) => rounds.map(ballotOf).join();
+
   function draw(focusKey) {
     dropMenus();
     lateRedraw = false; // this draw reads the latest storage answer
     const day = env.day.today();
     const cards = env.day.cards(), rounds = env.rooms();
     model = mydayModel({ day, cards, rounds, now: env.now(), ranksDueMin: ranksDueMinOf(env.settings()) });
+    for (const it of model.items) it.ballot = ballotOf(it.round);
+    drawnBallots = ballotsOf(rounds);
     // Today's Congress chambers, each marked open until its sessions today are handed in (settings.js congressDay), so
     // a Congress-only day gets the backup reminder too.
     const cong = congressState();
@@ -330,6 +345,24 @@ export function createMydayScreen(env) {
   // The countdowns and the check-in time redraw each second; nothing else changes, so focus stays put.
   function update() {
     const now = env.now();
+    // A ballot that waited went (or was refused): the card says so. Not under an open menu or sheet.
+    if (env.assigned && !layerOpen() && !sheet.isOpen() && ballotsOf(env.rooms()) !== drawnBallots) {
+      drawnBallots = ballotsOf(env.rooms());
+      let whole = false;
+      for (const it of model.items) {
+        const is = it.round && env.rooms().find((r) => r.id === it.round.id), el = itemEl(itemKey(it));
+        if (!is || !el || ballotOf(is) === it.ballot) continue;
+        // In place, so the focus and the folds stay. A card with no ballot before or after has other buttons: all is drawn.
+        if (!BALLOT_WORDS[it.ballot] || !BALLOT_WORDS[ballotOf(is)]) { whole = true; continue; }
+        Object.assign(it, { round: is, ballot: ballotOf(is) });
+        const v = itemView(it, env.data.events), t = document.createElement('template');
+        t.innerHTML = el.classList.contains('md-row') ? cardHtml(v, now) : upNextHtml(v, now);
+        const next = t.content.querySelector('[data-item]');
+        el.setAttribute('aria-label', next.getAttribute('aria-label'));
+        patchHtml(el, next.innerHTML);
+      }
+      if (whole) { const a = document.activeElement, item = env.el.contains(a) && a.closest('[data-item]'); draw(item ? item.dataset.item : undefined); }
+    }
     for (const el of env.el.querySelectorAll('[data-due]')) {
       const p = duePill(Number(el.dataset.due), now);
       if (!p) continue;

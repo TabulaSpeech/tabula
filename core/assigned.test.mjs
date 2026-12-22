@@ -132,8 +132,11 @@ test('outbox: a sent ballot stays until its round is locked; the receipt reads "
   r.outbox.submit(MEET, ROUND, BALLOT); await settle();
   assert.equal(r.outbox.prune(MEET, ['panel-other']), 0);
   const item = r.outbox.items()['cb-0001'];
-  assert.match(A.itemLine(item), /^Received at \d\d:\d\d\.$/);
-  assert.equal(A.receiptText(new Date(2026, 11, 19, 10, 42).getTime()), 'Received at 10:42.');
+  // CHANGED: /^Received at \d\d:\d\d\.$/ and 'Received at 10:42.' were 24-hour. The line stands beside "Saved in this browser", so both use the device's clock style.
+  const clock = (ms) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  assert.equal(A.itemLine(item), 'Received at ' + clock(item.receipt.at) + '.');
+  const at = new Date(2026, 11, 19, 10, 42).getTime();
+  assert.equal(A.receiptText(at), 'Received at ' + clock(at) + '.');
   assert.equal(r.outbox.prune(MEET, ['panel-0001']), 1);
   assert.deepEqual(r.outbox.items(), {});
 });
@@ -1287,6 +1290,7 @@ test('otherApp: what the block says for each mix of rounds', () => {
   assert.equal(o({ mine: 1, others: 2 }).line, 'You also have 2 rounds in Speech Events.');
   assert.deepEqual([o({}).line, o({}).first], ['The speech rounds of this meet show in Speech Events.', false], 'no round yet: that line stays, and this one follows');
   assert.equal(o({ kinds: null, others: 1 }).kind, 'speech', 'a server that does not say the kinds');
+  assert.deepEqual([o({ done: 1 }).line, o({ done: 1 }).first], ['The speech rounds of this meet show in Speech Events.', true], 'only finished rounds there: "no round yet" would be untrue');
   assert.equal(o({ kinds: ['debate'] }), null); assert.equal(o({ kinds: null }), null);
   assert.equal(A.otherApp({ own: 'speech', kinds: ['debate'], others: 1 }).button, 'Open Tabula Debate');
   assert.equal(o({ others: 1 }).waiting, ''); assert.match(o({ others: 1, waiting: true }).waiting, /^A ballot still waits to be sent here\./);
@@ -1304,4 +1308,41 @@ test('handoffOutcome: each answer has its own plain words', () => {
   assert.deepEqual(say(403, 'not_available', { text: 'Placeholder gate.' }), { gated: true, text: 'Placeholder gate.' });
   assert.deepEqual(A.handoffOutcome(201, { link: 'x' }, 'Speech Events'), { link: 'x' });
   assert.deepEqual(A.handoffOutcome(201, null, 'Speech Events'), { link: null });
+});
+
+// Why: the list said "You also have a round in Tabula Debate" for a round that was locked and needed nothing more.
+test('roundsOutcome: a locked round of the other kind does not count as one that still needs the judge', () => {
+  const round = (kind, id, state) => ({ kind, panel_id: id, panel_version: 1, round: 'Round 1', event: { id: kind === 'speech' ? 'hi' : 'ld', name: 'Event' }, rules: {}, state, speakers: [{ code: 'A12', order: 1 }], sides: { aff: { code: 'AB12' }, neg: { code: 'CD34' } } });
+  const out = (rounds) => A.roundsOutcome(200, { schema_version: A.SCHEMA_VERSION, statement: { version: 'v', text: 'Placeholder statement.' }, kinds: ['speech', 'debate'], rounds }, { accepted: 'v', kind: 'speech', fallback: { min: 1, max: 100, step: 1 } });
+  const both = out([round('debate', 'panel-0001', 'locked'), round('debate', 'panel-0002', 'open')]);
+  assert.deepEqual([both.others, both.othersOpen], [2, 1]);
+  assert.equal(out([round('debate', 'panel-0001', 'confirmed')]).othersOpen, 0);
+  const one = out([round('debate', 'panel-0001', 'locked')]);
+  assert.deepEqual([one.others, one.othersOpen], [1, 0], 'others still says that this is no gated answer');
+});
+
+// Why: some clock styles end in "p.m."; a second full stop would look like a fault.
+test('receiptText: one full stop, also after a time that ends in one', (t) => {
+  t.mock.method(Date.prototype, 'toLocaleTimeString', () => '7:23 p.m.');
+  assert.equal(A.receiptText(Date.now()), 'Received at 7:23 p.m.');
+});
+
+// Why: "Open it again from My rounds" was wrong for a round that My rounds does not hold; the line must be true, also for
+// a copy that was opened again after the refusal.
+test('itemLine: a refused round that the last list left out says so, and "Check it before you send" does not show', () => {
+  const it = { status: 'refused', error: 'panel_changed', refusedSeq: 1, unlisted: true };
+  assert.equal(A.itemLine(it, null), 'This round is not on your list now. Ask the organiser.');
+  assert.equal(A.itemLine(it, 5), 'This round is not on your list now. Ask the organiser.');
+  assert.equal(A.changedLineShows(it, 5), false);
+  assert.equal(A.changedLineShows({ ...it, unlisted: false }, 5), true);
+});
+
+// Why: beside the button a judge who was signed in read "You are not signed in"; the line must say that the ballot is
+// safe and what to do. A ballot the organiser has must not read as not sent.
+test('itemLine: a ballot the sign-in stopped is saved here and not sent yet, unless the organiser has this very ballot', () => {
+  const it = { status: 'refused', error: 'signin', rev: 2 };
+  const words = 'Not sent yet. It is saved on this device. Press the button again. If that does not work, sign in again or ask the organiser for a new link.';
+  assert.equal(A.itemLine(it), words);
+  assert.equal(A.itemLine({ ...it, receipt: { at: 1000, rev: 1 } }), words);
+  assert.equal(A.itemLine({ ...it, receipt: { at: 1000, rev: 2 } }), A.receiptText(1000));
 });

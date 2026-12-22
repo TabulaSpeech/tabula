@@ -86,8 +86,13 @@ async function scrollPastCard(page) {
   await page.locator('#timer-mini.is-on').waitFor({ state: 'visible' });
 }
 async function edgesMatch(page, label) {
-  // placeBar runs from a ResizeObserver: give it a frame.
-  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  // placeBar runs from a ResizeObserver, so in the next real frame. CHANGED: this waited for two requestAnimationFrame
+  // calls, but the installed clock makes those timers: on a busy computer both came before any real frame. Now it waits
+  // until the edges match, for 2 seconds at most; a bar that never follows still fails below.
+  await page.waitForFunction(() => {
+    const [bar, stage] = ['#timer-mini', '#stage'].map((s) => document.querySelector(s).getBoundingClientRect());
+    return Math.abs(bar.left - stage.left) <= 1 && Math.abs(bar.right - stage.right) <= 1;
+  }, null, { timeout: 2000, polling: 20 }).catch((e) => { if (e.name !== 'TimeoutError') throw e; });
   const bar = await box(page, '#timer-mini');
   const stage = await box(page, '#stage');
   assert.ok(Math.abs(bar.left - stage.left) <= 1, `${label}: left ${bar.left} vs ${stage.left}`);

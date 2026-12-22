@@ -2312,7 +2312,8 @@ each('other app: an account needs no link, and the other app finds the meet', as
   store.set(KEYS.accepted, { [MEET]: STATEMENT.version });
   assert.equal(await client.findMeet('meet-7777'), false, 'a meet the server does not list opens nothing');
   assert.equal(client.meet(), null);
-  assert.equal(client.linkMsg(), A.TEXT.signin, 'the judge reads why');
+  // CHANGED: only TEXT.signin before. A judge who reloaded the page after the button in the other app must read what to do.
+  assert.equal(client.linkMsg(), A.TEXT.signin + ' ' + A.TEXT.linkFromApp, 'the judge reads why, and what to do');
   assert.equal(await client.findMeet(MEET), true);
   assert.equal(client.linkMsg(), '');
   await client.loadChecked(); await settle();
@@ -2365,4 +2366,126 @@ each('other app: switch off, nothing is asked and nothing opens', async (kind) =
   store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET });
   await client.openOther(); await client.findMeet(OTHER);
   assert.deepEqual(w.calls, []); assert.deepEqual(w.went, []);
+});
+
+// Why: a round on the list in a form this copy cannot read is still the judge's round; "not on your list now" would be false.
+each('a refused round: "not on your list" only when the list has no such round, readable or not', async (kind) => {
+  let rounds = ROUNDS.rounds;
+  const { client, store, state } = rig(kind, { server: { '/my-rounds': () => ({ status: 200, body: { ...ROUNDS, rounds } }), '/ballots': () => ({ status: 409, body: { error: 'panel_changed' } }) } });
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET }); store.set(KEYS.accepted, { [MEET]: STATEMENT.version }); state.accepted = true;
+  await client.load();
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2, codes: ['A12'], listSeq: client.listSeq() }, { codes: ['A12'] }); await settle(); await settle();
+  const line = () => A.itemLine(client.itemOf(MEET, 'panel-0001'), null);
+  const second = { ...ROUND('panel-0002'), kind };
+  rounds = [{ ...ROUND('panel-0001'), kind, schema_version: 99 }, second]; await client.load();
+  assert.equal(line(), A.TEXT.panelChanged);
+  rounds = [second]; await client.load();
+  assert.equal(line(), A.TEXT.notListed);
+  rounds = [{ ...ROUND('panel-0001'), kind, schema_version: 99 }]; await client.load(); // back, and the only one
+  assert.equal(line(), A.TEXT.panelChanged);
+  rounds = [second]; await client.load();
+  assert.equal(line(), A.TEXT.notListed);
+  rounds = [{ id: 'panel-0001', kind }, second]; await client.load(); // one with no id here: not known any more
+  assert.equal(line(), A.TEXT.panelChanged);
+});
+
+// Why: an empty list with a new statement, or in a schema this copy cannot read, hides nothing, so the round still on
+// screen must not say that it left the list: the judge may only need to accept.
+each('a refused round: an empty list that is not the answer yet does not change the line', async (kind) => {
+  let body = ROUNDS;
+  const { client, store, state } = rig(kind, { server: { '/my-rounds': () => ({ status: 200, body }), '/ballots': () => ({ status: 409, body: { error: 'panel_changed' } }) } });
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET }); store.set(KEYS.accepted, { [MEET]: STATEMENT.version }); state.accepted = true;
+  await client.load();
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2, codes: ['A12'], listSeq: client.listSeq() }, { codes: ['A12'] }); await settle(); await settle();
+  for (const [next, accept] of [[{ ...ROUNDS, rounds: [], statement: { ...STATEMENT, version: 'test-2' } }, true], [{ ...ROUNDS, rounds: [], schema_version: 99 }, false], [{ ...ROUNDS, rounds: [{ id: 'panel-0001', kind }], schema_version: 99 }, false]]) {
+    body = next; await client.load();
+    assert.equal(Boolean(client.statement()), accept);
+    assert.equal(client.isHidden(MEET, 'panel-0001'), false, 'the round still shows');
+    assert.equal(A.itemLine(client.itemOf(MEET, 'panel-0001'), null), A.TEXT.panelChanged);
+  }
+});
+
+// Why: a 401 for a ballot while the account check still said signed in left the ballot on the device for good: the
+// session mark never changed, so nothing sent it again. One try at each start, Check again and press; never a loop.
+each('a ballot stopped by a 401 while signed in goes once more at a start, at Check again and at a press', async (kind) => {
+  let ok = false;
+  const { client, store, w, state } = rig(kind, { profile: { state: 'in', profile: P('Ana') }, server: { '/ballots': () => (ok ? { status: 200, body: { state: 'submitted' } } : { status: 401, body: { error: 'unauthorized' } }) } });
+  store.set(KEYS.meet, { meetId: MEET }); store.set(KEYS.accepted, { [MEET]: STATEMENT.version }); state.accepted = true;
+  const rest = async () => { for (let i = 0; i < 12; i++) await settle(); };
+  const sent = () => w.calls.filter((c) => c.path.endsWith('/ballots')).length;
+  const status = () => { const x = client.itemOf(MEET, 'panel-0001'); return [x.status, x.error]; };
+  const press = () => client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2, codes: ['A12'], listSeq: null }, { codes: ['A12'] });
+  as(state, client, P('Ana')); await client.start(); await rest();
+  press(); await rest();
+  assert.deepEqual([sent(), status()], [1, ['refused', 'signin']]);
+  for (let i = 0; i < 3; i++) { state.now += 6000; await client.liveCheck(); await rest(); }
+  assert.equal(sent(), 1, 'a check by itself sends nothing');
+  state.now += 6000; await client.checkAgain(); await rest();
+  assert.deepEqual([sent(), status()], [2, ['refused', 'signin']], 'one try, and the second 401 stops it');
+  state.now += 6000; await client.start(); await rest();
+  assert.equal(sent(), 3, 'one try at a start');
+  press(); await rest();
+  assert.equal(sent(), 4, 'one try at a press');
+  ok = true; state.now += 6000; await client.checkAgain(); await rest();
+  assert.deepEqual([sent(), status()], [5, ['sent', '']]);
+});
+
+// Why: a shared device: a ballot must never go under another account than the one that wrote it.
+each('a ballot stopped by a 401 never goes for another account, nor with no session', async (kind) => {
+  const { client, store, w, state } = rig(kind, { profile: { state: 'in', profile: P('Ana') }, server: { '/ballots': () => ({ status: 401, body: { error: 'unauthorized' } }) } });
+  store.set(KEYS.meet, { meetId: MEET }); store.set(KEYS.accepted, { [MEET]: STATEMENT.version }); state.accepted = true;
+  const rest = async () => { for (let i = 0; i < 12; i++) await settle(); };
+  const sent = () => w.calls.filter((c) => c.path.endsWith('/ballots')).length;
+  as(state, client, P('Ana')); await client.start(); await rest();
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2, codes: ['A12'], listSeq: null }, { codes: ['A12'] }); await rest();
+  assert.equal(sent(), 1);
+  for (const next of [{ state: 'in', profile: P('Ben') }, { state: 'out' }, { state: 'unknown' }]) {
+    state.profile = next;
+    state.now += 6000; await client.checkAgain(); await rest();
+    state.now += 6000; await client.start(); await rest();
+    assert.equal(sent(), 1, JSON.stringify(next.state));
+  }
+  state.profile = { state: 'in', profile: P('Ana') };
+  state.now += 6000; await client.checkAgain(); await rest();
+  assert.equal(sent(), 2, 'its own account again: it goes');
+});
+
+// Why: a shared device: the cookie can become another account's with no word to this page. Check again used a check a
+// few seconds old and sent Ana's stopped ballot with Ben's cookie. CLOCK: it does not move here, on purpose.
+each('Check again right after a check: a stopped ballot never goes with another account\'s cookie', async (kind) => {
+  for (const linked of [false, true]) {
+    let ok = false;
+    const { client, store, w, state } = rig(kind, { profile: { state: 'in', profile: P('Ana') }, server: { '/ballots': () => (ok ? { status: 200, body: { state: 'submitted' } } : { status: 401, body: { error: 'unauthorized' } }) } });
+    store.set(KEYS.meet, { meetId: MEET }); store.set(KEYS.accepted, { [MEET]: STATEMENT.version }); state.accepted = true;
+    const rest = async () => { for (let i = 0; i < 12; i++) await settle(); };
+    const sent = () => w.calls.filter((c) => c.path.endsWith('/ballots')).length;
+    as(state, client, P('Ana')); await client.start(); await rest();
+    client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2, codes: ['A12'], listSeq: null }, { codes: ['A12'] }); await rest();
+    assert.equal(sent(), 1);
+    if (linked) store.set(KEYS.device, { [MEET]: DEVICE }); // the meet on screen is a link's now; Ana's ballot is still here
+    await client.liveCheck(); ok = true;
+    state.profile = { state: 'in', profile: P('Ben') };
+    await client.checkAgain(); await rest();
+    assert.equal(sent(), 1, 'not with the cookie of Ben');
+    state.profile = { state: 'in', profile: P('Ana') };
+    await client.liveCheck(); await rest();
+    assert.equal(sent(), 2, 'Ana again: it goes');
+  }
+});
+
+// Why: the same ballot pressed twice, the second stopped by a 401: the organiser has it, so nothing sends it again.
+each('a stopped ballot whose receipt is for this very rev is not sent again by itself', async (kind) => {
+  let n = 0;
+  const { client, store, w, state } = rig(kind, { profile: { state: 'in', profile: P('Ana') }, server: { '/ballots': () => (++n === 1 ? { status: 200, body: { state: 'submitted' } } : { status: 401, body: { error: 'unauthorized' } }) } });
+  store.set(KEYS.meet, { meetId: MEET }); store.set(KEYS.accepted, { [MEET]: STATEMENT.version }); state.accepted = true;
+  const rest = async () => { for (let i = 0; i < 12; i++) await settle(); };
+  const sent = () => w.calls.filter((c) => c.path.endsWith('/ballots')).length;
+  const press = () => client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2, codes: ['A12'], listSeq: null }, { codes: ['A12'] });
+  as(state, client, P('Ana')); await client.start(); await rest();
+  press(); await rest(); press(); await rest();
+  assert.equal(sent(), 2);
+  await client.checkAgain(); await rest(); await client.start(); await rest();
+  as(state, client, null); as(state, client, P('Ana')); await client.start(); await rest();
+  assert.equal(sent(), 2);
+  assert.match(A.itemLine(client.itemOf(MEET, 'panel-0001')), /^Received at /);
 });

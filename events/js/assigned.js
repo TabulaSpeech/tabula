@@ -12,7 +12,7 @@ import { rangeError } from '../../core/points.js';
 import { ballotComment } from './comments.js';
 import { ASSIGNED_DEVICE_KEY, ASSIGNED_OUTBOX_KEY, ASSIGNED_MEET_KEY, ASSIGNED_ACCEPTED_KEY, ASSIGNED_MEETS_KEY, ASSIGNED_PUSH_KEY, ASSIGNED_HIDDEN_KEY, ASSIGNED_SESSION_KEY, ASSIGNED_LISTED_KEY, ROOMS_KEY } from './store.js';
 import { ranksProblems, noShows } from './ballot.js';
-import { createOutbox, linkFromHash, hashHasLink, itemLine, meetHash, sentForGood, queued, changedLineShows, sessionMarkOf, TEXT } from '../../core/assigned.js';
+import { createOutbox, linkFromHash, hashHasLink, itemLine, meetHash, sentForGood, stoppedBySignin, queued, changedLineShows, sessionMarkOf, TEXT } from '../../core/assigned.js';
 import { createAssignedClient, readProfile, dropEndedMeets, turnOffPush, pushOffOnce } from '../../core/assigned-client.js';
 
 // The keys live in store.js: never in a backup file, and a restore keeps the device's own (settings.js).
@@ -171,6 +171,10 @@ export function sendState(room, item) {
   if (!item) return s('none', 'caution', 'circle', 'Not sent', 'Your ballot is only on this device. It is not sent yet.');
   if (item.status === 'final') return s('closed', 'caution', 'circle-alert', 'Closed', 'The organiser has a ballot for this round and takes no more changes. This page may differ from it.');
   const has = Boolean(item.receipt); // an earlier rev of this ballot is in
+  // Stopped by the sign-in, not by the organiser. The same ballot sent twice: the organiser has it (its receipt is for
+  // this rev). Else the button sends the page as it is now.
+  if (item.status === 'refused' && item.error === 'signin' && has && item.receipt.rev === item.rev) item = { ...item, status: 'sent' };
+  if (item.status === 'refused' && item.error === 'signin') return s(has ? 'changed' : 'signin', 'caution', 'circle', has ? 'Changes not sent' : 'Not sent yet', (has ? 'The organiser has your earlier ballot. This one' : 'Your ballot') + ' is only on this device and is not sent yet. Sign in if the page asks, then press "' + (has ? TEXT.fix : TEXT.submit) + '".');
   if (item.status === 'refused') return s('refused', 'err', 'circle-alert', 'Refused', (has ? 'The organiser has your earlier ballot, but did not take this one.' : 'The organiser did not take your ballot.') + ' This one is only on this device.');
   const now = assignedPayload(room);
   const edited = Boolean(now.err) || JSON.stringify(now.payload) !== JSON.stringify(item.payload);
@@ -229,7 +233,7 @@ export function clearAssignedWorker(store, nav = globalThis.navigator) {
 // told they will be lost); after, the worker's record holds no device token and push is turned off here, so nothing
 // of a meet can show on this device again. hadPush: push was used here (the queue key was in the cleared data).
 export function unsentBallots(store) {
-  return Object.values(store.get(ASSIGNED_OUTBOX_KEY, null) || {}).filter((x) => x && ['waiting', 'sending', 'held'].includes(x.status)).length;
+  return Object.values(store.get(ASSIGNED_OUTBOX_KEY, null) || {}).filter((x) => x && (['waiting', 'sending', 'held'].includes(x.status) || stoppedBySignin(x))).length;
 }
 // The record and the subscription are local and cheap to clear, so Clear this device always clears them.
 export async function clearAssignedDevice(nav = globalThis.navigator) {

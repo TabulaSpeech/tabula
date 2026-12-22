@@ -374,3 +374,17 @@ test('after an Undo, focus that fell to the page body moves to the screen title'
   const btn = {};
   assert.equal(focusIfLost(Object.assign({}, doc, { activeElement: btn }), ['#screen-title']), btn, 'focus that is somewhere real stays');
 });
+
+// Why: after a submit the card of an assigned round still said "Judging 0 of 4 done", "Continue" and "Mark submitted".
+test('an assigned round: once the ballot is submitted, the card says where it is; before that, nothing changes', () => {
+  const room = createRoom({ event: DATA.events.get('hi'), profile: DATA.profiles.get('nsda-district'), entries: [{ code: 'A12' }, { code: 'B07' }], round: 'Round 2', now: NOW });
+  const it = (ballot) => ({ card: null, round: room, status: 'judging', word: 'Judging', due: null, ballot });
+  const plain = itemView(it(''), DATA.events);
+  for (const same of ['', 'none', undefined]) assert.deepEqual(itemView(it(same), DATA.events), plain);
+  assert.equal(plain.progress, '0 of 2 done'); assert.equal(plain.canSubmit, true);
+  const words = { sent: 'Ballot sent', waiting: 'Ballot waits to be sent', changed: 'Changes not sent', refused: 'Ballot refused', closed: 'Round closed' };
+  for (const [id, word] of Object.entries(words)) {
+    const v = itemView(it(id), DATA.events);
+    assert.deepEqual([v.word, v.progress, v.canSubmit, v.goWord, v.goHash], [word, '', false, 'Open the ballot', '#/round/' + room.id + '/review']);
+  }
+});

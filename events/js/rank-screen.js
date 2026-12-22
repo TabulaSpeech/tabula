@@ -23,7 +23,8 @@ import { totalUsedAt } from './prep.js';
 import { setReason, ballotComment, firstSentence } from './comments.js';
 import { pieceLine } from './piece.js';
 import { layerOf, layerProblems, notRankedText, cutLineText, ranksShown } from './profile-layer.js';
-import { ratingHtml, rubricHtml, scoreClick, scoreInput, scoreKey, isScoreBox } from './score-view.js';
+import { ratingHtml, rubricHtml, scoreClick, scoreInput, scoreKey, isScoreBox, freeSteps } from './score-view.js';
+import { patchHtml, createPressGate } from './score-patch.js';
 import { overtimeNote } from './round-frame.js';
 import { rankHelpHtml } from './help/help.js';
 import { mountReasonKit } from '../comment-kit/kit-view.js';
@@ -119,16 +120,28 @@ export function createRankScreen(env) {
   let tapMode = false;
   const folds = createRubricFolds(env.el); // the open rubric block (§5.4)
   let detachDrag = null;
+  let press = null; // score-patch.js: the notes wait while the judge presses
   let detail = null; // the open row detail sheet (core/sheet.js), or null
   const $ = (s) => env.el.querySelector(s);
   const room = () => findRoom(env.rooms(), roomId);
   const event = (r) => roomEvent(env.data.events, r);
   const save = (r) => { env.saveRoom(r); return r; };
 
+  const board = (r) => boardHtml(r, { tapMode, limit: limitOf(event(r)), event: event(r), now: env.now(), openRub: folds.open() });
+  // A score box was left: the errors, the pills, "Before you review" and the footer follow. The boxes and buttons stay
+  // (score-patch.js), so the press or the Tab that left the box reaches its control.
+  function notes() {
+    const r = room();
+    if (!r) return;
+    patchHtml($('#board-box'), board(r));
+    patchHtml($('#problems'), problemsHtml(r, { tapMode }));
+    patchHtml($('#ballot-foot'), ballotFootHtml(r, 'rank'));
+  }
+
   function draw(focusKey) {
     const r = room();
     if (!r) return;
-    $('#board-box').innerHTML = boardHtml(r, { tapMode, limit: limitOf(event(r)), event: event(r), now: env.now(), openRub: folds.open() });
+    $('#board-box').innerHTML = board(r);
     $('#no-time').innerHTML = noTimeHtml(r, { now: env.now(), limit: limitOf(event(r)) });
     $('#problems').innerHTML = problemsHtml(r, { tapMode });
     $('#ballot-foot').innerHTML = ballotFootHtml(r, 'rank'); // the sticky footer (top 10 #6) follows every change
@@ -166,6 +179,10 @@ export function createRankScreen(env) {
   }
 
   function onClick(ev) {
+    // "Go to" and Fix act on what they said when the judge pressed them, so they are read before the notes follow.
+    if (ev.target.closest('#problems [data-jump]') && ballotNavClick(env.el, ev, env.ui.announce)) return press.flush();
+    const fix = ev.target.closest('[data-ract="fix"]'), fixTo = fix && fix.dataset.value;
+    press.flush(); // the footer and the rows are up to date before this click reads them
     if (ev.target.closest('#tap-toggle')) return tapMode ? endTap() : startTap();
     if (ev.target.closest('#restart')) return restart();
     if (ev.target.closest('#keep-order')) return keepOrder();
@@ -187,7 +204,7 @@ export function createRankScreen(env) {
       if (!nextRank(ranksOf(room()), boardCtx(room()))) { tapMode = false; save(tapped(room())); draw(); env.ui.announce('Every speaker has a rank.'); $('#tap-toggle').focus(); }
       return;
     }
-    if (act === 'fix') {
+    if (act === 'fix' && b.isConnected && b.dataset.value === fixTo) { // else the value the judge just typed solved or changed it
       setRating(id, b.dataset.value);
       draw();
       env.ui.announce('Rating for ' + entryOf(room(), id).code + ' set to ' + b.dataset.value + '.');
@@ -241,8 +258,8 @@ export function createRankScreen(env) {
   }
 
   // Typing a rating: saved on every change; the error shows when the box is left (not while the judge types).
-  function onInput(ev) { const next = scoreInput(ev.target, room(), env.now()); if (next) save(next); }
-  function onChange(ev) { if (isScoreBox(ev.target)) draw(); }
+  function onInput(ev) { const next = scoreInput(ev.target, room(), env.now()); if (next) { save(next); freeSteps(ev.target); } }
+  function onChange(ev) { if (isScoreBox(ev.target)) press.run(notes); }
 
   // Alt+Up and Alt+Down move the row that has focus (the row or any control in it).
   function onKey(ev) {
@@ -327,6 +344,7 @@ export function createRankScreen(env) {
         <label class="field" for="rank-reason"><span>Reason for rank</span></label>
         <textarea id="rank-reason" rows="3">${esc(r.reasonForRank || '')}</textarea>
         <div class="ballot-foot" id="ballot-foot"></div>`;
+      press = createPressGate(document);
       env.el.addEventListener('click', onClick);
       env.el.addEventListener('input', onInput);
       env.el.addEventListener('change', onChange);
@@ -341,6 +359,7 @@ export function createRankScreen(env) {
     },
     hide() {
       for (const [t, f] of [['click', onClick], ['input', onInput], ['change', onChange], ['keydown', onKey]]) env.el.removeEventListener(t, f);
+      if (press) press.stop();
       folds.stop();
       if (detail) detail.close(false);
       if (detachDrag) detachDrag();

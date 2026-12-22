@@ -15,7 +15,8 @@ import { problemsListHtml, readyHtml, ballotFootHtml, ratedOk, rubricProgress, r
 import { ratingScale, ratingError, ratingTies, overtimeRow } from './rank.js';
 import { boardCtx, ratingsOf, withRating } from './board.js';
 import { layerOf, layerProblems } from './profile-layer.js';
-import { rateCellsHtml, rateInputOf, digitValue, rubricGridHtml, scoreClick, scoreInput, scoreKey, isScoreBox } from './score-view.js';
+import { rateCellsHtml, rateInputOf, digitValue, rubricGridHtml, scoreClick, scoreInput, scoreKey, isScoreBox, freeSteps } from './score-view.js';
+import { patchHtml, createPressGate } from './score-patch.js';
 import { rateKeymap, rateDigit, keyOf } from './keys.js';
 import { singleKeysOn } from './settings.js';
 import { entryOf, findRoom, present, roomEvent } from './room.js';
@@ -115,6 +116,7 @@ export function rateSheetHtml(room, id, o) {
 export function createRateScreen(env) {
   let roomId = null;
   let sheet = null;          // the open rating sheet (core/sheet.js), or null
+  let press = null;          // score-patch.js: the notes wait while the judge presses
   let saved = null;          // { id, until }: "Saved" shows under that speaker's cells until then
   let savedTimer = 0;
   const $ = (s) => env.el.querySelector(s);
@@ -147,8 +149,9 @@ export function createRateScreen(env) {
       opener: () => (sheet ? rowButton(sheet.item()) : null) || rowButton(id),
       anchor: () => (sheet ? rowButton(sheet.item()) : null),
       escLayer: env.ui.escLayer, behind: 'header, main', className: 'rate-sheet',
-      onClose: ({ index }) => { const row = rowButton(ids()[index]); if (row) row.scrollIntoView({ block: 'nearest' }); sheet = null; clearTimeout(savedTimer); saved = null; },
+      onClose: ({ index }) => { const row = rowButton(ids()[index]); if (row) row.scrollIntoView({ block: 'nearest' }); sheet = null; press.stop(); clearTimeout(savedTimer); saved = null; },
     });
+    press = createPressGate(document);
     sheet.el.addEventListener('click', onSheetClick);
     sheet.el.addEventListener('input', onSheetInput);
     sheet.el.addEventListener('change', onSheetChange);
@@ -164,14 +167,17 @@ export function createRateScreen(env) {
     const inBody = sheet.body.contains(had);
     focusKey = focusKey || (inBody && had.dataset ? had.dataset.key : '');
     if (next !== room()) save(next);
-    saved = { id, until: Date.now() + SAVED_MS };
-    clearTimeout(savedTimer);
-    savedTimer = setTimeout(() => { saved = null; const n = sheet && sheet.el.querySelector('.rs-saved'); if (n) n.textContent = ''; }, SAVED_MS);
+    markSaved(id);
     draw();
     sheet.refresh();
     const el = focusKey && inBody ? sheet.el.querySelector(`[data-key="${CSS.escape(focusKey)}"]`) : null;
     if (el && !el.disabled) el.focus({ preventScroll: true });
     if (says) env.ui.announce(says);
+  }
+  function markSaved(id) {
+    saved = { id, until: Date.now() + SAVED_MS };
+    clearTimeout(savedTimer);
+    savedTimer = setTimeout(() => { saved = null; const n = sheet && sheet.el.querySelector('.rs-saved'); if (n) n.textContent = ''; }, SAVED_MS);
   }
   function setRating(id, v) {
     const r = room();
@@ -184,21 +190,30 @@ export function createRateScreen(env) {
   }
 
   function onSheetClick(ev) {
+    press.flush();
     const cell = ev.target.closest('[data-rcell]');
     if (cell) { setRating(cell.dataset.id, cell.dataset.rcell); return; }
     const res = scoreClick(ev.target, room(), env.now()); // the − and + of a wide scale, or a rubric control
     if (res) commit(res.room, res.focusKey);
   }
-  // Typing in a box saves on every change, and the figure follows; the sheet redraws once the box is left (after the
-  // focus has moved on, so Tab reaches the next control).
+  // Typing in a box saves on every change, and the figure follows. When the box is left, the notes in the sheet follow;
+  // the boxes and buttons stay (score-patch.js), so the press or the Tab that left the box reaches its control.
   function onSheetInput(ev) {
     const next = scoreInput(ev.target, room(), env.now());
     if (!next) return;
-    save(next); draw();
+    save(next); draw(); freeSteps(ev.target);
     const fig = ev.target.dataset.ract === 'num' && sheet && sheet.el.querySelector('.rs-figure');
     if (fig) fig.textContent = String(ev.target.value).trim() || '—';
   }
-  function onSheetChange(ev) { if (isScoreBox(ev.target) && sheet) setTimeout(() => { if (sheet) commit(room(), ''); }, 0); }
+  function onSheetChange(ev) {
+    if (!isScoreBox(ev.target) || !sheet) return;
+    const id = ev.target.dataset.id;
+    press.run(() => {
+      if (!sheet || sheet.item() !== id) return; // Previous or Next drew another speaker already
+      markSaved(id);
+      patchHtml(sheet.body, rateSheetHtml(room(), id, { saved: true, hint: finePointer() }));
+    });
+  }
   // The rating keys (keys.js RATE_SHORTCUTS): a digit sets the rating and stays on this speaker; Enter goes to the
   // next one. [ and ] (and the arrows) are the sheet's own Previous and Next, which run before this handler.
   function onSheetKey(ev) {
