@@ -320,6 +320,49 @@ test('page part: a signed-out answer, a lost cookie or another account closes AI
   }
 });
 
+// Why: AI can come on again between a sign-out and the next sign-in (a connection that returns), and that yes was for another person.
+test('page part: a sign-in after the page start closes AI, also when nobody was signed in before', async () => {
+  const win = fakeWin({ answers: { '/api/v1/me/profile': () => ({ status: 200, body: PROFILE }) } });
+  let closed = 0;
+  const rc = createRoundCode({ ...fakeEnv(memStore()), ai: { signedOut() { closed++; } } }, null, win);
+  assert.equal(closed, 0, 'a start with no cookie');
+  win.document.cookie = 'tabula_si=1';
+  win.listeners.pageshow[0]();
+  await tick(); await tick();
+  assert.equal(rc.on(), true);
+  assert.equal(closed, 1);
+  win.listeners.pageshow[0]();
+  await tick(); await tick();
+  assert.equal(closed, 1, 'once');
+});
+
+// Why: on a shared device, a slow answer must not bring the last judge back after they signed out.
+test('page part: a profile answer that comes after the sign-out, or after a newer check, changes nothing', async () => {
+  const other = { ...PROFILE, account_mark: 'b'.repeat(43) };
+  for (const seen of [true, false]) {
+    const store = memStore(), waiting = [];
+    const win = fakeWin({ cookie: 'tabula_si=1' });
+    win.fetch = () => new Promise((r) => { waiting.push((body) => r({ status: 200, json: async () => body })); });
+    const rc = createRoundCode(fakeEnv(store), null, win);
+    win.document.cookie = '';
+    if (seen) win.listeners.pageshow[0](); // the page noticed the sign-out before the answer, or only with it
+    waiting[0](PROFILE);
+    await tick(); await tick();
+    assert.equal(rc.on(), false, 'seen: ' + seen);
+    assert.equal(rc.visible(judged()), false);
+    assert.notEqual((store.get(CODES_KEY) || {})[MARK_FIELD], MARK);
+    if (!seen) continue;
+    win.document.cookie = 'tabula_si=1';
+    win.listeners.pageshow[0]();
+    win.document.cookie = ''; win.listeners.pageshow[0]();
+    win.document.cookie = 'tabula_si=1'; win.listeners.pageshow[0]();
+    waiting[2](other); await tick(); await tick();
+    waiting[1](PROFILE); await tick(); await tick();
+    assert.equal(rc.on(), true);
+    assert.equal(rc.visible(judged()), false, 'the newer check stays');
+  }
+});
+
 // Why: only one module may reach the network for this feature, and it must not borrow the debate app's code.
 test('source: no fetch outside the adapter; no import from the repo root js/', () => {
   for (const f of readdirSync(new URL('./js/', import.meta.url)).filter((f) => f.startsWith('round-code'))) {
