@@ -236,14 +236,14 @@ test('Enter on Move down keeps the button clear of the sticky footer', async (t)
 
 // Four speakers and optional points from 70 to 100 (number boxes with - and +), opened on the Rank screen.
 const CODES = ['A12', 'B07', 'C33', 'D41'];
-async function openPoints(t, width = 1280) {
+async function openPoints(t, width = 1280, more = {}) {
   const f = await fixture(t, { viewport: { width, height: 844 }, ...(width < 820 ? { isMobile: true, hasTouch: true } : {}) });
-  await f.page.evaluate(([key, rid, codes]) => {
+  await f.page.evaluate(([key, rid, codes, extra]) => {
     const list = JSON.parse(localStorage.getItem(key)), r = list.find((x) => x.id === rid);
-    r.profile = { ...r.profile, rating: { min: 70, max: 100, step: 1 }, ratingOptional: true };
+    r.profile = { ...r.profile, rating: { min: 70, max: 100, step: 1 }, ratingOptional: true, ...extra };
     r.entries = r.entries.slice(0, 4).map((e, i) => ({ ...e, code: codes[i], rank: '', rating: null }));
     localStorage.setItem(key, JSON.stringify(list));
-  }, [ROOMS_KEY, f.roomId, CODES]);
+  }, [ROOMS_KEY, f.roomId, CODES, more]);
   await openRank(f.page, f.roomId);
   await f.page.locator('.rate-num').nth(3).waitFor();
   return f;
@@ -349,5 +349,36 @@ test('Rank points on a phone: taps from box to box keep each value, and the last
   assert.deepEqual(await boxValues(page), ['95', '92', '90', '88']);
   await page.locator('#go-review').tap();
   await page.waitForFunction(() => location.hash.startsWith('#/review/'));
+  assert.deepEqual(errors, []);
+});
+
+// Why: a press on "Go to" or on Fix right after typing must do what the button said, not what it says once the typed
+// value is in: another speaker, or a number the judge never saw. The focus on a note must stay while the notes follow.
+test('Rank points: "Go to" and Fix act on what the judge pressed, and a note keeps the focus', async (t) => {
+  const { page, errors, roomId } = await openPoints(t, 1280, { rankRatingRule: true });
+  const boxes = page.locator('.rate-num');
+  await page.locator('#keep-order').click();
+  await press(page, boxes.nth(1), 80); await page.keyboard.type('20');
+  await press(page, boxes.nth(2), 80); await page.keyboard.type('20');
+  await press(page, boxes.nth(1), 80); await page.keyboard.press('Control+A'); await page.keyboard.type('90'); // solves the note above the next one
+  await press(page, page.locator('.prob-jump', { hasText: 'C33' }).first(), 80);
+  assert.equal(await page.evaluate(() => document.activeElement.querySelector('.code')?.textContent), 'C33');
+  await press(page, boxes.nth(2), 80); await page.keyboard.press('Control+A'); await page.keyboard.type('80');
+  await press(page, boxes.nth(0), 80); await page.keyboard.type('85');
+  await press(page, boxes.nth(3), 80); // A12 has 85 over B07 with 90: Fix shows
+  const fix = page.locator('[data-ract="fix"]').first(), said = await fix.innerText();
+  const before = await savedRatings(page, roomId), row = await fix.evaluate((b) => [...document.querySelectorAll('.rate-num')].findIndex((x) => x.dataset.id === b.dataset.id));
+  const other = row === 0 ? 1 : 0;
+  await press(page, boxes.nth(other), 80); await page.keyboard.press('Control+A'); await page.keyboard.type(other ? '88' : '87');
+  await press(page, fix, 80);
+  const want = [...before]; want[other] = other ? '88' : '87';
+  assert.deepEqual(await savedRatings(page, roomId), want, 'the button said ' + said + ', which is not right any more: nothing else changes');
+  await press(page, page.locator('[data-ract="fix"]').first(), 80);
+  assert.notEqual((await savedRatings(page, roomId))[row], want[row], 'the next press on the new number works');
+  await press(page, boxes.nth(3), 80); await page.keyboard.type('20');
+  await page.locator('.prob-jump').first().evaluate((b) => { window.note = b; });
+  await page.keyboard.press('Tab');
+  await page.waitForTimeout(50);
+  assert.equal(await page.evaluate(() => window.note.isConnected), true, 'the notes stay the same elements');
   assert.deepEqual(errors, []);
 });

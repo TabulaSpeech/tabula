@@ -134,7 +134,7 @@ export function createRankScreen(env) {
     const r = room();
     if (!r) return;
     patchHtml($('#board-box'), board(r));
-    $('#problems').innerHTML = problemsHtml(r, { tapMode });
+    patchHtml($('#problems'), problemsHtml(r, { tapMode }));
     patchHtml($('#ballot-foot'), ballotFootHtml(r, 'rank'));
   }
 
@@ -179,6 +179,9 @@ export function createRankScreen(env) {
   }
 
   function onClick(ev) {
+    // "Go to" and Fix act on what they said when the judge pressed them, so they are read before the notes follow.
+    if (ev.target.closest('#problems [data-jump]') && ballotNavClick(env.el, ev, env.ui.announce)) return press.flush();
+    const fix = ev.target.closest('[data-ract="fix"]'), fixTo = fix && fix.dataset.value;
     press.flush(); // the footer and the rows are up to date before this click reads them
     if (ev.target.closest('#tap-toggle')) return tapMode ? endTap() : startTap();
     if (ev.target.closest('#restart')) return restart();
@@ -201,7 +204,7 @@ export function createRankScreen(env) {
       if (!nextRank(ranksOf(room()), boardCtx(room()))) { tapMode = false; save(tapped(room())); draw(); env.ui.announce('Every speaker has a rank.'); $('#tap-toggle').focus(); }
       return;
     }
-    if (act === 'fix' && b.isConnected) { // gone when the value the judge just typed solved it
+    if (act === 'fix' && b.isConnected && b.dataset.value === fixTo) { // else the value the judge just typed solved or changed it
       setRating(id, b.dataset.value);
       draw();
       env.ui.announce('Rating for ' + entryOf(room(), id).code + ' set to ' + b.dataset.value + '.');

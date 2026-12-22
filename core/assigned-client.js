@@ -574,8 +574,9 @@ export function createAssignedClient(env) {
     if (sent !== gen || sentMark !== lastMark() || meet() !== meetId) { tell(); return; }
     const accepted = (store.get(K.accepted, null) || {})[meetId] || '';
     const out = roundsOutcome(r.status, r.body, { accepted, fallback: env.pointsFallback, kind: env.kind });
-    // What the list holds, also a round this copy cannot read, or one behind a new statement. Only for a meet kept here.
-    if (r.status === 200 && r.body && Array.isArray(r.body.rounds) && outbox.hasMeet(meetId)) outbox.setListed(meetId, r.body.rounds.map((x) => x && x.panel_id).filter((x) => typeof x === 'string'));
+    // What the list holds, also a round this copy cannot read, or one behind a new statement. An empty
+    // list counts only when it is the answer (it hides the meet): with a new statement or an unknown schema it says nothing.
+    if (r.status === 200 && r.body && Array.isArray(r.body.rounds) && (r.body.rounds.length || out.state === 'rounds') && outbox.hasMeet(meetId)) outbox.setListed(meetId, r.body.rounds.map((x) => x && x.panel_id).filter((x) => typeof x === 'string'));
     statement = out.state === 'accept' ? out.statement : null;
     if (out.state === 'accept') { others = othersDone = 0; kinds = out.kinds || null; }
     if (out.state === 'rounds') {

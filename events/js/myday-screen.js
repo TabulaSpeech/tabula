@@ -256,7 +256,12 @@ export function createMydayScreen(env) {
   const mayClear = () => kept === 'may-clear' && !isStandalone();
 
   // Where the submitted ballot of an assigned round is now ('' for any other round).
-  const ballotOf = (r) => (env.assigned && r && r.assigned ? sendState(r, env.assigned.itemOfRoom(r)).id : '');
+  // One refused for the sign-in alone goes again after it: it waits.
+  const ballotOf = (r) => {
+    if (!env.assigned || !r || !r.assigned) return '';
+    const item = env.assigned.itemOfRoom(r);
+    return item && item.status === 'refused' && item.error === 'signin' ? 'waiting' : sendState(r, item).id;
+  };
   const ballotsOf = (rounds) => rounds.map(ballotOf).join();
 
   function draw(focusKey) {

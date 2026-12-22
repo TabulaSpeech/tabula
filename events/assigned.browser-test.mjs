@@ -908,3 +908,15 @@ for (const [how, others] of [['the list still has another round', true], ['the l
     assert.deepEqual(errors, []);
   });
 }
+
+// Why: a ballot stopped by the sign-in alone goes again after it; "Ballot refused" made the judge think it was lost.
+test('My day: a ballot that needs the judge to sign in again waits to be sent, it is not refused', async (t) => {
+  const { page, errors } = await openPoints(t, { over: { ballots: () => ({ status: 401, body: { error: 'unauthorized' } }) } });
+  await page.locator('#keep-order').click();
+  await page.locator('#go-review').click();
+  await page.locator('[data-vact="asg-submit"]').click();
+  await page.waitForFunction(() => Object.values(JSON.parse(localStorage.getItem('tabulaEvents.assignedOutbox.v1') || '{}')).some((x) => x.error === 'signin'));
+  await page.evaluate(() => { location.hash = '#/'; });
+  await page.locator('.md-next-card').getByText('Ballot waits to be sent').waitFor();
+  assert.deepEqual(errors, []);
+});

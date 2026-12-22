@@ -2384,3 +2384,19 @@ each('a refused round: "not on your list" only when the list has no such round, 
   rounds = [{ ...ROUND('panel-0001'), kind, schema_version: 99 }]; await client.load(); // back, and the only one
   assert.equal(line(), A.TEXT.panelChanged);
 });
+
+// Why: an empty list with a new statement, or in a schema this copy cannot read, hides nothing, so the round still on
+// screen must not say that it left the list: the judge may only need to accept.
+each('a refused round: an empty list that is not the answer yet does not change the line', async (kind) => {
+  let body = ROUNDS;
+  const { client, store, state } = rig(kind, { server: { '/my-rounds': () => ({ status: 200, body }), '/ballots': () => ({ status: 409, body: { error: 'panel_changed' } }) } });
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET }); store.set(KEYS.accepted, { [MEET]: STATEMENT.version }); state.accepted = true;
+  await client.load();
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2, codes: ['A12'], listSeq: client.listSeq() }, { codes: ['A12'] }); await settle(); await settle();
+  for (const [next, accept] of [[{ ...ROUNDS, rounds: [], statement: { ...STATEMENT, version: 'test-2' } }, true], [{ ...ROUNDS, rounds: [], schema_version: 99 }, false]]) {
+    body = next; await client.load();
+    assert.equal(Boolean(client.statement()), accept);
+    assert.equal(client.isHidden(MEET, 'panel-0001'), false, 'the round still shows');
+    assert.equal(A.itemLine(client.itemOf(MEET, 'panel-0001'), null), A.TEXT.panelChanged);
+  }
+});
