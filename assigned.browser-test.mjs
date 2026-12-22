@@ -234,8 +234,9 @@ test('phone header: every menu word has its own space beside "My rounds"', async
 });
 
 // Why: the points buttons moved by 0.1 although the event's step is 0.5, so the organiser refused the ballot. The buttons,
-// the arrow keys and the check must use the round's own rule, and a judge's own round must keep its 0.1.
-test('points: the buttons, the keys and the check use the step of the assigned round', async (t) => {
+// the arrow keys and the check must use the round's own rule, and a judge's own round must keep its 0.1. The label of
+// the reason said "everyone sees it", but the organiser gets it.
+test('points and labels: an assigned round uses its own step and says who gets the reason', async (t) => {
   const { page, errors } = await open(t, { viewport: { width: 390, height: 844 } });
   await page.goto(server.url + '?flags=assignedRounds:on' + LINK);
   await openAndFill(page);
@@ -255,10 +256,15 @@ test('points: the buttons, the keys and the check use the step of the assigned r
   await page.locator('#ballot-check', { hasText: 'Use steps of' }).waitFor({ state: 'detached' });
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no sideways scroll');
   if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT + '-points.png', fullPage: true });
+  // Who gets the reason: on an assigned round "everyone sees it" is not true.
+  const label = page.locator('label[for="b-rfd"]');
+  assert.equal(await label.textContent(), 'Reason for decision (the organiser gets it, and may give it to the coaches)');
+  assert.equal(await page.locator('#tab-ballot').getByText(/everyone sees/).count(), 0);
   // The judge's own round: the rule is not there, so everything is as before.
   await page.evaluate(() => { delete R.assigned; renderBallot(); });
   await box.fill('28'); await up.click(); assert.equal(await box.inputValue(), '28.1');
   assert.equal(await page.locator('#pts-head').textContent(), 'Points (25–30)');
+  assert.equal(await label.textContent(), 'RFD · everyone sees it');
   assert.deepEqual(errors, []);
 });
 

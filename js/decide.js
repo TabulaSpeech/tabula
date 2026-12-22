@@ -505,6 +505,8 @@ function renderBallot() {
   $('#fb-aff-code').textContent = R.aff.team ? '(' + R.aff.team + ')' : '';
   $('#fb-neg-code').textContent = R.neg.team ? '(' + R.neg.team + ')' : '';
   document.querySelectorAll('input[name="winner"]').forEach((x) => { x.checked = x.value === R.ballot.winner; });
+  // An assigned round: the organiser gets the ballot, not everyone.
+  $('label[for="b-rfd"]').textContent = R.assigned ? 'Reason for decision (the organiser gets it, and may give it to the coaches)' : 'RFD · everyone sees it';
   $('#pts-head').textContent = 'Points (' + r.min + '–' + r.max + (r.step ? ', steps of ' + r.step : '') + ')';
   // The rank columns show only when the format has speaker ranks (policy 1–4; LD has none).
   const ids = FMT().speakerIds, ranks = ranksOn();
