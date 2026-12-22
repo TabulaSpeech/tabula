@@ -10,7 +10,7 @@ Related: `docs/STUDENT-EDITION.md` (§1e judging tools, §5a coach controls, §1
 
 ## 0. The rules in one screen
 
-0. **AI is off unless the server allows it (owner, 2026-12-21).** This rule comes before every other rule in this file. The judge apps show no AI and send no AI or transcription request unless a live answer from the server allows it for this person now. That covers a judge's own key and own plan too. No answer, an error, an old saved answer, signed out and offline all mean off. When any policy that covers the judge says off, all of that judge's rounds are off. Sections 1, 2c, 2d, 5, 6a to 6c and 8 are changed to match.
+0. **AI is off unless the server allows it (owner, 2026-12-21).** This rule comes before every other rule in this file. The judge apps show no AI and send no AI or transcription request unless a live answer from the server allows it for this person now. That covers a judge's own key and own plan too. No answer, an error, an old saved answer, signed out and offline all mean off. A round has no AI when any policy that covers the round says off, or when a school linked to the judge has turned judge AI off (1a). Sections 1, 2c, 2d, 5, 6a to 6c and 8 are changed to match.
    **To bring AI back:** the hosted pages' security headers (`_headers`, `events/_headers`) also block the AI providers and the microphone. A yes from the server alone would show own-key tools and Transcribe that cannot work. So open the headers in the same release as the server's yes, never after it.
    **Must be fixed before AI comes back** (both in the Debate app):
    - **A judge's own Anthropic key does not work in the built app.** `js/ai.js` imports `./vendor/…`, which the browser looks for under `js/vendor/`. The build has no such folder, so the call fails before any request.
@@ -40,7 +40,7 @@ Related: `docs/STUDENT-EDITION.md` (§1e judging tools, §5a coach controls, §1
 
 **When a school turns judge AI off, a judge linked to that school has no AI in any round.** That covers rounds judged for the school, rounds for another school, and the judge's own rounds. It covers the judge's own key and own plan too.
 
-- **Judge AI on** is not enough alone. The server's live answer still decides (rule 0), and any other policy that covers the judge can still say off.
+- **Judge AI on** is not enough alone. The server's live answer still decides (rule 0), and any other policy that covers the round can still say off.
 - The judge's saved key stays on the device. The app does not use it while AI is off (§6c).
 - The app shows no AI tools and no invite to connect AI. The clock, flow and ballot work by hand. Saved work stays readable (§6b-2).
 - A judge with no link to a school is not covered by a school's policy. Rule 0 still applies to them.
@@ -49,7 +49,7 @@ Related: `docs/STUDENT-EDITION.md` (§1e judging tools, §5a coach controls, §1
 
 **Who counts as a linked judge:** only a person whose role at the school is judge.
 
-- **A coach who judges** is not a linked judge. The rules for coaches apply to them (1b, 2c).
+- **A coach who judges** is not a linked judge. What a school sets for its coaches covers the school's own rounds. In their own rounds, coaches keep their own setup, if the server allows it (rule 0).
 - **A student who judges** a novice round is still a student. See 1b.
 
 ### 1b. One person, two roles
