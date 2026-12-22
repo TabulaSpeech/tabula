@@ -819,9 +819,10 @@ export function createOutbox(o) {
 
   // After a session change or a new device token: every held ballot, and every ballot refused for want of a session
   // (401), is waiting again, and goes with the new session or token.
-  function release() {
+  // only(item) (optional): just these ones.
+  function release(only = () => true) {
     const all = items(); let n = 0;
-    for (const x of Object.values(all)) if (x.status === 'held' || (x.status === 'refused' && x.error === 'signin')) { all[x.id] = { ...x, status: 'waiting', tries: 0, nextAt: 0 }; n++; }
+    for (const x of Object.values(all)) if ((x.status === 'held' || (x.status === 'refused' && x.error === 'signin')) && only(x)) { all[x.id] = { ...x, status: 'waiting', tries: 0, nextAt: 0 }; n++; }
     if (n) { put(all); changed(); flush(); }
     return n;
   }

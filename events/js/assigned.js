@@ -171,6 +171,8 @@ export function sendState(room, item) {
   if (!item) return s('none', 'caution', 'circle', 'Not sent', 'Your ballot is only on this device. It is not sent yet.');
   if (item.status === 'final') return s('closed', 'caution', 'circle-alert', 'Closed', 'The organiser has a ballot for this round and takes no more changes. This page may differ from it.');
   const has = Boolean(item.receipt); // an earlier rev of this ballot is in
+  // Stopped by the sign-in, not by the organiser. The button sends the page as it is now.
+  if (item.status === 'refused' && item.error === 'signin') return s('signin', 'caution', 'circle', 'Not sent yet', (has ? 'The organiser has your earlier ballot. This one' : 'Your ballot') + ' is only on this device and is not sent yet. Sign in, then press "' + (has ? TEXT.fix : TEXT.submit) + '".');
   if (item.status === 'refused') return s('refused', 'err', 'circle-alert', 'Refused', (has ? 'The organiser has your earlier ballot, but did not take this one.' : 'The organiser did not take your ballot.') + ' This one is only on this device.');
   const now = assignedPayload(room);
   const edited = Boolean(now.err) || JSON.stringify(now.payload) !== JSON.stringify(item.payload);

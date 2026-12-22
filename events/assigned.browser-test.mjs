@@ -918,5 +918,8 @@ test('My day: a ballot that needs the judge to sign in again is not sent yet, it
   await page.waitForFunction(() => Object.values(JSON.parse(localStorage.getItem('tabulaEvents.assignedOutbox.v1') || '{}')).some((x) => x.error === 'signin'));
   await page.evaluate(() => { location.hash = '#/'; });
   await page.locator('.md-next-card').getByText('Ballot not sent yet').waitFor();
+  await page.locator('.md-next-card').getByRole('link', { name: /Open the ballot/ }).click();
+  await page.locator('#review-status', { hasText: 'Not sent yet' }).waitFor();
+  assert.doesNotMatch(await page.locator('main').innerText(), /did not take your ballot|Refused/);
   assert.deepEqual(errors, []);
 });

@@ -537,3 +537,12 @@ test('roomLabel: "Room" is not said twice', () => {
     assert.equal(roomLabel(name), want, String(name));
   }
 });
+
+// Why: after a 401 Review said "The organiser did not take your ballot." The organiser never saw it; only the sign-in failed.
+test('sendState: a ballot the sign-in stopped is not sent yet, and the line says what to do', () => {
+  const r = room([entry('A12', '1'), entry('B07', '2')]);
+  const it = { status: 'refused', error: 'signin', rev: 1, payload: assignedPayload(r).payload };
+  const s = sendState(r, it);
+  assert.deepEqual([s.id, s.label, s.save], ['signin', 'Not sent yet', 'Your ballot is only on this device and is not sent yet. Sign in, then press "Submit to organiser".']);
+  assert.equal(sendState(r, { ...it, receipt: { rev: 1 } }).save, 'The organiser has your earlier ballot. This one is only on this device and is not sent yet. Sign in, then press "Send the fix".');
+});

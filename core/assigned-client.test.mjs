@@ -2400,3 +2400,48 @@ each('a refused round: an empty list that is not the answer yet does not change 
     assert.equal(A.itemLine(client.itemOf(MEET, 'panel-0001'), null), A.TEXT.panelChanged);
   }
 });
+
+// Why: a 401 for a ballot while the account check still said signed in left the ballot on the device for good: the
+// session mark never changed, so nothing sent it again. One try at each start, Check again and press; never a loop.
+each('a ballot stopped by a 401 while signed in goes once more at a start, at Check again and at a press', async (kind) => {
+  let ok = false;
+  const { client, store, w, state } = rig(kind, { profile: { state: 'in', profile: P('Ana') }, server: { '/ballots': () => (ok ? { status: 200, body: { state: 'submitted' } } : { status: 401, body: { error: 'unauthorized' } }) } });
+  store.set(KEYS.meet, { meetId: MEET }); store.set(KEYS.accepted, { [MEET]: STATEMENT.version }); state.accepted = true;
+  const rest = async () => { for (let i = 0; i < 12; i++) await settle(); };
+  const sent = () => w.calls.filter((c) => c.path.endsWith('/ballots')).length;
+  const status = () => { const x = client.itemOf(MEET, 'panel-0001'); return [x.status, x.error]; };
+  const press = () => client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2, codes: ['A12'], listSeq: null }, { codes: ['A12'] });
+  as(state, client, P('Ana')); await client.start(); await rest();
+  press(); await rest();
+  assert.deepEqual([sent(), status()], [1, ['refused', 'signin']]);
+  for (let i = 0; i < 3; i++) { state.now += 6000; await client.liveCheck(); await rest(); }
+  assert.equal(sent(), 1, 'a check by itself sends nothing');
+  state.now += 6000; await client.checkAgain(); await rest();
+  assert.deepEqual([sent(), status()], [2, ['refused', 'signin']], 'one try, and the second 401 stops it');
+  state.now += 6000; await client.start(); await rest();
+  assert.equal(sent(), 3, 'one try at a start');
+  press(); await rest();
+  assert.equal(sent(), 4, 'one try at a press');
+  ok = true; state.now += 6000; await client.checkAgain(); await rest();
+  assert.deepEqual([sent(), status()], [5, ['sent', '']]);
+});
+
+// Why: a shared device: a ballot must never go under another account than the one that wrote it.
+each('a ballot stopped by a 401 never goes for another account, nor with no session', async (kind) => {
+  const { client, store, w, state } = rig(kind, { profile: { state: 'in', profile: P('Ana') }, server: { '/ballots': () => ({ status: 401, body: { error: 'unauthorized' } }) } });
+  store.set(KEYS.meet, { meetId: MEET }); store.set(KEYS.accepted, { [MEET]: STATEMENT.version }); state.accepted = true;
+  const rest = async () => { for (let i = 0; i < 12; i++) await settle(); };
+  const sent = () => w.calls.filter((c) => c.path.endsWith('/ballots')).length;
+  as(state, client, P('Ana')); await client.start(); await rest();
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2, codes: ['A12'], listSeq: null }, { codes: ['A12'] }); await rest();
+  assert.equal(sent(), 1);
+  for (const next of [{ state: 'in', profile: P('Ben') }, { state: 'out' }, { state: 'unknown' }]) {
+    state.profile = next;
+    state.now += 6000; await client.checkAgain(); await rest();
+    state.now += 6000; await client.start(); await rest();
+    assert.equal(sent(), 1, JSON.stringify(next.state));
+  }
+  state.profile = { state: 'in', profile: P('Ana') };
+  state.now += 6000; await client.checkAgain(); await rest();
+  assert.equal(sent(), 2, 'its own account again: it goes');
+});

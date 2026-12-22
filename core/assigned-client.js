@@ -612,6 +612,12 @@ export function createAssignedClient(env) {
     waiting++; tell();
     try { await recentCheck(); } finally { waiting--; tell(); }
   }
+  // A ballot a 401 stopped while the account check still said signed in: the mark may never change, so sessionSeen does
+  // not free it. It goes again once at a start and at each Check again, when that check says its own account is in.
+  function releaseSignin() {
+    const me = active() && sessionOk && liveMark === lastMark() ? account() : null;
+    if (me) outbox.release((x) => x.status === 'refused' && x.owner === me);
+  }
   // The judge's own Check again: the same, and the meets call, which goes with the session (a check first, also for a
   // link meet: another site page may have signed in). A tap while one runs for the same meet joins it.
   let again = null, againMeet = null;
@@ -621,8 +627,8 @@ export function createAssignedClient(env) {
     againMeet = meet();
     const run = (async () => {
       const linked = Boolean(token(meet()));
-      if (!linked) await checkFirst();
-      await Promise.all([load(), (async () => { if (linked) await recentCheck(); await meetsCall(); })()]);
+      if (!linked) { await checkFirst(); releaseSignin(); }
+      await Promise.all([load(), (async () => { if (linked) { await recentCheck(); releaseSignin(); } await meetsCall(); })()]);
     })().finally(() => { if (again === run) { again = null; againMeet = null; } });
     again = run;
     return run;
@@ -768,6 +774,7 @@ export function createAssignedClient(env) {
     await adoptSubscription(); // a meet-free call left waiting (no meet of this kind here) goes with the existing subscription
     registerHeld();
     await liveCheck();
+    releaseSignin();
     // A meet the device holds that GET /meets leaves out is gated: hidden. Not twice: a first view signed in made one.
     if (allMeets().length && meetsCalls === calls) await meetsCall();
   }
