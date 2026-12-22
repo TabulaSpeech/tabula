@@ -53,7 +53,10 @@ test('the ballot has one AI switch per section, not one per field', () => {
 test('on a phone, speaker rows are plain rows with dividers, not cards', () => {
   const tr = narrowRule('.pts-table tr');
   assert.doesNotMatch(tr, /border-radius: var\(--r-lg\)/);
-  assert.match(tr, /grid-template-columns: minmax\(0, 1fr\) auto auto;/);
+  // CHANGED: the row is a wrapping line, so that large text does not make the page scroll sideways. That it is one line at
+  // normal size is measured in ballot-phone.browser-test.mjs (320, 360 and 375 px). Old line:
+  // assert.match(tr, /grid-template-columns: minmax\(0, 1fr\) auto auto;/);
+  assert.match(tr, /display: flex; flex-wrap: wrap;/);
   assert.match(tr, /border-top: 1px solid var\(--border\);/);
   assert.match(narrowRule('.ballot-card'), /border: 0;/);
 });

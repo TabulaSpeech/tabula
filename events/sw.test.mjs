@@ -25,6 +25,7 @@ const FETCHERS = {
   'assets/assigned-sw.js': 'assigned rounds, in the worker: only the notice route /api/v1/meets/<id>/notices/<id> (the server API, never cached)',
   'core/assigned-client.js': 'assigned rounds: only /api/v1/meets/ and the profile (the server API, never cached), and only while ASSIGNED_ROUNDS_ON is true',
   'events/js/assigned.js': 'assigned rounds: only /api/v1/meets/ (the server API, never cached); made only while ASSIGNED_ROUNDS_ON is true',
+  'events/js/round-code.js': 'team rounds opened with a code: only /api/v1/practice/speech-rounds/ and the profile (the server API, never cached), and only with the sign-in cookie',
   'events/js/settings-screen.js': 'reads version.json (the release id) past the cache; never cached on purpose, and offline it falls back to the worker cache name',
 };
 

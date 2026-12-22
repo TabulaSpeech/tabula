@@ -348,6 +348,48 @@ test('after sending, sentCount is used when present; else sentTo is counted', as
   assert.match(bad.card(), /Sent to 3 of 4 debaters\./, 'a non-integer sentCount falls back to sentTo');
 });
 
+// A practice round may come without a ballot count: null means "not given". Opens a round, sends, and returns both cards.
+async function openAndSend(openCounts, reply) {
+  const { T, card, calls } = load({ on: true, replies: [{ status: 200, body: { ...ROUND, ...openCounts } }, { status: 200, body: { ok: true, ...reply } }] });
+  T.openSlotSheet(); T.slot.code = 'KQXWMRTZ'; await T.slotOpenRound();
+  const opened = card(); await T.slotSend();
+  return { opened, sent: card(), calls };
+}
+const NO_COUNT = /data-slot-count|debaters get this ballot|\d+ of \d+|\bnull\b/;
+
+// Why: a judge who reads "0 of 4 debaters get this ballot" may not send a ballot that does reach a debater.
+test('a null ballotCount at Open: the sheet gives no count, and the judge can still score and send', async () => {
+  const { opened, calls } = await openAndSend({ ballotCount: null, debaterCount: 4 }, { sentCount: null });
+  assert.doesNotMatch(opened, NO_COUNT);
+  for (const n of ['Ana Aff', 'Ben Aff', 'Cy Neg', 'Di Neg']) assert.match(opened, new RegExp(n), 'names still shown to score');
+  assert.match(opened, /data-slot="send">Send to both sides</);
+  assert.equal(calls.length, 2, 'the ballot was sent');
+});
+
+// Why: "Sent to 0 debaters" would make a judge think that the ballot was lost, and send it again or by hand.
+test('a null sentCount at Send: the message says only "Ballot sent.", also when Open gave a count or the reply has a list', async () => {
+  for (const open of [{ ballotCount: null }, { ballotCount: 1, debaterCount: 4 }, {}]) for (const extra of [{}, { sentTo: [] }, { sentTo: ['stu_ana'] }]) {
+    const { sent } = await openAndSend(open, { sentCount: null, ...extra });
+    assert.match(sent, /<p role="status">Ballot sent\.<\/p>/);
+    assert.doesNotMatch(sent, NO_COUNT);
+    assert.doesNotMatch(sent, /Sent to|Ana Aff|stu_/);
+  }
+});
+
+// Why: a real 0 is true news (nobody gets the ballot); a judge who does not see it thinks that the ballot arrived.
+test('0 as a number still shows as 0, at Open and at Send', async () => {
+  const { opened, sent } = await openAndSend({ ballotCount: 0, debaterCount: 4 }, { sentCount: 0 });
+  assert.match(opened, /<p data-slot-count>0 of 4 debaters get this ballot\.<\/p>/);
+  assert.match(sent, /<p role="status">Sent to 0 of 4 debaters\.<\/p>/);
+});
+
+// Why: an older server sends no count fields; its judges must keep the count that they have today.
+test('absent count fields keep the fallback: the lists are counted', async () => {
+  const { opened, sent } = await openAndSend({}, { sentTo: ['stu_ana', 'stu_cy', 'stu_di'] });
+  assert.match(opened, /<p data-slot-count>3 of 4 debaters get this ballot\.<\/p>/);
+  assert.match(sent, /<p role="status">Sent to 3 of 4 debaters\.<\/p>/);
+});
+
 // Why: the server now decides per team; a team it marks practiceSend gets the send button on the real site too.
 test('per-team switch: shown on a non-test host when the profile marks the round\'s team practiceSend', async () => {
   const { T, doc, calls, dlg, card } = load({ profile: teamProfile(NORTH_ON), replies: [{ status: 200, body: ROUND }] });

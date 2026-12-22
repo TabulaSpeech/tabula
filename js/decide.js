@@ -495,7 +495,16 @@ document.addEventListener('click', (e) => {
   toggleBallotProtection(b.dataset.protect);
 });
 
+// The guide link under "Questions to ask yourself" goes to the first-round guide of this round's format. Only the policy
+// guide has a part named "After the round: deciding"; the LD and PF links open their guide at the top.
+function renderAskLink() {
+  if (!L.learningCutover) return; // the link in the page goes to the app's own copy, which covers all three formats
+  const mode = location.hostname.endsWith('.tabulaspeech.dev') ? 'staging' : 'prod';
+  const id = L.formatOf(R).id;
+  $('#b-ask a').href = L.learningLink(id, { slug: 'first-round-judge' }, { mode }).href + (id === 'policy-hs' ? '#after-the-round-deciding' : '');
+}
 function renderBallot() {
+  renderAskLink();
   if (typeof renderPracticeFeedback === 'function') renderPracticeFeedback();
   const r = ptsRuleNow(), step = r.step || 0.1;
   $('#ballot-ai-help').innerHTML = `<strong>AI editing</strong><span class="tip-line">${LOCK_SVG} Lock: AI cannot change this field.</span><span class="tip-line">${AI_SPARKLE_SVG} Star: AI can change this field.</span><span class="tip-line">${AI_SPARKLE_SVG} Star with a dot: AI can change some fields in this section. Click to protect all of them.</span><span class="tip-line">Each section has one switch for all its fields. Typing protects a field automatically.</span>`;
@@ -575,6 +584,22 @@ function drawBallotCheck() {
     : '<p class="good">Ballot looks complete.</p>';
   if ($('#ballot-check').innerHTML !== html) $('#ballot-check').innerHTML = html;
 }
+
+// After Tab or Shift+Tab, the focused control must not be behind the sticky header or the bar at the bottom: the ballot
+// bar on the ballot, the clock on the flow. Only after that key: a click, typing and the draft panel never move the page.
+function keepFocusSeen(area, bar) {
+  $(area).addEventListener('keyup', (e) => {
+    const el = document.activeElement;
+    if (e.key !== 'Tab' || e.ctrlKey || e.altKey || e.metaKey || !e.currentTarget.contains(el)) return; // Ctrl+Tab changes the browser tab
+    const r = el.getBoundingClientRect(), gap = 8;
+    const top = document.querySelector('header').getBoundingClientRect().bottom, low = $(bar).getBoundingClientRect().top;
+    if (Math.min(r.bottom, low) - Math.max(r.top, top) >= Math.min(r.height, 44)) return;
+    const up = r.top - top - gap; // below 0: behind the header. A control taller than the space shows its top.
+    window.scrollBy(0, up < 0 ? up : Math.min(up, r.bottom - low + gap));
+  });
+}
+keepFocusSeen('.ballot-card', '.ballot-bar');
+keepFocusSeen('#flow', '.roundbar');
 function renderSaveStatus() {
   const el = $('#save-status'); if (!el) return;
   const t = lastSave.err === 'full' ? "Not saved: this browser's storage is full"

@@ -134,16 +134,19 @@ function slotErrorText(status, body) {
 
 // How many debaters get the ballot, as { n, of }. The one adapter for the open reply: the server's ballotCount (with
 // debaterCount) when it sends them, else a count of getsBallot. The sheet shows only this count, never who is in or out.
+// A null ballotCount means "the count is not given": n is null, and the sheet shows no number. An absent one is an older server.
 function slotBallotCount(round) {
   const all = [...round.aff, ...round.neg];
   const whole = (v) => Number.isInteger(v) && v >= 0;
   const of = whole(round.debaterCount) ? round.debaterCount : all.length;
+  if (round.ballotCount === null) return { n: null, of };
   // A student who left the team (id null) is still in the room size but never gets the ballot.
   const n = whole(round.ballotCount) ? round.ballotCount : all.filter((s) => s.id !== null && s.getsBallot === true).length;
   return { n: Math.min(n, of), of };
 }
 // How many got the ballot, from the ballot reply: the server's sentCount when present, else the length of sentTo.
-const slotSentCount = (b) => (Number.isInteger(b.sentCount) && b.sentCount >= 0 ? b.sentCount : Array.isArray(b.sentTo) ? b.sentTo.length : 0);
+// null means "the count is not given", and stays null.
+const slotSentCount = (b) => (b.sentCount === null ? null : Number.isInteger(b.sentCount) && b.sentCount >= 0 ? b.sentCount : Array.isArray(b.sentTo) ? b.sentTo.length : 0);
 // The round as the sheet keeps it: ids and names to score by, with no per-debater ballot mark.
 const slotKeepRound = (r) => ({ id: r.id, aff: r.aff.map((s) => ({ id: s.id, name: s.name })), neg: r.neg.map((s) => ({ id: s.id, name: s.name })) });
 
@@ -203,10 +206,11 @@ function slotBallot() {
 
 function slotSheetHtml() {
   const team = ((acctProfile && acctProfile.programs.find((p) => p.id === R.programId)) || {}).name || '';
-  const msg = slot.msg ? `<p class="warn" role="alert">${escapeHtml(slot.msg)}</p>` : '';
+  const msg = slot.busy ? `<p id="slot-wait" role="status" tabindex="-1">${slot.round ? 'Sending the ballot…' : 'Opening the round…'}</p>`
+    : slot.msg ? `<p class="warn" role="alert">${escapeHtml(slot.msg)}</p>` : '';
   const head = `<h2 id="slot-title">Send this ballot to the debaters</h2><button class="iconbtn ask-x" type="button" data-slot="no" aria-label="Close">×</button>
     <p class="muted">Judging for ${escapeHtml(team)}. Nothing is sent until you press Send.</p>`;
-  if (slot.sent) return head + `<p role="status">Sent to ${slot.sent.n} of ${slot.sent.of} debaters.</p><div class="ask-btns"><button class="b primary" type="button" data-slot="no">Done</button></div>`;
+  if (slot.sent) return head + `<p role="status">${slot.sent.n === null ? 'Ballot sent.' : `Sent to ${slot.sent.n} of ${slot.sent.of} debaters.`}</p><div class="ask-btns"><button class="b primary" id="slot-done" type="button" data-slot="no">Done</button></div>`;
   const code = `<label for="slot-code">Round code</label><div class="row"><input id="slot-code" data-slot-code maxlength="2000" autocomplete="off" spellcheck="false" value="${escapeHtml(slot.code)}"${slot.round ? ' readonly' : ''}>
     <button class="b" type="button" data-slot="open"${slot.busy || slot.round ? ' disabled' : ''}>Open</button></div>`;
   if (!slot.round) return head + code + msg + `<div class="ask-btns"><button class="b" type="button" data-slot="no">Not now</button></div>`;
@@ -214,12 +218,12 @@ function slotSheetHtml() {
   const student = (s) => s.id === null ? `<p class="mt-2">${escapeHtml('No longer on the team')}</p>` : `<div class="mt-2" data-slot-student="${escapeHtml(s.id)}"><strong>${escapeHtml(s.name)}</strong>
     <label class="row">Points <input type="number" min="0" max="30" step="0.1" class="w-auto" data-slot-pts="${escapeHtml(s.id)}" value="${escapeHtml(slot.pts[s.id] ?? '')}">${slot.from[s.id] ? ` <span class="muted">from the ballot: ${escapeHtml(slot.from[s.id])}</span>` : ''}</label>
     <div class="row">${SLOT_THEMES.map(([v, label]) => { const on = (slot.themes[s.id] || []).includes(v); return `<button class="b small" type="button" id="${slotChipId(s.id, v)}" aria-pressed="${on}" data-slot-theme="${v}" data-slot-for="${escapeHtml(s.id)}">${escapeHtml(label)}</button>`; }).join('')}</div></div>`;
-  const side = (label, list) => `<fieldset class="dlg-set mt-3"><legend>${label}</legend>${list.map(student).join('')}</fieldset>`;
-  return head + code + `<p data-slot-count>${slot.count.n} of ${slot.count.of} debaters get this ballot.</p>` + side('Aff', slot.round.aff) + side('Neg', slot.round.neg)
+  const side = (label, list) => `<fieldset class="dlg-set mt-3" id="slot-${label.toLowerCase()}" tabindex="-1"><legend>${label}</legend>${list.map(student).join('')}</fieldset>`;
+  return head + code + (slot.count.n === null ? '' : `<div id="slot-count" tabindex="-1"><p data-slot-count>${slot.count.n} of ${slot.count.of} debaters get this ballot.</p></div>`) + side('Aff', slot.round.aff) + side('Neg', slot.round.neg)
     + `<p class="muted">Pick 0 to 4 themes for each student.</p>`
     + `<p class="muted">Both sides see your reason for decision.</p>`
     + `<label class="row check-row mt-3"><input type="checkbox" data-slot-name${slot.showName ? ' checked' : ''}> Show my name</label>` + msg
-    + `<div class="ask-btns"><button class="b" type="button" data-slot="no">Not now</button><button class="b primary" type="button" data-slot="send"${slot.busy ? ' disabled' : ''}>Send to both sides</button></div>`;
+    + `<div class="ask-btns"><button class="b" type="button" data-slot="no">Not now</button><button class="b primary" id="slot-send" type="button" data-slot="send"${slot.busy ? ' disabled' : ''}>Send to both sides</button></div>`;
 }
 
 const slotChipId = (userId, theme) => 'slot-th-' + slotStudents().findIndex((x) => x.id === userId) + '-' + theme;
@@ -230,7 +234,12 @@ function slotPickTheme(userId, theme) {
   if (chip) chip.focus();
 }
 
-function drawSlotSheet() { const card = document.getElementById('slot-card'); if (card) card.innerHTML = slotSheetHtml(); }
+// The sheet is drawn as one piece, so the focus would be lost: focusId is the control or the line that gets it.
+function drawSlotSheet(focusId) {
+  const card = document.getElementById('slot-card'); if (!card) return;
+  card.innerHTML = slotSheetHtml();
+  const el = focusId && document.getElementById(focusId); if (el) el.focus();
+}
 
 // The round code from what the judge typed or pasted (a line, a link): uppercased, the one run of 8 code characters
 // in it, or two runs of 4 split by a single hyphen or space ("KQXW-MRTZ"). '' when there is none or more than one.
@@ -251,26 +260,35 @@ async function slotOpenRound() {
   const typed = String(slot.code || '').trim();
   // 8 characters that are not all code characters go to the server as before, so its "No round has that code" shows.
   const code = slotCodeFrom(typed) || (/^\S{8}$/.test(typed) ? typed : '');
-  if (!code) { slot.msg = 'The round code has 8 characters.'; return drawSlotSheet(); }
-  slot.busy = true; slot.msg = ''; drawSlotSheet();
+  if (!code) { slot.msg = 'The round code has 8 characters.'; return drawSlotSheet('slot-code'); }
+  const mine = slot; // the sheet can be closed and opened again before the answer comes
+  slot.busy = true; slot.msg = ''; drawSlotSheet('slot-wait');
   const r = await slotCall('open', { code });
+  if (slot !== mine) return;
   slot.busy = false;
   const ok = r.status === 200 && r.body && Array.isArray(r.body.aff) && Array.isArray(r.body.neg);
   if (ok) { slot.code = code; slot.count = slotBallotCount(r.body); slot.round = slotKeepRound(r.body); slotPrefillPoints(); } else slot.msg = slotErrorText(r.status, r.body);
-  drawSlotSheet();
+  drawSlotSheet(!ok ? 'slot-code' : slot.count.n === null ? 'slot-aff' : 'slot-count'); // the count line first, so a screen reader says who gets the ballot
 }
 
 async function slotSend() {
   if (!slotShown()) return slotNotNow(); // the switch went off while the sheet was open: close, send nothing
   if (!slot.round || slot.busy || slot.sent) return;
   const b = slotBallot();
-  if (b.err) { slot.msg = b.err; return drawSlotSheet(); }
-  slot.busy = true; slot.msg = ''; drawSlotSheet();
+  if (b.err) { slot.msg = b.err; return drawSlotSheet('slot-send'); }
+  const mine = slot;
+  slot.busy = true; slot.msg = ''; drawSlotSheet('slot-wait');
   const r = await slotCall(encodeURIComponent(slot.round.id) + '/ballot', b.body);
+  const done = r.status === 200 && r.body && r.body.ok;
+  // The judge closed the sheet before the answer: say it on the page, and never in a sheet opened after that.
+  if (slot !== mine || !slotDlg.isOpen()) toast(done ? 'Ballot sent.' : 'Ballot not sent. ' + slotErrorText(r.status, r.body), done ? undefined : { kind: 'error' });
+  if (slot !== mine) return;
   slot.busy = false;
-  if (r.status === 200 && r.body && r.body.ok) slot.sent = { n: Math.min(slotSentCount(r.body), slot.count.of), of: slot.count.of };
-  else slot.msg = slotErrorText(r.status, r.body);
-  drawSlotSheet();
+  if (done) {
+    const n = slotSentCount(r.body);
+    slot.sent = { n: n === null ? null : Math.min(n, slot.count.of), of: slot.count.of };
+  } else slot.msg = slotErrorText(r.status, r.body);
+  drawSlotSheet(slot.sent ? 'slot-done' : 'slot-send');
 }
 
 // "Not now" (and × and Esc): close, send nothing.
@@ -329,6 +347,13 @@ document.addEventListener('click', (e) => {
   else if (act && act.dataset.slot === 'open') slotOpenRound();
   else if (act && act.dataset.slot === 'send') slotSend();
   else if (act && act.dataset.slot === 'no') slotNotNow();
+});
+// Enter in the code box is Open. A key held down does nothing more: the focus moves to a new button after an answer,
+// and the repeat would press that one too (Send again, or Done before the judge can read the result).
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && e.repeat && e.target && e.target.closest && e.target.closest('#slot-card, #slot-btn')) return e.preventDefault();
+  if (e.key !== 'Enter' || e.isComposing || !e.target || !e.target.matches || !e.target.matches('#slot-code') || slot.busy || slot.round) return;
+  e.preventDefault(); slotOpenRound();
 });
 document.addEventListener('input', (e) => {
   const t = e.target;

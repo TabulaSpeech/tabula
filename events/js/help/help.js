@@ -32,7 +32,7 @@ export const resetWalk = (store) => store.set(HELP_KEY, Object.assign({}, readHe
 
 // ---------- 1. the first-room walk ----------
 export const WALK_STEPS = Object.freeze([
-  Object.freeze({ title: 'Time each speaker', text: 'Tap a speaker, then tap the Start button. If the event has prep in the room, start when they get the topic. Tap Stop when they end.' }),
+  Object.freeze({ title: 'Time each speaker', text: 'Pick a speaker. Tap Start, then Stop when they finish. For in-room prep, start when they get the topic.' }),
   // opens: this step opens the sentence starters once to show them (kit-view.js syncWalkStarters).
   Object.freeze({ title: 'Write a few kind notes', text: 'Type in the comment box while you listen. The questions above it help you get started. Short notes are fine.', opens: 'starters' }),
   Object.freeze({ title: 'Rank, then copy', text: 'When all have spoken, tap Rank the room. Put the best first. Then copy the ranks and comments into the tournament site.' }),

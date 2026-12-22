@@ -14,7 +14,9 @@
     const origin = ORIGINS[options.mode] || ORIGINS.prod;
     if (!event) return { href: `${origin}/learn/debate/`, title: 'Debate library', external: true };
     // A policy sheet is not evidence that its policy lesson also teaches LD or PF.
-    const id = event === 'policy' && page ? `policy-${page.slug}` : null;
+    // The first-round guide is the one page that each format has for itself.
+    const own = page && (event === 'policy' || page.slug === 'first-round-judge');
+    const id = own ? `${event}-${page.slug}` : null;
     const article = id && routes.articles[id];
     const path = article?.path || routes.events[event]?.path || `/learn/debate/${event}/`;
     return { href: origin + path, title: article?.title || routes.events[event]?.title || 'Debate library', external: true };
