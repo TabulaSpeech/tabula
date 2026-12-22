@@ -702,6 +702,7 @@ test('the round keeps its school in every other way it could be lost', { timeout
     const old = await context.newPage(); await old.goto(HOST + '/no-such-page'); // same site, no app: it saves as an older version does
     await old.evaluate(() => { const k = 'policyJudge.round.v1', r = JSON.parse(localStorage.getItem(k)); for (const f of ['programKnown', 'programAt', 'programFixed', 'schoolEnded']) delete r[f]; localStorage.setItem(k, JSON.stringify({ ...r, programId: null, transcripts: { '1AC': 'Typed in the old tab.' }, timeLeft: { '1AC': 90 }, savedAt: Date.now() + 5 })); });
     await page.waitForFunction(() => R.timeLeft['1AC'] === 90);
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem('policyJudge.round.v1')).schoolEnded === true);
     const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('policyJudge.round.v1')));
     assert.deepEqual([saved.programId, saved.schoolEnded, saved.transcripts['1AC']], [TEAM, true, 'Typed in the old tab.']);
     assert.equal(await page.evaluate(() => R.programId), TEAM);

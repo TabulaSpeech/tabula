@@ -38,7 +38,7 @@ const roundHasWork = (r) => hasWords(r.ballot) || !L.isRoundEmpty({ ...r, tourna
 const SCHOOL_FIELDS = ['programId', 'programKnown', 'programAt', 'programFixed', 'schoolEnded'];
 function takeSchool(saved, clockNewer) {
   const ours = R.programAt || 0, theirs = saved.programAt || 0, was = R.programId, could = schoolAllowsAI();
-  if (theirs < ours || (R.schoolEnded && !saved.schoolEnded)) keepSchool(); // that tab did not have it, or runs an older version
+  if (theirs < ours || (R.schoolEnded && !saved.schoolEnded)) keepSchoolSoon(); // that tab did not have it, or runs an older version
   if (theirs > ours || (theirs === ours && clockNewer)) {
     R.programId = saved.programId || null; R.programKnown = saved.programKnown === true; R.programAt = theirs; R.programFixed = saved.programFixed === true;
   }
@@ -46,8 +46,13 @@ function takeSchool(saved, clockNewer) {
   if (R.programId !== was || schoolAllowsAI() !== could) refreshCaps(R.programId); // it closes AI first where there is none
   renderJudging();
 }
+// An older version can save twice in a row, so this waits a moment: the second save must not be written over.
+let keepTimer = 0;
+function keepSchoolSoon() { keepTimer ||= setTimeout(keepSchool, 500); }
+if (typeof addEventListener === 'function') addEventListener('pagehide', () => { if (keepTimer) keepSchool(); });
 // Puts this tab's school in the saved round and leaves the rest of it: the other tab may have the newest words.
 function keepSchool() {
+  clearTimeout(keepTimer); keepTimer = 0;
   const saved = store.get(STORE, null);
   if (!saved || saved.id !== R.id) return;
   const ended = R.schoolEnded === true || saved.schoolEnded === true;
