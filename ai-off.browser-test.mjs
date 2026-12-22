@@ -344,6 +344,7 @@ test('Debate, the session ended elsewhere and a save says so: AI is off at once'
   await page.evaluate(() => putParadigm('My paradigm'));
   await closed(page, state, 'signed out');
 }));
+// WHY: a judge who reads "You are signed out" must not have AI still running on the old session's yes.
 test('Debate, the practice send sheet or the limits call says signed out: AI is off at once', { timeout: 60000 }, () => allowed(async (page, state) => {
   for (const call of ["slotCall('open', { code: 'ABCD2345' })", 'refreshLimits()']) {
     state.caps = { json: debateRecord(call.startsWith('refresh') ? { account: { hosted: true, balance: null } } : {}) };
@@ -355,6 +356,7 @@ test('Debate, the practice send sheet or the limits call says signed out: AI is 
     await closed(page, state, call);
   }
 }));
+// WHY: a judge's words must not leave in the moment before the page has drawn that AI is off.
 test('Debate, the door asks the live rule itself, also when the drawn page is behind', { timeout: 60000 }, () => allowed(async (page, state) => {
   await page.evaluate((id) => { R.programId = id; }, SCHOOL); // nothing redrew: the drawn gate still says yes
   assert.equal(await page.evaluate(() => capsGate.mode), 'record');
@@ -392,6 +394,7 @@ test('both apps: an answer that has run out when it comes, or lives very short, 
     } finally { await context.close(); }
   }
 });
+// WHY: a laptop corrects its clock now and then. A judge's microphone must still stop when the answer runs out.
 test('Debate, the clock was set back a little before the answer runs out: the recording still stops', { timeout: 60000 }, () => allowed(async (page, state) => {
   await page.evaluate(() => { S.trEngine = 'browser'; });
   await page.locator('#t-start').click();
