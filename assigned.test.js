@@ -326,3 +326,19 @@ test('page code: the docs of a hidden round that could not be kept stay out of b
   assert.match(js, /const lost = store\.get\(ASG_LOST, null\);\n {2}if \(Array\.isArray\(lost\)\) lost\.forEach\(\(x\) => \{ if \(x && x\.id\) ids\.add\(x\.id\); \}\);/);
   assert.match(js, /localStorage\.getItem\('tabula\.assignedLost\.v1'\)/);
 });
+
+// Why: a room named "Room 103" showed as "Room Room 103". The word is added only to a name that lacks it.
+test('assignedRoomLabel: "Room" is not said twice', () => {
+  for (const [name, want] of [['103', 'Room 103'], ['B-114', 'Room B-114'], ['Room 103', 'Room 103'], ['ROOM 7', 'ROOM 7'], ['room9', 'room9'], ['Roomy Hall', 'Room Roomy Hall'], ['', ''], [undefined, '']]) {
+    assert.equal(L.assignedRoomLabel(name), want, String(name));
+  }
+});
+
+// Why: a score off the step must read as a plain problem in the ballot check, and a judge's own round has no step.
+test('ballotStillNeeded: a score off the step of an assigned round is named; without a step nothing is new', () => {
+  const ballot = { winner: 'aff', pts: { Aff: '28.3', Neg: '28' }, rfd: 'Aff won the framework.' };
+  const at = (range) => L.ballotStillNeeded(ballot, { range, format: LD }).other;
+  assert.deepEqual(at({ min: 25, max: 30, step: 0.5 }), ['Aff has 28.3. Use steps of 0.5, from 25 to 30.']);
+  assert.deepEqual(at({ min: 25, max: 30 }), []);
+  assert.deepEqual(at({ min: 28.5, max: 30, step: 0.5 }), ['Aff has 28.3, outside 28.5–30.', 'Neg has 28, outside 28.5–30.']);
+});

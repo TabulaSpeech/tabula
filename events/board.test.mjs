@@ -152,3 +152,12 @@ test('drag: the drop place counts the other rows and goes before the first middl
   assert.equal(dropPlace(219, mids), 3);
   assert.equal(dropPlace(400, mids), 4, 'below every row: last');
 });
+
+// Why: with a step of 0.1 the + button of an assigned round stuck at some values (28.2), and − on 83 went up to 85.
+test('stepRating for an assigned round: every press moves, and in the right direction', () => {
+  const tenth = { kind: 'points', min: 20, max: 30, step: 0.1, optional: true };
+  for (let i = 0; i < 100; i++) assert.equal(stepRating(String((200 + i) / 10), 1, tenth), (201 + i) / 10);
+  for (let i = 1; i <= 100; i++) assert.equal(stepRating(String((200 + i) / 10), -1, tenth), (199 + i) / 10);
+  const five = { kind: 'points', min: 80, max: 100, step: 5, optional: true };
+  assert.deepEqual([stepRating('83', -1, five), stepRating('83', 1, five), stepRating('', 1, five)], [80, 85, 90]);
+});
