@@ -172,6 +172,12 @@ test('at 320 px names have room, and with text at 200% no code runs under the po
   }
 }, { width: 320, height: 568 }));
 
+// Why: 360 px is a common phone; a second line for every speaker would push the reason box off the first screen.
+test('at 360 px a speaker with a short name is still one row', () => ballotPage(async (page) => {
+  const heights = await page.evaluate(() => { R.aff.d1 = 'Ana Lee'; R.aff.d2 = 'Smith'; renderBallot(); return [...document.querySelectorAll('#pts-body tr[data-speaker]')].map((tr) => tr.getBoundingClientRect().height); });
+  for (const h of heights) assert.ok(h < 64, 'row heights: ' + heights);
+}, { width: 360, height: 740 }));
+
 // Why: closing a dialog puts the focus back on the bar; the page must not slide away under the judge.
 test('Print, Copy and Tab on the bottom bar leave the page where it is', () => ballotPage(async (page) => {
   await page.locator('#copy-btn').click();

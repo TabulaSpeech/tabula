@@ -756,7 +756,7 @@
     .pts-table tr:last-child { border-bottom: 1px solid var(--border); }
     .pts-table th, .pts-table td { border: 0; padding: 0; }
     .pts-table .sp-cell { flex: 1 1 1.2em; min-width: min-content; } /* never narrower than its code (1A, Pro 1) */
-    .pts-table .sp-cell:has(.muted:not(:empty)) { flex-basis: 4em; } /* room for a name */
+    .pts-table .sp-cell:has(.muted:not(:empty)) { flex-basis: 3.5em; } /* room for a name; a 360 px phone still has one line */
     @media (max-width: 339.98px) { .pts-table tr { column-gap: var(--s1); } } /* a 320 px phone keeps one line too */
     .pts-table .sp-cell .muted { display: block; font-size: var(--fs-1); }
     .pts-table .rank-cell { display: none; }
