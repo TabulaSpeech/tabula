@@ -377,15 +377,32 @@ test('with text at 200% on a phone the last row of the account menu can be reach
 });
 
 // Why: a format button over "History" hides the word and takes the tap: the judge opens Round setup and not the saved ballots.
-test('the format button never covers a word of the menu: on a tablet, and on a laptop with text at 200%', async (t) => {
-  for (const [width, big] of [[820, false], [900, false], [960, false], [1024, false], [1366, false], [820, true], [1366, true]]) {
-    const page = await open(t, { width, height: 768 });
+test('the format button and the clock never cover the menu: on a tablet, and on a laptop with text at 200%', async (t) => {
+  for (const [width, big] of [[820, false], [912, false], [960, false], [1024, false], [1366, false], [1024, true], [1366, true]]) for (const clock of [false, true]) {
+    const page = await open(t, { width, height: 768 }), at = width + (big ? ' large' : '') + (clock ? ' clock' : '');
     for (const format of ['policy-hs', 'ld', 'pf']) {
-      await page.evaluate((f) => { R = freshRound(undefined, L.getFormat(f)); showTab('setup'); }, format);
+      await page.evaluate((f) => { R = freshRound(undefined, L.getFormat(f)); showTab('flow'); }, format);
+      if (clock) await page.locator('#t-start').click();
+      await page.evaluate(() => showTab('setup'));
+      if (clock) await page.locator('#clock-chip').waitFor(); // the running clock shows in the header off Flow
       if (big) await doubleText(page);
-      const v = await page.evaluate(() => { const chip = document.querySelector('#format-chip').getBoundingClientRect(), r = [...document.querySelectorAll('#nav button')].map((el) => el.getBoundingClientRect()); return { covered: r.some((b) => b.right > chip.left + 1 && b.left < chip.right - 1 && b.bottom > chip.top + 1 && b.top < chip.bottom - 1), header: document.querySelector('header').getBoundingClientRect().height, wide: document.documentElement.scrollWidth }; });
-      assert.equal(v.covered, false, format + ' at ' + width + (big ? ' large' : ''));
-      assert.ok(v.wide <= width); if (!big) assert.ok(v.header <= 53, 'one line at normal size: ' + v.header);
+      const v = await page.evaluate(() => {
+        const row = [...document.querySelectorAll('.hrow > *:not(.spacer)')].filter((el) => el.checkVisibility()).map((el) => [el.id || el.className, el.getBoundingClientRect()]), over = [];
+        row.forEach(([a, x], i) => row.slice(i + 1).forEach(([b, y]) => { if (x.right > y.left + 1 && y.right > x.left + 1 && x.bottom > y.top + 1 && y.bottom > x.top + 1) over.push(a + ' x ' + b); }));
+        const nav = document.querySelector('#nav');
+        return { over, seen: nav.clientWidth / nav.scrollWidth, header: document.querySelector('header').getBoundingClientRect().height, wide: document.documentElement.scrollWidth };
+      });
+      assert.deepEqual(v.over, [], format + ' at ' + at);
+      assert.ok(v.wide <= width, at); assert.ok(v.seen > 0.4, 'the menu keeps room at ' + at + ': ' + v.seen);
+      if (!big) assert.ok(v.header <= 53, 'one line at normal size: ' + v.header);
+      if (!clock && !big) assert.equal(v.seen, 1, 'the whole menu shows at ' + at);
+    }
+    // A menu that opens off the left edge cannot be read.
+    for (const [id, panel] of [['#family-account', '#family-account > .account-nav-panel'], ['#family-apps', '#family-apps > .account-nav-panel']]) {
+      await page.evaluate((x) => { document.querySelector(x).open = true; }, id);
+      const box = await page.locator(panel).boundingBox();
+      assert.ok(box.x >= 0 && box.x + box.width <= width, id + ' at ' + at + ': ' + JSON.stringify(box));
+      await page.evaluate((x) => { document.querySelector(x).open = false; }, id);
     }
   }
 });
@@ -394,6 +411,10 @@ test('the format button never covers a word of the menu: on a tablet, and on a l
 test('with text at 200% on a phone the Decide tabs wrap and the ballot does not scroll sideways, in the demo too', async (t) => {
   const page = await open(t, { width: 320, query: '?demo=policy' });
   await page.waitForFunction(() => typeof demoOn !== 'undefined' && demoOn);
+  // The "Weigh as" list on Analysis has long choices: it must not be wider than the phone.
+  await page.evaluate(() => showTab('analysis')); await doubleText(page);
+  assert.ok(await page.locator('#lens-pick').isVisible());
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth) <= 320, 'Analysis: ' + await page.evaluate(() => document.documentElement.scrollWidth));
   await page.evaluate(() => showTab('ballot')); await doubleText(page);
   assert.ok(await page.locator('#subnav button:visible').count() >= 3, 'the demo shows three Decide tabs');
   assert.ok(await page.evaluate(() => Math.max(...[...document.querySelectorAll('#subnav button')].map((b) => b.getBoundingClientRect().right))) <= 320);

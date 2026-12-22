@@ -35,10 +35,10 @@
   /* Status colour comes only from these classes (colour rule 4), and always goes with words. */
   .is-error { color: var(--error); } .is-caution { color: var(--caution); } .is-ok { color: var(--ok); } .is-quiet { color: var(--text-3); font-weight: var(--fw-1); }
   /* Header: flat on the page colour, with one line under it (V6). */
-  /* 5.1: one row of 52 px (brand · nav · spacer · chip · offline · ? · gear); it wraps only in the narrow layout. The
+  /* 5.1: one row of 52 px (brand · nav · spacer · chip · offline · ? · gear); it wraps in the narrow layout, and with very large text. The
      recording strip is its own full-width row under it. */
   header { display: block; background: var(--canvas); border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: var(--z-bar); font-size: var(--fs-2); }
-  .hrow { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s4); align-items: center; min-height: calc(var(--h-lg) + var(--s3)); padding: 0 var(--s4); }
+  .hrow { display: flex; flex-wrap: nowrap; gap: var(--s2) var(--s4); align-items: center; min-height: calc(var(--h-lg) + var(--s3)); padding: 0 var(--s4); }
   .brand { display: inline-flex; align-items: center; gap: var(--s2); color: var(--text); text-decoration: none; margin-right: var(--s2); }
   .brand img { display: block; height: 26px; width: auto; }
   .wordmark, .display { font-family: var(--font-display); font-weight: var(--fw-5); font-style: italic; letter-spacing: -0.02em; }
@@ -69,7 +69,7 @@
   @media (max-width: 819.98px) {
     .card-head > .card-actions { display: contents; }
     .card-head > .card-actions > .ai-action { order: 1; }
-    .card-head > .card-actions > .card-tools { order: 2; flex: 1 0 100%; }
+    .card-head > .card-actions > .card-tools { order: 2; flex: 1 1 100%; min-width: 0; }
   }
   .grid { display: grid; gap: var(--s3); grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
   label { display: block; font-size: var(--fs-2); font-weight: var(--fw-2); color: var(--text-2); margin-bottom: var(--s1); }
@@ -913,9 +913,24 @@
      screen readers. The whole wordmark goes, never only the product word. */
   @media (max-width: 359.98px) { .hrow .wordmark { display: none; } }
   @media (max-width: 479.98px) { .hrow:has(> .clock-chip:not([hidden])) .wordmark { display: none; } }
-  /* A tablet: the format button must not cover the last place in the menu, so the name and the format get shorter. */
-  @media (min-width: 820px) and (max-width: 899.98px) { .hrow .wordmark { display: none; } }
-  @media (min-width: 820px) and (max-width: 999.98px) { .hrow .fmt-chip .fmt-full { display: none; } .hrow .fmt-chip .fmt-short { display: inline; } }
+  /* One line from 820 px up. The format button must not cover the last place in the menu: a tablet gets smaller gaps and
+     the short format name. When the line is still full (a running clock, large text), the menu scrolls in its own space.
+     Only when less than 8em is left for the menu does the end of the row go to a second line, on the right. */
+  @media (min-width: 820px) {
+    .hrow { flex-wrap: wrap; justify-content: flex-end; }
+    .hrow > nav { flex: 1000 1 8em; max-width: max-content; overflow-x: auto; scrollbar-width: none; }
+    .hrow > nav button { flex: none; }
+    .hrow > nav button:focus-visible { outline-offset: -2px; }
+  }
+  @media (min-width: 820px) and (max-width: 1099.98px) {
+    .hrow:has(> .clock-chip:not([hidden])) { gap: var(--s2); }
+    .hrow:has(> .clock-chip:not([hidden])) > nav button { padding: 0 var(--s2); }
+  }
+  @media (min-width: 820px) and (max-width: 999.98px) {
+    .hrow { gap: var(--s2); }
+    .hrow > nav button { padding: 0 var(--s2); }
+    .hrow .fmt-chip .fmt-full { display: none; } .hrow .fmt-chip .fmt-short { display: inline; }
+  }
   /* 5.6 The narrow layout (under 820 px, Q-10). a: row 1 (48 px) brand mark, chip, offline dot, ?, gear; row 2 (40 px)
      four equal nav buttons; the strip under it. b: Flow is the clock view (no grid, panes or round bar). */
   @media (max-width: 819.98px) {
