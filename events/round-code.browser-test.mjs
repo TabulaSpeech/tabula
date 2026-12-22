@@ -195,7 +195,7 @@ test('no ballot count: the sheet and the sent line show no number, also after a 
   const id = await openRound(page);
   await judgeAndReview(page, id);
   await page.locator('[data-vact="rc-send"]').click();
-  await page.locator('.rc-sheet').getByText('Each student gets only their own rank and comment.', { exact: true }).waitFor();
+  await page.locator('.rc-sheet').getByText('A student gets only their own rank and comment.', { exact: true }).waitFor();
   assert.doesNotMatch(await page.locator('.rc-sheet').innerText(), /About|\d+ of \d+|null/);
   await page.locator('[data-rc="send"]').click();
   await page.locator('[data-rc-line]', { hasText: /^Ballot sent\.$/ }).waitFor();

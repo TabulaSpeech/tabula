@@ -586,7 +586,9 @@ test('a null ballotCount at Open: the send sheet has no count line; 0 and an abs
   const sheet = (o) => sheetBodyHtml({ count: countOf(o), showName: false, err: '', text: TEXT });
   assert.equal(countOf({ ballotCount: null }).n, null);
   assert.doesNotMatch(sheet({ ballotCount: null }), NO_COUNT);
-  assert.ok(sheet({ ballotCount: null }).includes(TEXT.own), 'the other lines stay');
+  assert.match(sheet({ ballotCount: null }), /A student gets only their own rank and comment\./);
+  assert.doesNotMatch(sheet({ ballotCount: null }), /Each student/, 'no word that all students get the ballot');
+  assert.match(sheet({ ballotCount: 3 }), /Each student gets only their own rank and comment\./, 'with a count, the words stay');
   assert.match(sheet({ ballotCount: 0 }), /About 0 of 4 students get this ballot\./);
   assert.match(sheet({ ballotCount: 3 }), /About 3 of 4 students get this ballot\./);
   assert.match(sheet({ ballotCount: undefined }), /About 4 of 4 students get this ballot\./, 'an older server without the field');

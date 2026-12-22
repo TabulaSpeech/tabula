@@ -48,6 +48,7 @@ export const TEXT = Object.freeze({
   sheetTitle: 'Send ballot',
   about: (n, of) => 'About ' + n + ' of ' + of + ' students get this ballot.',
   own: 'Each student gets only their own rank and comment.',
+  ownNoCount: 'A student gets only their own rank and comment.',
   only: 'Only ranks and comments are sent. Your reason for rank and private notes stay here.',
   showName: 'Show my name',
   final: 'Nothing is sent until you press Send. You can\'t take it back after you send.',

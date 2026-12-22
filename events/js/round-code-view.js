@@ -27,12 +27,12 @@ export function lineHtml(st, t, roomId = '') {
   return `<div class="review-submit-line rc-line"${room}><p tabindex="-1" data-key="rc-line" data-rc-line>${esc(st.text)}</p>${st.button ? `<button class="b primary" type="button" data-vact="rc-send" data-key="rc-send"${st.busy ? ' aria-disabled="true"' : ''}>${esc(st.button)}</button>` : ''}</div>`;
 }
 
-// The send sheet's body. s: { count: { n, of }, showName, err, text }. n null: the count is not given, so no count line.
+// The send sheet's body. s: { count: { n, of }, showName, err, text }. n null: the count is not given, so no count line, and no "each student".
 export function sheetBodyHtml(s) {
   const t = s.text;
   return `<div class="rc-sheet-body">
     ${s.count.n === null ? '' : `<p>${esc(t.about(s.count.n, s.count.of))}</p>`}
-    <p>${esc(t.own)}</p>
+    <p>${esc(s.count.n === null ? t.ownNoCount : t.own)}</p>
     <p class="muted">${esc(t.only)}</p>
     <label class="rc-check" for="rc-show-name"><input type="checkbox" id="rc-show-name"${s.showName ? ' checked' : ''}> ${esc(t.showName)}</label>
     <p class="rc-final">${esc(t.final)}</p>
