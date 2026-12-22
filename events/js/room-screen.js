@@ -254,7 +254,11 @@ export function createRoomScreen(env, parts) {
       notes.focus({ preventScroll: true });
       notes.scrollIntoView({ block: 'center' });
     });
-    actions.appendChild(jump);
+    // The code, name and status stay together; with large text the button goes under them.
+    const who = document.createElement('div');
+    who.className = 'stage-who';
+    who.append(...actions.childNodes);
+    actions.append(who, jump);
   }
   // The "Speaker details" fold: the piece fields (piece-view.js) and the "Just for you" part of the
   // comment sheet (rule checks and private note, comment-view.js) move into one closed fold. The fold takes the place

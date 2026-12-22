@@ -124,6 +124,25 @@ test('Comments reaches the current ballot and leaves the live clock in reach', a
   assert.equal(await page.locator('#notes').inputValue(), 'Hold the pause.');
 });
 
+// Why: on a phone the fixed clock covered the line that the judge typed, so they wrote without seeing the words.
+test('typing brings the line out from under the running clock on a phone and a tablet', async (t) => {
+  const { page, seed } = await fixture(t);
+  for (const [width, height] of [[390, 844], [768, 600]]) {
+    await open(page, seed.screens.find(s => s.name === 'room'), width);
+    await page.setViewportSize({ width, height });
+    const tips = page.getByText('Skip tips', { exact: true });
+    if (await tips.isVisible()) await tips.click();
+    if (await page.locator('.timer-go').innerText() !== 'Stop') await page.locator('.timer-go').click();
+    await page.locator('#room-comments').press('Enter');
+    await page.locator('#timer-mini.is-on').waitFor();
+    // The first line of the box goes under the clock, then the judge types there.
+    await page.evaluate(() => { document.body.style.paddingBottom = '100vh'; const n = document.querySelector('#notes'); n.setSelectionRange(0, 0); window.scrollBy(0, n.getBoundingClientRect().top - 10); });
+    await page.keyboard.type('Hold');
+    const v = await page.evaluate(() => { const n = document.querySelector('#notes'); return { line: n.getBoundingClientRect().top + parseFloat(getComputedStyle(n).paddingTop), clock: document.querySelector('#timer-mini').getBoundingClientRect().bottom }; });
+    assert.ok(v.line >= v.clock, width + 'x' + height + ': ' + JSON.stringify(v));
+  }
+});
+
 // Why: a clipped code can lead a keyboard user to choose the wrong speaker.
 test('Tab reveals the full next code without changing the active speaker', async (t) => {
   const { page, seed } = await fixture(t);

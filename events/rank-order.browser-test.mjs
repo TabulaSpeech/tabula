@@ -214,3 +214,22 @@ test('Tab through the ranking board clears the sticky footer', async (t) => {
     }
   }
 });
+
+// Why: Enter on "Move down" draws the board again; with the button behind the bar the judge moves a speaker blind.
+test('Enter on Move down keeps the button clear of the sticky footer', async (t) => {
+  const { page, roomId } = await fixture(t);
+  for (const [width, height] of [[320, 568], [390, 844], [768, 600], [1280, 600]]) {
+    await page.setViewportSize({ width, height });
+    await openRank(page, roomId);
+    await page.locator('#board [data-key^="down-"]:enabled').first().focus();
+    for (let i = 0; i < 4; i++) {
+      await page.keyboard.press('Enter');
+      const v = await page.evaluate(async () => {
+        await new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)));
+        const el = document.activeElement, r = el.getBoundingClientRect(), bar = document.querySelector('#ballot-foot').getBoundingClientRect();
+        return { onBoard: Boolean(el.closest('#board')), bottom: r.bottom, bar: bar.top };
+      });
+      assert.ok(v.onBoard && v.bottom <= v.bar, width + 'x' + height + ' press ' + (i + 1) + ': ' + JSON.stringify(v));
+    }
+  }
+});

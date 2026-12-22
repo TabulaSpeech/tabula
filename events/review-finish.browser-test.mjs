@@ -253,10 +253,13 @@ test('with text at 200% on a phone the header shows both links and no screen scr
   const { page, errors, seed, review } = await fixture(t);
   await largeText(page);
   const hash = (name) => seed.screens.find((s) => s.name === name).hash;
-  const screens = [['#/', '.md-next-card'], ['#/pick', '#pk-search'], ['#/new', '#setup-start'], ['#/history', '#screen h1'], ['#/settings', '#screen h1'], [hash('rate'), '#rank-reason'], ['#/round/' + review.id + '/rank', '.board-row'], ['#/round/' + review.id + '/review', '.review-open'], [hash('congress'), '.cg-steps'], [hash('practice-room'), '#screen h1']];
+  const screens = [['#/', '.md-next-card'], ['#/pick', '#pk-search'], ['#/new', '#setup-start'], ['#/history', '#screen h1'], ['#/settings', '#screen h1'], [hash('rate'), '#rank-reason'], [hash('room'), '#room-comments'], ['#/round/' + review.id + '/rank', '.board-row'], ['#/round/' + review.id + '/review', '.review-open'], [hash('congress'), '.cg-steps'], [hash('practice-room'), '#screen h1']];
   for (const width of [320, 390]) for (const [address, ready] of screens) {
     await open(page, address, ready, width);
     const v = await page.evaluate(() => { const bar = document.querySelector('header.bar').getBoundingClientRect(), links = [...document.querySelectorAll('.bar-nav a')].filter((a) => a.checkVisibility()).map((a) => a.getBoundingClientRect()); return { size: parseFloat(getComputedStyle(document.querySelector('#nav-myday')).fontSize), page: document.documentElement.scrollWidth, cut: links.some((r) => r.top < bar.top - 0.5 || r.bottom > bar.bottom + 0.5) }; });
+    // The speaker code is one word on one line, not one character per line beside the Comments button.
+    const code = await page.evaluate(() => { const el = document.querySelector('.stage-code'); if (!el) return 1; const g = document.createRange(); g.selectNodeContents(el); return new Set([...g.getClientRects()].map((r) => Math.round(r.top))).size; });
+    assert.equal(code, 1, address + ' the speaker code at ' + width);
     assert.ok(v.size >= 26, 'the text is large'); assert.equal(v.cut, false, address + ' header at ' + width); assert.ok(v.page <= width, address + ' at ' + width + ': ' + v.page);
     // One more link ("My rounds") is there while assigned rounds are on (help-menu.css).
     await page.evaluate(() => document.querySelector('#nav-myday').insertAdjacentHTML('afterend', '<a class="b quiet" id="nav-meet" href="#/meet">My rounds</a>'));
