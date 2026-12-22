@@ -136,7 +136,7 @@ async function fixture(t) {
   await context.route('**/*', async (route) => {
     const url = new URL(route.request().url());
     if (url.origin !== HOST) return route.fulfill({ contentType: 'text/html', body: '<h1>Elsewhere</h1>' });
-    if (url.pathname === '/api/v1/me/capabilities') return route.fulfill({ status: 200, json: eventsRecord() }); // CHANGED: the page asks this at each start (AI is off without it). AI on, so the AI screens are checked too
+    if (url.pathname === '/api/v1/me/capabilities') return route.fulfill({ status: 200, json: eventsRecord({ now: new Date().setHours(12, 0, 0, 0) }) }); // the page's clock stands at noon. CHANGED: the page asks this at each start (AI is off without it). AI on, so the AI screens are checked too
     if (url.pathname === SEED_PAGE) return route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>seed</title>' });
     const file = join(out, url.pathname === '/' ? 'index.html' : url.pathname);
     if (!existsSync(file)) return route.fulfill({ status: 404, body: '' });
