@@ -367,7 +367,7 @@ a.md-ev:hover { background: var(--sunk); }
 .pk-pick > * { grid-column: 1; }
 .pk-pick > .pk-time { grid-column: 2; grid-row: 1; justify-self: end; font-variant-numeric: tabular-nums; }
 a.pk-pick { text-decoration: none; } /* the Congress row is a link (step S6) */
-.pk-name { font-weight: var(--fw-3); }
+.pk-name { font-weight: var(--fw-3); overflow-wrap: break-word; }
 .pk-code { font-weight: var(--fw-2); }
 .pk-line { font-size: var(--fs-2); color: var(--text-2); }
 .cf-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s3); }
