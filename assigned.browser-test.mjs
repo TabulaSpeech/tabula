@@ -184,6 +184,34 @@ test('409 not_your_panel: the moved words show and the ballot stays', async (t) 
   assert.deepEqual(errors, []);
 });
 
+// Why: the points buttons moved by 0.1 although the event's step is 0.5, so the organiser refused the ballot. The buttons,
+// the arrow keys and the check must use the round's own rule, and a judge's own round must keep its 0.1.
+test('points: the buttons, the keys and the check use the step of the assigned round', async (t) => {
+  const { page, errors } = await open(t, { viewport: { width: 390, height: 844 } });
+  await page.goto(server.url + '?flags=assignedRounds:on' + LINK);
+  await openAndFill(page);
+  await page.evaluate(() => { showTab('ballot'); });
+  const id = await page.evaluate(() => FMT().speakerIds[0]);
+  const box = page.locator(`[data-bind="ballot.pts.${id}"]`), up = page.locator(`[data-step="1"][data-sp="${id}"]`), down = page.locator(`[data-step="-1"][data-sp="${id}"]`);
+  await box.fill('28');
+  await up.click(); assert.equal(await box.inputValue(), '28.5');
+  await down.click(); await down.click(); assert.equal(await box.inputValue(), '27.5');
+  await box.press('ArrowUp'); assert.equal(await box.inputValue(), '28');
+  assert.match(await up.getAttribute('aria-label'), /points by 0\.5$/);
+  assert.equal(await page.locator('#pts-head').textContent(), 'Points (25–30, steps of 0.5)');
+  await box.fill('28.3'); await box.blur();
+  await page.locator('#ballot-check', { hasText: /has 28\.3\. Use steps of 0\.5, from 25 to 30\./ }).waitFor();
+  await up.click(); assert.equal(await box.inputValue(), '28.5');
+  await page.locator('#ballot-check', { hasText: 'Use steps of' }).waitFor({ state: 'detached' });
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no sideways scroll');
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT + '-points.png', fullPage: true });
+  // The judge's own round: the rule is not there, so everything is as before.
+  await page.evaluate(() => { delete R.assigned; renderBallot(); });
+  await box.fill('28'); await up.click(); assert.equal(await box.inputValue(), '28.1');
+  assert.equal(await page.locator('#pts-head').textContent(), 'Points (25–30)');
+  assert.deepEqual(errors, []);
+});
+
 // Why: a judge may hear two rounds and go back to the first.
 // Opening another assigned round must keep the first one's ballot on the device, and opening it again must bring it
 // back.

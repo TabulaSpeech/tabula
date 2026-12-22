@@ -7,6 +7,7 @@
 
   const part = (name) => (typeof module !== 'undefined' && module.exports ? require('./' + name + '.js') : root.PolicyLogicParts[name]);
   const F = part('format');
+  const CORE_POINTS = typeof module !== 'undefined' && module.exports ? require('../core/points.js') : root.TabulaCore.points;
   const str = (v, max = 120) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
   const num = (v) => (v === '' || v == null ? NaN : Number(v));
 
@@ -99,8 +100,7 @@
       const p = num(pts[sp.id]);
       if (Number.isNaN(p)) return { err: 'Give ' + sp.label + ' speaker points.' };
       if (p < min || p > max) return { err: sp.label + ' has ' + p + ' points. Use ' + min + ' to ' + max + '.' };
-      const k = (p - min) / step;
-      if (Math.abs(k - Math.round(k)) > 1e-6) return { err: sp.label + ' has ' + p + ' points. Use steps of ' + step + '.' };
+      if (!CORE_POINTS.onStep(p, a.rules.points)) return { err: sp.label + ' has ' + p + ' points. Use steps of ' + step + '.' };
       points[sp.id] = p;
     }
     const sum = (side) => F.speakersOn(fmt, side).reduce((t, sp) => t + points[sp.id], 0);

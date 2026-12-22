@@ -13,6 +13,8 @@
 // The prompts, field groups and debaters come from the round's format (FMT, js/core.js).
 const BALLOT_SYSTEM = () => { const P = L.promptsFor(FMT()); return P.judgeSystem.split('\n\nReply in this exact structure')[0] + '\n\n' + P.pointsGuide; };
 const ptsRangeNow = () => L.ptsRange(R.ptsRange);
+// The rule for the points boxes and the ballot check: an assigned round has its own { min, max, step } (logic/assigned.js).
+const ptsRuleNow = () => (R.assigned && R.assigned.rules && R.assigned.rules.points) || ptsRangeNow();
 const draftGroupsNow = () => L.draftGroups(FMT());
 const groupById = (id) => draftGroupsNow().find((g) => g.id === id);
 const draftUi = { open: false, picks: null, feedback: false, busy: false, busyText: '', ctrl: null, err: '', stopped: false, idx: 0 };
@@ -495,7 +497,7 @@ document.addEventListener('click', (e) => {
 
 function renderBallot() {
   if (typeof renderPracticeFeedback === 'function') renderPracticeFeedback();
-  const r = ptsRangeNow();
+  const r = ptsRuleNow(), step = r.step || 0.1;
   $('#ballot-ai-help').innerHTML = `<strong>AI editing</strong><span class="tip-line">${LOCK_SVG} Lock: AI cannot change this field.</span><span class="tip-line">${AI_SPARKLE_SVG} Star: AI can change this field.</span><span class="tip-line">${AI_SPARKLE_SVG} Star with a dot: AI can change some fields in this section. Click to protect all of them.</span><span class="tip-line">Each section has one switch for all its fields. Typing protects a field automatically.</span>`;
   $('#ballot-title').textContent = 'Ballot' + (R.roundName ? ' · ' + R.roundName : '');
   $('#w-aff').textContent = R.aff.team ? '(' + R.aff.team + ')' : '';
@@ -503,7 +505,7 @@ function renderBallot() {
   $('#fb-aff-code').textContent = R.aff.team ? '(' + R.aff.team + ')' : '';
   $('#fb-neg-code').textContent = R.neg.team ? '(' + R.neg.team + ')' : '';
   document.querySelectorAll('input[name="winner"]').forEach((x) => { x.checked = x.value === R.ballot.winner; });
-  $('#pts-head').textContent = 'Points (' + r.min + '–' + r.max + ')';
+  $('#pts-head').textContent = 'Points (' + r.min + '–' + r.max + (r.step ? ', steps of ' + r.step : '') + ')';
   // The rank columns show only when the format has speaker ranks (policy 1–4; LD has none).
   const ids = FMT().speakerIds, ranks = ranksOn();
   document.querySelectorAll('.pts-table .rank-h').forEach((th, i) => { th.hidden = !ranks || i >= ids.length; });
@@ -514,7 +516,7 @@ function renderBallot() {
       + `<td class="rank-sel-cell"><label class="sr-only" for="rank-sel-${s}">${lab} rank</label><select id="rank-sel-${s}" data-rank-sel="${s}"><option value="">Rank</option>${ids.map((_, i) => `<option value="${i + 1}">${i + 1}${i ? '' : ' (best)'}</option>`).join('')}</select></td>` : '';
     return `<tr data-speaker="${s}">
     <th scope="row" class="sp-cell ${side}"><strong>${lab}</strong>${nm ? ' <span class="muted">' + escapeHtml(nm) + '</span>' : ''}</th>
-    <td class="pts-cell"><div class="stepper"><button type="button" class="step" data-step="-1" data-sp="${s}" aria-label="Lower ${lab} points by 0.1">−</button><input type="number" inputmode="decimal" min="${r.min}" max="${r.max}" step="0.1" data-bind="ballot.pts.${s}" aria-label="${lab} points"><button type="button" class="step" data-step="1" data-sp="${s}" aria-label="Raise ${lab} points by 0.1">+</button></div></td>
+    <td class="pts-cell"><div class="stepper"><button type="button" class="step" data-step="-1" data-sp="${s}" aria-label="Lower ${lab} points by ${step}">−</button><input type="number" inputmode="decimal" min="${r.min}" max="${r.max}" step="${step}" data-bind="ballot.pts.${s}" aria-label="${lab} points"><button type="button" class="step" data-step="1" data-sp="${s}" aria-label="Raise ${lab} points by ${step}">+</button></div></td>
     ${rankCells}
   </tr>`;
   }).join('');
@@ -539,11 +541,11 @@ document.addEventListener('change', (e) => {
   if (t.dataset && t.dataset.rankSel) return applyRank(t.dataset.rankSel, t.value);
   if (t.dataset && (t.dataset.bind || '').startsWith('ballot')) renderBallotCheck();
 });
-// − and + step the points by 0.1 inside the range (spec 4.8).
+// − and + step the points by 0.1 inside the range (spec 4.8), or by the step of an assigned round.
 document.addEventListener('click', (e) => {
   const b = e.target.closest && e.target.closest('[data-step]'); if (!b) return;
   const s = b.dataset.sp, input = document.querySelector(`[data-bind="ballot.pts.${s}"]`);
-  const v = L.stepPoints(input.value, Number(b.dataset.step), ptsRangeNow());
+  const v = L.stepPoints(input.value, Number(b.dataset.step), ptsRuleNow());
   input.value = v; R.ballot.pts[s] = String(v); markTouched('pts.' + s); save(); renderBallotCheck();
 });
 // The check box is role="status": it changes at most once a second so a screen reader is not flooded (spec 4.8).
@@ -552,7 +554,7 @@ function renderBallotCheck(now) {
   const p = R.ballot.pts || {};
   const given = (id) => p[id] !== undefined && p[id] !== '';
   // A side's total: every debater on that side has points, else a dash.
-  const sum = (side) => { const ids = L.speakersOn(FMT(), side).map((x) => x.id); return ids.every(given) ? ids.reduce((t, id) => t + Number(p[id]), 0).toFixed(1) : '–'; };
+  const sum = (side) => { const ids = L.speakersOn(FMT(), side).map((x) => x.id); if (!ids.every(given)) return '–'; const t = ids.reduce((n, id) => n + Number(p[id]), 0); return R.assigned ? t.toFixed(3).replace(/0{1,2}$/, '') : t.toFixed(1); };
   $('#sum-aff').textContent = L.sideLabel(FMT(), 'aff') + ' ' + sum('aff');
   $('#sum-neg').textContent = L.sideLabel(FMT(), 'neg') + ' ' + sum('neg');
   $('#ranks-set').textContent = ranksOn() ? 'Ranks: ' + L.ranksSet(R.ballot, FMT()) + ' of ' + FMT().speakerIds.length + ' set.' : '';
@@ -564,7 +566,7 @@ function drawBallotCheck() {
   clearTimeout(checkTimer); checkTimer = null; checkAt = Date.now();
   // One line for the missing fields ("Still needed: winner, 2 points, RFD") and one for any other problem. The Save
   // dialog still lists every problem in full.
-  const c = L.ballotStillNeeded(R.ballot, { range: ptsRangeNow(), format: FMT() });
+  const c = L.ballotStillNeeded(R.ballot, { range: ptsRuleNow(), format: FMT() });
   const html = c.needed.length || c.other.length
     ? '<div class="warn">' + (c.needed.length ? `<p><strong>Still needed:</strong> ${escapeHtml(c.needed.join(', '))}</p>` : '')
       + (c.other.length ? `<p><strong>Also check:</strong> ${escapeHtml(c.other.join(' '))}</p>` : '') + '</div>'
@@ -612,8 +614,8 @@ $('#b-save').addEventListener('click', async () => {
 });
 // The first ballot field with a problem: the winner, then points, then ranks, then the RFD.
 function focusBallotProblem() {
-  const b = R.ballot, p = b.pts || {}, r = b.ranks || {}, rg = ptsRangeNow();
-  const bad = (v) => v === undefined || v === '' || Number(v) < rg.min || Number(v) > rg.max;
+  const b = R.ballot, p = b.pts || {}, r = b.ranks || {}, rg = ptsRuleNow();
+  const bad = (v) => v === undefined || v === '' || Number(v) < rg.min || Number(v) > rg.max || (rg.step > 0 && !window.TabulaCore.points.onStep(v, rg));
   const narrow = narrowBallot.matches;
   const el = !b.winner ? document.querySelector('input[name="winner"]')
     : document.querySelector(FMT().speakerIds.map((s) => (bad(p[s]) ? `[data-bind="ballot.pts.${s}"]` : '')).filter(Boolean)[0] || 'x-none')
@@ -641,7 +643,7 @@ const copyDlg = modalDialog($('#copy-sheet'), $('#copy-card'), { name: 'copy', r
 let copyBlocks = [];
 function openCopySheet() {
   copyBlocks = L.tournamentBlocks(R, { tips: flagOn('copyTips') });
-  const n = L.checkBallot(R.ballot, { range: ptsRangeNow(), format: FMT() }).length;
+  const n = L.checkBallot(R.ballot, { range: ptsRuleNow(), format: FMT() }).length;
   $('#copy-warn').hidden = !n;
   $('#copy-warn').textContent = n ? 'This ballot has ' + n + (n === 1 ? ' problem' : ' problems') + '. Fix them first, or copy anyway.' : '';
   $('#copy-blocks').innerHTML = window.TabulaCore.sheets.copyBlocksHtml(copyBlocks); // the shared copy sheet (core/sheets.js)

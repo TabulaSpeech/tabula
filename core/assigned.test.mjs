@@ -177,6 +177,19 @@ test('parseRounds: a safe points range, recording off unless the meet says true,
   assert.equal(meet.recordingAllowed, true); assert.equal(meet.rounds[0].recordingAllowed, true);
 });
 
+// Why: the points step comes from the event. It may come as rules.points or as points_min, points_max and points_step;
+// read wrong, the buttons give scores that the organiser refuses. With no step, the app's usual step counts.
+test('parseRounds: the points rule is read in both forms, and a missing step is the app\'s usual one', () => {
+  const debate = { min: 25, max: 30, step: 0.5 };
+  const rule = (o) => A.parseRounds({ schema_version: A.SCHEMA_VERSION, rounds: [{ panel_id: 'p-0001', panel_version: 1, ...o }] }, { fallback: debate }).rounds[0].rules.points;
+  const flat = { points_min: 20, points_max: 30, points_step: 0.25 }, want = { min: 20, max: 30, step: 0.25 };
+  assert.deepEqual(rule({ rules: { points: want } }), want);
+  assert.deepEqual(rule({ rules: flat }), want);
+  assert.deepEqual(rule(flat), want);
+  assert.deepEqual(rule({ rules: { points: { min: 20, max: 30 } } }), { min: 20, max: 30, step: 0.5 });
+  assert.deepEqual(rule({}), debate);
+});
+
 // Why: the status pill tells a judge what to do next.
 // A wrong pill means a ballot that is never sent, or a judge who thinks a ballot is in when it is not.
 test('roundStatus: Upcoming, Now, Ballot due, Submitted, Confirmed', () => {

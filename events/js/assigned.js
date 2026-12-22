@@ -12,7 +12,7 @@ import { rangeError } from '../../core/points.js';
 import { ballotComment } from './comments.js';
 import { ASSIGNED_DEVICE_KEY, ASSIGNED_OUTBOX_KEY, ASSIGNED_MEET_KEY, ASSIGNED_ACCEPTED_KEY, ASSIGNED_MEETS_KEY, ASSIGNED_PUSH_KEY, ASSIGNED_HIDDEN_KEY, ASSIGNED_SESSION_KEY, ASSIGNED_LISTED_KEY, ROOMS_KEY } from './store.js';
 import { ranksProblems, noShows } from './ballot.js';
-import { createOutbox, linkFromHash, hashHasLink, itemLine, meetHash, sentForGood, queued, changedLineShows, TEXT } from '../../core/assigned.js';
+import { createOutbox, linkFromHash, hashHasLink, itemLine, meetHash, sentForGood, queued, changedLineShows, pointsSent, TEXT } from '../../core/assigned.js';
 import { createAssignedClient, dropEndedMeets, turnOffPush, pushOffOnce } from '../../core/assigned-client.js';
 
 // The keys live in store.js: never in a backup file, and a restore keeps the device's own (settings.js).
@@ -49,8 +49,8 @@ export function roundProblem(round) {
 // The ratings follow the round: a round that sends a points range this app can show (whole-number ends) offers ratings
 // in it, and the judge may leave them all out. Any other round offers none: the room's own rule comes back.
 const offersRatings = (round) => {
-  const p = round.rules && round.rules.source && round.rules.source.points;
-  return Boolean(p && typeof p === 'object' && Number.isFinite(p.min) && Number.isFinite(p.max) && !rangeError(p.min, p.max));
+  const p = pointsSent({ ...(round.source || {}), rules: round.rules && round.rules.source });
+  return Boolean(Number.isFinite(p.min) && Number.isFinite(p.max) && !rangeError(p.min, p.max));
 };
 const rated = (profile, round) => {
   if (offersRatings(round)) return { ...profile, rating: { ...round.rules.points }, ratingOptional: true };
