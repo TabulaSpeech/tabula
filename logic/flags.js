@@ -18,7 +18,7 @@
     roundDetails: true, // Round card: room, start time and flight (the paste fills them too)
     copyTips: true, // Copy sheet: word counts, and the low-point-win note for the tournament ballot
     assignedRounds: false, // "My rounds": rounds an organiser assigns, and Submit to organiser (js/assigned.js). Off until the server is ready.
-    demoBuy: false, // the demo's end card: a "Buy a round" button. Off until buying has had full QA and capacity tests.
+    demoBuy: false, // the demo's end card: a link to the account page. Off.
   });
   // The main switch each flag is under. A flag is on only when it and its main switch are both on.
   const FLAG_GROUP = Object.freeze({ pasteRound: 'tournamentSite', roundDetails: 'tournamentSite', copyTips: 'tournamentSite' });

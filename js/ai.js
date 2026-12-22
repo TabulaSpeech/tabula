@@ -175,7 +175,7 @@ function joinStops(...signals) {
 // ---------- hosted AI (the server API's app client contract) ----------
 // With hosted access (own credits, or the school pays for the feature), AI calls go to the Tabula server, which owns
 // the prompts and the prices. The page sends round state only, with names swapped for roles. A problem becomes one
-// error with plain words (L.hostedError); "out of rounds" also shows a toast with a Buy rounds link.
+// error with plain words (L.hostedError); "out of rounds" also shows a toast with a link to the account page.
 const useHosted = (f) => L.useHosted(capsGate, f, aiReady());
 const newCallId = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(36).slice(2, 10));
 function hostedFail(info) {
@@ -183,7 +183,7 @@ function hostedFail(info) {
   if (info.signOut) { clearCaps(); acctSignedOut(); } // signed out: today's app (AI-POLICY §6d), and the Sign in shows (js/account.js)
   if (info.link && !(info.fallback && aiReady())) {
     const { label, url } = info.link;
-    toast(info.kind === 'signedOut' ? 'Sign in to use your Tabula rounds again.' : 'Get more rounds on your Tabula account.', { key: 'hosted-link', action: { label, name: label + ' (opens a new tab)', run: () => window.open(url, '_blank', 'noopener') } });
+    toast(info.kind === 'signedOut' ? 'Sign in to use your Tabula rounds again.' : 'Tabula AI cannot run on this account now.', { key: 'hosted-link', action: { label, name: label + ' (opens a new tab)', run: () => window.open(url, '_blank', 'noopener') } });
   }
   return Object.assign(new Error(info.text), { kind: 'hosted', hosted: info.kind, retryable: info.retryable, fallback: info.fallback, status: info.status });
 }
