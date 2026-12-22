@@ -920,6 +920,7 @@ test('My day: a ballot that needs the judge to sign in again is not sent yet, it
   await page.locator('.md-next-card').getByText('Ballot not sent yet').waitFor();
   await page.locator('.md-next-card').getByRole('link', { name: /Open the ballot/ }).click();
   await page.locator('#review-status', { hasText: 'Not sent yet' }).waitFor();
-  assert.doesNotMatch(await page.locator('main').innerText(), /did not take your ballot|Refused/);
+  await page.locator('[data-asg-line]', { hasText: /^Not sent yet\. It is saved on this device\. Press the button again\./ }).waitFor();
+  assert.doesNotMatch(await page.locator('main').innerText(), /did not take your ballot|Refused|You are not signed in/);
   assert.deepEqual(errors, []);
 });

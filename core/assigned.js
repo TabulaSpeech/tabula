@@ -68,6 +68,8 @@ export const TEXT = Object.freeze({
   wrongKind: 'This round belongs to the other Tabula app. Ask the organiser.',
   exists: 'A ballot for this round is already in. Ask the organiser.', // 409 ballot_exists: one ballot per panel and judge row
   // The words of the link page, the list and the submit button: the same in both apps (each app draws its own screens).
+  // The line of a ballot that a 401 stopped (the account check may still say signed in).
+  ballotSignin: 'Not sent yet. It is saved on this device. Press the button again. If that does not work, sign in again or ask the organiser for a new link.',
   myRounds: 'My rounds', submit: 'Submit to organiser', fix: 'Send the fix',
   linkIntro: 'This link opens your assigned rounds for this meet on this device.',
   useHere: 'Use here (no alerts)', copyLink: 'Copy the link, then paste it in the home-screen app', askNew: 'Ask for a new link',
@@ -1075,7 +1077,9 @@ export function itemLine(item, listSeq) {
   if (item.status === 'moved') return TEXT.moved;
   if (item.status === 'final') return item.error === 'ballot_exists' ? TEXT.exists : TEXT.final;
   if (item.status === 'sending') return TEXT.sending;
-  if (item.status === 'refused') return item.error === 'signin' ? TEXT.signin : item.error === 'wrong_kind' ? TEXT.wrongKind : item.error === 'panel_changed' ? item.unlisted ? TEXT.notListed : (released(item, listSeq) ? TEXT.roundChanged : TEXT.panelChanged) : TEXT.refused;
+  // The same ballot pressed twice, the second one stopped by the sign-in: the organiser has it.
+  if (item.status === 'refused' && item.error === 'signin' && item.receipt && item.receipt.rev === item.rev) return receiptText(item.receipt.at);
+  if (item.status === 'refused') return item.error === 'signin' ? TEXT.ballotSignin : item.error === 'wrong_kind' ? TEXT.wrongKind : item.error === 'panel_changed' ? item.unlisted ? TEXT.notListed : (released(item, listSeq) ? TEXT.roundChanged : TEXT.panelChanged) : TEXT.refused;
   if (item.status === 'held') return item.errorText || TEXT.refused;
   if (item.status === 'waiting') return TEXT.waiting;
   return '';

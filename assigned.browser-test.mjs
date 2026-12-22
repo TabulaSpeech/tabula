@@ -1192,3 +1192,16 @@ for (const [how, others] of [['the list still has another round', true], ['the l
     assert.deepEqual(errors, []);
   });
 }
+
+// Why: the same in this app: a ballot that a 401 stopped said "You are not signed in" to a judge who was, and nothing sent it.
+test('a ballot stopped by a 401 says that it is not sent yet, and the next press sends it', async (t) => {
+  let n = 0;
+  const { page, calls, errors } = await open(t, { ballot: () => (++n === 1 ? { status: 401, body: { error: 'unauthorized' } } : { status: 200, body: { state: 'submitted', ballot_id: 'b-1' } }) });
+  await openAndFill(page, 'Kept words.');
+  await page.locator('#asg-submit').click();
+  await page.locator('#asg-line', { hasText: /^Not sent yet\. It is saved on this device\. Press the button again\./ }).waitFor();
+  await page.locator('#asg-submit').click();
+  await page.locator('#asg-line', { hasText: RECEIVED }).waitFor();
+  assert.equal(calls.filter((c) => c.path.endsWith('/ballots')).length, 2);
+  assert.deepEqual(errors.filter((e) => !/401/.test(e)), []);
+});
