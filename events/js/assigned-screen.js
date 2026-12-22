@@ -114,7 +114,7 @@ export function createAssignedScreen(env) {
       if (part.meet() && !part.link()) part.loadChecked(); // a session check first
       $('#screen-title').focus();
     },
-    hide() { env.el.removeEventListener('click', onClick); if (stop) stop(); stop = null; part.dropOther(); },
+    hide() { env.el.removeEventListener('click', onClick); if (stop) stop(); stop = null; part.dropOther(); if (!part.link()) part.clearLinkMsg(); },
     run() { return false; },
   };
 }

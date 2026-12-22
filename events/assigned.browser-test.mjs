@@ -237,6 +237,23 @@ test('after the link the signed-in line is on the page and the statement buttons
   assert.deepEqual(errors, []);
 });
 
+// Why: the line about a meet that did not open stayed, and later hid a good list. It must go when the judge leaves.
+test('a meet that does not open says why, and the line is gone after the judge leaves', async (t) => {
+  const { page, errors } = await fixture(t);
+  await page.goto(ORIGIN + '/' + LINK);
+  await ready(page);
+  await accept(page);
+  await page.locator('.asg-row').first().waitFor();
+  await page.evaluate(() => { location.hash = '#/meet/meet-9999'; });
+  await page.locator('[data-asg-link-msg]').waitFor();
+  await page.evaluate(() => { location.hash = '#/'; });
+  await page.waitForFunction(() => !document.querySelector('#asg-body'));
+  await page.evaluate(() => { location.hash = '#/meet/meet-0001'; });
+  await page.locator('.asg-row').first().waitFor();
+  assert.equal(await page.locator('[data-asg-link-msg]').count(), 0);
+  assert.deepEqual(errors, []);
+});
+
 // Why: after Submit went through, the page still said "saved only on this device" and "Ranks not sent". Each state must
 // read true on the whole page with no reload, and an own round's words must not show.
 test('Review says where the ballot is: not sent, waiting, sent, changed, refused', async (t) => {

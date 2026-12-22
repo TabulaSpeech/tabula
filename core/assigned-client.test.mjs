@@ -2347,6 +2347,15 @@ each('other app: a ballot that waits for a new sign-in is named, also right afte
   assert.match(client.other().waiting, /still waits to be sent/);
   await client.openOther(); await settle();
   assert.match(client.other().waiting, /still waits to be sent/);
+  client.dropOther(); // the judge closes the list and opens it again
+  assert.match(client.other().waiting, /still waits to be sent/);
+});
+
+// Why: a judge told to sign in again when only the server failed would lose time in the wrong place.
+each('other app: a lookup with no answer says so, and does not blame the sign-in', async (kind) => {
+  const { client } = rig(kind, { profile: { state: 'in', profile: P('JudgeOne') }, server: { '/api/v1/meets': () => ({ status: 500, body: {} }) } });
+  assert.equal(await client.findMeet(MEET), false);
+  assert.equal(client.linkMsg(), A.TEXT.noServer);
 });
 
 // Why: with the switch off nothing new may be called.

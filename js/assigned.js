@@ -463,7 +463,7 @@ if (asgOn) {
   document.addEventListener('click', (e) => {
     const t = e.target && e.target.closest ? e.target : null;
     if (!t) return;
-    if (t.closest('#asg-pill')) return openAssignedSheet();
+    if (t.closest('#asg-pill')) { asgClient.dropOther(); return openAssignedSheet(); } // a meet still looked up does not replace this list
     if (t.closest('#asg-submit')) return asgSubmit();
     if (!t.closest('#asg-card')) return;
     const open = t.closest('[data-asg-open]'), act = t.closest('[data-asg]');
