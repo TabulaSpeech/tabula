@@ -308,6 +308,37 @@ test('Speech Events, signed in and allowed, then the next answer says off: AI cl
   } finally { await context.close(); }
 });
 
+// WHY: a judge whose sign-in ended, or a second judge on the same device, must not go on with the first judge's AI after
+// My rounds saw it. Assigned rounds are off in the shipped app, so this page gets the switch turned on.
+for (const [name, next, asks] of [['signed out', { status: 401, json: {} }, 401], ['another person signed in', { json: { displayName: 'B', paradigm: '', programs: [], account_mark: 'mark-person-b-0002' } }, 200]]) {
+  test(`Speech Events, My rounds sees that the session changed (${name}): AI is off at once`, { timeout: 60000 }, async () => {
+    const asked = [], held = [], { storage } = eventsSeed();
+    let changed = false;
+    const { context, page, errors } = await open('events', { storage: { ...storage, 'tabulaEvents.assignedMeet.v1': { meetId: 'meet-0001' } }, clock: true, caps: (r) => { asked.push(1); return changed ? held.push(r) : r.fulfill({ json: eventsRecord() }); } });
+    try {
+      await context.route('**/js/assigned-flags.js', (r) => r.fulfill({ contentType: 'text/javascript', body: readFileSync(join(built.events, 'js/assigned-flags.js'), 'utf8').replace('ASSIGNED_ROUNDS_ON = false', 'ASSIGNED_ROUNDS_ON = true') }));
+      await context.route('**/api/v1/me/profile*', (r) => r.fulfill(changed ? next : { json: { displayName: 'A', paradigm: '', programs: [], account_mark: 'mark-person-a-0001' } }));
+      await page.reload();
+      await page.locator('#nav-meet').waitFor();
+      await page.evaluate(() => { location.hash = '#/settings/ai'; });
+      await page.waitForFunction(() => /\bAI\b/.test(document.querySelector('#screen').innerText));
+      await page.waitForTimeout(300);
+      const before = asked.length;
+      changed = true;
+      await page.clock.fastForward(6000); // less than a minute: the AI part does not ask by itself yet
+      await page.locator('#nav-meet').click();
+      assert.ok(await count(asked, before + 1) > before, 'the page asks again for the person who is here now');
+      await page.evaluate(() => { location.hash = '#/settings/ai'; });
+      await page.waitForTimeout(300);
+      assert.deepEqual(await aiWords(page), [], 'AI is closed before the new answer is here');
+      for (const r of held) await (asks === 401 ? r.fulfill({ status: 401, json: {} }) : r.fulfill({ json: eventsRecord() })).catch(() => {});
+      if (asks === 200) await page.waitForFunction(() => /\bAI\b/.test(document.querySelector('#screen').innerText));
+      else { await page.waitForTimeout(300); assert.deepEqual(await aiWords(page), []); }
+      assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+  });
+}
+
 // WHY: the answer belongs to one person and one round. When either changes, a judge's words must not go out under the old
 // yes while the page waits for the new answer.
 const SCHOOL = 'school_12345678';
