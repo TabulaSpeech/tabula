@@ -576,7 +576,7 @@ function drawBallotCheck() {
 // that key, and only on the ballot itself: a click, typing and the draft panel never move the page.
 $('.ballot-card').addEventListener('keyup', (e) => {
   const el = document.activeElement;
-  if (e.key !== 'Tab' || !e.currentTarget.contains(el)) return;
+  if (e.key !== 'Tab' || e.ctrlKey || e.altKey || e.metaKey || !e.currentTarget.contains(el)) return; // Ctrl+Tab changes the browser tab
   const r = el.getBoundingClientRect(), gap = 8;
   const top = document.querySelector('header').getBoundingClientRect().bottom, bar = $('.ballot-bar').getBoundingClientRect().top;
   if (Math.min(r.bottom, bar) - Math.max(r.top, top) >= Math.min(r.height, 44)) return;

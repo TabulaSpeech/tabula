@@ -178,6 +178,16 @@ test('at 360 px a speaker with a short name is still one row', () => ballotPage(
   for (const h of heights) assert.ok(h < 64, 'row heights: ' + heights);
 }, { width: 360, height: 740 }));
 
+// Why: a judge who changes the browser tab with Ctrl+Tab and comes back must find the page where they left it.
+test('Ctrl+Tab does not move the ballot', () => ballotPage(async (page) => {
+  const moved = await page.evaluate(() => {
+    document.querySelector('#b-negFb').focus({ preventScroll: true }); scrollTo(0, 0);
+    document.activeElement.dispatchEvent(new KeyboardEvent('keyup', { key: 'Tab', ctrlKey: true, bubbles: true }));
+    return scrollY;
+  });
+  assert.equal(moved, 0);
+}, { width: 1366, height: 650 }));
+
 // Why: closing a dialog puts the focus back on the bar; the page must not slide away under the judge.
 test('Print, Copy and Tab on the bottom bar leave the page where it is', () => ballotPage(async (page) => {
   await page.locator('#copy-btn').click();
@@ -209,10 +219,12 @@ test('Tab and Shift+Tab through the ballot never leave the focus behind the bar 
 
 // Why: a page that jumps while the judge types the reason, or works in the draft panel, loses their place.
 test('at 1366x650 starting to type a reason and using the draft panel do not move the page', () => ballotPage(async (page) => {
-  await page.locator('#b-rfd').click({ position: { x: 20, y: 12 } }); // its first line; the middle may be behind the bar
-  const clicked = await page.evaluate(() => scrollY);
+  // A plain mouse click on the first line: locator.click() may scroll the page by itself and hide a jump.
+  const box = await page.locator('#b-rfd').boundingBox();
+  await page.mouse.click(box.x + 20, box.y + 12);
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'b-rfd');
   await page.keyboard.press('A'); // the first key: a longer reason may scroll, as in any text box
-  const typed = await page.evaluate(() => scrollY) - clicked;
+  const typed = await page.evaluate(() => scrollY);
   assert.ok(typed <= 8, 'typing moved the page ' + typed + ' px');
   await page.evaluate(() => { scrollTo(0, 0); $('#draft-open').disabled = false; });
   await page.locator('#draft-open').click();
