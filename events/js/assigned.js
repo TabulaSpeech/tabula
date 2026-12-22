@@ -60,6 +60,12 @@ const rated = (profile, round) => {
 };
 const holding = (profile, n) => (n > entryCap(profile) ? { ...profile, maxEntries: n } : profile);
 
+// The room of a round for the list: 'Room D-12', or the name as it is when it begins with the word itself.
+export function roomLabel(name) {
+  const s = name == null ? '' : String(name).trim();
+  return !s || /^room(?![a-z])/i.test(s) ? s : 'Room ' + s;
+}
+
 // The speaking order of an assigned round: its source holds speakers [{ code, order }]. -> [{ code }] in order.
 export function speakingOrder(round) {
   const list = Array.isArray(round && round.source && round.source.speakers) ? round.source.speakers : [];
@@ -155,6 +161,27 @@ export function assignedPayload(room) {
   // codes: the round's codes as the server sent them, in speaking order (the server refuses a ballot for other entries:
   // 409 panel_changed). An older room has no stored codes: its entries.
   return { payload: { codes: Array.isArray(a.codes) ? a.codes.slice() : room.entries.map((e) => e.code), ranks: byRaw(ranks), ratings: byRaw(ratings), no_show: noShows(room).map((e) => rawOf(e.code)), comments: byRaw(comments), reason: String(room.reasonForRank || '') } };
+}
+
+// Where the ballot of an assigned round is now, for the Review screen: { id, tone, icon, label, save }. label: the state in
+// a pill; save: the line in "Save a copy". item: its ballot in the outbox, or null. A change the judge makes after the
+// submit is not in that ballot, so the screen says so until it goes too.
+export function sendState(room, item) {
+  const s = (id, tone, icon, label, save) => ({ id, tone, icon, label, save });
+  if (!item) return s('none', 'caution', 'circle', 'Not sent', 'Your ballot is only on this device. It is not sent yet.');
+  if (item.status === 'final') return s('closed', 'caution', 'circle-alert', 'Closed', 'The organiser has a ballot for this round and takes no more changes. This page may differ from it.');
+  const has = Boolean(item.receipt); // an earlier rev of this ballot is in
+  if (item.status === 'refused') return s('refused', 'err', 'circle-alert', 'Refused', (has ? 'The organiser has your earlier ballot, but did not take this one.' : 'The organiser did not take your ballot.') + ' This one is only on this device.');
+  const now = assignedPayload(room);
+  const edited = Boolean(now.err) || JSON.stringify(now.payload) !== JSON.stringify(item.payload);
+  if (item.status === 'moved') return s('sent', 'ok', 'circle-check', 'Sent', 'The organiser has your ballot.' + (edited ? ' It takes no more changes, so this page may differ from it.' : ''));
+  // A new version of the round with the same codes: the ballot on the page is the same, but it was for the old version.
+  const newRound = Number.isInteger(item.panelVersion) && item.panelVersion !== room.assigned.panelVersion;
+  if (edited || newRound) {
+    return s('changed', 'caution', 'circle', 'Changes not sent', (item.status === 'sent' ? 'The organiser has the ballot you sent.' : 'The ballot you submitted waits to be sent.') + (newRound ? ' The organiser changed the round after that. Check it, then press "' : ' This page has changes that are not sent. To send them, press "') + (has ? TEXT.fix : TEXT.submit) + '".');
+  }
+  if (item.status === 'sent') return s('sent', 'ok', 'circle-check', 'Sent', 'The organiser has your ballot.');
+  return s('waiting', 'caution', 'circle', 'Waiting to be sent', (has ? 'Your fix' : 'Your ballot') + ' is saved on this device and waits to be sent.');
 }
 
 // The Review screen's finish line for an assigned round (HTML). line: itemLine of its ballot on the device.

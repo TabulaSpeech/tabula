@@ -138,7 +138,9 @@ test('the missing-file check reports a linked manifest or a manifest icon that i
 // Why: when a judge reports a problem, the team must know which version the judge had; without version.json in the build, nobody can tell which release is live on the events host.
 test('writes version.json with the commit and the build time, in the same shape as the debate build', () => {
   const v = JSON.parse(readFileSync(join(out, 'version.json'), 'utf8'));
-  assert.deepEqual(Object.keys(v).sort(), ['builtAt', 'sha']);
+  // assert.deepEqual(Object.keys(v).sort(), ['builtAt', 'sha']); // CHANGED: the events build names its mode too, as the debate build does
+  assert.deepEqual(Object.keys(v), ['sha', 'builtAt', 'mode']);
+  assert.equal(v.mode, 'local', 'a build with no mode');
   assert.match(v.sha, /^([0-9a-f]{40}(-dirty)?|unknown)$/);
   assert.ok(!Number.isNaN(Date.parse(v.builtAt)) && v.builtAt === new Date(v.builtAt).toISOString(), v.builtAt);
 });
