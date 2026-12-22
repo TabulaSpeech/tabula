@@ -761,8 +761,9 @@ export function createOutbox(o) {
     } else {
       // Any other answer is a refusal of this rev: kept on the device, not sent again as it is. 422 wrong_kind is final
       // for the ballot, also when the judge fixed it while this send was out (a fix cannot change its kind).
+      // A 401 for the account, and a link made the ballot the device's meanwhile: it goes again with the link's token.
       const wrongKind = status === 422 && body && body.error === 'wrong_kind';
-      all[snap.id] = newer && !wrongKind ? { ...cur, status: 'waiting', nextAt: 0 } : { ...cur, status: 'refused', error: status === 401 ? 'signin' : str(body && body.error, 60) || 'refused' };
+      all[snap.id] = (newer || (status === 401 && cur.owner !== snap.owner)) && !wrongKind ? { ...cur, status: 'waiting', nextAt: 0 } : { ...cur, status: 'refused', error: status === 401 ? 'signin' : str(body && body.error, 60) || 'refused' };
       // o.tokenDead(meetId) (optional): 401 device_invalid: the meet's device token is dead (the client drops it).
       if (status === 401 && body && body.error === 'device_invalid' && o.tokenDead) { put(all); o.tokenDead(cur.meetId); return; }
     }
@@ -798,7 +799,7 @@ export function createOutbox(o) {
           const ok = (x) => !o.canSend || o.canSend(x);
           // o.refresh(items) (optional): a live session check before a send that needs the session (the first pass only).
           if (pass === 0 && o.refresh) { const want = Object.values(all).filter(ready); if (want.length) { try { await o.refresh(want); } catch {} } }
-          const due = Object.values(items()).filter((x) => ready(x) && ok(x)).sort((a, b) => a.tries - b.tries); // the one that failed most goes last
+          const due = Object.values(items()).filter((x) => ready(x) && ok(x));
           pass++;
           for (let i = 0; i < due.length; i++) {
             const x = due[i];
@@ -811,7 +812,10 @@ export function createOutbox(o) {
             fresh[x.id] = { ...fresh[x.id], status: 'sending' }; put(fresh); changed();
             const silent = await sendOne(fresh[x.id]);
             changed();
-            if (silent) return; // each silent send may take 15 s: the lock is let go, and the others go in the next flush
+            if (silent) { // each silent send may take 15 s: the lock is let go, and the others go in the next flush
+              if (force && pass === 1) { const now = items(); for (const y of due.slice(i + 1)) if (now[y.id] && now[y.id].status === 'waiting') now[y.id] = { ...now[y.id], nextAt: 0 }; put(now); } // still forced
+              return;
+            }
           }
         } while (again);
       });

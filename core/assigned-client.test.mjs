@@ -2664,9 +2664,38 @@ each('six link ballots and a server that times out: each flush lets the lock go 
 // Why: a flush that ends at the first silent send must not start with the same ballot each time, or the others never go.
 each('one link ballot that always times out: the five others arrive', async (kind) => {
   let all = true; // first nothing gets through, so that every ballot waits; then only the first one hangs
-  const { client, rest, items } = await linkRig(kind, (panel, clock) => (all || panel === 'panel-0001' ? HUNG(clock) : TAKEN));
+  const { client, store, w, state, rest, items } = await linkRig(kind, (panel, clock) => (all || panel === 'panel-0001' ? HUNG(clock) : TAKEN));
   assert.equal(items().filter((x) => x.status === 'sent').length, 0);
   all = false;
-  for (let i = 0; i < 2; i++) { await client.outbox.online(); await rest(); } // back online: all of them now, not at their next time
+  // The one that hangs failed least, so it is first; the others wait five minutes more for their next try.
+  store.set(KEYS.outbox, Object.fromEntries(items().map((x) => { const bad = x.panelId === 'panel-0001'; return [x.id, { ...x, tries: bad ? 1 : 9, nextAt: state.now + (bad ? 0 : 300_000) }]; })));
+  await client.outbox.online(); await rest(); // back online, once: all of them now, not at their next time
+  await runClock(w, state, rest, 1000);
   assert.deepEqual(items().map((x) => [x.panelId, x.status]).sort(), [1, 2, 3, 4, 5, 6].map((i) => ['panel-000' + i, i === 1 ? 'waiting' : 'sent']));
+});
+
+// Why: back online after a long time without a server, and only the first request hangs: the five others must not wait
+// for the time that was set while the server was away.
+each('back online and only the first send hangs: the others go right after it', async (kind) => {
+  let hang = 1e9;
+  const { client, w, state, rest, items } = await linkRig(kind, (panel, clock) => (hang-- > 0 ? HUNG(clock) : TAKEN));
+  await runClock(w, state, rest, 1_500_000);
+  assert.equal(items().filter((x) => x.status === 'waiting').length, 6);
+  hang = 1; const at = state.now;
+  await client.outbox.online(); await rest(); await runClock(w, state, rest, 1000);
+  assert.equal(items().filter((x) => x.status === 'sent').length, 5);
+  assert.ok(state.now - at <= 17_000);
+});
+
+// Why: a judge opens the meet's link while the account's ballot is on its way, and a 401 comes back. The ballot is the
+// device's now; it was kept as stopped by the sign-in, and neither a timer nor Check again sent it.
+each('a link made the ballot the device\'s while a 401 was on its way: it goes with the link', async (kind) => {
+  let go = null, n = 0;
+  const { client, rest, sent, press } = await anaRig(kind, { '/device': () => ({ status: 200, body: { device_token: DEVICE, same_account: true, account_mark: P('Ana').account_mark } }),
+    '/ballots': () => (++n === 1 ? new Promise((r) => { go = () => r(REFUSED); }) : TAKEN) });
+  press(1); await rest();
+  client.startLink({ meetId: MEET, token: TOKEN }); await client.continueLink(); await rest();
+  assert.deepEqual([sent(), Object.values(client.outbox.items())[0].owner.startsWith('device:')], [1, true]);
+  go(); await rest(); await client.checkAgain(); await rest();
+  assert.deepEqual([sent(), Object.values(client.outbox.items())[0].status], [2, 'sent']);
 });
