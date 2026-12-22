@@ -37,6 +37,19 @@ test('stepPoints works on any range: steps of 0.1, clamped, and an empty box sta
   assert.equal(P.stepPoints('85.2', 1, r), 85.3);
 });
 
+// Why: an event sets its own step. A button that moves by another step gives a score the organiser refuses, so with a
+// step every press must land on the rule's grid, from any typed value, and stay inside the range.
+test('stepPoints with a step: every press lands on the grid, inside the range', () => {
+  const half = { min: 25, max: 30, step: 0.5 };
+  assert.deepEqual([['', 1], ['28', 1], ['28', -1], ['28.3', 1], ['28.3', -1], ['30', 1], ['25', -1], ['12', 1], ['99', -1]].map(([v, d]) => P.stepPoints(v, d, half)), [28, 28.5, 27.5, 28.5, 28, 30, 25, 25, 30]);
+  assert.equal(P.stepPoints('28.1', 1, { min: 25, max: 30, step: 0.1 }), 28.2, 'no float noise');
+  assert.equal(P.stepPoints('28.25', 1, { min: 25, max: 30, step: 0.25 }), 28.5);
+  assert.equal(P.stepPoints('9', 1, { min: 0, max: 10, step: 3 }), 9, 'the last grid point, not a value past it');
+  assert.equal(P.stepPoints('27.5', 1, { min: 25.5, max: 29.5, step: 1 }), 28.5, 'a range may start between whole numbers');
+  assert.deepEqual([28.5, '28.3', 25.7].map((v) => P.onStep(v, half)), [true, false, false]);
+  assert.equal(P.onStep(28.3, { min: 25, max: 30, step: 0.1 }), true);
+});
+
 // Why: debate's tests check these through PolicyLogic; a second copy there would let them pass on code the shared
 // module does not run.
 test('PolicyLogic uses the shared points code with its 25–30 default', () => {
