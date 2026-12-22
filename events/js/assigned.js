@@ -251,7 +251,7 @@ export function createAssigned(env) {
   // answer, the next answer counts as a change, because nobody knows whose AI answer the page holds.
   let seen = (store.get(ASSIGNED_SESSION_KEY, null) || {}).mark, answered = false;
   const checkProfile = async (fetch) => {
-    const out = await readProfile(fetch);
+    const out = await readProfile(fetch).catch(() => ({ state: 'unknown' })); // no connection or a time-out: no answer too
     if (out.state === 'unknown') { if (!answered) seen = null; return out; }
     const mark = sessionMarkOf(out.profile), other = seen !== undefined && seen !== mark;
     seen = mark; answered = true;
