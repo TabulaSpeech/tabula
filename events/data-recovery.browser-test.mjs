@@ -7,6 +7,7 @@ import { createRequire } from 'node:module';
 import { extname, join, sep } from 'node:path';
 import { tmpdir } from 'node:os';
 import { build } from '../build-events.mjs';
+import { answerAccount, eventsRecord } from '../test-caps.mjs';
 
 const PREFIX = 'tabulaEvents.', META = 'tabulaEventsRecovery.';
 const REMEMBERED = 'synthetic-recovery-remembered-key', TAB_ONLY = 'synthetic-recovery-tab-only-key';
@@ -108,6 +109,7 @@ test('actual fresh pages quarantine failed Restore and Undo, recover exact origi
         return remove.call(this, key);
       };
     });
+    await answerAccount(context, eventsRecord()); // CHANGED: the AI preferences show only when the server allows AI
     const page = await context.newPage(), errors = [], providers = [];
     page.on('pageerror', (error) => errors.push(error.message));
     page.on('request', (request) => { if (/api\.(openai|anthropic|x\.ai)|generativelanguage|openrouter/.test(request.url())) providers.push(request.url()); });

@@ -34,7 +34,7 @@ async function runEval() {
     if (err && err.kind === 'stopped') return; // the AI policy turned off: keep the last result, show nothing
     evalErr = (err && err.message) || String(err) || 'unknown error';
     console.warn('Live eval failed:', err);
-    if (R.tab !== 'eval') toast(L.AI_ERROR_PREFIX.eval + ' ' + evalErr);
+    if (R.tab !== 'eval') toast(L.AI_ERROR_PREFIX.eval + ' ' + evalErr, { key: 'ai-eval' });
   } finally {
     evalBusy = false; renderEvalStatus(); renderInsights();
     if (evalAgain && !resetting) { evalAgain = false; runEval(); }
@@ -244,6 +244,12 @@ function renderGlance() {
     ? '<ul class="plain-list">' + km.map((k) => `<li><span class="${sideClass(k.side)}">${e(k.speech)}</span> ${e(k.label)} <span class="chip ${k.status === 'dropped' ? 'drop' : 'con'}">${k.status === 'dropped' ? 'Dropped' : 'Conceded'}</span></li>`).join('') + '</ul>'
     : '<p class="muted glance-line">' + (shown && shown.nodes.length ? 'No dropped or conceded arguments on the Round Map.' : toolOn('map') ? 'Key moments show here after you run the Round Map.' : 'Key moments show here after you mark them on the Round Map.') + '</p>';
 }
+// Saved answers from tools the server does not offer now (js/caps.js savedNotes): to read, copy and print.
+function renderSavedNotes() {
+  const notes = savedNotes();
+  $('#saved-notes').hidden = !notes.length;
+  $('#saved-notes-body').innerHTML = notes.map((n) => `<h3>${escapeHtml(n.title)}</h3><p class="card-text">${escapeHtml(n.text)}</p>`).join('');
+}
 function renderAnalysis() {
   const e = escapeHtml;
   renderGlance();
@@ -282,6 +288,7 @@ function renderAnalysis() {
     </table></div>
     <h2 class="sub-h">Weighing the debaters did</h2><p class="card-text">${e(id.weighing_done)}</p>
     <h2 class="sub-h">Comparison</h2><p class="card-text">${e(id.comparison)}</p>` : '';
+  renderSavedNotes();
   // Map
   const map = R.analysis.map;
   $('#map-go').disabled = busy.map;

@@ -10,9 +10,16 @@ Related: `docs/STUDENT-EDITION.md` (§1e judging tools, §5a coach controls, §1
 
 ## 0. The rules in one screen
 
+0. **AI is off unless the server allows it (owner, 2026-12-21).** This rule comes before every other rule in this file. The judge apps show no AI and send no AI or transcription request unless a live answer from the server allows it for this person now. That covers a judge's own key and own plan too. No answer, an error, an old saved answer, signed out and offline all mean off. A round has no AI when any policy that covers the round says off, or when a school linked to the judge has turned judge AI off (1a). Sections 1, 2c, 2d, 5, 6a to 6c and 8 are changed to match.
+   **To bring AI back:** the hosted pages' security headers (`_headers`, `events/_headers`) also block the AI providers and the microphone. A yes from the server alone would show own-key tools and Transcribe that cannot work. So open the headers in the same release as the server's yes, never after it.
+   **Must be fixed before AI comes back** (both in the Debate app):
+   - **A judge's own Anthropic key does not work in the built app.** `js/ai.js` imports `./vendor/…`, which the browser looks for under `js/vendor/`. The build has no such folder, so the call fails before any request.
+   - **A speech started while the connection was down is not recorded when AI comes back** (`js/recording.js`, `resumeAI`), although Transcribe is still ticked. A recording that the lost connection stopped does go on.
+   **Known gap, up to 5 minutes:** an open page learns of a change made elsewhere (signed out in another tab, a new policy) at its next check: every 5 minutes, or on return to the tab after a minute. A page with AI off learns of a new yes when it opens again, reconnects or comes back into view. A "signed out" from the account, hosted AI, limits or practice calls closes AI at once. So do the session checks of assigned rounds and of rounds opened with a code (both switched off now), also when another person signed in. The other assigned-round calls do not do this themselves; an assigned round has no AI. The server's profile has no account mark today, so two people with the same name and schools look the same until the new answer comes, 8 seconds at most.
+   **Known gap at the first release with this rule:** a new release never takes over an open page, so a round keeps the files it started with. A device that still runs the release before this one follows the old rule until all its Tabula tabs have been closed once (a reload is not enough in Debate). Speech Events shows its "Update ready" notice; Debate has no such notice. There is no forced takeover, because it could change files under a judge in a running round.
 1. **A policy can only remove a feature. It never adds one.** No admin can turn on a tool that the edition or a tournament rule forbids.
 2. **Removed means gone.** No greyed-out button, no lock badge, no "ask your admin", no empty hole. The app looks as if the feature was never made.
-3. **The round never needs the server.** The clock, flow and ballot work offline with any policy. A policy only ever turns AI off, so a missing or old policy never blocks the clock, flow or ballot.
+3. **The round never needs the server.** The clock, flow and ballot work offline with any policy. A missing policy only turns AI off, so it never blocks the clock, flow or ballot.
 4. **One check in the code:** `can(feature)`. Every AI control renders only if it returns true.
 5. **No credits are spent for a feature that is off.** The server checks this too, not only the app.
 
@@ -25,35 +32,36 @@ Related: `docs/STUDENT-EDITION.md` (§1e judging tools, §5a coach controls, §1
 | **Admin** | Head coach or the person who owns the program | Yes, for every role in the program | Their own coach policy (they set it) |
 | **Coach** | Assistant coach | Only if the admin gives them "can edit AI policy" | Yes (coach role) |
 | **Student** | A debater in the program | No | **Yes. This is the main use.** |
-| **School judge** | A parent, alum or student judge that the program brings, on the school's account | No | Only for whether the school pays for judge AI (see 1a) |
-| **Hired judge** | A judge a tournament hires, not a program member | No | **No** |
+| **School judge** | A person whose role at the school is judge, for example a parent or alum | No | **Yes.** When the school turns judge AI off, it is off in all of their rounds (see 1a) |
+| **Hired judge** | A judge a tournament hires, not linked to a program | No | **No** |
 | **Solo user** | Anyone with no program (free, own key, or own paid plan) | Their own settings only | **No** |
 
-### 1a. Judges (decided, §8 item 1)
+### 1a. Judges (owner, 2026-12-21; replaces the 2026-11-20 decision)
 
-**Do not let a program turn off a judge's own AI. Let it decide only whether the school pays for judge AI.**
+**When a school turns judge AI off, a judge linked to that school has no AI in any round.** That covers rounds judged for the school, rounds for another school, and the judge's own rounds. It covers the judge's own key and own plan too.
 
-Why:
-- Judges are adults who judge for a tournament, not for the program. The tournament's rules govern how they judge, not the school that brought them.
-- The judge app's AI is the core product for judges. A program that blocks it makes the judge's tool worse in other programs' rounds too.
-- A hired judge has no tie to the program at all.
-- The real cost question is money: "Does the school pay for parent judges' AI?" That is a fair program choice.
+- **Judge AI on** is not enough alone. The server's live answer still decides (rule 0), and any other policy that covers the round can still say off.
+- The judge's saved key stays on the device. The app does not use it while AI is off (§6c).
+- The app shows no AI tools and no invite to connect AI. The clock, flow and ballot work by hand. Saved work stays readable (§6b-2).
+- A judge with no link to a school is not covered by a school's policy. Rule 0 still applies to them.
 
-So for school judges:
-- **School pays for judge AI: on or off** (default on, if the school has a school plan).
-- When it is off, the judge's app acts like a solo user's app: their own key or their own plan still works. If they have neither, they see the normal free-user invite to connect AI (Q8). That invite is fine here, because the judge *can* have the feature.
+**Before:** a school could only decide whether it paid for judge AI, and a judge's own key or plan kept working. That is no longer the rule.
 
-**One exception: student judges.** A student who judges a novice round is still a student. See 1b.
+**Who counts as a linked judge:** only a person whose role at the school is judge.
+
+- **A coach who judges** is not a linked judge. What a school sets for its coaches covers the school's own rounds. In their own rounds, coaches keep their own setup, if the server allows it (rule 0).
+- **A student who judges** a novice round is still a student. See 1b.
 
 ### 1b. One person, two roles
 
-**The policy follows the round, not the person.** Each round is opened in one role. That role's policy applies to that round.
+**The policy follows the round, not the person.** Each round is opened in one role. That role's policy applies to that round. **One exception:** a school's "judge AI off" follows a linked judge into every round (1a).
 
 - Today the role maps to the app host (ARCHITECTURE §3.2, §3.8): `student.tabulaspeech.com` is the student role, `debate.tabulaspeech.com` is the judge or coach role. Each host has its own session, so the role is never in doubt.
 - **A coach who also judges:** the judge host, coach policy (the admin's choice for coaches).
 - **A student who also judges** (common at novice tournaments): the judge host, but the account is a student account. The student policy applies, unless the admin turns on **"Student judges may use judge AI"** (default: off). This switch applies **only to judge-host rounds the student judges**, never to the student's own debate rounds on the student host. There the student is a judge, not a debater, so STUDENT-EDITION §1e (which keeps judging tools away from a student *about their own round*) is not crossed.
-- **A person in two programs** (for example a coach at two schools): inside a round opened for program A, A's policy applies. In their own rounds, their own plan applies.
-- **When the app cannot tell** (signed out, or a round with no program): the app uses the account-wide policy if the account is **managed** (see 2c), else no policy.
+- **A person in two programs** (for example a coach at two schools): inside a round opened for program A, A's policy applies. In their own rounds, their own plan applies. A judge linked to two schools has no AI in any round if either school turns judge AI off (1a).
+- **When the app cannot tell** (signed out, or a round with no program): the app uses the account-wide policy if the account is **managed** (see 2c), and a school's "judge AI off" if the person is a judge linked to that school (1a). Otherwise there is no school policy. Signed out, all AI is off (rule 0).
+- **A round keeps its school.** After the first speech, or in a round opened from a file that names a school, a sign-out never takes the school off the round. A member of that school goes on as before. For anyone else that round has no AI, and one line under "Judging for" says why; this is an exception to R3 (§3b). If the first speech ran with nobody signed in, a person with schools chooses "Judging for" once, and until then the round has no AI. A person with no schools goes on in that round as their own.
 
 ---
 
@@ -88,25 +96,25 @@ The master switch **"AI tools: off"** sets all of these to off. "Flow only" is t
 - **Students: no default. The admin must pick** "Flow only" or "Flow + AI clerk" when the program is made. Until the pick is saved, students are in Flow only (fail closed). A school should make this choice on purpose. A default either way would surprise half the schools.
   - "Flow + AI clerk" uses the student-edition defaults (STUDENT-EDITION §5a): AI clerk tools on in practice, off in tournament mode; transcription off in tournament mode.
 - **Coaches:** all on.
-- **School judges:** the school pays for judge AI: on.
+- **School judges:** judge AI is on and the school pays. A school can also choose that judges use their own key or plan, or turn judge AI off (1a). The server's live answer still decides (rule 0).
 - **Student judges may use judge AI:** off.
 
 ### 2c. Managed and linked accounts
 
 - **Managed account:** made through the school (one way for a student aged 13 to 17 to have an account; a student can also have their own account; ARCHITECTURE §5). The policy applies to **every round** on that account.
-- **Linked account:** a person's own account (for example an 18-year-old senior with their own plan) that joins a program. The policy applies to **rounds opened for the program only**. Their own rounds use their own plan.
+- **Linked account:** a person's own account (for example an 18-year-old senior with their own plan) that joins a program. The policy applies to **rounds opened for the program only**. Their own rounds use their own plan. **Judges are different:** a school's "judge AI off" covers every round of a linked judge (1a).
 
 ### 2d. How the policy reaches the app
 
 1. The server **resolves** one feature set per user and role. It is the intersection (AND) of the layers in §4: edition, tournament profile (later), school policy for the role, plan or key.
 2. The app gets it with the session, as a small record:
    `{ features: ["aiFlow", ...], programId, role, policyVersion, issuedAt, expiresAt }`. No names.
-3. The app caches it in its own origin storage, under the account, for offline use.
-4. The app re-reads it at sign-in, at app start, and at the start of each round when online.
+3. The app keeps it in memory only. A saved copy never counts (rule 0). **Changed 2026-12-21:** it was cached for offline use.
+4. The app re-reads it at sign-in, at app start, at the start of each round, when the connection is back, and every few minutes while some AI is on.
 5. `expiresAt`: **14 days**. A program can see when its change reaches every device.
 6. The app never sends a feature set to the server as proof. The server always checks its own copy (§5). So the record needs no signature: editing the cache only changes what one device shows, and own-key calls are an honest limit anyway (§5).
 
-**Local-first fit:** with no policy, the app is today's app. A policy only removes. So the clock, flow and ballot never wait for it.
+**Local-first fit:** with no answer, the app is the app with no AI (rule 0). So the clock, flow and ballot never wait for it.
 
 ### 2e. Debate Library AI
 
@@ -222,7 +230,7 @@ Plus a browser check (the DOM test; no new packages): with `?ai=off`, no id from
 - **Plans:**
   - A "Flow only" program spends no credits on those users.
   - Turning AI off costs nothing to run. **The AI policy is also in the free school space** (owner decision). A school should never have to pay to make the app *less* able. This **amends** STUDENT-EDITION §10g, which lists only join code, track assignments and badges for the free space (decided, §8 item 4).
-  - A linked user's own plan (for example a Pass) is not charged in rounds opened for the program where AI is off. What happens to unused personal credits follows the plan's normal rules (private business plan).
+  - A linked user's own plan (for example a Pass) is not charged in rounds where AI is off. For a linked judge whose school turned judge AI off, that is every round (§1a). What happens to unused personal credits follows the plan's normal rules (private business plan).
 
 ---
 
@@ -230,24 +238,27 @@ Plus a browser check (the DOM test; no new packages): with `?ai=off`, no id from
 
 ### 6a. Policy change mid-round
 
-- **The app applies a change at the next round boundary,** not mid-round. Panes do not jump while a judge flows or a student speaks.
+- **"Off" applies at once (changed 2026-12-21, rule 0).** A recording ends, a running call is cut, no late answer is written, and the controls go. Before, the app waited for the next round boundary.
 - **The server applies "off" at once** for hosted calls, so no credit is spent from the moment the admin saves.
 - **What the user sees if a hosted call is refused mid-round:** the AI part stops quietly. It shows its last result, with no error and no new run. At the round boundary it is removed.
-- **"On" changes** also wait for the boundary, so a tool does not appear mid-speech.
+- **"On" changes** also wait for the boundary, so a tool does not appear mid-speech. The first answer for a round that is already open, and an answer after a failed check, count at once.
 
-### 6b. Offline with a cached policy
+### 6b. Offline (changed 2026-12-21, rule 0)
 
-- The app uses the cache. The round runs as normal.
-- **Expiry is checked only at app start and round start,** never mid-round. A cache that ages out during a round changes nothing until the next round.
-- **Cache expired and offline at that check:** a managed account uses **Flow only** until it can check again (fail closed for students). AI cannot run offline anyway, so the user loses nothing.
-- **No cache and no network** (a new device): managed accounts start in Flow only. Solo users are not affected.
+- Offline, all AI is off and hidden, for every account. The round runs as normal by hand. There is no cached policy.
+- Back online, the app asks again. What the answer allows shows again.
+- An answer that runs out (`expiresAt`) stops AI at that moment, also mid-round.
+
+### 6b-2. Work saved while a tool was on
+
+- Nothing is deleted. A saved transcript opens read-only. Saved answers show on Analysis as "Saved notes", under plain names, only in a round that has them. Both stay in print and export.
 
 ### 6c. Own-key user joins a program that bans AI
 
 - **The key is never deleted by Tabula.** It belongs to the user.
-- **While the policy applies** (every round on a managed account; rounds opened for the program on a linked account), the app does not load the key into memory, does not show it, and makes no call with it. Settings has no key card.
-- **At join, once:** "Your saved key is paused in {program} rounds. It stays on this device. [Remove it] [Keep it]". Then never again. It names no feature; it is about the user's own property (decided, §8 item 3).
-- **When they leave the program**, or in their own rounds on a linked account, the key works again.
+- **While the policy applies** (every round on a managed account; rounds opened for the program on a linked account; every round of a linked judge whose school turned judge AI off, §1a), the app does not show the key and makes no call with it. Settings has no key card.
+- **At join, once:** "Your saved key is paused in {program} rounds. It stays on this device. [Remove it] [Keep it]". Then never again. It names no feature; it is about the user's own property (decided, §8 item 3). **Known gap:** for a linked judge whose school turned judge AI off, the key is paused in every round, but the notice still says "{program} rounds".
+- **When they leave the program**, or in their own rounds on a linked account, the key works again if the server allows it (rule 0). For a linked judge whose school turned judge AI off, it stays paused in their own rounds too.
 - Keys are not remembered by default (D1), so most keys are gone at the end of the tab anyway.
 
 ### 6d. Shared computers
@@ -280,11 +291,11 @@ Step 1 changes app files. Slice 4 owns them now, so it waits.
 
 ## 8. Decisions (owner, 2026-11-20)
 
-1. **Judges: DECIDED — a program decides only whether the school pays for judge AI.** It never turns off a judge's own key or own plan (§1a).
+1. **Judges: DECIDED (changed 2026-12-21) — when a school turns judge AI off, a judge linked to it has no AI in any round,** own key and own plan included (§1a). This replaces the first decision, which let a school decide only whether it paid for judge AI.
 2. **Student default: DECIDED — the admin must pick** "Flow only" or "Flow + AI clerk" at setup. Until then, students are in Flow only (§2b).
 3. **Own-key notice: DECIDED — one quiet notice** with "Remove it / Keep it", shown once at join (§6c).
 4. **Free school space: DECIDED — the AI policy is in the free school space too** (§5). STUDENT-EDITION §10g is amended to match.
-5. **Mid-round change: DECIDED — the app waits for the round boundary.** The server stops hosted calls at once (§6a).
+5. **Mid-round change: DECIDED (changed 2026-12-21) — "off" applies at once.** A tool the round did not have waits for the round boundary (§6a).
 6. **Student judges: DECIDED — "Student judges may use judge AI" is off by default** (§1b).
 
 **Later (not needed now):**

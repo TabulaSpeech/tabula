@@ -5,14 +5,16 @@ import '../core/policy.js';
 import { cleanupButtonHtml, cleanupPanelHtml, diffHtml, createCleanup } from './js/cleanup-view.js';
 import { cardHtml, commentsStageHtml, createReviewScreen } from './js/review-screen.js';
 import { cards } from './js/ballot.js';
+import { eventsGate } from '../test-caps.mjs';
 const P = globalThis.TabulaCore.policy, NOW = 1_800_000_000_000;
-const SOLO = P.gateFor({ now: NOW }), BANNED = P.gateFor({ now: NOW, off: true });
-const SCHOOL_BANNED = P.gateFor({ record: { v: 2, product: 'events', edition: '', subject: { role: 'coach', programId: 'p1', managed: false }, features: {}, aiSetup: true, account: { plan: '', hosted: false }, issuedAt: NOW - 1, expiresAt: NOW + 60000 }, programId: 'p1', now: NOW, profile: { programs: [] } });
+// CHANGED: AI needs the server's yes now, so "AI on" here is a live server record (was: no record, the solo app).
+const ALLOWED = eventsGate(NOW), BANNED = P.gateFor({ now: NOW, off: true });
+const SCHOOL_BANNED = P.gateFor({ live: true, record: { v: 2, product: 'events', edition: '', subject: { role: 'coach', programId: 'p1', managed: false }, features: {}, aiSetup: true, account: { plan: '', hosted: false }, issuedAt: NOW - 1, expiresAt: NOW + 60000 }, programId: 'p1', now: NOW, profile: { programs: [] } });
 const ROOM = () => ({ id: 'r1', eventId: 'oo', eventVersion: 1, state: 'review', ranksCopiedAt: 1, profile: {}, entries: [
   { id: 'e1', code: 'A12', name: 'Maria Lopez', order: 1, status: 'done', rank: 1, notes: '', comment: 'maria realy rushed the end', commentSource: 'judge', commentCopiedAt: 7 },
   { id: 'e2', code: 'B7', order: 2, status: 'done', rank: 2, notes: '', comment: '', commentSource: 'judge' },
 ] });
-function page({ gate = SOLO, hasKey = true, draft = 'Maria, you rushed the end.', fail = null, settings = {}, connectAnswer = true } = {}) {
+function page({ gate = ALLOWED, hasKey = true, draft = 'Maria, you rushed the end.', fail = null, settings = {}, connectAnswer = true } = {}) {
   let rooms = [ROOM()], release;
   const log = { draws: [], toasts: [], calls: 0, asks: [] };
   const own = { hasKey: () => hasKey, providerName: () => 'OpenAI', async cleanup(g, msg, opts) {

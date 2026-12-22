@@ -103,6 +103,7 @@ export function createCleanup(env, hooks) {
       env.ui.announce('Suggested edit ready.');
     } catch (err) {
       if (mine !== token || !st) return;
+      if (path() === 'none') return close(false); // it was turned off while the request ran
       st.status = 'error'; st.error = err.message || 'The edit did not work. Your comment is safe.';
       draw('clean-go-' + st.id);
     }
@@ -135,7 +136,7 @@ export function createCleanup(env, hooks) {
   return {
     path, position,
     button(c) { return cleanupButtonHtml(c, path(), defaults().mode); },
-    panel() { return st ? cleanupPanelHtml(st) : selection ? selectionToolbarHtml(selection, defaults().mode) : ''; },
+    panel() { return path() === 'none' ? '' : st ? cleanupPanelHtml(st) : selection ? selectionToolbarHtml(selection, defaults().mode) : ''; },
     select(value) {
       if (!cleanupShown(path())) return;
       if (!value) { if (selection) { selection = null; draw(); } return; }

@@ -70,7 +70,12 @@
   if (typeof module !== 'undefined' && module.exports) { module.exports = api; return; }
   const param = demoParamOf(root.location && root.location.search);
   let demo = null;
-  if (param != null && sandbox(root)) {
+  // The Speech Events sample round has no AI and runs on every host: its page says so with <html data-sample>. The Debate
+  // demo shows AI tools, and AI is off unless the server allows it (js/caps.js), which this file cannot know before the
+  // page paints. So it runs only on a developer's own computer; on a website ?demo= opens the normal app.
+  const local = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(root.location && root.location.hostname);
+  const sample = root.document.documentElement.hasAttribute('data-sample');
+  if (param != null && (local || sample) && sandbox(root)) {
     demo = Object.freeze({ param });
     root.document.documentElement.setAttribute('data-demo', param || 'on');
   }

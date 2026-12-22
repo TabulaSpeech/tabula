@@ -54,6 +54,8 @@ Then open http://localhost:8000/events/. (This server also runs the Debate app, 
 
 ## AI: keys or subscriptions
 
+AI is off unless the server allows it for the signed-in person, a person's own key included (`docs/design/AI-POLICY.md`, rule 0). While it is off, the apps show no AI tools and send nothing to an AI service. This section describes the tools when they are allowed.
+
 AI is optional. You can flow and fill a ballot with no AI.
 
 | Option | AI tools | Transcription |

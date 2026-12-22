@@ -12,10 +12,10 @@ const JUDGING_KEY = 'tabula.judgingFor.v1';
 let requestedJudging = typeof location === 'undefined' ? null : new URL(location.href).searchParams.get('program');
 const restoredLaunchRound = typeof storedRound !== 'undefined' && Boolean(storedRound);
 function applyLaunchJudging(round, profile) {
-  if (requestedJudging === null || !profile) return false;
+  if (requestedJudging === null || !profile || L.schoolFixed(round)) return false;
   const { wanted, valid } = L.launchJudging(requestedJudging, profile);
   if (!valid) return false;
-  round.programId = wanted;
+  round.programId = wanted; round.programKnown = true; round.programAt = choiceTime(round);
   store.set(JUDGING_KEY, wanted);
   requestedJudging = null;
   const clean = new URL(location.href); clean.searchParams.delete('program');
@@ -25,11 +25,45 @@ function applyLaunchJudging(round, profile) {
 function syncJudging(profile) {
   if (requestedJudging !== null) {
     if (!restoredLaunchRound && applyLaunchJudging(R, profile)) return;
-    R.programId = L.judgingFor(R.programId, profile);
+    Object.assign(R, L.roundSchoolFields(R, R.programId, profile, roundHasWork(R)));
     return;
   }
-  R.programId = L.judgingFor(L.judgingLocked(R) ? R.programId : store.get(JUDGING_KEY, null), profile);
+  Object.assign(R, L.roundSchoolFields(R, store.get(JUDGING_KEY, null), profile, roundHasWork(R)));
 }
+// The round has flow, transcript or ballot text; names and clocks alone do not count.
+const hasWords = (v) => (v && typeof v === 'object' ? Object.values(v).some(hasWords) : typeof v === 'number' || Boolean(typeof v === 'string' && v.trim()));
+const roundHasWork = (r) => hasWords(r.ballot) || !L.isRoundEmpty({ ...r, tournament: '', roundName: '', aff: null, neg: null, timeLeft: {} });
+// Another tab saved this round (js/clock.js). The newest choice of "Judging for" counts; with the same choice, the tab
+// that ran the clock. An ended round stays ended.
+const SCHOOL_FIELDS = ['programId', 'programKnown', 'programAt', 'programFixed', 'schoolEnded'];
+function takeSchool(saved, clockNewer) {
+  const ours = R.programAt || 0, theirs = saved.programAt || 0, was = R.programId, could = schoolAllowsAI();
+  if (theirs < ours || (R.schoolEnded && !saved.schoolEnded)) keepSchoolSoon(); // that tab did not have it, or runs an older version
+  if (theirs > ours || (theirs === ours && clockNewer)) {
+    R.programId = saved.programId || null; R.programKnown = saved.programKnown === true; R.programAt = theirs; R.programFixed = saved.programFixed === true;
+  }
+  if (saved.schoolEnded === true) R.schoolEnded = true;
+  if (R.programId !== was || schoolAllowsAI() !== could) refreshCaps(R.programId); // it closes AI first where there is none
+  renderJudging();
+}
+// An older version can save twice in a row, so this waits a moment: the second save must not be written over.
+let keepTimer = 0;
+function keepSchoolSoon() { keepTimer ||= setTimeout(keepSchool, 500); }
+if (typeof addEventListener === 'function') addEventListener('pagehide', () => { if (keepTimer) keepSchool(); });
+// Puts this tab's school in the saved round and leaves the rest of it: the other tab may have the newest words.
+function keepSchool() {
+  clearTimeout(keepTimer); keepTimer = 0;
+  const saved = store.get(STORE, null);
+  if (!saved || saved.id !== R.id) return;
+  const ended = R.schoolEnded === true || saved.schoolEnded === true;
+  store.set(STORE, { ...saved, ...Object.fromEntries(SCHOOL_FIELDS.map((k) => [k, R[k]])), schoolEnded: ended });
+}
+// Later than the choice before it, also when the device clock was set back.
+const choiceTime = (round) => Math.max(Date.now(), (round.programAt || 0) + 1);
+// Whose rules this round has now (L.roundSchool). AI is on only for 'own' and 'school' (js/caps.js).
+let schoolRefused = null; // the school the server said this person is not in, until it says yes or the person changes
+const schoolNow = () => L.roundSchool(R, acctProfile, schoolRefused);
+const schoolAllowsAI = () => ['own', 'school'].includes(schoolNow());
 // The note under "Judging for" after Home opened Debate with ?program= (L.launchJudgingNote has the rules).
 // Text only: which round uses the choice stays with syncJudging and applyLaunchJudging.
 function renderLaunchJudging() {
@@ -39,35 +73,55 @@ function renderLaunchJudging() {
 
 function renderJudging() {
   const opts = L.judgingOptions(acctProfile);
-  const locked = L.judgingLocked(R);
-  document.querySelectorAll('[data-judging-row]').forEach((row) => { row.hidden = !opts.length; });
+  const state = schoolNow(), open = schoolOpen(), foreign = (state === 'notMember' && !open) || state === 'ended';
+  const locked = L.schoolFixed(R) && !open;
+  document.querySelectorAll('[data-judging-row]').forEach((row) => {
+    row.hidden = !opts.length && !foreign;
+    row.querySelector('select').hidden = foreign; // no choice to show: the line below says why
+    row.querySelector('[data-judging-set]').hidden = !open;
+  });
   renderLaunchJudging();
   renderPracticeSlot();
-  if (!opts.length) return;
+  const say = (text) => document.querySelectorAll('[data-judging-help]').forEach((p) => { if (p.textContent !== text) p.textContent = text; }); // a live region: only new words
+  if (foreign) say(state === 'ended' ? L.HOSTED_TEXT.schoolRound : 'This round is for a school that is not on this account, so AI is not available in it.');
+  if (!opts.length || foreign) return;
   const name = (acctProfile.programs.find((p) => p.id === R.programId) || {}).name;
-  const help = locked
+  const help = open ? 'Choose who you judge this round for. Until then AI is not available in it.' : locked
     ? 'Set for this round. Start a new round to change it.'
     : (name ? name + "'s rules and credits apply to this round." : 'Your own rules and credits apply to this round.') + ' Pick before the first speech.';
   document.querySelectorAll('select[data-judging]').forEach((sel) => {
-    sel.innerHTML = opts.map((o) => `<option value="${escapeHtml(o.value)}">${escapeHtml(o.label)}</option>`).join('');
-    sel.value = R.programId || '';
+    const picked = open && opts.some((o) => o.value === sel.value) && sel.options[0]?.value === '?' ? sel.value : '?'; // not set yet: it stays through a redraw
+    sel.innerHTML = (open ? '<option value="?" disabled>Choose…</option>' : '') + opts.map((o) => `<option value="${escapeHtml(o.value)}">${escapeHtml(o.label)}</option>`).join('');
+    sel.value = open ? picked : R.programId || '';
     sel.disabled = locked;
   });
-  document.querySelectorAll('[data-judging-help]').forEach((p) => { p.textContent = help; });
+  say(help);
 }
 document.addEventListener('change', (e) => {
   if (!e.target.matches || !e.target.matches('select[data-judging]')) return;
-  if (L.judgingLocked(R)) { renderJudging(); return; } // a speech already ran; the round keeps its school
-  R.programId = L.judgingFor(e.target.value, acctProfile);
+  if (schoolOpen()) return; // one arrow key changes a closed list, so this choice waits for its button
+  if (L.schoolFixed(R)) { renderJudging(); return; } // a speech already ran; the round keeps its school
+  chooseJudging(e.target.value);
+});
+document.addEventListener('click', (e) => {
+  const btn = e.target.closest && e.target.closest('[data-judging-set]');
+  if (!btn || !schoolOpen()) return;
+  const row = btn.closest('[data-judging-row]'), sel = row.querySelector('select');
+  if (sel.value === '?') { sel.focus(); return; }
+  chooseJudging(sel.value);
+  (sel.disabled ? row.querySelector('[data-judging-help]') : sel).focus(); // the button is gone
+});
+// The judge has to choose: the school is not known, or the server refused the judge's own choice before the first speech.
+const schoolOpen = () => schoolNow() === 'unknown' || (schoolNow() === 'notMember' && !L.schoolFixed(R) && L.roundSchool(R, acctProfile) === 'school');
+function chooseJudging(value) {
+  R.programId = L.judgingFor(value, acctProfile); R.programKnown = true; R.programAt = choiceTime(R); schoolRefused = null;
   store.set(JUDGING_KEY, R.programId); save();
   renderJudging();
   refreshCaps(R.programId); // the school's AI policy for this round (js/caps.js)
-});
-// The server says the judge is not in that school (403 not_member): drop the choice and ask again.
-function dropJudging() {
-  R.programId = null; store.set(JUDGING_KEY, null); save();
-  renderJudging(); refreshCaps(null);
 }
+// The server says the judge is not in that school (403 not_member). The round has no AI and keeps its school. Before the
+// first speech the judge can choose again; it never becomes "Just me" by itself.
+function dropJudging(programId) { schoolRefused = programId; renderJudging(); }
 
 // ----- Practice slot: the send sheet on the Ballot -----
 // Two switches. The host switch is on only on the test build's host (debate.tabulaspeech.dev), told apart by the same
@@ -100,12 +154,13 @@ function slotShown() {
   // An assigned round (js/assigned.js) carries meet_id and panel_id: it goes only to the organiser, so neither practice
   // button shows ("Send to students" in the bar, "Send to both sides" in the sheet).
   if (R.meet_id || R.panel_id || R.assigned) return false;
+  if (schoolRefused && schoolRefused === R.programId) return false; // the server said the judge is not in it
   return slotSignedIn() && Boolean(R.programId) && slotTeamOn(acctProfile.programs.find((p) => p.id === R.programId));
 }
 // A "Just me" round never gets the send button; once the round is set (after the first speech) and the judge has a
 // team the switch is on for, this says why, in its place. Before that the picker can still change it; with no such
 // team there is nothing to send to.
-function slotJustMe() { return !(R.meet_id || R.panel_id || R.assigned) && slotSignedIn() && !R.programId && L.judgingLocked(R) && slotTeams().length > 0; }
+function slotJustMe() { return !(R.meet_id || R.panel_id || R.assigned) && slotSignedIn() && !R.programId && R.programKnown !== false && L.judgingLocked(R) && slotTeams().length > 0; }
 
 // The one adapter for the two network calls. -> { status, body } (status 0 when the server could not be reached).
 async function slotCall(path, body) {
@@ -114,6 +169,7 @@ async function slotCall(path, body) {
       method: 'POST', credentials: 'same-origin', referrerPolicy: 'strict-origin', cache: 'no-store',
       headers: { 'content-type': 'application/json', 'X-Tabula': '1' }, body: JSON.stringify({ programId: R.programId, ...body }), signal: AbortSignal.timeout(15000),
     });
+    if (res.status === 401) { clearCaps(); refreshCaps(R.programId); } // signed out: AI is off now, and the page asks again
     return { status: res.status, body: await res.json().catch(() => null) };
   } catch { return { status: 0, body: null }; }
 }

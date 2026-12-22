@@ -194,8 +194,9 @@ function startRec() {
   if (testing) testAbort = true; // a speech starting ends the mic test
   recWanted = true; recSpeechId = runSp().id; recGen++; recProblem = ''; recStartedAt = Date.now(); recLive = false; recStoppedByReload = false;
   activeEngine = S.trEngine || 'browser';
-  // The chosen engine has no key (for example after a refresh)? Use the free browser engine instead of failing silently.
-  if (activeEngine !== 'browser' && !keys[activeEngine]) {
+  // The chosen engine has no key (for example after a refresh), or own keys are not allowed? Use the free browser engine
+  // instead of failing silently.
+  if (activeEngine !== 'browser' && !(keys[activeEngine] && L.ownKeyAllowed(capsGate))) {
     if (SR) { toast('No ' + P.PROVIDERS[activeEngine].short + ' key, so using the free browser transcription.'); activeEngine = 'browser'; }
     else { recWanted = false; recProblem = 'the ' + P.PROVIDERS[activeEngine].short + ' key is not connected in this tab. Connect it in Settings.'; recProblemKind = 'no-key'; renderRecBadge(); setRecStatus(); return; }
   }
@@ -240,12 +241,14 @@ function renderRecBadge() {
   const off = !can('transcription');
   $('#audio-waits').hidden = !(q.backlog && (q.held || off));
   $('#audio-waits-set').hidden = !(q.backlog && off);
-  const said = off && q.backlog ? clipMinutes(q) + ' of audio waits.' + (S.aiTools ? '' : ' Turn on AI tools to get its text.') : '';
+  const said = off && q.backlog ? clipMinutes(q) + ' of audio waits.' + (S.aiTools || !offered('transcription') ? '' : ' Turn on AI tools to get its text.') : '';
   document.querySelectorAll('.audio-waits-text').forEach((el) => { if (el.textContent !== said) el.textContent = said; });
 }
 
 function startBrowserRec() {
   if (!SR) { toast('No browser speech-to-text here'); return; }
+  // The browser's own speech service gets the audio, so each start goes through the door (js/caps.js).
+  const listen = () => aiRequest({ feature: 'transcription', own: false }, () => rec.start());
   rec = new SR(); rec.continuous = true; rec.interimResults = true; rec.lang = 'en-US';
   rec.onresult = (ev) => {
     if (!can('transcription')) return; // AI tools turned off: late words are not written
@@ -265,8 +268,8 @@ function startBrowserRec() {
     if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') { recWanted = false; recLive = false; recProblem = 'the microphone is blocked. Click the mic icon in the address bar and allow it.'; recProblemKind = 'mic-blocked'; setRecStatus(); renderRecStrip(); toast(MIC_BLOCKED, { kind: 'error', key: 'mic' }); }
     else if (ev.error === 'network') { recProblem = 'browser transcription needs internet.'; recProblemKind = 'offline'; setRecStatus(); }
   };
-  rec.onend = () => { if (recWanted) { try { rec.start(); } catch {} } else renderRecBadge(); };
-  try { rec.start(); } catch {}
+  rec.onend = () => { if (recWanted) { try { listen(); } catch {} } else renderRecBadge(); };
+  try { listen(); } catch {}
 }
 
 // Opens the chosen microphone with the filters that fit the room (see Settings → Audio).
@@ -443,13 +446,18 @@ const CQ = window.ClipQueue.createClipQueue({
   },
   onChange() { renderRecBadge(); setRecStatus(); },
 });
-addEventListener('online', () => {
+// AI came back on (js/caps.js applyCapabilities): at start, or after the internet or the server's answer was away.
+function resumeAI() {
+  if (canSetup() && LOCAL_ORIGIN && !demoOn) checkHelper();
   CQ.retryNow();
+  // The recording that the lost answer stopped goes on, if its speech still runs and Transcribe is still ticked.
+  const cut = recCut; recCut = null;
+  if (cut && R.run && R.run.id === cut && !recWanted && $('#rec-on').checked) wantRec();
   // Automatic AI calls resume only for features the judge turned on (spec 2.3, D2).
   if (S.liveFlow) pumpFlow(); else flowPending.clear();
   if (evalWaitsOnline) { evalWaitsOnline = false; if (S.autoEval) scheduleEval(); }
   if (fillWaitsOnline) { fillWaitsOnline = false; if (S.autoBallot) runAutoRefill(); }
-});
+}
 document.addEventListener('click', async (e) => {
   if (!e.target.closest || !e.target.closest('[data-discard-audio]')) return;
   const ok = await ask({
@@ -473,12 +481,12 @@ function blobToBase64(blob) {
 // Errors say if trying again could help (err.retryable): a timeout or a lost connection can; a rejected key cannot.
 async function transcribeClip(blob, prevText, timeoutMs = 30000, engine = activeEngine) {
   const held = () => Object.assign(new Error(''), { hold: true, retryable: false }); // keep the audio
-  if (!can('transcription')) throw held(); // send nothing
+  if (!AI_DOOR.allows({ feature: 'transcription', own: true })) throw held(); // send nothing
   const stop = aiOff.signal; // turning AI tools off cuts this clip, also while the model is still looked up (js/ai.js stopAI)
   const eng = engine;
   const fail = (msg, retryable) => Object.assign(new Error(msg), { retryable });
   // Cut by "off": keep the audio. If AI tools are already on again, the queue tries the clip again.
-  const cut = () => { if (!can('transcription')) throw held(); if (stop.aborted) throw fail('AI tools were turned off.', true); };
+  const cut = () => { if (!AI_DOOR.allows({ feature: 'transcription', own: true })) throw held(); if (stop.aborted) throw fail('AI tools were turned off.', true); };
   // No key, or a rejected key: pause and keep the audio (err.hold) until the judge fixes it.
   if (!keys[eng] && eng !== 'browser') throw Object.assign(fail('The ' + ((P.PROVIDERS[eng] || {}).short || eng) + ' key is not connected in this tab. Connect it in Settings.', false), { hold: true });
   const key = keys[eng];
@@ -490,7 +498,7 @@ async function transcribeClip(blob, prevText, timeoutMs = 30000, engine = active
     res = await withModel(eng, 'transcribe', (model) => {
       const { url, init } = transcribeRequest(eng, key, model, blob, ext, audio, prevText);
       // A stuck request must not block the clips after it, so give up after the queue's time limit.
-      return fetch(url, { ...init, signal: withStop(stop, timeoutMs) });
+      return aiFetch({ feature: 'transcription', own: true }, url, { ...init, signal: withStop(stop, timeoutMs) });
     });
   } catch (err) {
     // A timeout or no connection (fetch network failures are TypeErrors): the clip is kept and tried again.

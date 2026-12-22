@@ -6,6 +6,8 @@
 // picks, requests, replies, the key store) are already in core/ai.js; this file is only the events glue around them.
 //
 // No DOM. fetch, the two stores and online() are passed in, so Node tests run it with a fake provider.
+// Every request starts at the door (core/policy.js createAiDoor), which asks what the server allows now. Without a door,
+// or with it shut, no request leaves the browser. A stored key stays stored, and forget() always works.
 import { PROVIDERS, detectProvider, modelsRequest, modelIds, pickModel, chatModels, retryOnce404, createKeyStore, outputCap } from '../../core/ai.js';
 import { FEATURE, cleanupRequest, readCleanupReply } from './cleanup.js';
 import { ROOM_FEATURE, comparisonRequest, readComparisonReply } from './room-comparison.js';
@@ -17,11 +19,12 @@ export const MODELS_KEY = PREFIX + 'aiModels.v1';
 export const CAPS = Object.freeze({ routine: 2000 });
 const TIMEOUT_MS = 60000;
 
-// One error with plain words for the judge (DESIGN.md §1: say what happened and what to do). kind: 'offline' |
+// One error with plain words for the judge (DESIGN.md §1: say what happened and what to do). kind: 'off' | 'offline' |
 // 'rejected' | 'busy' | 'noModel' | 'reply' | 'failed'. The provider's own words go to the console only.
 export function aiError(kind, provider) {
   const name = PROVIDERS[provider] ? PROVIDERS[provider].short : 'The AI';
   const words = {
+    off: 'This is not available now. Your comment is safe.',
     offline: 'You are offline. Clean-up needs the internet. Your comment is safe.',
     rejected: name + ' did not accept the key. Forget it, then connect a new one.',
     busy: name + ' is busy or out of credit. Try again in a minute.',
@@ -35,7 +38,7 @@ export function aiError(kind, provider) {
 // own, longer list; a shared status-to-kind rule (no words) is a candidate for core/ai.js when E14 adds hosted calls.
 export const statusKind = (status) => (status === 401 || status === 403 ? 'rejected' : status === 429 || status >= 500 ? 'busy' : 'failed');
 
-// o: { local (the events store), session (a store over sessionStorage), fetch, online () -> boolean, policy (core/policy.js) }.
+// o: { local (the events store), session (a store over sessionStorage), door (createAiDoor; none = always shut), fetch, online () -> boolean, policy (core/policy.js) }.
 export function createOwnKey(o) {
   const keyStore = createKeyStore({ name: KEYS_KEY, local: o.local, session: o.session });
   let keys = keyStore.load();
@@ -43,15 +46,18 @@ export function createOwnKey(o) {
   const provider = () => Object.keys(PROVIDERS).find((p) => keys[p]) || null;
   const models = () => o.local.get(MODELS_KEY, {}) || {};
 
-  async function send(req, signal) {
+  const allows = (feature) => Boolean(o.door && o.door.allows({ feature, own: true }));
+  // The one place this app starts an AI request. feature: the tool's key, or 'any' for the model list a key is checked with.
+  async function send(feature, req, signal) {
+    if (!allows(feature)) throw aiError(o.online() ? 'off' : 'offline');
     const timeout = AbortSignal.timeout(TIMEOUT_MS);
-    try { return await o.fetch(req.url, Object.assign({}, req.init, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout })); }
+    try { return await o.door.start({ feature, own: true }, () => o.fetch(req.url, Object.assign({}, req.init, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout }))); }
     catch (err) { if (signal && signal.aborted) throw err; console.warn('AI call failed:', err); throw aiError(o.online() ? 'failed' : 'offline'); }
   }
 
   // The provider's live model list, and the cheap routine model from it (core/ai.js pickModel: never a premium one).
   async function listModels(p, key) {
-    const res = await send(modelsRequest(p, key));
+    const res = await send('any', modelsRequest(p, key));
     if (!res.ok) throw aiError(statusKind(res.status), p);
     const ids = modelIds(p, await res.json().catch(() => ({})));
     const id = pickModel(p, ids, 'ai');
@@ -65,6 +71,7 @@ export function createOwnKey(o) {
   async function request(gate, feature, msg, signal, build, read, cap) {
     const check = () => {
       if (!gate || !o.policy.canUse(gate, feature)) throw aiError('failed');
+      if (o.online() && !allows(feature)) throw aiError('off');
       signal?.throwIfAborted();
     };
     check();
@@ -75,7 +82,7 @@ export function createOwnKey(o) {
       check();
       const model = await modelFor(p);
       check();
-      return send(build(p, msg, { key: keys[p], model, maxTokens: cap }), signal);
+      return send(feature, build(p, msg, { key: keys[p], model, maxTokens: cap }), signal);
     }, () => saveModel(p, null));
     if (!res.ok) { console.warn('AI call:', res.status, await res.text().catch(() => '')); throw aiError(statusKind(res.status), p); }
     const json = await res.json().catch(() => null);

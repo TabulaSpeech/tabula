@@ -38,7 +38,8 @@ test('account header on every team request; a changed account clears the practic
     await page.getByRole('button', { name: 'Send to your team', exact: true }).click();
     await page.getByText('You signed in with a different account. Start again.', { exact: true }).waitFor();
     assert.deepEqual(await keys(), []);
-    const team = requests.filter((r) => r.path !== '/api/v1/me');
+    // CHANGED: the page's own question about AI (/me/capabilities) is no team request. Old: requests.filter((r) => r.path !== '/api/v1/me')
+    const team = requests.filter((r) => r.path !== '/api/v1/me' && r.path !== '/api/v1/me/capabilities');
     assert.ok(team.length >= 4);
     for (const r of team) assert.equal(r.header, 'coach_1234', r.path);
     assert.equal(requests.filter((r) => r.path === '/api/v1/me').every((r) => r.header === null), true);
@@ -46,7 +47,7 @@ test('account header on every team request; a changed account clears the practic
     await page.getByRole('button', { name: 'Try again', exact: true }).click();
     await page.getByLabel('What worked', { exact: true }).waitFor();
     assert.equal(await page.getByLabel('What worked', { exact: true }).inputValue(), '', 'the new account starts with an empty draft');
-    assert.equal(requests.filter((r) => r.path !== '/api/v1/me').slice(team.length).every((r) => r.header === 'coach_5678'), true);
+    assert.equal(requests.filter((r) => r.path !== '/api/v1/me' && r.path !== '/api/v1/me/capabilities').slice(team.length).every((r) => r.header === 'coach_5678'), true);
     assert.deepEqual(errors, []);
   } finally { await context.close(); await browser.close(); await server.close(); }
 });

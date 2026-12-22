@@ -169,7 +169,7 @@ test('touch targets: Settings theme cells, switches, tick box and fold rows are 
   assert.match(pages, /<label class="seg-opt"><input type="radio"/);
   assert.match(pages, /<label class="set-line switch-row"/);
   assert.match(screen, /className: 'set-sheet'/);
-  assert.match(screen, /<label class="tick"><input type="checkbox" id="set-backup-keys"> Include my AI key<\/label>/);
+  assert.match(screen, /<label class="tick"><input type="checkbox" id="set-backup-keys"> Include my saved key<\/label>/); // CHANGED: was 'Include my AI key'
   assert.match(screen, /<div class="set-item"><details class="fold">\$\{foldSummaryHtml\(/);
   assert.match(read('./js/fold.js'), /class="fold-row"/);
 });

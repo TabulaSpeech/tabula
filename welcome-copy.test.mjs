@@ -22,11 +22,11 @@ async function runWelcome({ local, answer, runTimers = false }) {
   const ask = async (o) => { calls.push(o); return typeof answer === 'function' ? answer(o) : answer; };
   const $ = (sel) => ({ focus() { dom.push(sel + '.focus'); }, scrollIntoView() { dom.push(sel + '.scrollIntoView'); } });
   const timer = (fn, ms) => { if (runTimers && !ms) fn(); };
-  const run = new AsyncFunction('ask', 'showSetup', 'LOCAL_ORIGIN', 'window', 'S', 'saveSettings', 'showTab', 'setTimeout', '$', 'offerTour', 'L', 'capsGateNow', 'ready',
+  const run = new AsyncFunction('ask', 'showSetup', 'LOCAL_ORIGIN', 'window', 'S', 'saveSettings', 'showTab', 'setTimeout', '$', 'offerTour', 'L', 'R', 'ready',
     SRC + '\nreturn openWelcome();');
   await run(ask, () => true, local, { TabulaBrand: { NAME: 'Tabula Debate' } }, S, () => {}, (t) => tabs.push(t), timer, $, () => {},
-    // CHANGED: the welcome asks the gate without the "AI tools" switch (capsGateNow(false)); here it is the solo app, no key.
-    L, () => ({ mode: 'solo', features: null }), () => false);
+    // CHANGED: the welcome asks showSetup() (own AI is allowed here) and the round, no longer the gate (was: a 'solo' gate).
+    L, {}, () => false);
   return { calls, tabs, S, dom };
 }
 const textOf = (o) => [o.title, ...[].concat(o.body || []), ...o.buttons.flatMap((b) => [b.label, b.desc || ''])].join('\n');

@@ -7,6 +7,7 @@ import { createRequire } from 'node:module';
 import { extname, join, sep } from 'node:path';
 import { tmpdir } from 'node:os';
 import { build } from '../build-events.mjs';
+import { answerAccount, eventsRecord } from '../test-caps.mjs';
 
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json',
   '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json' };
@@ -97,6 +98,7 @@ test('Events lifetime controls preview, cancel, restore, recover and Undo synthe
   try {
     browser = await chromium.launch();
     context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    await answerAccount(context, eventsRecord()); // CHANGED: the AI preferences show only when the server allows AI
     const page = await context.newPage();
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));

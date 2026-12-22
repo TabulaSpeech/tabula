@@ -14,6 +14,7 @@
 import { rules as demoRules } from '../sample-guide/rules.js';
 import { savedDraft, createSampleWriter } from '../sample-guide/scenario.js';
 import { mountDemo } from '../sample-guide/journey.js';
+import { SAMPLE_AI_ON } from '../sample-guide/ai-chapter.js';
 import { mountAccountNavigation } from './account-nav.js';
 import { createUI } from '../../core/ui.js';
 import { focusKind } from '../../core/keys.js';
@@ -222,7 +223,7 @@ const renderOffline = () => { $('#offline-chip').hidden = navigator.onLine !== f
 
 // The page's AI part. assignedOpen: the round on screen is an assigned round (events/js/assigned.js), which has no AI.
 function pageAI() {
-  return createPageAI(store, { assignedOpen: () => { const t = roundTarget(parseRoute(location.hash)); const r = t && findRoom(readRooms(), t.id); return Boolean(r && (r.assigned || r.teamRound)); } });
+  return createPageAI(store, { demo: isDemo, demoAi: SAMPLE_AI_ON, assignedOpen: () => { const t = roundTarget(parseRoute(location.hash)); const r = t && findRoom(readRooms(), t.id); return Boolean(r && (r.assigned || r.teamRound)); } });
 }
 
 // The screens share one box (#screen) and these helpers.

@@ -18,7 +18,7 @@ const ROOT = parseHtml(HTML);
 const FIX = Object.fromEntries(Object.entries(JSON.parse(read('fixtures/platform-v2.json')).fixtures).map(([k, v]) => [k, v.record]));
 const NOW = Date.now();
 const SETTINGS = L.STORE_KEYS.settings;
-const ALL_OFF = [...L.APP_FEATURES, 'any', 'setup', 'invite'];
+const ALL_OFF = [...L.APP_FEATURES, 'any', 'setup', 'invite', 'offer', 'transcript'];
 const TOOLS = Object.keys(L.AI_TOOLS);
 const ticks = (on) => Object.fromEntries(TOOLS.map((t) => [t, on.includes(t)]));
 
@@ -32,6 +32,15 @@ function boot(store, search = '', demo = null) {
   vm.runInContext(read('logic/caps.js'), win);
   vm.runInContext(read('assets/caps-boot.js'), win);
   return { off: (attrs['data-ai-off'] || '').split(' ').filter(Boolean), tools: (attrs['data-ai-tools-off'] || '').split(' ').filter(Boolean) };
+}
+// The words the page writes once the server answered (js/caps.js capsGateNow and writeAiOff), from the real rules.
+// CHANGED: AI is off with no answer from the server, so every case with AI on now has a server record (was: no record).
+// record: the server's answer; own: a judge whose own round the server allows, as a judge with no school was before.
+const own = { ...FIX.solo, expiresAt: NOW + 86400000 };
+function page(settings, record = own) {
+  const gate = (off) => L.gateFor({ record: L.parseCaps(record), live: Boolean(record), programId: record ? record.subject.programId : null, now: NOW, off });
+  const g = gate(!L.aiToolsOn(settings));
+  return { off: L.offTokens(g, false, { offered: L.APP_FEATURES.some((f) => L.canUse(gate(false), f)) }), tools: L.toolOffTokens(g, settings) };
 }
 // What the CSS in index.html leaves visible for these words (data-ai, data-ai-setup and data-ai-tool).
 function hidden(id, w) {
@@ -47,8 +56,13 @@ test('a first start shows no AI control, no Transcribe and no Connect AI invite'
   assert.deepEqual(w.off, ALL_OFF);
   assert.deepEqual(w.tools, TOOLS);
   for (const id of AI_CONTROLS) assert.equal(hidden(id, w), true, id + ' shows on a first start');
-  // The switch itself is not an AI control: it is how a person turns AI on.
-  assert.equal(hidden('ai-tools-on', w), false);
+  // CHANGED: the switch hides too until the server allows this person some AI (was: it always showed).
+  assert.equal(hidden('ai-tools-on', w), true);
+  // Allowed by the server, and the person's switch still off: the switch shows, and nothing else does.
+  const allowed = page({});
+  assert.deepEqual(allowed.off, ALL_OFF.filter((x) => x !== 'offer'));
+  assert.equal(hidden('ai-tools-on', allowed), false);
+  for (const id of AI_CONTROLS) assert.equal(hidden(id, allowed), true, id + ' shows with the switch off');
   assert.equal(L.aiToolsOn(undefined), false);
   assert.equal(L.aiToolsOn({}), false);
   assert.equal(L.aiToolsOn({ aiTools: 'true' }), false, 'only an explicit true turns it on');
@@ -58,14 +72,14 @@ test('a first start shows no AI control, no Transcribe and no Connect AI invite'
 
 // WHY: a judge who turns AI on must get it, and a school that says no must still win.
 test('turning the switch on shows the controls the gate allows, with today\'s rules', () => {
-  const w = boot({ [SETTINGS]: JSON.stringify({ aiTools: true }) });
-  assert.deepEqual(w.off, [], 'switch on, signed out, no key: today\'s solo app with its invites');
+  const w = page({ aiTools: true });
+  assert.deepEqual(w.off, [], 'switch on, allowed by the server, no key: the tools with their invites');
   for (const id of ['rec-on', 'cv-rec-on', 'tr-toggle', 'draft-open', 'live-flow', 'writing-settings', 'audio-card', 'conn-card']) assert.equal(hidden(id, w), false, id + ' stays hidden with the switch on');
   // The four tools still wait for their ticks.
   for (const id of ['insights', 'tab-eval', 'lens-card', 'impact-card', 'map-go', 'map-status']) assert.equal(hidden(id, w), true, id + ' shows with no tick');
   // A hidden role stays hidden: the switch only ever removes, never adds.
   const coach = { ...FIX['coach-hidden'], expiresAt: NOW + 86400000 };
-  const school = boot({ [SETTINGS]: JSON.stringify({ aiTools: true, aiTicks: ticks(TOOLS) }), 'tabula.caps.v2': JSON.stringify(coach), 'policyJudge.round.v1': JSON.stringify({ programId: coach.subject.programId }) });
+  const school = page({ aiTools: true, aiTicks: ticks(TOOLS) }, coach);
   assert.deepEqual(school.off, ALL_OFF);
   assert.deepEqual(school.tools, TOOLS);
 });
@@ -81,11 +95,11 @@ test('the staged demo shows its AI tools from the first paint', () => {
 test('each tool tick shows only its own tool', () => {
   const where = { liveEval: ['insights', 'tab-eval'], lens: ['lens-card'], impact: ['impact-card'], map: ['map-go', 'map-status'] };
   for (const t of TOOLS) {
-    const w = boot({ [SETTINGS]: JSON.stringify({ aiTools: true, aiTicks: ticks([t]) }) });
+    const w = page({ aiTools: true, aiTicks: ticks([t]) });
     assert.deepEqual(w.tools, TOOLS.filter((x) => x !== t), t);
     for (const [u, ids] of Object.entries(where)) for (const id of ids) assert.equal(hidden(id, w), u !== t, id + ' with only ' + t + ' ticked');
     // A tick with the switch off shows nothing.
-    assert.deepEqual(boot({ [SETTINGS]: JSON.stringify({ aiTools: false, aiTicks: ticks([t]) }) }).tools, TOOLS);
+    assert.deepEqual(page({ aiTools: false, aiTicks: ticks([t]) }).tools, TOOLS);
   }
   // The Live Eval subnav button follows its tick too.
   const subnav = HTML.match(/<button[^>]*data-tab="eval"[^>]*>/)[0];
@@ -101,39 +115,39 @@ test('a record with no liveEval or analysis never shows the four tools, even wit
   const features = { ...base.features };
   delete features.liveEval; delete features.analysis;
   const record = { ...base, features, expiresAt: NOW + 86400000 };
-  const gate = L.gateFor({ record: L.parseCaps(record), programId: base.subject.programId, now: NOW, profile: null });
+  const gate = L.gateFor({ record: L.parseCaps(record), live: true, programId: base.subject.programId, now: NOW });
   const settings = { aiTools: true, aiTicks: ticks(TOOLS) };
   for (const t of TOOLS) assert.equal(L.toolOn(gate, settings, t), false, t);
   assert.deepEqual(L.toolOffTokens(gate, settings), TOOLS);
   assert.equal(L.canUse(gate, 'aiFlow'), true, 'the rest of the record still applies');
-  const w = boot({ [SETTINGS]: JSON.stringify(settings), 'tabula.caps.v2': JSON.stringify(record), 'policyJudge.round.v1': JSON.stringify({ programId: base.subject.programId }) });
+  const w = page(settings, record);
   assert.deepEqual(w.tools, TOOLS);
   for (const id of ['insights', 'tab-eval', 'lens-card', 'impact-card', 'map-go', 'map-status']) assert.equal(hidden(id, w), true, id);
   assert.equal(hidden('draft-open', w), false, 'ballot drafting is still allowed by the record');
 });
 
-// WHY: a broken account answer must not turn AI on for a judge who left it off.
-test('fail closed: a signed-in person with a missing, bad or expired record gets no AI in a solo round until the switch is on', () => {
-  const profile = { programs: [] };
+// WHY: a missing, broken or old account answer must not turn AI on, whatever the judge's own switch says.
+// CHANGED: the switch being on no longer opens AI by itself (was: "switch on gives today's solo app").
+test('fail closed: a missing, bad, expired or saved record gives no AI, with the switch off or on', () => {
   const expired = { ...FIX.solo, expiresAt: NOW - 1000 };
-  const cases = { missing: null, bad: '{broken', wrongShape: JSON.stringify({ v: 1 }), expired: JSON.stringify(expired) };
-  for (const [name, raw] of Object.entries(cases)) {
-    const store = { 'tabula.profile.v1': JSON.stringify(profile) };
-    if (raw !== null) store['tabula.caps.v2'] = raw;
-    const off = boot(store);
-    assert.deepEqual(off.off, ALL_OFF, name + ': switch off gives no AI');
-    assert.deepEqual(off.tools, TOOLS, name);
-    const on = boot({ ...store, [SETTINGS]: JSON.stringify({ aiTools: true }) });
-    assert.deepEqual(on.off, [], name + ': switch on gives today\'s solo app');
-    // The same rule the page uses (js/caps.js passes !L.aiToolsOn(...) as off).
-    const record = raw && raw !== '{broken' ? L.parseCaps(JSON.parse(raw)) : null;
-    assert.deepEqual(L.gateFor({ record, profile, programId: null, now: NOW, off: !L.aiToolsOn({}) }), { mode: 'none', features: {} }, name);
-    assert.equal(L.gateFor({ record, profile, programId: null, now: NOW, off: !L.aiToolsOn({ aiTools: true }) }).mode, 'solo', name);
+  const cases = { missing: null, wrongShape: { v: 1 }, expired };
+  for (const settings of [{}, { aiTools: true, aiTicks: ticks(TOOLS) }]) {
+    for (const [name, record] of Object.entries(cases)) {
+      const g = L.gateFor({ record: L.parseCaps(record), live: true, programId: null, now: NOW, off: !L.aiToolsOn(settings) });
+      assert.deepEqual(g, { mode: 'none', features: {} }, name);
+      assert.deepEqual(L.offTokens(g, false), ALL_OFF, name);
+      assert.deepEqual(L.toolOffTokens(g, settings), TOOLS, name);
+    }
+    // A good record that is only saved on the device counts for nothing, at the first paint and after it.
+    const saved = { [SETTINGS]: JSON.stringify(settings), 'tabula.caps.v2': JSON.stringify(own) };
+    assert.deepEqual(boot(saved).off, ALL_OFF, 'the first paint');
+    assert.equal(L.gateFor({ record: L.parseCaps(own), live: false, programId: null, now: NOW, off: !L.aiToolsOn(settings) }).mode, 'none');
   }
   const caps = read('js/caps.js');
-  // CHANGED: capsGateNow(false) can leave the switch out, for "who has a plan?" (was: off: capsOff || !L.aiToolsOn(aiSettings())).
+  // CHANGED: capsGateNow(false) can leave the switch out, for "does the server offer this person any AI?" (was: off: capsOff ||
+  // !L.aiToolsOn(aiSettings())). An assigned round is in the same line now (was: its own early return).
   assert.match(caps, /function capsGateNow\(own = true\)/);
-  assert.match(caps, /off: capsOff \|\| \(own && !L\.aiToolsOn\(aiSettings\(\)\)\)/, 'the page passes the switch into the gate');
+  assert.match(caps, /off: capsOff \|\| Boolean\(R\.assigned\) \|\| \(own && !L\.aiToolsOn\(aiSettings\(\)\)\)/, 'the page passes the switch into the gate');
 });
 
 // WHY: a judge must not start recording debaters because of an old default.
@@ -254,6 +268,6 @@ test('with the Round Map tick off, the hand map stays and only what the AI drew 
   const w = boot({});
   for (const id of ['map-card', 'map-add', 'map-copy', 'map-out', 'glance-card']) assert.equal(hidden(id, w), false, id + ' hides with the switch off');
   for (const id of ['map-go', 'map-status']) assert.equal(hidden(id, w), true, id + ' shows with the switch off');
-  const on = boot({ [SETTINGS]: JSON.stringify({ aiTools: true, aiTicks: ticks(['map']) }) });
+  const on = page({ aiTools: true, aiTicks: ticks(['map']) });
   for (const id of ['map-go', 'map-status']) assert.equal(hidden(id, on), false, id);
 });

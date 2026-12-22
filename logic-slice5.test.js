@@ -20,13 +20,14 @@ test('chipNameDue: at most every 15 s, and at once when the chip appears or chan
 });
 
 // Why: the offline note must say "Offline" while there is no network and "Back online" only once it returns; a stuck
-// note makes the judge think AI is broken, and no note leaves them guessing why AI waits.
+// note makes the judge think the app is broken.
 test('netNote: Offline, Back online, then nothing; the tip says what still works', () => {
   assert.equal(L.netNote(false, true), 'Offline');
   assert.equal(L.netNote(false, false), 'Offline');
   assert.equal(L.netNote(true, false), 'Back online');
   assert.equal(L.netNote(true, true), '');
-  assert.equal(L.NET_TIP, 'No internet. Clock, flow and ballot still work. AI waits until you are back online.');
+  // CHANGED: AI is off unless the server allows it, so the tip does not name it. Old end: 'AI waits until you are back online.'
+  assert.equal(L.NET_TIP, 'No internet. Clock, flow and ballot still work.');
 });
 
 // Why: on a phone the speech line is the only place that names the speech, its side and its speaker.

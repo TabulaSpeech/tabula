@@ -1,15 +1,17 @@
 # Response headers for the hosted app (debate.tabulaspeech.com, Workers static assets; see wrangler.app.jsonc).
 # The Content-Security-Policy (CSP) is a browser rule: the page may run only scripts from this site,
-# and may talk only to this site and the four AI providers. Judges' API keys live in this page,
-# so a script from anywhere else must never run here.
+# and may talk only to this site. A judge's saved API key can still be in this page, so a script from anywhere else
+# must never run here.
+# AI is off unless the server allows it (js/caps.js), so no AI provider is in connect-src and the microphone is off:
+# the browser itself stops such a request. Bringing own-key AI or transcription back needs both lines changed too.
 # The libraries the app needs are self-hosted in vendor/ (see vendor/README.md).
 # Inline styles are allowed (the app uses style="" attributes); inline scripts are not.
 # HSTS: this host gets none from the apex (no includeSubDomains there), and API keys live here, so it sends its own.
 /*
-  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://api.anthropic.com https://api.openai.com https://api.x.ai https://generativelanguage.googleapis.com https://openrouter.ai; media-src 'self' blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; media-src 'self' blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
   X-Content-Type-Options: nosniff
   Referrer-Policy: no-referrer
-  Permissions-Policy: microphone=(self), camera=(), geolocation=()
+  Permissions-Policy: microphone=(), camera=(), geolocation=()
   Strict-Transport-Security: max-age=31536000
   X-Frame-Options: DENY
 

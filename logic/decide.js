@@ -11,7 +11,8 @@
   const part = (name) => (typeof module !== 'undefined' && module.exports ? require('./' + name + '.js') : root.PolicyLogicParts[name]);
   const F = part('format');
   const atomic = part('atomic-flow');
-  const { formatClock, BALLOT_HEADER, LOG_SLOTS, ballotRow, num, ballotFields, speechesSoFar, ptsRange, isLowPointWin } = part('round');
+  const { formatClock, BALLOT_HEADER, LOG_SLOTS, ballotRow, num, ballotFields, speechesSoFar, ptsRange, isLowPointWin, PARADIGM_LABELS } = part('round');
+  const { flowCellText, handMap } = part('flow');
   const { speechSide } = part('files');
 
   // ---------- Slice 4: Decide and ballot (docs/design/SPEC.md §3.4) ----------
@@ -301,7 +302,57 @@
   }
 
   // 4.10 What the print sheet holds. Long text prints in full (the sheet is built from data, not the boxes on screen).
-  // opts: { flow, transcripts, aiNotes, range (null = no range), liveEval, analysis }.
+  // opts: { flow, transcripts, aiNotes, range (null = no range), liveEval, analysis, savedNotes (L.savedNotes, printed with aiNotes) }.
+  // What the AI tools wrote in this round, as plain titled text: [{ title, text }]. opts: { hidden(feature) (true: that
+  // tool does not show now, so its work goes here), format }. The names are plain, and every saved answer is kept.
+  function savedNotes(round, opts) {
+    const r = round || {}, o = opts || {}, hidden = o.hidden || (() => false), fmt = o.format || F.formatOf(r);
+    const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
+    const list = (v) => (Array.isArray(v) ? v.filter((x) => x && typeof x === 'object') : []);
+    const words = (v) => String(v == null ? '' : v).trim();
+    const lines = (...xs) => xs.flat().map(words).filter(Boolean).join('\n');
+    const side = (s) => (fmt.sides[s] ? fmt.sides[s].label : words(s));
+    const out = [];
+    const add = (title, text) => { if (words(text)) out.push({ title, text: words(text) }); };
+    if (hidden('aiFlow')) for (const sh of list(r.aiFlows)) {
+      add('Flow, ' + (words(sh.name) || 'sheet'), lines(fmt.flowColumns.map((c, i) => {
+        const cell = words(flowCellText(sh, i, r.flowLevel || 'standard', fmt));
+        return cell ? c.label + ':\n' + cell + '\n' : '';
+      })));
+    }
+    const levels = Object.entries(obj(r.byLevel)).map(([k, v]) => [k, obj(v)]);
+    for (const [, lv] of levels) {
+      const ev = hidden('liveEval') && lv.liveEval ? obj(lv.liveEval.data) : null;
+      if (ev) {
+        const lean = obj(ev.leaning);
+        add('The round so far', lines(ev.summary, lean.side ? 'Leaning: ' + side(lean.side) + (lean.why ? '. ' + lean.why : '') : '',
+          list(ev.key_issues).map((k) => words(k.issue) + (k.ahead ? ' (' + side(k.ahead) + ')' : '') + (k.note ? ': ' + k.note : '')),
+          Array.isArray(ev.watch_for) ? ev.watch_for.map((w) => 'Listen for: ' + words(w)) : '',
+          ev.aff_needs ? side('aff') + ' needs to: ' + ev.aff_needs : '', ev.neg_needs ? side('neg') + ' needs to: ' + ev.neg_needs : '',
+          list(ev.feedback).map((f) => words(f.speaker) + (f.points ? ' (' + f.points + ')' : '') + ': ' + [f.so_far, f.strength, f.fix].map(words).filter(Boolean).join(' '))));
+      }
+      const imp = hidden('analysis') && lv.impacts ? obj(lv.impacts.data) : null;
+      if (imp) add('Impacts', lines(imp.net ? 'Net: ' + side(imp.net) : '',
+        list(imp.impacts).map((x) => words(x.impact) + (x.side ? ' (' + side(x.side) + ')' : '') + ': ' + [x.magnitude, x.probability, x.timeframe, x.note].map(words).filter(Boolean).join(', ')),
+        imp.weighing_done, imp.comparison));
+      if (hidden('ballotDraft')) add('Decision notes', lv.output);
+    }
+    const an = obj(r.analysis);
+    if (hidden('analysis')) {
+      for (const [key, v] of Object.entries(obj(an.lens))) {
+        const d = obj(obj(v).data), name = PARADIGM_LABELS[key.split(/[:|]/)[0]] || 'My paradigm';
+        add('Decision as: ' + name, lines(d.winner ? side(d.winner) + (d.confidence ? ' (' + d.confidence + ' confidence)' : '') : '', d.rfd, Array.isArray(d.deciding_factors) ? d.deciding_factors : '', d.lens_effect));
+      }
+      const map = obj(obj(an.map).data), nodes = list(map.nodes), mine = new Set(list(handMap(map).nodes).map((n) => String(n.id)));
+      if (nodes.some((n) => !mine.has(String(n.id)))) {
+        const label = new Map(nodes.map((n) => [String(n.id), words(n.label)]));
+        add('Round map', lines(nodes.map((n) => [n.speech, words(n.label)].filter(Boolean).join(': ') + (n.status && n.status !== 'open' ? ' (' + n.status + ')' : '')),
+          list(map.edges).map((x) => label.get(String(x.from)) + ' ' + words(x.kind || 'answers') + ' ' + label.get(String(x.to)))));
+      }
+    }
+    if (hidden('ballotDraft')) for (const c of list(obj(r.ballotReview).cards)) add('Draft, ' + (words(c.label) || words(c.id)), typeof obj(c.after)[c.id] === 'string' ? c.after[c.id] : Object.entries(obj(c.after)).map(([k, v]) => k.replace(/^(pts|ranks)\./, (m, w) => (w === 'pts' ? 'Points ' : 'Rank ')) + ': ' + words(v)).join('\n'));
+    return out;
+  }
   function printModel(round, opts) {
     const o = opts || {};
     const r = round || {};
@@ -335,6 +386,7 @@
       }
     }
     if (o.aiNotes) {
+      for (const n of o.savedNotes || []) sections.push({ kind: 'text', title: 'Saved notes: ' + n.title, text: n.text });
       const ev = o.liveEval;
       if (ev && ev.summary) sections.push({ kind: 'text', title: 'AI notes: Live Eval', text: ev.summary + (ev.leaning && ev.leaning.why ? '\n\n' + ev.leaning.why : '') });
       for (const [name, text] of o.analysis || []) if (text) sections.push({ kind: 'text', title: 'AI notes: ' + name, text });
@@ -412,7 +464,7 @@
     roundHasContent, insightsReady, draftPanelState, feedbackLines, outOfRangePoints, draftValue, wordDiff, reviewFromDraft,
     staleReviewCards, reviewInsertFields, applyReview, autoRefillPlan, speechEndedSince, ranksSet, moveRank,
     stepPoints, savedBallotEntry, savedBallotRow, savedBallotView, historyTable, historyColumns, decisionText, tournamentBlocks, printModel, printSheet,
-    prepUsed, keyMoments, issueTally, andList, outOfDateText, runVerb, readingFor, decideTab };
+    savedNotes, prepUsed, keyMoments, issueTally, andList, outOfDateText, runVerb, readingFor, decideTab };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else (root.PolicyLogicParts = root.PolicyLogicParts || {}).decide = api;
 })(typeof window !== 'undefined' ? window : globalThis);

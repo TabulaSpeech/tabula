@@ -85,8 +85,11 @@ test('the Settings Sign in button goes where the top-bar Sign in goes', () => {
 // the next account check a minute later; the paradigm save that finds the same must do the same.
 test('acctSignedOut shows the Sign in at once', () => {
   let profile = 'x';
-  const run = new Function('applyProfile', 'let acctOut = false;\n' + fnSource(account, 'acctSignedOut') + '\nacctSignedOut();\nreturn acctOut;');
-  const out = run((p) => { profile = p; });
+  // CHANGED: the page also closes AI here, so the function gets clearCaps too (was: applyProfile only).
+  let closed = 0;
+  const run = new Function('applyProfile', 'clearCaps', 'let acctOut = false;\n' + fnSource(account, 'acctSignedOut') + '\nacctSignedOut();\nreturn acctOut;');
+  const out = run((p) => { profile = p; }, () => { closed++; });
+  assert.equal(closed, 1, 'AI is off for a signed-out judge');
   assert.equal(out, true);
   assert.equal(profile, null);
   assert.match(account, /if \(res\.status === 401\) \{ acctSignedOut\(\); return/);
@@ -104,20 +107,20 @@ const help = readFileSync(new URL('./js/help.js', import.meta.url), 'utf8');
 async function welcome(signedOut, answer = 'start') {
   const calls = [], S = {}, loc = { host: 'debate.tabulaspeech.com', href: '' };
   const AsyncFunction = (async () => {}).constructor;
-  const run = new AsyncFunction('ask', 'showSetup', 'window', 'S', 'saveSettings', 'showTab', 'setTimeout', '$', 'offerTour', 'L', 'location', 'signedOut', 'capsGateNow', 'ready',
+  const run = new AsyncFunction('ask', 'showSetup', 'window', 'S', 'saveSettings', 'showTab', 'setTimeout', '$', 'offerTour', 'L', 'location', 'signedOut', 'R', 'ready',
     'async ' + fnSource(help, 'openWelcome') + '\n' + fnSource(help, 'startJudging') + '\nreturn openWelcome(signedOut);');
   await run(async (o) => { calls.push(o); return answer; }, () => true, { TabulaBrand: { NAME: 'Tabula Debate' } }, S, () => {}, () => {}, () => {},
-    // CHANGED: the welcome asks the gate without the "AI tools" switch (capsGateNow(false)); here it is the solo app, no key.
-    () => ({ focus() {} }), () => {}, L, loc, signedOut, () => ({ mode: 'solo', features: null }), () => false);
+    // CHANGED: the welcome asks showSetup() (own AI is allowed here) and the round, no longer the gate (was: a 'solo' gate).
+    () => ({ focus() {} }), () => {}, L, loc, signedOut, {}, () => false);
   return { buttons: calls[0].buttons, S, loc };
 }
 
 // Why: a judge who bought rounds and opens the app signed out must see the way in on the first screen; without it
 // the rounds they paid for stay out of reach. "Start judging" must stay first, so the free path is still one click.
-test('signed out, the welcome adds one quiet "Bought rounds? Sign in" line under the help line', async () => {
+test('signed out, the welcome adds one quiet "Have an account? Sign in" line under the help line', async () => {
   const { buttons } = await welcome(true);
   assert.deepEqual(buttons.map((b) => b.value), ['start', 'setup', 'signin']);
-  assert.deepEqual(buttons[2], { label: 'Sign in', value: 'signin', kind: 'link', desc: 'Bought rounds?' });
+  assert.deepEqual(buttons[2], { label: 'Sign in', value: 'signin', kind: 'link', desc: 'Have an account?' }); // CHANGED: was 'Bought rounds?'; rounds of AI are not offered now
   const text = buttons.flatMap((b) => [b.label, b.desc || '']).join('\n');
   for (const re of [/\bAI\b/, /\bpay\b/i, /\bkey\b/i, /subscription/i, /\$/, /free trial/i]) assert.ok(!re.test(text), 'the welcome says ' + re);
 });

@@ -9,7 +9,7 @@ Status: draft 1. No app decides a plan or policy rule itself.
 
 ## 1. The one rule for apps
 
-An app asks the server **one question**: "what may this user do here?" It gets one record. It shows what the record allows and **removes** the rest. With no record (signed out, never signed in), the app is the solo app. The public app works fully with no server.
+An app asks the server **one question**: "what may this user do here?" It gets one record. It shows what the record allows and **removes** the rest. With no record (signed out, never signed in, offline, or an error), the app shows no AI and starts no AI request, a person's own key included. Everything else in the public app works with no server.
 
 ## 2. `GET /api/v1/me/capabilities?v=2`
 
@@ -59,9 +59,9 @@ Field rules:
 - **`versions`** are integers. `versions.entitlements` is 0 when there is no program.
 - **`subject.programName`** is shown only as "Judging for Lincoln HS Debate" and "Managed by Lincoln HS Debate" ([docs/design/AI-POLICY.md](../design/AI-POLICY.md) R6).
 - No names of other people. No email. No student data.
-- `expiresAt` = 14 days after `issuedAt` ([docs/design/AI-POLICY.md](../design/AI-POLICY.md) §2d). The app reads the record again at app start, sign-in and round start, never mid-round.
+- `expiresAt` = 14 days after `issuedAt` ([docs/design/AI-POLICY.md](../design/AI-POLICY.md) §2d). The app reads the record again at app start, sign-in, round start, when the connection is back, and every few minutes while some AI is on.
 
-Errors: `401 signed_out` (clear the cache, act as signed out). `400 bad_product`. `403 not_member` when `programId` is a program the person is not in (the app drops the choice and asks again). `410 upgrade` when the app asks for a contract version the server no longer serves. Any other error or offline: keep the cached record (§5).
+Errors: `401 signed_out` (clear the cache, act as signed out). `400 bad_product`. `403 not_member` when `programId` is a program the person is not in (the app drops the choice and asks again). `410 upgrade` when the app asks for a contract version the server no longer serves. Any other error or offline: no record, so AI is off (§5). An app never uses a saved record.
 
 The server checks every hosted AI call again on its side. A call for a feature the person may not use gets `403 policyOff`. The server never trusts the record on the device.
 
@@ -108,9 +108,9 @@ From [docs/design/AI-POLICY.md](../design/AI-POLICY.md) §3. For app behavior, A
 
 ```js
 // caps.js (shape, not final code)
-can(f)        // true if features[f] exists; with no record, true (solo app)
+can(f)        // true if features[f] exists; with no record, false
 payer(f)      // 'program' | 'self' | null
-showSetup()   // record ? record.aiSetup && !ready() : !ready()
+showSetup()   // record.aiSetup && !ready(); with no record, false
 ready()       // device has a hosted plan (record.account.hosted) or a saved key
 applyCapabilities(root)  // hides [data-ai] whose feature is not allowed,
                          // and [data-ai-setup] when showSetup() is false
@@ -119,13 +119,10 @@ applyCapabilities(root)  // hides [data-ai] whose feature is not allowed,
 Rules:
 1. Static markup: `data-ai="<feature>"` on every AI control; `data-ai-setup` on every Connect AI surface.
 2. Built markup: the builder calls `can()` or `showSetup()` and does not build the part.
-3. `applyCapabilities` runs from the boot script **before first paint**, from the cached record, and again at each round boundary.
-4. Every network call site checks `can(f)` first and returns with no UI.
+3. The boot script hides all AI **before first paint**. `applyCapabilities` runs when the server answers and at each round boundary. A tool closes at once. A tool the round did not have opens at a round boundary; the first answer for a round that is already open, and an answer after a failed check, count at once.
+4. Every network call site checks `can(f)` first and returns with no UI. The request itself starts at one door (`createAiDoor` in `core/policy.js`), which checks the live record again, for an own key too (`aiSetup`).
 5. Empty states never say "Connect AI" unless `showSetup()` is true. With no AI allowed, the empty state is plain ("The ballot works by hand.") or absent.
-6. **No usable record** (offline and expired, a fetch error, or a new device) at app start or round start:
-   - "Just me" round, not managed: the solo app.
-   - A round "Judging for" a program, or a managed account: the app looks up the person's role there in the cached profile (`/me/profile` programs list). Coach, admin or student: **all AI hidden and no setup** until a record arrives. Judge: solo behavior (a judge's own AI is never removed, [docs/design/AI-POLICY.md](../design/AI-POLICY.md) §1a).
-   - This only ever removes, so the round itself never waits.
+6. **No usable record** (signed out, offline, expired, a fetch error, a malformed answer, or a new device): **all AI hidden and no setup**, for every person and every round, until a live record arrives ([docs/design/AI-POLICY.md](../design/AI-POLICY.md) rule 0). The round itself never waits.
 7. Sign-out clears the record, the key in memory, and the session.
 
 A static test (`ai-gate.test.mjs` in this repo) fails on: an untagged AI id; an unknown `data-ai` key; a call site whose `can('<key>')` is missing **or comes after its first fetch**; a tour step, palette entry or help block on an AI id with no `feature`; a Connect AI surface without `data-ai-setup`. **Each check has its own negative fixture** that must make it fail.

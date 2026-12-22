@@ -536,7 +536,7 @@ function demoBoot() {
 // In the demo itself the item goes.
 function demoLinkBoot() {
   const a = $('#demo-link'); if (!a) return;
-  if (demoOn) { a.remove(); return; }
+  if (demoOn || !LOCAL_ORIGIN) { a.remove(); return; } // the demo runs only on a developer's own computer (assets/demo-boot.js)
   // The judge can change the format after the page loads, so set the link again each time it is about to open.
   const follow = () => { a.href = '?demo=' + L.demoParamFor(window.TabulaDemoRounds, FMT().id); };
   follow();

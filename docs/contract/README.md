@@ -22,7 +22,7 @@ The owner decided ([docs/architecture/ARCHITECTURE.md](../architecture/ARCHITECT
 
 These docs cover what a device sends and gets back, plus the public data rules. They do not expose the server's internal billing implementation, price configuration, cost controls, abuse checks, limit values, AI prompts or operator settings.
 
-`fixtures/platform-v2.json` is the public part of the server's contract file. Plan, entitlement, invite and limit-default entries are left out. One sample record name and its note were made neutral (`pool-no-funds`). All other kept values are as the server made them.
+`fixtures/platform-v2.json` is the public part of the server's contract file. Plan, entitlement, invite and limit-default entries are left out. One sample record name and its note were made neutral (`pool-no-funds`). The records `judge-off` and `judge-off-solo` were added by hand from the server's newer contract, so their `resolver` number is higher than the rest of the file. All other kept values are as the server made them.
 
 If you find a mismatch between these docs and what the server sends, please open an issue.
 
