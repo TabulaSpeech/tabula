@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { learningRedirects } from './scripts/learning-redirects.mjs';
 import { learningExportPage } from './scripts/learning-export-page.mjs';
+import { stagingSwitch } from './scripts/staging-switch.mjs';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 
@@ -31,7 +32,7 @@ const BLOCK = [/\.test\.(m?js)$/, /(^|\/)README\.md$/, /\.local\./, /(^|\/)\./, 
  * The commit this repo is at. A tree with uncommitted changes gets "-dirty", because the
  * build is then not exactly that commit. No git (a copy of the files) reads "unknown".
  */
-function gitSha(dir = ROOT) {
+export function gitSha(dir = ROOT) {
   const git = (...a) => execFileSync('git', a, { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
   try { return git('rev-parse', 'HEAD') + (git('status', '--porcelain') ? '-dirty' : ''); } catch { return 'unknown'; }
 }
@@ -76,6 +77,7 @@ export function build(out = join(ROOT, 'dist', 'app'), allow = ALLOW, env = proc
       filter: (p) => !BLOCK.some((re) => re.test(relative(ROOT, p).split('\\').join('/'))),
     });
   }
+  stagingSwitch(out, 'debate', version.mode); // staging only: assigned rounds on
   const learning = createRequire(import.meta.url)('./logic/learning-routes.js');
   if (createHash('sha256').update(readFileSync(join(ROOT, 'vendor', 'learning-export.js'))).digest('hex') !== learning.exporterDigest) throw new Error('build-app: learning exporter differs from its pinned route artifact. Run scripts/sync-learning-routes.mjs.');
   const redirects = learningRedirects(learning, version.mode);

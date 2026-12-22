@@ -362,6 +362,7 @@ document.addEventListener('click', (e) => {
 // ---------- speaker points range (spec 4.7, Q10): this round only, in Round setup ----------
 function renderRange() {
   const r = L.ptsRange(R.ptsRange);
+  $('#pts-min').readOnly = $('#pts-max').readOnly = Boolean(R.assigned); // the range of an assigned round is the organiser's
   if (document.activeElement !== $('#pts-min')) $('#pts-min').value = r.min;
   if (document.activeElement !== $('#pts-max')) $('#pts-max').value = r.max;
 }

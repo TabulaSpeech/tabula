@@ -176,7 +176,8 @@
   }
   // 4.8 The − and + buttons: steps of 0.1 inside the range. An empty box starts near the top of the range.
   // The stepper is shared code (core/points.js); debate passes its own range (25–30 when none is set).
-  const stepPoints = (value, dir, range) => CORE_POINTS.stepPoints(value, dir, ptsRange(range));
+  // A range with a step is the rule of an assigned round, already made safe: it is used as it is.
+  const stepPoints = (value, dir, range) => CORE_POINTS.stepPoints(value, dir, range && range.step > 0 ? range : ptsRange(range));
 
   // 4.12 A saved ballot: the spreadsheet row, plus one object at the end with what the row has no column for
   // (the range, the comments and the format). Old saved ballots have no object: they show with no range check, and
@@ -357,7 +358,7 @@
     const r = round || {};
     const b = r.ballot || {};
     const fmt = F.formatOf(r);
-    const range = o.range === null ? null : ptsRange(o.range);
+    const range = o.range === null ? null : o.range && o.range.step > 0 ? o.range : ptsRange(o.range); // with a step: an assigned round's rule
     const title = ['Ballot', r.roundName].filter(Boolean).join(' · ');
     const sections = [];
     // A format this copy does not have prints as policy (the fallback), so the sheet says so instead of passing it off.
