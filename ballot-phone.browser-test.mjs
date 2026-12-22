@@ -178,6 +178,19 @@ test('at 360 px a speaker with a short name is still one row', () => ballotPage(
   for (const h of heights) assert.ok(h < 64, 'row heights: ' + heights);
 }, { width: 360, height: 740 }));
 
+// Why: a narrow points box that shows 27.25 as "27.2" makes the judge send the wrong points.
+test('the points box shows a score with two decimals in full on every phone', async () => {
+  for (const width of [320, 360, 390]) await ballotPage(async (page) => {
+    const v = await page.evaluate(() => {
+      const el = document.querySelector('.stepper input'), css = getComputedStyle(el), probe = document.createElement('span');
+      probe.textContent = '27.25'; probe.style.cssText = 'position:absolute;white-space:nowrap;font-family:' + css.fontFamily + ';font-size:' + css.fontSize + ';font-weight:' + css.fontWeight;
+      document.body.append(probe); const need = probe.getBoundingClientRect().width; probe.remove();
+      return { need, room: el.offsetWidth - ['paddingLeft', 'paddingRight', 'borderLeftWidth', 'borderRightWidth'].reduce((sum, k) => sum + parseFloat(css[k]), 0) };
+    });
+    assert.ok(v.need > 20 && v.need <= v.room, width + ' px: ' + JSON.stringify(v));
+  }, { width, height: 740 });
+});
+
 // Why: a judge who changes the browser tab with Ctrl+Tab and comes back must find the page where they left it.
 test('Ctrl+Tab does not move the ballot', () => ballotPage(async (page) => {
   const moved = await page.evaluate(() => {
