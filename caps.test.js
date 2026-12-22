@@ -149,6 +149,7 @@ test('visibleTourSteps: drops steps on removed parts and rewords steps that ment
 test('the real tours under an all-off gate keep no AI step or AI words', () => {
   const T = require('./tour.js');
   for (const [name, tour] of Object.entries(T.TOURS)) {
+    // CHANGED: the title is checked too (was: st.body only).
     for (const st of L.visibleTourSteps(tour.steps, () => false)) assert.doesNotMatch(st.title + ' ' + st.body, /\bAI\b|transcri|Live Eval|Connect/i, name + ': ' + st.title);
   }
 });

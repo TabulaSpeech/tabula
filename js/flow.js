@@ -448,7 +448,8 @@ let flowRedrawPending = false;
 let drawnAiView = false;
 function redrawFlowForAI(quiet) {
   const at = document.activeElement;
-  if (!quiet || drawnAiView || aiView() || !at || at === document.body || !at.closest('#tab-flow')) return renderFlow();
+  const inAiView = !FlowItems.flow() && (drawnAiView || aiView()); // the item flow has no AI view, whatever an older round saved
+  if (!quiet || inAiView || !at || at === document.body || !at.closest('#tab-flow')) return renderFlow();
   const label = document.querySelector('label[for="flow-note-length"]');
   if (label) label.textContent = can('aiFlow') ? 'AI note length' : 'Note length';
   const doc = $('#flow-doc-ai'); if (doc) doc.hidden = !can('aiFlow');

@@ -58,7 +58,7 @@ async function open(app, { caps, storage, width = 1280, query = '', offline = fa
     if (!sessionStorage.getItem('test-seeded')) { for (const [k, v] of Object.entries(storage)) localStorage.setItem(k, JSON.stringify(v)); sessionStorage.setItem('test-seeded', '1'); }
     if (offline) Object.defineProperty(navigator, 'onLine', { get: () => false });
     window.__heard = [];
-    window.SpeechRecognition = window.webkitSpeechRecognition = class { start() { window.__heard.push('speech'); setTimeout(() => this.onstart?.(), 0); } stop() { window.__heard.push('speech stopped'); setTimeout(() => this.onend?.(), 0); } abort() { this.stop(); } };
+    window.SpeechRecognition = window.webkitSpeechRecognition = class { start() { window.__heard.push('speech'); setTimeout(() => this.onstart?.(), 0); } stop() { window.__heard.push('speech stopped'); setTimeout(() => this.onend?.(), 0); } abort() { window.__heard.push('speech aborted'); this.stop(); } };
     if (navigator.mediaDevices) navigator.mediaDevices.getUserMedia = async () => { window.__heard.push('microphone'); throw new Error('no microphone in this test'); };
     const beacon = navigator.sendBeacon.bind(navigator); navigator.sendBeacon = (u, b) => { window.__heard.push('beacon ' + u); return beacon(u, b); };
   }, { storage, offline });
@@ -400,6 +400,7 @@ test('Debate, the answer runs out during a recording: the recording stops and th
   const asked = state.asked.length;
   await page.clock.fastForward(61000);
   await page.waitForFunction(() => !recWanted);
+  assert.equal(await page.evaluate(() => window.__heard.includes('speech aborted')), true, 'words the speech service still holds are dropped');
   assert.equal(await page.evaluate(() => window.__heard.at(-1)), 'speech stopped');
   assert.equal(await count(state.asked, asked + 1), asked + 1);
   await closed(page, state, 'the answer ran out');
@@ -468,17 +469,24 @@ test('Debate with AI off and nothing saved: backup, print and tours name no AI',
 });
 // WHY: weak Wi-Fi drops and returns during a speech. If that moves the cursor, the judge's words are lost, and a space
 // bar press lands on the page and pauses the speech clock.
-for (const [who, signedIn, answers] of [['no account', false, answer(401, {})], ['AI allowed', true, 'yes']]) {
+for (const [who, signedIn, answers, round] of [['no account', false, answer(401, {})], ['AI allowed', true, 'yes'],
+  ['AI allowed, an older round saved on the AI flow', true, 'yes', { flowView: 'ai', aiFlows: [{ name: 'Case', cells: { 0: 'An older point' } }] }]]) {
   test('Debate, the connection drops and returns while the judge types (' + who + '): cursor, words and clock stay', { timeout: 90000 }, async () => {
-    const { context, page, errors } = await open('debate', { caps: (r) => (answers === 'yes' ? r.fulfill({ json: debateRecord() }) : answers(r)), storage: signedIn ? DEBATE_SEED() : { 'policyJudge.settings.v1': { setupDone: true, tourOffered: true } }, signedIn });
+    const { context, page, errors } = await open('debate', { caps: (r) => (answers === 'yes' ? r.fulfill({ json: debateRecord() }) : answers(r)), storage: signedIn ? { ...DEBATE_SEED(), ...(round && { 'policyJudge.round.v1': round }) } : { 'policyJudge.settings.v1': { setupDone: true, tourOffered: true } }, signedIn });
     try {
-      await page.locator('#start-flow').click(); await page.evaluate(() => acctBoot);
+      if (!round) await page.locator('#start-flow').click();
+      await page.evaluate(() => acctBoot);
       assert.equal(await page.evaluate(() => can('aiFlow')), signedIn);
       await page.locator('#t-start').click();
+      if (round) { // it opens with the connection down, and AI comes back while the judge types
+        await page.evaluate(() => dispatchEvent(new Event('offline')));
+        await page.evaluate(() => { R.flowView = 'ai'; });
+        await page.locator('#tab-flow').getByRole('button', { name: /entry/i }).first().click();
+      }
       const box = page.locator('#tab-flow textarea:visible').first();
       await box.click(); await page.keyboard.type('No impact');
       let text = 'No impact';
-      for (const event of ['offline', 'online', 'tab return', 'a failed answer']) {
+      for (const event of round ? ['online', 'offline', 'tab return', 'a failed answer'] : ['offline', 'online', 'tab return', 'a failed answer']) {
         await page.evaluate((e) => {
           if (e === 'tab return') { acctCheckedAt = 0; document.dispatchEvent(new Event('visibilitychange')); }
           else if (e === 'a failed answer') clearCaps();

@@ -119,7 +119,7 @@ applyCapabilities(root)  // hides [data-ai] whose feature is not allowed,
 Rules:
 1. Static markup: `data-ai="<feature>"` on every AI control; `data-ai-setup` on every Connect AI surface.
 2. Built markup: the builder calls `can()` or `showSetup()` and does not build the part.
-3. The boot script hides all AI **before first paint**. `applyCapabilities` runs when the server answers and at each round boundary. A tool opens only at a round boundary; it closes at once.
+3. The boot script hides all AI **before first paint**. `applyCapabilities` runs when the server answers and at each round boundary. A tool closes at once. A tool the round did not have opens at a round boundary; the first answer for a round that is already open, and an answer after a failed check, count at once.
 4. Every network call site checks `can(f)` first and returns with no UI. The request itself starts at one door (`createAiDoor` in `core/policy.js`), which checks the live record again, for an own key too (`aiSetup`).
 5. Empty states never say "Connect AI" unless `showSetup()` is true. With no AI allowed, the empty state is plain ("The ballot works by hand.") or absent.
 6. **No usable record** (signed out, offline, expired, a fetch error, a malformed answer, or a new device): **all AI hidden and no setup**, for every person and every round, until a live record arrives ([docs/design/AI-POLICY.md](../design/AI-POLICY.md) rule 0). The round itself never waits.
