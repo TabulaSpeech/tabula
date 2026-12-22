@@ -136,6 +136,46 @@ for (const width of [390, 1280]) {
   });
 }
 
+// Why: the round's range reached the device, but the Rank screen had no rating field, so no judge could give one.
+test('switch on: the Rank screen offers ratings in the round\'s range, and they go with the ballot', async (t) => {
+  const { page, calls, errors } = await fixture(t);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(ORIGIN + '/' + LINK);
+  await ready(page);
+  await accept(page);
+  await page.locator('[data-asg-open="panel-0001"]').click();
+  await page.waitForFunction(() => /^#\/round\//.test(location.hash));
+  const id = await page.evaluate(() => location.hash.split('/')[2]);
+  await page.goto(ORIGIN + '/#/rank/' + id);
+  const boxes = page.locator('.rate-num');
+  await boxes.nth(1).waitFor();
+  assert.equal(await boxes.count(), 2);
+  await page.getByText('Points from 70 to 100 are optional. Give them to every speaker, or to none.').waitFor();
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    const tops = await page.locator('.bar-nav a.b:visible').evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return [Math.round(r.top), r.top >= 0, r.right <= innerWidth]; }));
+    assert.equal(new Set(tops.map((x) => x[0])).size, 1, 'the header links stand in one row at ' + width);
+    assert.ok(tops.every((x) => x[1] && x[2]), 'every header link is on the screen at ' + width);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.locator('#keep-order').click();
+  await page.locator('#problems', { hasText: 'Every speaker has a rank.' }).waitFor();
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT + '-none.png', fullPage: true });
+  await boxes.first().fill('95');
+  await boxes.first().blur();
+  await page.locator('#problems', { hasText: 'or clear every rating.' }).waitFor();
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT + '-one.png', fullPage: true });
+  await boxes.nth(1).fill('88');
+  await boxes.nth(1).blur();
+  await page.locator('#problems', { hasText: 'Every speaker has a rank and a rating.' }).waitFor();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'no sideways scroll at 390 px');
+  await page.goto(ORIGIN + '/#/review/' + id);
+  await page.locator('[data-vact="asg-submit"]').click();
+  await page.locator('[data-asg-line]', { hasText: /^Received at/ }).waitFor();
+  assert.deepEqual(calls.filter((c) => c.path.endsWith('/ballots')).at(-1).body.payload.ratings, { A12: 95, B07: 88 });
+  assert.deepEqual(errors, []);
+});
+
 // Why: judges lose signal in school halls.
 // A ballot submitted offline must stay on the device and be sent once when the device is back online, with the receipt
 // time on screen. The round carries meet_id and panel_id, shows the codes reminder, and never enters the local History.

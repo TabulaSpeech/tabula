@@ -9,7 +9,7 @@
 // too. A speaker with no comment keeps the room open: a ballot with an empty comment is not finished.
 import { ballotComment } from './comments.js';
 import { present, entryOf, STATUS_LABEL } from './room.js';
-import { orderOf, ratingScale } from './rank.js';
+import { orderOf, ratingScale, ratingsWanted } from './rank.js';
 import { boardCtx, ranksOf, isOverGrace, orderSet } from './board.js';
 import { clockText } from './timer.js';
 import { pieceLine } from './piece.js';
@@ -42,7 +42,7 @@ export function entriesIn(room, order) {
 // Step S4 (profile layer, profile-layer.js): ranked is false under ranks 'off' and critiqueOnly (no Rank column);
 // under 'topN' a rank past N is '' and the copy text says "Not in top N"; a rubric adds each score and the total.
 export function ranksBlock(room) {
-  const rated = ratingScale(room.profile).kind !== 'none';
+  const rated = ratingsWanted(Object.fromEntries(present(room).map((e) => [e.id, e.rating])), present(room).map((e) => e.id), ratingScale(room.profile));
   const layer = layerOf(room.profile);
   const ranked = ranksShown(room.profile);
   const rubric = layer.rubric;
