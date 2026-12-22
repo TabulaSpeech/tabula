@@ -22,7 +22,7 @@ import { OVER_GRACE_PILL } from './rank.js';
 import { mountReviewKit } from '../comment-kit/kit-view.js';
 import { findCard, cancelledCard, roundCard, markSubmitted } from './card-change.js';
 import { dayOf } from './rooms.js';
-import { submitLineHtml as assignedLineHtml, CODES_NOTE } from './assigned.js';
+import { submitLineHtml as assignedLineHtml, sendState, CODES_NOTE } from './assigned.js';
 import { teamStatusText, teamStatusTone, TEAM_REASON_HINT, TEAM_RANKS_NOTE } from './round-code-view.js';
 
 // A met check is a check circle, an open one an empty circle (§5.3: icons, not the "✓" and "○" characters); the word
@@ -53,11 +53,12 @@ export const copyLabel = (copied, word) => (copied ? `${icon('check')}Copied` : 
 // the copy button and the copy state. Step S4 (profile layer): under ranks 'off' it is "Ratings to submit" with no
 // Rank column; a rubric adds a column; under critiqueOnly there is nothing to submit, so there is no stage at all
 // (bug 6; the summary says the rules are comments only).
-export function ranksStageHtml(room) {
+// sent: where the ballot of an assigned round is (assigned.js sendState), or null for the judge's own round.
+export function ranksStageHtml(room, sent = null) {
   if (!hasRanksStage(room)) return '';
   const { rows, rated, ranked, rubric, noShows } = ranksBlock(room);
   const problems = ranksProblems(room);
-  const sent = Boolean(room.ranksCopiedAt);
+  const copied = Boolean(room.ranksCopiedAt);
   const word = ranked ? 'ranks' : 'ratings';
   const back = ranked ? 'Rank' : 'Rate';
   // A top-N ballot: the rows past N say "Not in top N", as the copied text does, not a bare dash.
@@ -66,15 +67,15 @@ export function ranksStageHtml(room) {
   const table = `<table class="ranks-table"><thead><tr><th>Code</th>${ranked ? '<th>Rank</th>' : ''}${rated ? '<th>Rating</th>' : ''}${rubric ? '<th>Rubric</th>' : ''}<th>Over time</th></tr></thead><tbody>${rows.map((r) => `<tr><td class="code">${esc(r.code)}</td>${ranked ? `<td class="preview-rank">${r.rank ? esc(r.rank) : notRanked ? `<span class="muted preview-out">${esc(notRanked)}</span>` : '–'}</td>` : ''}${rated ? `<td>${r.rating ? esc(r.rating) : statusPillHtml('caution', 'No rating')}</td>` : ''}${rubric ? `<td>${esc(rubricLine(r.rubric))}</td>` : ''}<td>${overCell(r)}</td></tr>`).join('')}${noShowRows(noShows, [ranked, rated, rubric].filter(Boolean).length)}</tbody></table>`;
   const team = Boolean(room.teamRound); // a team round (round-code.js): the ranks go with the ballot, nothing to copy
   const copyBtn = problems.length || team ? ''
-    : `<button class="${sent ? 'b quiet' : 'b primary'}" type="button" data-vact="copy" data-what="ranks" data-key="copy-ranks">${copyLabel(false, sent ? 'Copy ' + word + ' again' : 'Copy ' + word)}</button>`;
+    : `<button class="${copied || sent ? 'b quiet' : 'b primary'}" type="button" data-vact="copy" data-what="ranks" data-key="copy-ranks">${copyLabel(false, copied ? 'Copy ' + word + ' again' : 'Copy ' + word)}</button>`;
   // Top 10 #7: a blocked copy says "Not ready" in a caution box above the table, and "Back to Rank" (or Rate) is the
   // screen's one primary.
   const fix = problems.length
     ? `<div class="problems caution" role="status"><h3>${statusPillHtml('caution', 'Not ready', 'circle-alert')} Fix these before you ${team ? 'send' : 'copy the ' + word}</h3><ul>${problems.map((p) => `<li>${esc(p)}</li>`).join('')}</ul><a class="b primary" href="#/rank/${encodeURIComponent(room.id)}">${icon('chevron-left')}Back to ${back}</a></div>` : '';
   return `<section class="review-stage ballot-preview" aria-labelledby="stage1">
     <div class="preview-head"><h2 id="stage1">1. ${ranked ? 'Ranks' : 'Ratings'} to submit</h2>
-      ${team ? statusPillHtml(teamStatusTone(room), teamStatusText(room), teamStatusText(room) === 'Ballot sent' ? 'circle-check' : '', 'id="ranks-state"') : sent ? statusPillHtml('ok', 'Copied', 'circle-check', 'id="ranks-state"') : statusPillHtml('caution', 'Not sent', 'circle', 'id="ranks-state"')}${copyBtn}</div>
-    <p class="muted">${team ? esc(TEAM_RANKS_NOTE) : 'Enter ranks first. Ranks lock on submit. Comments stay open.'}</p>
+      ${team ? statusPillHtml(teamStatusTone(room), teamStatusText(room), teamStatusText(room) === 'Ballot sent' ? 'circle-check' : '', 'id="ranks-state"') : sent ? statusPillHtml(sent.tone, sent.label, sent.icon, 'id="ranks-state"') : copied ? statusPillHtml('ok', 'Copied', 'circle-check', 'id="ranks-state"') : statusPillHtml('caution', 'Not sent', 'circle', 'id="ranks-state"')}${copyBtn}</div>
+    ${sent ? '' : `<p class="muted">${team ? esc(TEAM_RANKS_NOTE) : 'Enter ranks first. Ranks lock on submit. Comments stay open.'}</p>`}
     ${fix}${table}</section>`;
 }
 
@@ -162,7 +163,7 @@ export function commentsStageHtml(room, view) {
   const html = `<section class="review-stage" aria-labelledby="stage2"><h2 id="stage2" tabindex="-1">${hasRanksStage(room) ? '2. ' : ''}Comments</h2>
     <ol class="review-rows">${list.map((c) => cardRowHtml(c, next, view.ai && !c.noShow ? (view.ai(c) || {}).button : '')).join('')}
     ${reasonOn ? rowHtml('reason', `<span class="rr-reason"><span>${title}</span></span>`, '', reason, Boolean(room.reasonCopiedAt), title.toLowerCase(), next, '', 'No ' + title.toLowerCase() + ' yet.') : ''}</ol>
-    ${reasonOn ? `<p class="muted review-hint">${room.teamRound ? esc(TEAM_REASON_HINT(title)) : `The ${title.toLowerCase()} goes to every student in the room.`}</p>` : ''}
+    ${reasonOn ? `<p class="muted review-hint">${room.teamRound ? esc(TEAM_REASON_HINT(title)) : room.assigned ? 'The organiser gets this reason. It does not go to students from here.' : `The ${title.toLowerCase()} goes to every student in the room.`}</p>` : ''}
   </section>`;
   // A team round has no copy step: no "Not copied" cue on its rows (a Copied cue still shows what was copied).
   return room.teamRound ? html.split(statusPillHtml('', 'Not copied')).join('') : html;
@@ -175,12 +176,12 @@ export function checksLine(room) {
   const open = checklist(room).filter((c) => !c.ok && !(room.teamRound && / written$/.test(c.label))).map((c) => (/ written$/.test(c.label) ? 'no ' + c.label.replace(/ written$/, '').toLowerCase() : c.label));
   return open.length ? `${icon('circle')}<span>Still open: ${esc(open.join(' · '))}</span>` : `${icon('circle-check')}<span>All checks met.</span>`;
 }
-export function summaryHtml(room) {
+export function summaryHtml(room, sent = null) {
   const ok = !checklist(room).some((c) => !c.ok);
   // A team round (round-code.js) says whether its ballot was sent, not whether ranks were copied.
   if (room.teamRound) return `<div class="review-summary">${statusPillHtml(teamStatusTone(room), teamStatusText(room), teamStatusTone(room) === 'ok' ? 'circle-check' : '', 'id="review-status"')}
     <p class="review-checks${/All checks met/.test(checksLine(room)) ? ' is-ok' : ''}" id="review-checks">${checksLine(room)}</p></div>`;
-  return `<div class="review-summary">${room.state === 'done' ? statusPillHtml('ok', statusText(room), 'circle-check', 'id="review-status"') : statusPillHtml('live', statusText(room), '', 'id="review-status"')}
+  return `<div class="review-summary">${sent ? statusPillHtml(sent.tone, sent.label, sent.icon, 'id="review-status"') : room.state === 'done' ? statusPillHtml('ok', statusText(room), 'circle-check', 'id="review-status"') : statusPillHtml('live', statusText(room), '', 'id="review-status"')}
     <p class="review-checks${ok ? ' is-ok' : ''}" id="review-checks">${checksLine(room)}</p></div>
     ${hasRanksStage(room) ? '' : '<p class="muted review-note">Comments only. No ranks to submit.</p>'}`;
 }
@@ -217,13 +218,13 @@ export function menuItems(room, order) {
 // entered). It becomes the one primary button once every copy step is done (nextCopy says ''), so after the ranks and
 // comments are copied the judge sees one clear next step. The rounds live only on this device; a PDF is a copy that
 // lasts. next: nextCopy(room, cards as shown).
-export function saveStageHtml(room, next) {
+export function saveStageHtml(room, next, sent = null) {
   const ready = next === '' && !(hasRanksStage(room) && ranksProblems(room).length) && !(room.teamRound && !room.teamRound.sent); // a team round's Send stays the one primary until sent
   // "All copied." only when something was copied (a room with nothing typed has nothing to copy).
   const copied = Boolean(room.ranksCopiedAt || room.reasonCopiedAt || (room.entries || []).some((e) => e && e.commentCopiedAt));
   return `<section class="review-stage review-save" aria-labelledby="stage-save"><h2 id="stage-save">${hasRanksStage(room) ? '3. ' : ''}Save a copy</h2>
-    <p class="muted">${ready && copied ? 'All copied. ' : ''}Your ballot is saved only on this device. Save it as a PDF to keep a copy: in the print window, choose "Save as PDF".</p>
-    <button class="b${ready ? ' primary' : ''}" type="button" data-vact="print" data-key="print-save">${icon('printer')}Save as PDF</button></section>`;
+    <p class="muted">${ready && copied ? 'All copied. ' : ''}${sent ? esc(sent.save) : 'Your ballot is saved only on this device.'} Save it as a PDF to keep a copy: in the print window, choose "Save as PDF".</p>
+    <button class="b${ready && !sent ? ' primary' : ''}" type="button" data-vact="print" data-key="print-save">${icon('printer')}Save as PDF</button></section>`;
 }
 
 // core/sheets.js copyBlocksHtml is not used here: its blocks have one generic Copy button and a read-only box, while
@@ -348,6 +349,16 @@ export function createReviewScreen(env) {
   const submitNow = (r) => (env.day ? submitState(r, findCard(env, r) || cancelledCard(env, r), env.now()) : 'hidden');
   // An assigned round (events/js/assigned.js) has its own finish line: Submit to organiser, then the receipt.
   const submitLine = (r) => (r.teamRound && env.roundCode ? env.roundCode.lineHtml(r) : (r.assigned && env.assigned ? assignedLineHtml(env.assigned.itemOfRoom(r), esc, Boolean(r.assigned.changed), r.assigned.listSeq) : submitLineHtml(submitNow(r))));
+  const sentNow = (r) => (r.assigned && env.assigned ? sendState(r, env.assigned.itemOfRoom(r)) : null);
+  // The ballot moved on (sent, refused, the list changed): every line that says where it is, and the focus stays.
+  function drawSent() {
+    const r = room();
+    if (!r || !$('#review-submit')) return;
+    const key = document.activeElement && env.el.contains(document.activeElement) ? document.activeElement.dataset.key : null;
+    const sent = sentNow(r);
+    for (const [id, html] of [['top', summaryHtml(r, sent)], ['ranks', ranksStageHtml(r, sent)], ['submit', submitLine(r)], ['save', saveStageHtml(r, nextCopy(r, cards(r, order(), event(r))), sent)]]) $('#review-' + id).innerHTML = html;
+    if (key && !env.el.contains(document.activeElement)) focusOn(key);
+  }
   let stopAssigned = null;
   // Mark submitted: the card is made on the tap for a round made today (roundCard). The redraw is guarded: an Undo
   // after the judge left this room saves the card back and draws nothing. Focus: the "Marked submitted." line, and
@@ -362,11 +373,11 @@ export function createReviewScreen(env) {
   function draw(focusKey) {
     const r = room();
     if (!r) return;
-    $('#review-top').innerHTML = summaryHtml(r);
-    $('#review-ranks').innerHTML = ranksStageHtml(r);
+    $('#review-top').innerHTML = summaryHtml(r, sentNow(r));
+    $('#review-ranks').innerHTML = ranksStageHtml(r, sentNow(r));
     $('#review-submit').innerHTML = submitLine(r);
     $('#review-comments').innerHTML = (r.assigned ? `<p class="warn" data-asg-codes>${esc(CODES_NOTE)}</p>` : '') + commentsStageHtml(r, viewNow());
-    $('#review-save').innerHTML = saveStageHtml(r, nextCopy(r, cards(r, order(), event(r))));
+    $('#review-save').innerHTML = saveStageHtml(r, nextCopy(r, cards(r, order(), event(r))), sentNow(r));
     if (comparison) { comparison.invalidate(); drawComparison(); }
     // setItems keeps the same item when it is still listed, else moves to the same place in the new list.
     if (sheetOpen()) sheet.setItems(sheetItems(r));
@@ -441,10 +452,11 @@ export function createReviewScreen(env) {
     comparison?.invalidate();
     const now = room();
     const list = cards(now, order(), event(now));
-    $('#review-top').innerHTML = summaryHtml(now);
+    $('#review-top').innerHTML = summaryHtml(now, sentNow(now));
+    if (now.assigned) $('#review-ranks').innerHTML = ranksStageHtml(now, sentNow(now));
     $('#review-submit').innerHTML = submitLine(now);
     $('#review-comments').innerHTML = (now.assigned ? `<p class="warn" data-asg-codes>${esc(CODES_NOTE)}</p>` : '') + commentsStageHtml(now, viewNow());
-    $('#review-save').innerHTML = saveStageHtml(now, nextCopy(now, list));
+    $('#review-save').innerHTML = saveStageHtml(now, nextCopy(now, list), sentNow(now));
     const id = f === 'reason' ? 'reason' : ev.target.dataset.id;
     const old = f === 'reason' ? ev.target.closest('.reason-card') : ev.target.closest('[data-card]');
     if (!old) return;
@@ -485,7 +497,7 @@ export function createReviewScreen(env) {
       window.addEventListener('afterprint', afterPrint);
       const trigger = $('#review-more');
       if (trigger && typeof trigger.setAttribute === 'function') menu = createMenu(trigger, { items: () => menuItems(room(), view.order), onSelect: menuChose, escLayer: env.ui.escLayer, align: 'end', label: 'More review actions' });
-      if (env.assigned && r.assigned) stopAssigned = env.assigned.onChange(() => { const now = room(); const box = $('#review-submit'); if (now && box) box.innerHTML = submitLine(now); });
+      if (env.assigned && r.assigned) stopAssigned = env.assigned.onChange(drawSent);
       draw();
       $('#screen-title').focus();
     },
