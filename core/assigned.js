@@ -767,6 +767,7 @@ export function createOutbox(o) {
       if (status === 401 && body && body.error === 'device_invalid' && o.tokenDead) { put(all); o.tokenDead(cur.meetId); return; }
     }
     put(all);
+    return status === 0; // no answer: flush ends
   }
 
   // A ballot left 'sending' by a page that closed mid-send is waiting again. Runs only inside the lock, where no other
@@ -797,7 +798,7 @@ export function createOutbox(o) {
           const ok = (x) => !o.canSend || o.canSend(x);
           // o.refresh(items) (optional): a live session check before a send that needs the session (the first pass only).
           if (pass === 0 && o.refresh) { const want = Object.values(all).filter(ready); if (want.length) { try { await o.refresh(want); } catch {} } }
-          const due = Object.values(items()).filter((x) => ready(x) && ok(x));
+          const due = Object.values(items()).filter((x) => ready(x) && ok(x)).sort((a, b) => a.tries - b.tries); // the one that failed most goes last
           pass++;
           for (let i = 0; i < due.length; i++) {
             const x = due[i];
@@ -808,8 +809,9 @@ export function createOutbox(o) {
             const fresh = items();
             if (!fresh[x.id] || fresh[x.id].status !== 'waiting' || !ok(fresh[x.id])) continue; // checked again just before
             fresh[x.id] = { ...fresh[x.id], status: 'sending' }; put(fresh); changed();
-            await sendOne(fresh[x.id]);
+            const silent = await sendOne(fresh[x.id]);
             changed();
+            if (silent) return; // each silent send may take 15 s: the lock is let go, and the others go in the next flush
           }
         } while (again);
       });

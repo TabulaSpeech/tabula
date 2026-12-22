@@ -2634,3 +2634,39 @@ each('Check again after a 401 with no answer to its check: the ballot goes', asy
   await client.checkAgain(); await rest();
   assert.deepEqual([sent(), client.itemOf(MEET, 'panel-0001').status], [2, 'sent']);
 });
+
+// A link meet and its six ballots, with a lock that notes how long each flush held it.
+async function linkRig(kind, answer) {
+  const held = [], sends = [];
+  let clock = null, tail = Promise.resolve();
+  const r = rig(kind, { server: { '/ballots': (call) => { sends.push(call.body.panel_id); return answer(call.body.panel_id, clock); } } });
+  clock = r.state;
+  r.w.navigator.locks = { request: (name, fn) => { const run = tail.then(async () => { const at = clock.now, n = sends.length; try { return await fn(); } finally { if (sends.length > n) held.push({ ms: clock.now - at, sends: sends.length - n }); } }); tail = run.catch(() => {}); return run; } };
+  r.store.set(KEYS.meet, { meetId: MEET }); r.store.set(KEYS.device, { [MEET]: DEVICE });
+  const rest = async () => { for (let i = 0; i < 30; i++) await settle(); };
+  await r.client.start(); await rest();
+  for (let i = 1; i <= 6; i++) r.client.submit(MEET, { panelId: 'panel-000' + i, panelVersion: 1, schemaVersion: 2, codes: ['A12'], listSeq: null }, { codes: ['A12'] });
+  await rest();
+  return { ...r, rest, held, sends, items: () => Object.values(r.client.outbox.items()) };
+}
+const HUNG = (clock) => { clock.now += 15_000; throw new Error('timeout'); };
+
+// Why: a link's ballots have no session check that stops a flush. Six of them held the lock for minutes, one wait after
+// the other, and no other page could send.
+each('six link ballots and a server that times out: each flush lets the lock go soon', async (kind) => {
+  const { client, w, state, rest, held, items } = await linkRig(kind, (panel, clock) => HUNG(clock));
+  await runClock(w, state, rest, 300_000); await client.outbox.online(); await rest();
+  assert.ok(held.length >= 6);
+  assert.ok(held.every((x) => x.sends <= 2 && x.ms <= 30_000), JSON.stringify(held));
+  assert.equal(items().filter((x) => x.status === 'waiting').length, 6, 'nothing is lost');
+});
+
+// Why: a flush that ends at the first silent send must not start with the same ballot each time, or the others never go.
+each('one link ballot that always times out: the five others arrive', async (kind) => {
+  let all = true; // first nothing gets through, so that every ballot waits; then only the first one hangs
+  const { client, rest, items } = await linkRig(kind, (panel, clock) => (all || panel === 'panel-0001' ? HUNG(clock) : TAKEN));
+  assert.equal(items().filter((x) => x.status === 'sent').length, 0);
+  all = false;
+  for (let i = 0; i < 2; i++) { await client.outbox.online(); await rest(); } // back online: all of them now, not at their next time
+  assert.deepEqual(items().map((x) => [x.panelId, x.status]).sort(), [1, 2, 3, 4, 5, 6].map((i) => ['panel-000' + i, i === 1 ? 'waiting' : 'sent']));
+});
