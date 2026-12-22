@@ -92,7 +92,7 @@
   html:has(> body.mobile-flow-enabled.show-phone-flow[data-place="flow"]) { scroll-padding-bottom: calc(var(--rb-h) + var(--mobile-compose-h, 0px) + var(--mobile-keyboard, 0px) + var(--s2)); }
   body.mobile-flow-enabled.show-phone-flow[data-place="flow"] .roundbar { display: flex; bottom: var(--mobile-keyboard, 0px); padding: var(--s2) var(--s3) max(var(--s2), env(safe-area-inset-bottom)); gap: var(--s1); }
   /* The clock controls drop to a second row before the round bar would widen the page. */
-  body.mobile-flow-enabled .roundbar .rb-main { flex-wrap: wrap; gap: var(--s1) var(--s2); min-width: 0; }
+  body.mobile-flow-enabled .roundbar .rb-main { flex-wrap: wrap; gap: var(--s2); min-width: 0; }
   body.mobile-flow-enabled .roundbar .rb-speech { min-width: min-content; flex: 1; justify-content: space-between; gap: var(--s1); }
   body.mobile-flow-enabled .roundbar #cur-label .muted, body.mobile-flow-enabled .roundbar #view-chip, body.mobile-flow-enabled .roundbar :is(#t-reset,#t-next,#tr-toggle,.rb-rec,.rb-ai) { display: none; }
   body.mobile-flow-enabled .roundbar .clock { font-size: var(--fs-5); }

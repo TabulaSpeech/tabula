@@ -780,6 +780,9 @@
     .step { width: 44px; height: 44px; }
     .b-ask summary, .b-ask a { min-height: 44px; padding: 12px 0; }
     .stepper input { width: 4.5em; min-height: 44px; }
+    @media (max-width: 374.98px) { .stepper input { width: 3.5em; } } /* one line on a small phone with a wide system font too */
+    .ballot-head > .row { min-width: 0; max-width: 100%; } .ballot-head .b { max-width: 100%; white-space: normal; }
+    .ballot-bar .b { position: relative; max-width: 100%; white-space: normal; } .ballot-bar .sr-only { left: 0; } /* large text must not widen the page */
     .ranks-set { display: inline; margin-left: var(--s2); }
     /* The switch looks small, but its hit area is 44 px. It sits alone at the end of its section header, and the
        Winner header has space above it, so no other control's hit area overlaps it (the browser test checks this). */
@@ -940,13 +943,16 @@
     .hrow:has(> .clock-chip:not([hidden])) { gap: var(--s2); }
     .hrow:has(> .clock-chip:not([hidden])) > nav button { padding: 0 var(--s2); }
   }
-  @media (min-width: 820px) and (max-width: 959.98px) { .hrow:has(> :is(#clock-chip, #asg-pill):not([hidden])) > #signin-link { display: none; } } /* the account menu has Sign in too */
-  @media (min-width: 820px) and (max-width: 879.98px) { .hrow:has(> :is(#clock-chip, #asg-pill):not([hidden])) > #format-chip { display: none; } } /* Round shows the format too */
+  /* A tablet with a wide system font must show the whole menu too. The account menu has Sign in, and Round shows the format. */
+  @media (min-width: 820px) and (max-width: 1099.98px) { .hrow:has(> :is(#clock-chip, #asg-pill):not([hidden])) > #signin-link { display: none; } }
+  @media (min-width: 820px) and (max-width: 879.98px) { .hrow > #signin-link { display: none; } }
+  @media (min-width: 820px) and (max-width: 911.98px) { .hrow:has(> :is(#clock-chip, #asg-pill):not([hidden])) > #format-chip { display: none; } }
   @media (min-width: 820px) and (max-width: 999.98px) {
     .hrow { gap: var(--s2); }
     .hrow > nav button { padding: 0 var(--s2); }
     .hrow .fmt-chip .fmt-full { display: none; } .hrow .fmt-chip .fmt-short { display: inline; }
   }
+  @media (min-width: 820px) and (max-width: 879.98px) { .hrow:has(> .clock-chip:not([hidden])) > nav button { padding: 0 var(--s1); } }
   /* 5.6 The narrow layout (under 820 px, Q-10). a: row 1 (48 px) brand mark, chip, offline dot, ?, gear; row 2 (40 px)
      four equal nav buttons; the strip under it. b: Flow is the clock view (no grid, panes or round bar). */
   @media (max-width: 819.98px) {
