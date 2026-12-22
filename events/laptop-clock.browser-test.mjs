@@ -131,15 +131,25 @@ test('laptop: the small clock stays at the top of the right pane while the judge
     const caret = await page.evaluate(() => { const n = document.querySelector('#notes'); const r = n.getBoundingClientRect(); const lh = parseFloat(getComputedStyle(n).lineHeight) || 20; return r.bottom - lh; });
     const barBox = await box(page, '#timer-mini');
     assert.ok(caret >= barBox.bottom, `${scheme}: the last line (${caret}) is at or below the bar (${barBox.bottom})`);
-    // The caret going up: put the box's top under the bar, then Ctrl+Home. The page scrolls the caret into view below
+    // Put the box's top under the bar, then jump to the beginning. The page must scroll the caret into view below
     // the bar (scroll-padding-top), not under it.
     // Room below the page, so the box's top can scroll up under the bar (the page ends close below the comment box).
     await page.evaluate(() => { document.body.style.paddingBottom = '100vh'; const r = document.querySelector('#notes').getBoundingClientRect(); window.scrollBy(0, r.top - 10); });
-    assert.ok((await box(page, '#notes')).top < 20, 'the box top is under the bar before Ctrl+Home');
+    assert.ok((await box(page, '#notes')).top < 20, 'the box top is under the bar before the jump');
     await page.locator('#timer-mini.is-on').waitFor({ state: 'visible' });
-    await page.keyboard.press('Control+Home');
-    const top = await page.evaluate(() => { const n = document.querySelector('#notes'); return n.getBoundingClientRect().top + parseFloat(getComputedStyle(n).paddingTop); });
-    assert.ok(top >= (await box(page, '#timer-mini')).bottom, `${scheme}: the first line (${top}) is below the bar after Ctrl+Home`);
+    // Chromium on macOS leaves the insertion point at the end on Control+Home.
+    const startKey = process.platform === 'darwin' ? 'Meta+ArrowUp' : 'Control+Home';
+    const notes = page.locator('#notes');
+    assert.ok(await notes.evaluate(n => n.selectionStart > 0), 'the caret starts away from the first character');
+    await page.keyboard.press(startKey);
+    const first = await notes.evaluate(n => ({
+      start: n.selectionStart, end: n.selectionEnd, focused: n === document.activeElement,
+      top: n.getBoundingClientRect().top + parseFloat(getComputedStyle(n).paddingTop) - n.scrollTop,
+    }));
+    assert.ok(first.focused && first.start === 0 && first.end === 0, startKey + ' moved the caret to the first character');
+    assert.equal(await bar.isVisible(), true, 'the clock stays visible after the jump');
+    assert.ok(first.top >= (await box(page, '#timer-mini')).bottom, `${scheme}: the first line (${first.top}) is below the bar after ${startKey}`);
+    assert.ok(first.top < page.viewportSize().height, 'the first line is on screen');
     await page.evaluate(() => { document.body.style.paddingBottom = ''; });
     assert.equal(await noSideScroll(page), true, `${scheme}: no sideways scroll`);
     await shot(page, `clock-typing-1280-${scheme}`);

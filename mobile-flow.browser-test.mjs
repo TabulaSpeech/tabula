@@ -889,3 +889,79 @@ test('Flow tools is closed at first, opens the Documents row, and closes again o
   assert.equal(await tools.getAttribute('aria-expanded'),'false');
   assert.deepEqual(await shown(),[false,false,false]);
 },{width:375,height:812}));
+
+// Why: a judge must find earlier evidence without moving the live clock or mistaking a draft for an entry.
+test('phone Flow keeps Add still and counts saved entries on the chosen sheet',()=>pageFor(async page=>{
+  const add = page.locator('#mobile-compose-toggle');
+  const top = (await add.boundingBox()).y;
+  await page.locator('#t-start').tap();
+  await page.waitForFunction(()=>Boolean(R.run));
+  assert.equal((await add.boundingBox()).y, top);
+  await add.tap();
+  await page.fill('#mobile-analytic','Transit access');
+  assert.equal(await page.locator('.mobile-save').innerText(), 'Draft saved here');
+  await page.locator('#mobile-analytic').press('Enter');
+  assert.equal(await page.locator('.mobile-save').innerText(), 'Saved here');
+  await page.locator('#mobile-compose-close').tap();
+  const sheets = page.locator('#flow-tabs');
+  await sheets.getByText('DA 1', { exact:true }).tap();
+  await add.tap();
+  await page.fill('#mobile-analytic','Funding tradeoff');
+  await page.locator('#mobile-analytic').press('Enter');
+  await page.locator('#mobile-compose-close').tap();
+  assert.match(await page.locator('.mobile-entry').innerText(), /Funding tradeoff/);
+  await sheets.getByText('Case', { exact:true }).tap();
+  assert.match(await page.locator('.mobile-entry').innerText(), /Transit access/);
+  await page.locator('#mobile-next').tap();
+  assert.equal(await page.locator('#mobile-speech option').first().textContent(), '1AC · 1 entry');
+  assert.match(await page.locator('#mobile-view-label').innerText(), /1AC running/);
+  await page.locator('#mobile-return').tap();
+  assert.equal(await page.evaluate(()=>R.run.id), '1AC');
+  assert.equal(await page.locator('.mobile-entry').count(), 1);
+}));
+
+async function blockRoundWrites(page) {
+  await page.evaluate(()=>{
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function(key,value) {
+      if (key === L.STORE_KEYS.round) throw new DOMException('Full','QuotaExceededError');
+      return write.call(this,key,value);
+    };
+    window.restoreWrite = () => { Storage.prototype.setItem = write; };
+  });
+}
+
+// Why: a failed browser write must not encourage a judge to reload and lose the only copy of a draft.
+test('phone Flow distinguishes a failed save from recovery on the next edit',()=>pageFor(async page=>{
+  await page.locator('#mobile-compose-toggle').tap();
+  await blockRoundWrites(page);
+  await page.fill('#mobile-analytic','Transit');
+  assert.equal(await page.locator('.mobile-save').innerText(),'Not saved');
+  await page.evaluate(()=>window.restoreWrite());
+  await page.fill('#mobile-analytic','Transit costs');
+  assert.equal(await page.locator('.mobile-save').innerText(),'Draft saved here');
+  await page.reload();
+  await page.locator('#mobile-analytic').waitFor();
+  assert.equal(await page.inputValue('#mobile-analytic'),'Transit costs');
+}));
+
+// Why: judges need to know whether they can safely reload a draft after checking another speech.
+test('phone Flow keeps the save warning across speeches and clears it when reopening Add saves the draft',()=>pageFor(async page=>{
+  const add = page.locator('#mobile-compose-toggle'), status = page.locator('.mobile-save');
+  await add.tap();
+  await blockRoundWrites(page);
+  await page.fill('#mobile-analytic','Transit');
+  await page.locator('#mobile-next').tap();
+  assert.equal(await page.inputValue('#mobile-analytic'),'');
+  assert.equal(await status.innerText(),'Not saved');
+  await page.locator('#mobile-previous').tap();
+  assert.equal(await page.inputValue('#mobile-analytic'),'Transit');
+  assert.equal(await status.innerText(),'Not saved');
+  await page.locator('#mobile-compose-close').tap();
+  await page.evaluate(()=>window.restoreWrite());
+  await add.tap();
+  assert.equal(await status.innerText(),'Draft saved here');
+  await page.reload();
+  await page.locator('#mobile-analytic').waitFor();
+  assert.equal(await page.inputValue('#mobile-analytic'),'Transit');
+}));

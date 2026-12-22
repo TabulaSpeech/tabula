@@ -115,3 +115,17 @@
   body.mobile-flow-enabled .roundbar .rb-preps { display: none; }
   body.mobile-flow-enabled .mobile-view-line { display: none; }
 }
+
+@media (max-width: 819.98px) {
+  body.mobile-flow-enabled .mobile-save { margin-left: auto; font-size: var(--fs-1); color: var(--text-2); }
+  body.mobile-flow-enabled .mobile-save.is-error { color: var(--error); font-weight: var(--fw-4); }
+  body.mobile-flow-enabled .mobile-compose-head:has(.mobile-compose-target:not([hidden])) { flex-wrap: wrap; }
+  body.mobile-flow-enabled .mobile-compose-target:not([hidden]) { min-width: 7rem; }
+  body.mobile-flow-enabled .roundbar #cur-label { font-size: var(--fs-3); font-weight: var(--fw-4); }
+  body.mobile-flow-enabled .roundbar .rb-speech { align-items: center; }
+  body.mobile-flow-enabled .mobile-flow-actions #mobile-compose-toggle:enabled[aria-expanded="false"] {
+    background: var(--panel); border-color: var(--border-ctl);
+  }
+  body.mobile-flow-enabled .mobile-flow-actions { margin-top: var(--s2); }
+  body.mobile-flow-enabled .mobile-entry:focus-within { outline: 2px solid var(--border-ctl); outline-offset: 2px; border-radius: var(--r-md); }
+}
