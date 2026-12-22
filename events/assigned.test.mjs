@@ -5,9 +5,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { ASSIGNED_ROUNDS_ON } from './js/assigned-flags.js';
 import { parseRoute, SCREENS } from './js/routes.js';
-import { speakingOrder, assignedPayload, refreshAssignedRoom, assignedRoomChanged, serverCodes, codesCollide, roundProblem, assignedRoomOpts, takeLink, submitLineHtml, sweepAssigned, assignedGone, DEVICE_KEY, ACCEPTED_KEY, MEET_KEY, CODES_NOTE } from './js/assigned.js';
+import { speakingOrder, assignedPayload, refreshAssignedRoom, assignedRoomChanged, serverCodes, codesCollide, roundProblem, assignedRoomOpts, takeLink, submitLineHtml, sendState, sweepAssigned, assignedGone, DEVICE_KEY, ACCEPTED_KEY, MEET_KEY, CODES_NOTE } from './js/assigned.js';
 import { ratingScale } from './js/rank.js';
 import { ranksBlock } from './js/ballot.js';
+import { summaryHtml, ranksStageHtml, commentsStageHtml, saveStageHtml } from './js/review-screen.js';
 import { boardHtml, problemsHtml, optionalLine } from './js/rank-screen.js';
 import { rankHelpLines } from './js/help/help.js';
 import { historyRows, exportTable } from './js/history.js';
@@ -24,6 +25,43 @@ const entry = (code, rank, o = {}) => ({ id: 'e' + code, code, name: '', order: 
 // A room as room.js makes it, with ranks on the entries, and a rules profile with ranks on.
 const room = (entries, r = rules()) => ({ id: 'r1', profile: { id: 'rules-1', ranks: true }, entries, reasonForRank: 'Clear arc.', state: 'review',
   assigned: { meetId: 'meet-0001', panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2, rules: r, recordingAllowed: false } });
+
+// Why: after Submit went through, the page still said that the ballot was only on this device and that the ranks were
+// not sent. A judge must read what is true: not sent, waiting, sent, changed since, refused, or closed.
+test('sendState: the Review screen says where the ballot of an assigned round is', () => {
+  const r = room([entry('A12', '1'), entry('B07', '2')]);
+  const { payload } = assignedPayload(r);
+  const item = (status, o = {}) => ({ status, rev: 1, payload, ...o });
+  const receipt = { rev: 1 };
+  const said = (it, rm = r) => { const s = sendState(rm, it); return [s.id, s.label, s.save]; };
+  assert.deepEqual(said(null), ['none', 'Not sent', 'Your ballot is only on this device. It is not sent yet.']);
+  for (const st of ['waiting', 'sending', 'held']) assert.deepEqual(said(item(st)), ['waiting', 'Waiting to be sent', 'Your ballot is saved on this device and waits to be sent.'], st);
+  assert.deepEqual(said(item('waiting', { rev: 2, receipt })), ['waiting', 'Waiting to be sent', 'Your fix is saved on this device and waits to be sent.']);
+  assert.deepEqual(said(item('sent', { receipt })), ['sent', 'Sent', 'The organiser has your ballot.']);
+  assert.deepEqual(said(item('moved')), ['sent', 'Sent', 'The organiser has your ballot.']);
+  assert.deepEqual(said(item('refused')), ['refused', 'Refused', 'The organiser did not take your ballot. This one is only on this device.']);
+  assert.deepEqual(said(item('refused', { receipt })), ['refused', 'Refused', 'The organiser has your earlier ballot, but did not take this one. This one is only on this device.']);
+  assert.equal(said(item('final', { receipt }))[1], 'Closed');
+  const edited = { ...r, reasonForRank: 'Another reason.' };
+  assert.deepEqual(said(item('sent', { receipt }), edited), ['changed', 'Changes not sent', 'The organiser has the ballot you sent. This page has changes that are not sent. To send them, press "Send the fix".']);
+  assert.match(said(item('waiting'), edited)[2], /^The ballot you submitted waits to be sent\. .* press "Submit to organiser"\.$/);
+  assert.equal(said(item('sent', { receipt }), room([entry('A12', '1'), entry('B07', '')]))[0], 'changed', 'a rank taken away is a change too');
+});
+
+// Why: the reason of an assigned round goes to the organiser only, and the lines about where the ballot is must follow
+// it. A judge's own round must keep every word it had.
+test('Review: an assigned round names the organiser and its own state; an own round reads as before', () => {
+  const r = room([entry('A12', '1'), entry('B07', '2')]);
+  const own = { ...r, assigned: undefined };
+  const view = { list: [], next: '', copied: '', open: new Set() };
+  assert.match(commentsStageHtml(r, view), /The organiser gets this reason\. It does not go to students from here\./);
+  assert.doesNotMatch(commentsStageHtml(r, view), /every student in the room/);
+  assert.match(commentsStageHtml(own, view), /The reason for rank goes to every student in the room\./);
+  const sent = sendState(r, { status: 'sent', rev: 1, receipt: { rev: 1 }, payload: assignedPayload(r).payload });
+  const all = (rm, s) => summaryHtml(rm, s) + ranksStageHtml(rm, s) + saveStageHtml(rm, '', s);
+  assert.doesNotMatch(all(r, sent), /Not sent|not sent|only on this device|lock on submit/);
+  assert.match(all(own, null), /Ranks not sent[^]*Not sent[^]*Enter ranks first\. Ranks lock on submit\.[^]*Your ballot is saved only on this device\./);
+});
 
 // Why: the switch must be off until the owner turns it on; with it off, #/meet is My day and no screen is made for it.
 test('switch: off by default; #/meet is My day while off and My rounds while on', () => {

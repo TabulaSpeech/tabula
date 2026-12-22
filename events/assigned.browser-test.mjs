@@ -223,6 +223,40 @@ test('switch on: open a round in speaking order, submit offline, then it sends o
   assert.deepEqual(errors, []);
 });
 
+// Why: after Submit went through, the page still said "saved only on this device" and "Ranks not sent". Each state must
+// read true on the whole page with no reload, and an own round's words must not show.
+test('Review says where the ballot is: not sent, waiting, sent, changed, refused', async (t) => {
+  let refuse = false;
+  const { page, context, errors } = await fixture(t, { width: 390, over: { ballots: () => (refuse ? { status: 422, body: { error: 'invalid', text: 'Placeholder refusal.' } } : { status: 200, body: { state: 'submitted', ballot_id: 'b-1' } }) } });
+  await openRanked(page);
+  const says = async (label, save) => {
+    await page.locator('#review-status', { hasText: label }).waitFor();
+    assert.deepEqual([await page.locator('#review-status').innerText(), await page.locator('#ranks-state').innerText()], [label, label]);
+    assert.ok((await page.locator('#review-save').innerText()).includes(save), label + ': ' + await page.locator('#review-save').innerText());
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no sideways scroll');
+    if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT + '-state-' + label.replace(/ /g, '-') + '.png', fullPage: true });
+  };
+  await page.getByText('The organiser gets this reason. It does not go to students from here.').waitFor();
+  assert.equal(await page.getByText('goes to every student in the room').count(), 0);
+  await says('Not sent', 'Your ballot is only on this device. It is not sent yet.');
+  await context.setOffline(true);
+  await page.locator('[data-vact="asg-submit"]').click();
+  await says('Waiting to be sent', 'Your ballot is saved on this device and waits to be sent.');
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.key), 'asg-submit', 'the button keeps the focus');
+  await context.setOffline(false);
+  await says('Sent', 'The organiser has your ballot.');
+  await page.locator('#review-comments').getByRole('button', { name: 'Reason for rank' }).click();
+  await page.locator('[data-key="edit-reason"]').click();
+  await page.locator('#edit-reason-box').fill('A fictional later reason.');
+  await page.locator('[data-key="edit-reason"]').click();
+  await page.keyboard.press('Escape');
+  await says('Changes not sent', 'This page has changes that are not sent.');
+  refuse = true;
+  await page.locator('[data-vact="asg-submit"]').click();
+  await says('Refused', 'The organiser has your earlier ballot, but did not take this one.');
+  assert.deepEqual(errors, []);
+});
+
 // Why: the server may refuse with a text of its own (for this device, this account or this check-in).
 // The app must show exactly that text (neutral placeholders here) and drop the link token on the device-only refusal.
 test('server texts: device message, cannot_accept and check-in refusal are shown as sent', async (t) => {

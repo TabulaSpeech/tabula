@@ -157,6 +157,24 @@ export function assignedPayload(room) {
   return { payload: { codes: Array.isArray(a.codes) ? a.codes.slice() : room.entries.map((e) => e.code), ranks: byRaw(ranks), ratings: byRaw(ratings), no_show: noShows(room).map((e) => rawOf(e.code)), comments: byRaw(comments), reason: String(room.reasonForRank || '') } };
 }
 
+// Where the ballot of an assigned round is now, for the Review screen: { id, tone, icon, label, save }. label: the state in
+// a pill; save: the line in "Save a copy". item: its ballot in the outbox, or null. A change the judge makes after the
+// submit is not in that ballot, so the screen says so until it goes too.
+export function sendState(room, item) {
+  const s = (id, tone, icon, label, save) => ({ id, tone, icon, label, save });
+  if (!item) return s('none', 'caution', 'circle', 'Not sent', 'Your ballot is only on this device. It is not sent yet.');
+  if (item.status === 'moved') return s('sent', 'ok', 'circle-check', 'Sent', 'The organiser has your ballot.');
+  if (item.status === 'final') return s('closed', 'caution', 'circle-alert', 'Closed', 'The organiser has a ballot for this round and takes no more changes. This page may differ from it.');
+  const has = Boolean(item.receipt); // an earlier rev of this ballot is in
+  if (item.status === 'refused') return s('refused', 'err', 'circle-alert', 'Refused', (has ? 'The organiser has your earlier ballot, but did not take this one.' : 'The organiser did not take your ballot.') + ' This one is only on this device.');
+  const now = assignedPayload(room);
+  if (Boolean(now.err) || JSON.stringify(now.payload) !== JSON.stringify(item.payload)) {
+    return s('changed', 'caution', 'circle', 'Changes not sent', (item.status === 'sent' ? 'The organiser has the ballot you sent.' : 'The ballot you submitted waits to be sent.') + ' This page has changes that are not sent. To send them, press "' + (has ? TEXT.fix : TEXT.submit) + '".');
+  }
+  if (item.status === 'sent') return s('sent', 'ok', 'circle-check', 'Sent', 'The organiser has your ballot.');
+  return s('waiting', 'caution', 'circle', 'Waiting to be sent', (has ? 'Your fix' : 'Your ballot') + ' is saved on this device and waits to be sent.');
+}
+
 // The Review screen's finish line for an assigned round (HTML). line: itemLine of its ballot on the device.
 export function submitLineHtml(item, esc, changed = false, listSeq = null) {
   const label = item && item.receipt ? TEXT.fix : TEXT.submit;
