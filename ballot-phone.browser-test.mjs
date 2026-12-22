@@ -156,6 +156,31 @@ test('with all text at 200% the ballot does not scroll sideways, and every contr
   }, { width, height: 812 });
 });
 
+// Why: a name with one letter on each line, or a code under the minus button, makes it easy to score the wrong debater.
+test('at 320 px names have room, and with text at 200% no code runs under the points buttons, in every format', () => ballotPage(async (page) => {
+  const long = await page.evaluate(() => { R.aff.d1 = 'Ana Lee'; R.aff.d2 = 'Alexandria Montgomery-Fitzgerald'; renderBallot(); return [...document.querySelectorAll('#pts-body .sp-cell')].slice(0, 2).map((el) => el.getBoundingClientRect().width); });
+  for (const w of long) assert.ok(w >= 56, 'the name has ' + w + ' px');
+  for (const format of ['policy-hs', 'ld', 'pf']) {
+    const over = await page.evaluate((format) => {
+      R.format = format; renderBallot();
+      const all = [...document.querySelectorAll('#tab-ballot *')]; all.forEach((el) => el.style.removeProperty('font-size'));
+      const sizes = all.map((el) => parseFloat(getComputedStyle(el).fontSize)); all.forEach((el, i) => el.style.setProperty('font-size', sizes[i] * 2 + 'px', 'important'));
+      const out = [...document.querySelectorAll('#pts-body tr[data-speaker]')].filter((tr) => { const a = tr.querySelector('.sp-cell strong').getBoundingClientRect(), b = tr.querySelector('.stepper').getBoundingClientRect(); return a.right > b.left && a.bottom > b.top && a.top < b.bottom; }).length;
+      return { over: out, wide: document.documentElement.scrollWidth };
+    }, format);
+    assert.deepEqual(over, { over: 0, wide: 320 }, format);
+  }
+}, { width: 320, height: 568 }));
+
+// Why: closing a dialog puts the focus back on the bar; the page must not slide away under the judge.
+test('Print, Copy and Tab on the bottom bar leave the page where it is', () => ballotPage(async (page) => {
+  await page.locator('#copy-btn').click();
+  await page.keyboard.press('Escape');
+  await page.locator('#copy-btn').focus();
+  await page.keyboard.press('Tab');
+  assert.equal(await page.evaluate(() => scrollY), 0);
+}, { width: 1366, height: 650 }));
+
 // Why: at some sizes the sticky bar or header covered the control a keyboard judge had just reached, so they typed blind.
 test('Tab and Shift+Tab through the ballot never leave the focus behind the bar or the header', async () => {
   for (const [width, height, big] of [[1366, 650], [1366, 768], [390, 844], [320, 568], [640, 400], [390, 844, true]]) await ballotPage(async (page) => {

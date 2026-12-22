@@ -751,11 +751,12 @@
     .pts-table thead { display: none; }
     .pts-table, .pts-table tbody { display: block; }
     .pts-table { margin-top: 0; }
-    /* One line when it fits; with large text the rank goes to a second line, so the page never scrolls sideways. */
+    /* One line when it fits. With large text, or names on a very small phone, the rank goes to a second line. */
     .pts-table tr { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--s2); align-items: center; padding: var(--s1) 0; margin: 0; border: 0; border-top: 1px solid var(--border); border-radius: 0; }
     .pts-table tr:last-child { border-bottom: 1px solid var(--border); }
     .pts-table th, .pts-table td { border: 0; padding: 0; }
-    .pts-table .sp-cell { flex: 1 1 1.2em; min-width: 0; }
+    .pts-table .sp-cell { flex: 1 1 1.2em; min-width: min-content; } /* never narrower than its code (1A, Pro 1) */
+    .pts-table .sp-cell:has(.muted:not(:empty)) { flex-basis: 4em; } /* room for a name */
     @media (max-width: 339.98px) { .pts-table tr { column-gap: var(--s1); } } /* a 320 px phone keeps one line too */
     .pts-table .sp-cell .muted { display: block; font-size: var(--fs-1); }
     .pts-table .rank-cell { display: none; }
