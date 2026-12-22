@@ -145,7 +145,8 @@ test('every Connect AI surface is behind data-ai-setup or showSetup()', () => { 
 // Why: the Insights invite is built in code (#ins-cta); if its mode ignores the gate, a hidden role sees "Connect AI" on Flow.
 test('the Insights mode and its Connect AI row follow the gate', () => {
   const core = APP_SOURCES['js/core.js'];
-  assert.match(core, /L\.insightsMode\(\{ allowed: can\('liveEval'\), setup: showSetup\(\),/);
+  // CHANGED: Insights also follows Live Eval's tick under the AI tools switch (ticked), so the match allows it before setup.
+  assert.match(core, /L\.insightsMode\(\{ allowed: can\('liveEval'\), ticked: toolOn\('liveEval'\), setup: showSetup\(\),/);
   assert.match(core, /\$\('#ins-cta'\)\.hidden = mode !== 'edge-connect';/);
 });
 // Why: the app must use only keys the server's contract file has; a key it invents is never sent, so its tool

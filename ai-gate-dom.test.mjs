@@ -120,10 +120,14 @@ test('caps-boot.js writes the same data-ai-off words as the app, from the cached
     return attrs['data-ai-off'];
   };
   const fresh = { ...FIX['coach-hidden'], expiresAt: Date.now() + 86400000 };
-  assert.equal(run({ 'tabula.caps.v2': JSON.stringify(fresh), 'policyJudge.round.v1': JSON.stringify({ programId: P }) }),
-    [...L.APP_FEATURES, 'any', 'setup', 'invite'].join(' '));
-  assert.equal(run({}), '', 'signed out, no key: today\'s app, with its Connect AI invites');
-  assert.equal(run({ 'policyJudge.keys.v1': JSON.stringify({ openai: 'sk-x' }) }), 'invite', 'a key: no invite, the rest stays');
-  assert.equal(run({}, '?ai=off'), [...L.APP_FEATURES, 'any', 'setup', 'invite'].join(' '));
-  assert.equal(run({ 'tabula.caps.v2': '{broken' }), '', 'a broken cache is no record');
+  // CHANGED: the AI tools switch in Settings starts off and hides all AI, so the solo cases below save it on (ON).
+  // With no saved settings the boot file hides everything, as the new first check says.
+  const ON = { 'policyJudge.settings.v1': JSON.stringify({ aiTools: true }) };
+  const ALL_OFF = [...L.APP_FEATURES, 'any', 'setup', 'invite'].join(' ');
+  assert.equal(run({}), ALL_OFF, 'a first start: the AI tools switch is off, so no AI and no invite');
+  assert.equal(run({ ...ON, 'tabula.caps.v2': JSON.stringify(fresh), 'policyJudge.round.v1': JSON.stringify({ programId: P }) }), ALL_OFF);
+  assert.equal(run({ ...ON }), '', 'signed out, no key, switch on: today\'s app, with its Connect AI invites');
+  assert.equal(run({ ...ON, 'policyJudge.keys.v1': JSON.stringify({ openai: 'sk-x' }) }), 'invite', 'a key: no invite, the rest stays');
+  assert.equal(run({ ...ON }, '?ai=off'), ALL_OFF);
+  assert.equal(run({ ...ON, 'tabula.caps.v2': '{broken' }), '', 'a broken cache is no record');
 });

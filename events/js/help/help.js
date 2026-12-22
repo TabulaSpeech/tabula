@@ -119,7 +119,8 @@ export function rankHelpLines(room) {
   if (ratingScale(p).kind !== 'none') {
     const what = ratingScale(p).kind === 'words' ? 'rating' : 'points';
     const each = what === 'points' ? 'points' : 'a rating';
-    lines.push(p.rankRatingRule ? 'You also give ' + each + '. A better rank needs the same or a better ' + (what === 'points' ? 'score' : 'rating') + '.' : 'You also give each speaker ' + each + '.');
+    if (ratingScale(p).optional) lines.push('You can also give ' + each + ' from ' + ratingScale(p).min + ' to ' + ratingScale(p).max + ': to every speaker, or to none.');
+    else lines.push(p.rankRatingRule ? 'You also give ' + each + '. A better rank needs the same or a better ' + (what === 'points' ? 'score' : 'rating') + '.' : 'You also give each speaker ' + each + '.');
     if (p.ratingNoTies) lines.push('No two speakers can get the same ' + what + '.');
   }
   return lines;

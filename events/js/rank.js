@@ -169,7 +169,7 @@ export function ratingScale(profile) {
     const range = pointsRange(r, POINTS_FALLBACK);
     const fellBack = range.min !== Number(r.min) || range.max !== Number(r.max);
     const step = !fellBack && Number(r.step) > 0 ? Number(r.step) : POINTS_FALLBACK.step;
-    return { kind: 'points', min: range.min, max: range.max, step, fellBack };
+    return { kind: 'points', min: range.min, max: range.max, step, fellBack, ...(profile.ratingOptional === true ? { optional: true } : {}) };
   }
   return { kind: 'none' };
 }
@@ -204,6 +204,13 @@ export function ratingError(value, scale) {
   if (Number.isNaN(v)) return 'Type a number from ' + scale.min + ' to ' + scale.max + '.';
   if (v < scale.min || v > scale.max) return 'Use a number from ' + scale.min + ' to ' + scale.max + '.';
   return 'Use steps of ' + scale.step + ' from ' + scale.min + '.';
+}
+
+// Are the ratings of this board part of the ballot? No scale: no. An optional scale (profile.ratingOptional, an assigned
+// round): only once the judge rated a speaker; then every speaker needs one. Else yes. ids: the entries that count.
+export function ratingsWanted(ratings, ids, scale) {
+  if (!scale || scale.kind === 'none') return false;
+  return !scale.optional || ids.some((id) => asText((ratings || {})[id]) !== '');
 }
 
 // Ties among ratings when the profile's ratingNoTies is on: [{ rating, ids }] for each rating more than one entry has.
@@ -298,9 +305,9 @@ export function checkBoard(board, ctx) {
     out.push("This rules profile's points range is not valid." + (why ? ' ' + why : '') + ' ' + scale.min + '–' + scale.max
       + ' is used instead. This room keeps its rules. If the tournament uses other points, set up a new room and pick rules with its range under Round details.');
   }
-  if (scale.kind !== 'none') {
+  if (ratingsWanted(ratings, ids, scale)) {
     for (const id of ids) {
-      if (asText(ratings[id]) === '') out.push('Give ' + label(id) + ' a rating.');
+      if (asText(ratings[id]) === '') out.push('Give ' + label(id) + ' a rating' + (scale.optional ? ', or clear every rating.' : '.'));
       else { const e = ratingError(ratings[id], scale); if (e) out.push(label(id) + ': ' + e); }
     }
     for (const t of ratingTies(ratings, ctx)) {
@@ -316,5 +323,5 @@ export function checkBoard(board, ctx) {
 (globalThis.TabulaEvents = globalThis.TabulaEvents || {}).rank = Object.freeze({
   POINTS_FALLBACK, FLAG_ONLY_NOTE, OVER_GRACE_PILL, RANK_RATING_ROW,
   overtimeEffect, noFirstMessage, overtimeRow, startRanks, orderOf, moveTo, moveUp, moveDown, tapRank, nextRank,
-  ratingScale, customRangeError, ratingValue, ratingError, ratingTies, rankRatingConflicts, ratingFix, checkBoard,
+  ratingScale, customRangeError, ratingValue, ratingError, ratingsWanted, ratingTies, rankRatingConflicts, ratingFix, checkBoard,
 });

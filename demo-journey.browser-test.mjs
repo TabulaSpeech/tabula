@@ -185,9 +185,10 @@ test('direct review directs visitors to the saved draft before the account hando
   await page.locator('#demo-plans.demo-target').waitFor();
   assert.equal(await page.locator('#draft-panel').isVisible(), false);
   assert.equal(await page.locator('#demo-title').innerText(), 'Judge your own round');
-  assert.match(await page.locator('#demo-body').innerText(), /Keep exploring here.*“See plans”/);
+  // CHANGED: the app no longer tells a judge to buy. Old: “See plans” here, and /personal plan uses one round/ below.
+  assert.match(await page.locator('#demo-body').innerText(), /Keep exploring here.*“Tabula website”/);
   await page.locator('#demo-more').click();
-  assert.match(await page.locator('#demo-detail').innerText(), /personal plan uses one round/);
+  assert.match(await page.locator('#demo-detail').innerText(), /uses one round from your balance, unless your school covers it/);
   const account = page.getByRole('link', { name: 'Check my rounds' });
   assert.equal(await account.getAttribute('href'), 'https://tabulaspeech.com/account/');
   assert.equal(await account.getAttribute('target'), '_blank');

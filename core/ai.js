@@ -21,8 +21,8 @@ export const PROVIDERS = {
   anthropic: {
     name: 'Anthropic Claude', short: 'Claude', prefix: 'sk-ant-', ai: true, transcribe: false, pdf: true,
     keyUrl: 'https://console.anthropic.com/settings/keys',
-    cost: 'Pay as you go. Buy credit under Billing first. A Claude Pro plan does not include this. No transcription: pair it with a key that transcribes, or use the free browser kind.',
-    steps: ['Open the Anthropic Console and sign in.', 'Buy credit under Billing (needed before keys work).', 'Click "Create Key" and copy it. It starts with sk-ant-.', 'Paste it in the box above and click Connect.'],
+    cost: 'Pay as you go. Add credit under Billing first. A Claude Pro plan does not include this. No transcription: pair it with a key that transcribes, or use the free browser kind.',
+    steps: ['Open the Anthropic Console and sign in.', 'Add credit under Billing (needed before keys work).', 'Click "Create Key" and copy it. It starts with sk-ant-.', 'Paste it in the box above and click Connect.'],
   },
   xai: {
     name: 'xAI Grok', short: 'Grok', prefix: 'xai-', ai: true, transcribe: true, pdf: false,
@@ -64,8 +64,7 @@ function versionScore(id) {
   const m = String(id).replace(/[-.@]\d{6,}/g, '').match(/(\d+)(?:[.-](\d+))?(?:[.-](\d+))?/);
   return m ? (+m[1]) * 1e6 + (+(m[2] || 0)) * 1e3 + (+(m[3] || 0)) : 0;
 }
-// Cost rules for bring-your-own-key use. A round makes dozens of AI calls, so the model choice sets the bill:
-// Opus for every call was about $19 a round; a small model is about $0.25.
+// Cost rules for bring-your-own-key use. A round makes dozens of AI calls, so the small model is the default.
 // 'ai'   = every routine call: the small, cheap model.
 // 'deep' = the few calls that write a whole result (for example a decision draft): a mid-tier model.
 // Premium models are picked only when the judge chooses one in Settings.

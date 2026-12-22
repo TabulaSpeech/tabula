@@ -18,7 +18,8 @@ const groupById = (id) => draftGroupsNow().find((g) => g.id === id);
 const draftUi = { open: false, picks: null, feedback: false, busy: false, busyText: '', ctrl: null, err: '', stopped: false, idx: 0 };
 let fillSoonTimer = null, fillWaitsOnline = false;
 const wideBallot = matchMedia('(min-width: 1280px)'), narrowBallot = matchMedia('(max-width: 819.98px)');
-const evalFeedback = () => (LV().liveEval && LV().liveEval.data && LV().liveEval.data.feedback) || [];
+// Live Eval's feedback goes into a draft only while Live Eval is ticked in Settings.
+const evalFeedback = () => (toolOn('liveEval') && LV().liveEval && LV().liveEval.data && LV().liveEval.data.feedback) || [];
 // ai.notes from the old Decision draft tab moves into the note box once (spec 4.3). ai.evidence stays in the prompt.
 if (R.ai && (R.ai.notes || '').trim()) { R.ballotInput = ((R.ballotInput || '').trim() ? R.ballotInput.trim() + '\n' : '') + R.ai.notes.trim(); R.ai.notes = ''; save(); }
 
@@ -136,6 +137,7 @@ async function runDraft({ picks, redraft, text }) {
     });
     if (resetting) return null;
     LV(level).ballotDraft = { data, at: Date.now(), through: L.speechesSoFar(R) };
+    save(); // only an answer is saved: a stopped or failed draft changed nothing
     return data;
   } catch (err) {
     if (err && err.kind === 'stopped') draftUi.stopped = true;
@@ -143,7 +145,7 @@ async function runDraft({ picks, redraft, text }) {
     return null;
   } finally {
     draftUi.busy = false; draftUi.ctrl = null; draftUi.busyText = '';
-    save(); renderDraftPanel();
+    renderDraftPanel();
   }
 }
 async function startDraft() {
@@ -304,7 +306,7 @@ async function runAutoRefill() {
   if (!S.autoBallot || !ready() || draftUi.busy || R.ballotReview || navigator.onLine === false || !L.roundHasContent(R, DOCS)) return;
   const picks = draftGroupsNow().map((g) => g.id);
   const data = await runDraft({ picks, text: 'Refilling after the speech…' });
-  if (!data || R.ballotReview) return;
+  if (!data || !can('ballotDraft') || R.ballotReview) return; // AI turned off while it ran: the ballot does not change
   const plan = L.autoRefillPlan(R.ballot, data, ptsRangeNow(), FMT());
   if (plan.write.length) {
     const before = L.ballotSnapshot(R.ballot);
@@ -679,10 +681,12 @@ $('#print-x').addEventListener('click', () => printDlg.close());
 $('#print-cancel').addEventListener('click', () => printDlg.close());
 function currentPrintModel(opts) {
   const o = opts || {};
-  const lens = R.analysis.lens[L.lensKey(R.ai.paradigm || 'policymaker', myParadigm()) + (lvl() === 'expert' ? '' : '|' + lvl())];
-  const imp = LV().impacts && LV().impacts.data;
-  const km = L.keyMoments(R.analysis.map && R.analysis.map.data, FMT()).map((k) => k.text).join('\n');
-  return L.printModel(R, { ...o, range: ptsRangeNow(), liveEval: LV().liveEval && LV().liveEval.data,
+  // A saved AI answer prints only while its tool shows (its tick under the AI tools switch, and the gate); else it prints
+  // as a missing answer does.
+  const lens = toolOn('lens') ? R.analysis.lens[L.lensKey(R.ai.paradigm || 'policymaker', myParadigm()) + (lvl() === 'expert' ? '' : '|' + lvl())] : null;
+  const imp = toolOn('impact') ? LV().impacts && LV().impacts.data : null;
+  const km = L.keyMoments(shownMapData(), FMT()).map((k) => k.text).join('\n'); // the judge's own cards while the Round Map AI tick is off (js/insights.js)
+  return L.printModel(R, { ...o, range: ptsRangeNow(), liveEval: toolOn('liveEval') ? LV().liveEval && LV().liveEval.data : null,
     analysis: [['Paradigm Lens', lens && lens.data ? lens.data.rfd : ''], ['Impact Calculus', imp ? [imp.weighing_done, imp.comparison].filter(Boolean).join('\n\n') : ''], ['Key moments', km]] });
 }
 // The shared print sheet (core/sheets.js), from debate's print model.

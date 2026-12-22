@@ -305,9 +305,57 @@ addEventListener('storage', (e) => {
 const SETTINGS = L.STORE_KEYS.settings, OAKEY = 'policyJudge.openaiKey';
 const S = Object.assign({ engine: 'openai', chunkSec: 8 }, store.get(SETTINGS, {}));
 delete S.model; // an old, unused transcription default
-const saveSettings = () => (restoring ? false : store.set(SETTINGS, S));
+// Each open tab saves its whole settings object, so the "AI tools" switch and its ticks follow the newest saved choice:
+// before every save, a choice another tab made since this tab last looked is taken over, never overwritten. So a tab
+// left open with AI on cannot turn it on again after "off". Only saveAiChoice (js/settings.js) saves this tab's own.
+const aiChoice = (s) => JSON.stringify(L.aiToolsSettings(s));
+let aiSeen = aiChoice(S); // the choice this tab last read or saved
+function takeAiChoice() {
+  const saved = store.get(SETTINGS, null);
+  if (!saved || typeof saved.aiTools !== 'boolean' || aiChoice(saved) === aiSeen) return false; // no choice: a tab still on an older version saved
+  aiSeen = aiChoice(saved); Object.assign(S, L.aiToolsSettings(saved));
+  return true;
+}
+function writeSettings() {
+  const ok = store.set(SETTINGS, S);
+  if (ok) aiSeen = aiChoice(S);
+  return ok;
+}
+function saveSettings() {
+  if (restoring) return false;
+  if (takeAiChoice()) setTimeout(followAiSwitch, 0);
+  return writeSettings();
+}
+function saveAiChoice(change) {
+  if (restoring) return false;
+  takeAiChoice();
+  Object.assign(S, change);
+  return writeSettings();
+}
+// Another tab changed the switch or a tick: this tab follows at once (also when Back shows a stored page again). It
+// changes only what it shows and runs: saving here would put this tab's older flow and ballot over the newer ones.
+function followAiSwitch() {
+  followingTab = true;
+  try { applyAiSwitch(); } finally { followingTab = false; }
+}
+addEventListener('storage', (e) => { if (e.key === SETTINGS && takeAiChoice()) followAiSwitch(); });
+addEventListener('pageshow', (e) => { if (e.persisted && takeAiChoice()) followAiSwitch(); });
 // No paid AI call runs by itself (spec 2.7, D2): only an explicit true turns on Live Eval or Live AI flow.
 // Q-2: the old defaults turned both on without a choice, so they are turned off once for everyone (a one-time note says so).
 (() => { const reset = L.d2Reset(S); if (reset) { Object.assign(S, reset); saveSettings(); } })();
+// A device that used AI before the AI tools switch existed gets one note that its AI tools are now off (js/settings.js
+// maybeAiToolsNote). Decided once, before recReset clears the saved Transcribe tick; a new device never sees it.
+(() => {
+  const keys = store.get(L.STORE_KEYS.keys, null) || (() => { try { return JSON.parse(sessionStorage.getItem(L.STORE_KEYS.keys) || 'null'); } catch { return null; } })();
+  const hasKey = Boolean(keys && Object.keys(keys).length) || [OAKEY, KEY].some((k) => { try { return Boolean(localStorage.getItem(k)); } catch { return false; } });
+  // A saved record with a plan (js/caps.js): that judge's AI ran with no key. A new device has no saved record yet.
+  const plan = Boolean(capsRecord) && L.hasHostedPlan({ mode: 'record', hosted: capsRecord.account.hosted, features: capsRecord.features });
+  const step = L.aiToolsNoteStep(S, L.aiUsedBefore({ hasKey, plan, helper: S.helper, recOn: S.recOn, recConsentAt: S.recConsentAt, d2NoteShown: S.d2NoteShown, round: R }));
+  if (step) { Object.assign(S, step); saveSettings(); }
+})();
+// Transcribe starts unticked: a tick saved under the old default is cleared once (L.recReset).
+(() => { const reset = L.recReset(S); if (reset) { Object.assign(S, reset); saveSettings(); } })();
+// The "AI tools" switch and its four ticks start off; only an explicit true turns one on (js/caps.js reads them).
+Object.assign(S, L.aiToolsSettings(S));
 S.liveFlow = L.liveFlowDefault(S.liveFlow);
 S.autoEval = L.autoEvalDefault(S.autoEval);

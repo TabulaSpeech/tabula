@@ -31,8 +31,9 @@ test('insightsReady turns true when a speech clock runs or has run, or words exi
 test('scheduleEval runs no Live Eval while insightsReady is false, and runs one once it is true', () => {
   // The platform 1B merge (2026-11-20) added can('liveEval') to scheduleEval, so the stub world passes can too.
   // The hosted AI caller (2026-11-21) made scheduleEval ask ready() (a key, or hosted access), so the stub passes it too.
-  const make = (aiReady, L, R, DOCS, runEval, can = () => true) => new Function('aiReady', 'ready', 'L', 'R', 'DOCS', 'runEval', 'can',
-    'let resetting = false, evalBusy = false, evalAgain = false;\n' + fnSource(INS, 'scheduleEval') + '\nreturn scheduleEval;')(aiReady, aiReady, L, R, DOCS, runEval, can);
+  // CHANGED: scheduleEval also asks toolOn('liveEval') (Live Eval's tick under the AI tools switch), so the stub passes it.
+  const make = (aiReady, L, R, DOCS, runEval, can = () => true, toolOn = () => true) => new Function('aiReady', 'ready', 'L', 'R', 'DOCS', 'runEval', 'can', 'toolOn',
+    'let resetting = false, evalBusy = false, evalAgain = false;\n' + fnSource(INS, 'scheduleEval') + '\nreturn scheduleEval;')(aiReady, aiReady, L, R, DOCS, runEval, can, toolOn);
   let runs = 0;
   const run = () => { runs++; };
   make(() => true, L, { started: false }, [], run)();
@@ -42,6 +43,8 @@ test('scheduleEval runs no Live Eval while insightsReady is false, and runs one 
   assert.equal(runs, 1, 'one run once a speech clock runs');
   make(() => true, L, { started: true, run: { id: '1AC' } }, [], run, () => false)();
   assert.equal(runs, 1, 'no run when the school turned Live Eval off, even on a ready round');
+  make(() => true, L, { started: true, run: { id: '1AC' } }, [], run, () => true, () => false)();
+  assert.equal(runs, 1, 'no run while Live Eval is not ticked in Settings, even on a ready round');
 });
 
 // Why: a new Live Eval caller that skips scheduleEval would bypass the guard and spend AI on an empty round.

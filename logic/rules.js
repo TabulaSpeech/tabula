@@ -221,6 +221,45 @@
     if (s.d2Reset) return null;
     return { autoEval: false, liveFlow: false, d2Reset: true };
   }
+  // The "AI tools" switch and its four ticks (Settings), saved with the other settings on this device. Off by default:
+  // only an explicit true turns the switch or a tick on (logic/caps.js aiToolsOn and toolOn read them).
+  function aiToolsSettings(settings) {
+    const s = settings || {};
+    const t = s.aiTicks && typeof s.aiTicks === 'object' ? s.aiTicks : {};
+    return { aiTools: s.aiTools === true, aiTicks: { liveEval: t.liveEval === true, lens: t.lens === true, impact: t.impact === true, map: t.map === true } };
+  }
+  // Transcribe starts unticked. The old default ticked it without a choice, so a saved tick is cleared once for
+  // everyone. The recording notice shows again the next time recording would start, so everyone reads its new words.
+  // Returns the settings fields to change, or null when this already ran.
+  function recReset(settings) {
+    const s = settings || {};
+    if (s.recReset) return null;
+    return { recOn: false, recConsentAt: null, recReset: true };
+  }
+  // The one-time note for a device that used AI before the AI tools switch existed: the switch now starts off, so its
+  // AI tools are hidden until the person turns them on. o: { hasKey (a saved key), helper (the saved helper check),
+  // plan (a saved record with a plan), recOn, recConsentAt (the saved Transcribe tick and the "Record" choice, read before recReset clears them),
+  // d2NoteShown (that note shows only once AI is ready), round (the saved round) }. Keys may live in one tab only and
+  // Transcribe was ticked with nothing saved, so what the AI wrote and those two choices count too.
+  function aiUsedBefore(o) {
+    const x = o || {};
+    if (x.hasKey || x.plan || x.recOn === true || x.recConsentAt || x.d2NoteShown) return true;
+    if (x.helper && typeof x.helper === 'object' && Object.values(x.helper).some(Boolean)) return true;
+    const r = x.round || {};
+    const a = r.analysis || {};
+    if (a.lens && Object.keys(a.lens).length) return true; // a saved Paradigm Lens answer
+    if ((r.aiFlows || []).some((s) => s && Object.keys(s.parts || {}).length)) return true; // a saved AI flow
+    if (((a.map && a.map.data && a.map.data.nodes) || []).some((n) => n && !n.user)) return true; // a card the AI drew
+    return Object.values(r.byLevel || {}).some((v) => Boolean(v && (v.liveEval || v.impacts || v.ballotDraft))); // a saved Live Eval, Impact Calculus or ballot draft answer
+  }
+  // Decided once, on the first start with the switch: 'due' (show the note once) or 'none' (a new device: never).
+  // Returns the settings fields to change, or null when this already ran.
+  function aiToolsNoteStep(settings, usedBefore) {
+    const s = settings || {};
+    if (s.aiToolsNote) return null;
+    return { aiToolsNote: usedBefore ? 'due' : 'none' };
+  }
+  const AI_TOOLS_NOTE = 'AI tools are now off. To use them, turn on AI tools in Settings, then tick each tool you want. Transcribe is unticked too.';
   // The one-time note about Live Eval and Live AI flow: the first time AI is ready, never while a clock runs.
   function needsD2Note(o) {
     const s = o || {};
@@ -232,9 +271,10 @@
   // folds to a thin edge with one "Connect AI" link. 'edge-connect' | 'edge-show' (the judge hid it) | 'open'.
   // allowed: can('liveEval') (platform 1B); false gives 'none': no pane, no edge, the grid takes the width.
   // setup: showSetup(); false (the Connect AI invite may not show) also gives 'none' when AI is not ready.
+  // ticked: Live Eval's tick under the "AI tools" switch in Settings (toolOn('liveEval')); false also gives 'none'.
   function insightsMode(o) {
     const x = o || {};
-    if (x.allowed === false) return 'none';
+    if (x.allowed === false || x.ticked === false) return 'none';
     if (!x.aiReady) return x.setup === false ? 'none' : 'edge-connect';
     return x.hideRight ? 'edge-show' : 'open';
   }
@@ -305,7 +345,7 @@
     shortSpeech, viewingLabel, toastMs, leftPaneMode, needsRecNotice, recStripState, beepedElsewhere, NO_AI,
     shouldShowWelcome, classifyAIError, AI_ERROR_TEXT, aiErrorText, AI_ERROR_PREFIX, removeAt,
     restoreAt, askInputState, resolveRememberKeys, splitRestoreKeys, restoreKeysLine, restoreTabKeys,
-    undoSheetDelete, autoEvalDefault, liveFlowDefault, d2Reset, needsD2Note, escTop, TOAST_MAX, toastPlan,
+    undoSheetDelete, autoEvalDefault, liveFlowDefault, d2Reset, needsD2Note, aiToolsSettings, recReset, aiUsedBefore, aiToolsNoteStep, AI_TOOLS_NOTE, escTop, TOAST_MAX, toastPlan,
     askFirstFocus, trapNext, insightsMode, resolveTheme, TIP_DELAY_MS, SHEET_TIP_DELAY_MS, tipDelay, tipPlace,
     tipAddsWords, pressStep, ESC_FOCUS_QUIET_MS, tipOnFocus, flowMarks };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

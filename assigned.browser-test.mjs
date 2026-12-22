@@ -30,7 +30,9 @@ const ROUNDS = { schema_version: 2, statement: STATEMENT, meet_ends: Date.now() 
 async function open(t, { viewport = { width: 1280, height: 800 }, ballot = () => ({ status: 200, body: { state: 'submitted', ballot_id: 'b-1' } }), over = {} } = {}) {
   const mobile = viewport.width < 820;
   const context = await browser.newContext({ viewport, isMobile: mobile, hasTouch: mobile, serviceWorkers: 'block' });
-  await context.addInitScript(() => { if (!localStorage.getItem('policyJudge.settings.v1')) localStorage.setItem('policyJudge.settings.v1', JSON.stringify({ setupDone: true, tourOffered: true, d2NoteShown: true })); });
+  // CHANGED: these saved settings are of a device that used AI, so the one-time AI tools note counts as seen too, or its
+  // dialog covers the page under test (was: no aiToolsNote).
+  await context.addInitScript(() => { if (!localStorage.getItem('policyJudge.settings.v1')) localStorage.setItem('policyJudge.settings.v1', JSON.stringify({ setupDone: true, tourOffered: true, d2NoteShown: true, aiToolsNote: 'shown' })); });
   // A fake push subscription and notification tray (the test context blocks real service workers).
   await context.addInitScript(() => {
     window.__tray = [];
@@ -354,7 +356,8 @@ test('link page: link_invalid, then Ask for a new link sends only the token, the
 test('iPhone: Copy the link copies the full link on the tap only; the paste field exchanges it once', async (t) => {
   const iphone = await browser.newContext({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1', viewport: { width: 390, height: 800 }, serviceWorkers: 'block' });
   t.after(() => iphone.close());
-  await iphone.addInitScript(() => { localStorage.setItem('policyJudge.settings.v1', JSON.stringify({ setupDone: true, tourOffered: true, d2NoteShown: true })); window.__copied = []; navigator.clipboard.writeText = async (x) => { window.__copied.push(x); }; });
+  // CHANGED: aiToolsNote added, as at the top of this file (was: no aiToolsNote).
+  await iphone.addInitScript(() => { localStorage.setItem('policyJudge.settings.v1', JSON.stringify({ setupDone: true, tourOffered: true, d2NoteShown: true, aiToolsNote: 'shown' })); window.__copied = []; navigator.clipboard.writeText = async (x) => { window.__copied.push(x); }; });
   const calls = [];
   await iphone.route('**/api/v1/meets/**', (route) => { calls.push(new URL(route.request().url()).pathname); return route.fulfill({ status: 403, json: { error: 'statement_required', statement: STATEMENT } }); });
   const page = await iphone.newPage();

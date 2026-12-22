@@ -13,7 +13,10 @@ before(async () => { temp = mkdtempSync(join(existsSync('/Volumes/cre-scratch') 
 after(async () => { await browser?.close(); await server?.close(); if (temp) rmSync(temp,{recursive:true,force:true}); });
 async function pageFor(fn, size = { width:390,height:844 }) {
   const context = await browser.newContext({ viewport:size, isMobile:true, hasTouch:true });
-  await context.addInitScript(() => { if (!localStorage.getItem('policyJudge.settings.v1')) localStorage.setItem('policyJudge.settings.v1',JSON.stringify({setupDone:true,tourOffered:true,d2NoteShown:true})); });
+  // CHANGED: the AI tools switch starts off and hides Transcribe and the transcript; these checks use them, so it is on.
+  // CHANGED: these saved settings are of a device that used AI, so the one-time AI tools note counts as seen too, or its
+  // dialog covers the page under test (was: no aiToolsNote).
+  await context.addInitScript(() => { if (!localStorage.getItem('policyJudge.settings.v1')) localStorage.setItem('policyJudge.settings.v1',JSON.stringify({setupDone:true,tourOffered:true,d2NoteShown:true,aiToolsNote:'shown',aiTools:true})); });
   const page = await context.newPage(), errors=[];
   page.on('pageerror',e => { errors.push(e.message); console.error(e.stack); });
   page.setDefaultTimeout(10000);
@@ -583,7 +586,8 @@ test('the speech action row and round bar keep a 320px page from scrolling sidew
 test('the Home link note shows only under Judging for, and only when there is a choice',async()=>{
   for (const signedIn of [true,false]) {
     const context=await browser.newContext({viewport:{width:375,height:812},isMobile:true,hasTouch:true,colorScheme:'dark'});
-    await context.addInitScript(() => { if (!localStorage.getItem('policyJudge.settings.v1')) localStorage.setItem('policyJudge.settings.v1',JSON.stringify({setupDone:true,tourOffered:true,d2NoteShown:true,theme:'dark'})); });
+    // CHANGED: aiToolsNote added, as at the top of this file (was: no aiToolsNote).
+    await context.addInitScript(() => { if (!localStorage.getItem('policyJudge.settings.v1')) localStorage.setItem('policyJudge.settings.v1',JSON.stringify({setupDone:true,tourOffered:true,d2NoteShown:true,aiToolsNote:'shown',theme:'dark'})); });
     await context.route('**/api/v1/**',route=>{
       const path=new URL(route.request().url()).pathname;
       let status=200,data={};
@@ -627,6 +631,8 @@ test('the Home link note shows only under Judging for, and only when there is a 
 test('Analysis cards stack the tools under the title on a phone and keep them in the header on a desktop',async()=>{
   for(const width of [375,1280])await pageFor(async page=>{
     await page.emulateMedia({colorScheme:'dark'});
+    // CHANGED: each Run shows only while its tool is ticked under the AI tools switch, so this layout check ticks all three.
+    await page.evaluate(()=>{S.aiTicks={...S.aiTicks,lens:true,impact:true,map:true};saveSettings();aiChanged();});
     await page.evaluate(()=>showTab('analysis'));
     const facts=await page.evaluate(()=>['#lens-go','#impact-go','#map-go'].map(sel=>{
       const run=document.querySelector(sel),card=run.closest('.card'),head=card.querySelector('.card-head'),h2=head.querySelector('h2');

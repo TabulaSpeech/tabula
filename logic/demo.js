@@ -8,12 +8,12 @@
   const part = (name) => (typeof module !== 'undefined' && module.exports ? require('./' + name + '.js') : root.PolicyLogicParts[name]);
   const { formatFields, labelOf } = part('format');
 
-  // The nudge at the end. Buying is not live yet (the owner wants full QA and capacity tests first), so the button
-  // opens the Plans page. The "Buy a round" button shows only when the demoBuy flag is on (logic/flags.js, off).
+  // The links at the end. "Tabula website" opens L.plansUrl. The account link shows only when
+  // the demoBuy flag is on (logic/flags.js, off).
   const DEMO_CTA = Object.freeze({
     title: 'Judge your own round',
-    plans: 'See plans',
-    buy: 'Buy a round',
+    plans: 'Tabula website',
+    buy: 'See your account',
   });
 
   // The sample round a ?demo= value opens, from the loaded demo files (list): the file that names that value, else the
@@ -31,7 +31,7 @@
     return s ? s.param : '';
   }
 
-  // Which nudge buttons show: both only on the last step, and "Buy a round" only while its flag (demoBuy) is on.
+  // Which nudge buttons show: both only on the last step, and the account link only while its flag (demoBuy) is on.
   function demoCtaButtons(o) {
     const x = o || {};
     return { plans: Boolean(x.last), buy: Boolean(x.last && x.buyOn) };
@@ -51,7 +51,9 @@
       }),
       // The welcome, the D2 note and the one-time D2 reset (L.d2Reset) are for the real app; the demo skips them. Live AI flow is on,
       // so the AI flow pass runs as it would in a real round. Auto Live Eval and auto ballot stay off: the steps run them.
-      settings: { setupDone: true, d2NoteShown: true, d2Reset: true, liveFlow: true, autoEval: false, autoBallot: false, recOn: false },
+      // The demo shows the AI tools, so its own switch and ticks are on (the real app starts with them off).
+      settings: { setupDone: true, d2NoteShown: true, d2Reset: true, recReset: true, liveFlow: true, autoEval: false, autoBallot: false, recOn: false,
+        aiTools: true, aiTicks: { liveEval: true, lens: true, impact: true, map: true } },
     };
   }
 
@@ -111,8 +113,8 @@
         body: 'Insert the parts you want, then edit the ballot in your own words.',
         detail: 'The decision is always yours. Rewrite the reason and speaker feedback until they say exactly what you mean.' },
       { id: 'end', place: 'ballot', title: DEMO_CTA.title,
-        body: 'Keep exploring here, or choose “See plans” to judge your next round with Tabula AI.',
-        detail: 'This tour is free. In a real round, Tabula AI on a personal plan uses one round from your balance. Choose “Check my rounds” to see your balance or get more.' },
+        body: 'Keep exploring here, or choose “Tabula website” to see what Tabula offers.',
+        detail: 'This tour is free. In a real round, Tabula AI uses one round from your balance, unless your school covers it. Choose “Check my rounds” to see your balance.' },
     );
     return steps;
   }
