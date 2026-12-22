@@ -47,7 +47,8 @@ test('the id the built page shows matches the build that made its files (version
   const out = build(tempDir('events-release-'));
   const version = JSON.parse(readFileSync(join(out, 'version.json'), 'utf8'));
   const built = await import(pathToFileURL(join(out, RELEASE_FILE)).href);
-  assert.deepEqual({ ...built.BUILD }, version);
+  // assert.deepEqual({ ...built.BUILD }, version); // CHANGED: version.json also names the build's mode; the page's id is the commit and the time
+  assert.deepEqual({ ...built.BUILD }, { sha: version.sha, builtAt: version.builtAt });
   // The service worker in the build caches that same stamped copy.
   assert.ok(filesIn(readFileSync(join(out, 'sw-files.js'), 'utf8')).includes(RELEASE_FILE));
   // What Settings shows, the backup carries and the email names: from the page's own file, with no network and no cache.

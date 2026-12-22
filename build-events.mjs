@@ -12,16 +12,20 @@
 //
 // After the copy it checks that every local file index.html links to, and every file in sw-files.js (what the
 // service worker caches), is in the output. A missing cached file would make the worker's install fail for everyone.
-// It also writes version.json, { sha, builtAt }, the same shape the debate build writes: the commit this build came
+// It also writes version.json, { sha, builtAt, mode }, the same shape the debate build writes: the commit this build came
 // from, so anyone can see which version is live on the host. The service worker does not cache it. The same values go
 // into the built js/release.js (stampRelease), which the page reads, so Settings, About names the release that runs.
-// Run: node build-events.mjs [outDir]
+// The mode is prod, staging or local (the default), as in build-app.mjs. The staging build has assigned rounds on
+// (scripts/staging-switch.mjs); no other build changes a switch.
+// Run: node build-events.mjs [outDir] [--strict] [--mode=prod|staging|local]
+// A deploy build (wrangler.events.jsonc) runs with --strict and its mode; see versionInfo in build-app.mjs.
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { execFileSync } from 'node:child_process';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import { stampRelease } from './events/build-sw.mjs';
+import { gitSha, versionInfo } from './build-app.mjs';
+import { stagingSwitch } from './scripts/staging-switch.mjs';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 
@@ -55,16 +59,12 @@ export const outPath = (path) => (path.startsWith('events/') ? path.slice('event
 
 const posix = (p) => p.split('\\').join('/');
 
-/**
- * The commit this repo is at, "-dirty" when there are uncommitted changes, "unknown" with no git (a copy of the files).
- * The same rule as build-app.mjs; copied, not shared, so the debate build is not touched.
- */
-export function gitSha(dir = ROOT) {
-  const git = (...a) => execFileSync('git', a, { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-  try { return git('rev-parse', 'HEAD') + (git('status', '--porcelain') ? '-dirty' : ''); } catch { return 'unknown'; }
-}
+export { gitSha }; // the commit this repo is at (build-app.mjs)
 
-export function build(out = join(ROOT, 'dist', 'events'), allow = ALLOW) {
+export function build(out = join(ROOT, 'dist', 'events'), allow = ALLOW, env = process.env, { strict = false } = {}) {
+  const { version, warnings } = versionInfo(env, new Date(), { strict });
+  if (strict && warnings.length) throw new Error('build-events --strict: ' + warnings.join('; '));
+  for (const w of warnings) console.warn('build-events: warning: ' + w);
   // core/ is shared with the debate app: ship only the core files the events page loads (the service worker list),
   // so a core file only the debate app uses never ships here.
   const coreUsed = new Set(swFiles(readFileSync(join(ROOT, 'events', 'sw-files.js'), 'utf8'))
@@ -83,12 +83,23 @@ export function build(out = join(ROOT, 'dist', 'events'), allow = ALLOW) {
       filter: (p) => !skip(posix(relative(ROOT, p))),
     });
   }
-  // One build serves production and staging, so there is no mode field. _headers says no-cache for it.
-  writeFileSync(join(out, 'version.json'), JSON.stringify({ sha: gitSha(), builtAt: new Date().toISOString() }) + '\n');
+  // The deploy build names its mode (wrangler.events.jsonc). _headers says no-cache for version.json.
+  writeFileSync(join(out, 'version.json'), JSON.stringify(version) + '\n');
+  // Staging only: assigned rounds on. The worker's release gets its own name then, so a browser never keeps the cached
+  // files of a build with the switch off for one with it on.
+  if (stagingSwitch(out, 'events', version.mode)) renameRelease(out, 'staging');
   stampRelease(out); // the page's own copy of the release id (events/build-sw.mjs), so Settings names the release that runs
   const missing = missingRefs(out);
   if (missing.length) throw new Error(`build-events: the page or the service worker needs files that are not in the output: ${missing.join(', ')}`);
   return out;
+}
+
+const RELEASE_LINE = /^self\.TABULA_EVENTS_RELEASE = '([0-9a-f]{16})';$/m;
+/** Add a word to the worker's release name in the built sw-files.js. */
+function renameRelease(out, word) {
+  const file = join(out, 'sw-files.js'), src = readFileSync(file, 'utf8');
+  if (!RELEASE_LINE.test(src)) throw new Error('build-events: sw-files.js: the release line is missing');
+  writeFileSync(file, src.replace(RELEASE_LINE, (_, id) => `self.TABULA_EVENTS_RELEASE = '${id}-${word}';`));
 }
 
 // Resolve a reference the way a browser does on this host: relative to the file that holds it, never above the root.
@@ -152,6 +163,13 @@ export function listFiles(dir, base = dir) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const out = build(process.argv[2]);
+  const args = process.argv.slice(2);
+  for (const a of args) if (a.startsWith('--') && a !== '--strict' && !a.startsWith('--mode=')) console.warn('build-events: warning: unknown option ' + a);
+  const strict = args.includes('--strict') || process.env.BUILD_STRICT === '1';
+  const modeArg = args.find((a) => a.startsWith('--mode='));
+  const env = modeArg ? { ...process.env, BUILD_MODE: modeArg.slice('--mode='.length) } : process.env;
+  let out;
+  try { out = build(args.find((a) => !a.startsWith('--')), ALLOW, env, { strict }); }
+  catch (err) { console.error(err.message); process.exit(1); }
   console.log(`build-events: ${listFiles(out).length} files in ${relative(ROOT, out) || out}`);
 }
