@@ -454,3 +454,32 @@ test('on a phone a setting with a grey note keeps its words in one full column',
   const rows = await page.locator('#tab-ai .check-row:has(> .muted)').evaluateAll((els) => els.map((el) => getComputedStyle(el).flexWrap));
   assert.ok(rows.length > 0); assert.deepEqual([...new Set(rows)], ['wrap']);
 });
+
+// Why: after Open the sheet was drawn again and the focus was lost, so a keyboard judge started from the top of the page.
+test('Send to students by keyboard: Enter opens the code, and the focus goes to the result or to what must be fixed', async (t) => {
+  const page = await open(t, { width: 1366, height: 768 });
+  const debaters = (names) => names.map((name, i) => ({ id: name[0] + i, name }));
+  let answer = { status: 404, json: {} };
+  await page.route('**/api/v1/practice/slots/**', (r) => r.fulfill(answer));
+  await page.evaluate(() => { acctProfile = { displayName: 'Judge', paradigm: '', programs: [{ id: 'school_123456', name: 'Example Team', role: 'judge', practiceSend: true }] }; R.programId = 'school_123456'; showTab('ballot'); renderPracticeSlot(); });
+  await page.locator('#slot-btn').focus(); await page.keyboard.press('Enter');
+  const focus = () => page.evaluate(() => document.activeElement.id);
+  assert.equal(await focus(), 'slot-code');
+  await page.keyboard.type('ABC'); await page.keyboard.press('Enter');
+  await page.locator('#slot-card [role="alert"]').waitFor(); assert.equal(await focus(), 'slot-code');
+  await page.keyboard.press('Control+A'); await page.keyboard.type('ABCD2345'); await page.keyboard.press('Enter');
+  await page.locator('#slot-card [role="alert"]', { hasText: 'No round has that code' }).waitFor(); assert.equal(await focus(), 'slot-code');
+  answer = { status: 200, json: { id: 'round_1234', aff: debaters(['Avery Chen', 'Kai Moss']), neg: debaters(['Sam Ortiz', 'Lee Park']), ballotCount: 2, debaterCount: 4 } };
+  await page.keyboard.press('Enter');
+  await page.locator('#slot-count').waitFor(); assert.equal(await focus(), 'slot-count', 'the line that says who gets the ballot');
+});
+
+// Why: with large text the team code was cut to "(..." and a judge could not check which team wins.
+test('with text at 200% on a phone the team code in the winner buttons shows in full', async (t) => {
+  for (const width of [320, 390]) {
+    const page = await open(t, { width });
+    await page.evaluate(() => { R.aff.team = 'Lakeside AB'; R.neg.team = 'Hillview CD'; showTab('ballot'); }); await doubleText(page);
+    const v = await page.locator('.win-code').evaluateAll((els) => els.map((el) => [el.textContent, el.scrollWidth <= el.clientWidth + 1]));
+    assert.equal(v.length, 2); for (const [text, whole] of v) assert.equal(whole, true, text + ' at ' + width);
+  }
+});
