@@ -45,6 +45,12 @@ export function roundProblem(round) {
   return codesCollide(round) ? TEXT.codesCollide : '';
 }
 // A room's rules profile with a cap that holds n entries (an assigned round may be larger than the profile's own cap).
+// The ratings follow the round: a round that sends a points range offers ratings in it, and the judge may leave them all
+// out. A round that sends none keeps the profile's own rule.
+const rated = (profile, round) => {
+  const src = round.rules && round.rules.source;
+  return src && src.points && typeof src.points === 'object' ? { ...profile, rating: { ...round.rules.points }, ratingOptional: true } : profile;
+};
 const holding = (profile, n) => (n > entryCap(profile) ? { ...profile, maxEntries: n } : profile);
 
 // The speaking order of an assigned round: its source holds speakers [{ code, order }]. -> [{ code }] in order.
@@ -79,7 +85,7 @@ export function assignedRoomOpts(round, data, meetId, now, owner, listSeq = null
   const profile = data.profiles.get(DEFAULT_PROFILE);
   if (!event || !profile) return null;
   const entries = speakingOrder(round);
-  return { event, profile: holding(profile, entries.length), entries, round: str(round.label), now,
+  return { event, profile: rated(holding(profile, entries.length), round), entries, round: str(round.label), now,
     assigned: { meetId, panelId: round.panelId, panelVersion: round.panelVersion, schemaVersion: round.schemaVersion, owner, kind: round.kind,
       label: str(round.label), room: str(round.source && round.source.room, 40), rules: JSON.parse(JSON.stringify(round.rules)), recordingAllowed: round.recordingAllowed === true, codes: serverCodes(round), listSeq } };
 }
@@ -106,7 +112,7 @@ export function refreshAssignedRoom(room, round, listSeq = null) {
     entries.push(had.get(c) || makeEntry(c, '', newId('e')));
   }
   const list = entries.map((e, i) => ({ ...e, order: i + 1 }));
-  return { ...room, profile: holding(room.profile, list.length), round: str(round.label), entries: list, current: list.some((e) => e.id === room.current) ? room.current : (list[0] ? list[0].id : null),
+  return { ...room, profile: rated(holding(room.profile, list.length), round), round: str(round.label), entries: list, current: list.some((e) => e.id === room.current) ? room.current : (list[0] ? list[0].id : null),
     assigned: { ...a, panelVersion: round.panelVersion, schemaVersion: round.schemaVersion, kind: round.kind, label: str(round.label),
       room: str(round.source && round.source.room, 40), rules: JSON.parse(JSON.stringify(round.rules)), recordingAllowed: round.recordingAllowed === true, codes: serverCodes(round), listSeq, changed: true } };
 }

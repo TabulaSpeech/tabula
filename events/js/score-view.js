@@ -53,7 +53,7 @@ export function ratingHtml(e, value, scale, err) {
     return `<div class="rate points-row">${pickRowHtml(values, value, { label: label + ', ' + scale.min + ' to ' + scale.max, describedby: 'rate-err-' + e.id, attrs: `data-ract="pick" data-id="${esc(e.id)}"`, key: 'pick-' + e.id })}</div>${errHtml}`;
   }
   return `<div class="rate points"><button class="b small" type="button" data-ract="minus" data-id="${e.id}" data-key="minus-${e.id}" aria-label="Lower the rating for ${esc(e.code)}"${value !== '' && Number(value) <= scale.min ? ' disabled' : ''}>−</button>
-    <input class="rate-num" id="rate-${e.id}" data-ract="num" data-id="${e.id}" data-key="num-${esc(e.id)}" inputmode="decimal" autocomplete="off" value="${esc(value)}" aria-label="${esc(label)}, ${scale.min} to ${scale.max}" aria-describedby="rate-err-${e.id}"${err ? ' aria-invalid="true"' : ''}>
+    <input class="rate-num" id="rate-${e.id}" data-ract="num" data-id="${e.id}" data-key="num-${esc(e.id)}" inputmode="decimal" autocomplete="off" value="${esc(value)}"${scale.optional ? ` placeholder="${scale.min}–${scale.max}"` : ''} aria-label="${esc(label)}, ${scale.min} to ${scale.max}" aria-describedby="rate-err-${e.id}"${err ? ' aria-invalid="true"' : ''}>
     <button class="b small" type="button" data-ract="plus" data-id="${e.id}" data-key="plus-${e.id}" aria-label="Raise the rating for ${esc(e.code)}"${value !== '' && Number(value) >= scale.max ? ' disabled' : ''}>+</button></div>${errHtml}`;
 }
 

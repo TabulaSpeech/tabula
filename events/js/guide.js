@@ -67,6 +67,7 @@ export function rulesLines(profile) {
   if (L.critiqueOnly) lines.push('Comments only: no ranks and no points.');
   else if (L.ranks === 'off') lines.push(points ? 'No ranks. You give each speaker points from ' + r.min + ' to ' + r.max + '.' : 'No ranks. You rate each speaker.');
   else if (L.ranks === 'topN') lines.push('Rank the top ' + L.topN + ' only' + (points ? ', with points from ' + r.min + ' to ' + r.max : '') + '.');
+  else if (points && p.ratingOptional === true) lines.push('Ranks. Points from ' + r.min + ' to ' + r.max + ' if you want to give them.');
   else if (points) lines.push('Ranks and points from ' + r.min + ' to ' + r.max + '.');
   else lines.push('Ranks only, no points.');
   if (L.rubric.length) lines.push('A rubric with ' + L.rubric.length + (L.rubric.length === 1 ? ' part' : ' parts') + ': ' + L.rubric.map((x) => x.label).join(', ') + '.');

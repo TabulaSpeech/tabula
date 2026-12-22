@@ -10,7 +10,7 @@ import { icon, iconButton } from './icons.js';
 import { problemsListHtml, readyHtml, rateRowPill, ballotFootHtml } from './ballot-status.js';
 import { ballotNavClick, createRubricFolds } from './ballot-nav.js';
 import {
-  orderOf, moveTo, moveUp, moveDown, tapRank, nextRank, overtimeRow, ratingScale, ratingError, rankRatingConflicts,
+  orderOf, moveTo, moveUp, moveDown, tapRank, nextRank, overtimeRow, ratingScale, ratingsWanted, ratingError, rankRatingConflicts,
   ratingFix, ratingTies, RANK_RATING_ROW, graceLineText,
 } from './rank.js';
 import { boardCtx, ranksOf, ratingsOf, withRanks, withRating, openBoard, fillRest, restoreRanks, orderSet, withOrderSet, ORDER_LINE } from './board.js';
@@ -98,7 +98,7 @@ export function problemsHtml(room, view = {}) {
   const unset = ranksShown(room.profile) && !orderSet(room) && !view.tapMode;
   if (unset) return problemsListHtml(room, list, `${esc(ORDER_LINE)} <button class="b small quiet" type="button" id="keep-order">Keep this order</button>`);
   return list.length ? problemsListHtml(room, list)
-    : readyHtml('Every speaker has a rank' + (ratingScale(room.profile).kind === 'none' ? '.' : ' and a rating.'));
+    : readyHtml('Every speaker has a rank' + (ratingsWanted(ratingsOf(room), present(room).map((e) => e.id), ratingScale(room.profile)) ? ' and a rating.' : '.'));
 }
 
 // "3 speakers have no time yet." under the board: the same test as a row's "No time" (totalUsedAt is 0). A quiet
