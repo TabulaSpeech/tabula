@@ -411,6 +411,21 @@ test('the format button and the clock never cover the menu: on a tablet, and on 
   }
 });
 
+// Why: a keyboard judge must see the word that Enter will open. A browser does not scroll a word that is half in view.
+test('Tab and Shift+Tab along a menu that scrolls show each word in full, and a click opens the place under the pointer', async (t) => {
+  const page = await open(t, { width: 1024, height: 768 });
+  await page.locator('#t-start').click(); await page.evaluate(() => showTab('setup')); await page.locator('#clock-chip').waitFor(); await doubleText(page);
+  assert.ok(await page.evaluate(() => { const n = document.querySelector('#nav'); return n.scrollWidth > n.clientWidth + 20; }), 'the menu scrolls here');
+  await page.locator('.hrow .brand').focus();
+  const cut = async () => page.evaluate(() => { const b = document.activeElement, n = document.querySelector('#nav').getBoundingClientRect(), r = b.getBoundingClientRect(); return b.closest('#nav') ? [b.textContent, r.left >= n.left - 1 && r.right <= n.right + 1] : null; });
+  const seen = [];
+  for (const key of ['Tab', 'Tab', 'Tab', 'Tab', 'Shift+Tab', 'Shift+Tab', 'Shift+Tab']) { await page.keyboard.press(key); seen.push(await cut()); }
+  assert.deepEqual(seen, ['Flow', 'Round', 'Decide', 'History', 'Decide', 'Round', 'Flow'].map((n) => [n, true]));
+  const box = await page.locator('#nav button').nth(1).boundingBox();
+  await page.mouse.click(box.x + 12, box.y + box.height / 2);
+  assert.equal(await page.evaluate(() => document.body.dataset.place), 'setup');
+});
+
 // Why: the demo points at the next button with a ring; a cut ring looks like a drawing fault and points at nothing.
 test('the demo ring around a menu button has room above and below', async (t) => {
   const page = await open(t, { width: 1366, height: 768, query: '?demo=policy' });
