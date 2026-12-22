@@ -42,7 +42,7 @@ Related: `docs/STUDENT-EDITION.md` (§1e judging tools, §5a coach controls, §1
 
 - **Judge AI on** is not enough alone. The server's live answer still decides (rule 0), and any other policy that covers the judge can still say off.
 - The judge's saved key stays on the device. The app does not use it while AI is off (§6c).
-- The app shows no AI and no invite to connect AI. The clock, flow and ballot work by hand.
+- The app shows no AI tools and no invite to connect AI. The clock, flow and ballot work by hand. Saved work stays readable (§6b-2).
 - A judge with no link to a school is not covered by a school's policy. Rule 0 still applies to them.
 
 **Before:** a school could only decide whether it paid for judge AI, and a judge's own key or plan kept working. That is no longer the rule.
@@ -92,7 +92,7 @@ The master switch **"AI tools: off"** sets all of these to off. "Flow only" is t
 - **Students: no default. The admin must pick** "Flow only" or "Flow + AI clerk" when the program is made. Until the pick is saved, students are in Flow only (fail closed). A school should make this choice on purpose. A default either way would surprise half the schools.
   - "Flow + AI clerk" uses the student-edition defaults (STUDENT-EDITION §5a): AI clerk tools on in practice, off in tournament mode; transcription off in tournament mode.
 - **Coaches:** all on.
-- **School judges:** the school pays for judge AI: on.
+- **School judges:** judge AI: on. The server's live answer still decides (rule 0).
 - **Student judges may use judge AI:** off.
 
 ### 2c. Managed and linked accounts
@@ -252,8 +252,8 @@ Plus a browser check (the DOM test; no new packages): with `?ai=off`, no id from
 ### 6c. Own-key user joins a program that bans AI
 
 - **The key is never deleted by Tabula.** It belongs to the user.
-- **While the policy applies** (every round on a managed account; rounds opened for the program on a linked account; every round of a linked judge whose school turned judge AI off, §1a), the app does not load the key into memory, does not show it, and makes no call with it. Settings has no key card.
-- **At join, once:** "Your saved key is paused in {program} rounds. It stays on this device. [Remove it] [Keep it]". Then never again. It names no feature; it is about the user's own property (decided, §8 item 3).
+- **While the policy applies** (every round on a managed account; rounds opened for the program on a linked account; every round of a linked judge whose school turned judge AI off, §1a), the app does not show the key and makes no call with it. Settings has no key card.
+- **At join, once:** "Your saved key is paused in {program} rounds. It stays on this device. [Remove it] [Keep it]". Then never again. It names no feature; it is about the user's own property (decided, §8 item 3). **Known gap:** for a linked judge whose school turned judge AI off, the key is paused in every round, but the notice still says "{program} rounds".
 - **When they leave the program**, or in their own rounds on a linked account, the key works again if the server allows it (rule 0). For a linked judge whose school turned judge AI off, it stays paused in their own rounds too.
 - Keys are not remembered by default (D1), so most keys are gone at the end of the tab anyway.
 
@@ -291,7 +291,7 @@ Step 1 changes app files. Slice 4 owns them now, so it waits.
 2. **Student default: DECIDED — the admin must pick** "Flow only" or "Flow + AI clerk" at setup. Until then, students are in Flow only (§2b).
 3. **Own-key notice: DECIDED — one quiet notice** with "Remove it / Keep it", shown once at join (§6c).
 4. **Free school space: DECIDED — the AI policy is in the free school space too** (§5). STUDENT-EDITION §10g is amended to match.
-5. **Mid-round change: DECIDED — the app waits for the round boundary.** The server stops hosted calls at once (§6a).
+5. **Mid-round change: DECIDED (changed 2026-12-21) — "off" applies at once.** A tool the round did not have waits for the round boundary (§6a).
 6. **Student judges: DECIDED — "Student judges may use judge AI" is off by default** (§1b).
 
 **Later (not needed now):**
