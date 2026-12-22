@@ -7,7 +7,7 @@ import { escapeHtml as esc } from '../../core/sheets.js';
 import { icon } from './icons.js';
 import { statusPillHtml } from './status-pill.js';
 import { present } from './room.js';
-import { ratingError, ratingScale } from './rank.js';
+import { ratingError, ratingScale, ratingsWanted } from './rank.js';
 import { rubricScores, rubricTotal, rubricMax, rubricError, layerOf, layerProblems, ranksShown } from './profile-layer.js';
 import { orderSet } from './board.js';
 
@@ -80,7 +80,7 @@ export function ballotProgress(room, stage) {
     const scored = list.filter((e) => rubric.every((c) => rubricScored(e, c))).length;
     return { word: scored + ' of ' + list.length + ' scored', open };
   }
-  if (scale.kind !== 'none') {
+  if (ratingsWanted(Object.fromEntries(list.map((e) => [e.id, e.rating])), list.map((e) => e.id), scale)) {
     const rated = list.filter((e) => ratedOk(e.rating, scale)).length;
     return { word: rated + ' of ' + list.length + ' rated', open };
   }
