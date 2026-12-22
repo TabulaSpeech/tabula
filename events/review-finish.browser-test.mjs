@@ -187,19 +187,53 @@ test('Up next on the density seed is the room with a speaker left, not a round w
   assert.deepEqual(errors, []);
 });
 
+// Measure every visible text fragment, including nested labels. A range over the whole link
+// also returns the SVG box, whose top can differ from the text even on a single line.
+function labelLayout(el) {
+  const r = el.getBoundingClientRect();
+  const nodes = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  const range = document.createRange();
+  const lines = new Set();
+  let clipped = false;
+  for (let node = nodes.nextNode(); node; node = nodes.nextNode()) {
+    if (!node.textContent.trim()) continue;
+    range.selectNodeContents(node);
+    for (const rect of range.getClientRects()) {
+      if (!rect.width) continue;
+      lines.add(Math.round(rect.top));
+      if (rect.left < r.left || rect.right > r.right || rect.top < r.top || rect.bottom > r.bottom) clipped = true;
+    }
+  }
+  const card = el.closest('.md-next-card').getBoundingClientRect();
+  return { right: r.right, cardRight: card.right, vw: innerWidth, scroll: el.scrollWidth - el.clientWidth,
+    lines: lines.size, clipped, docScroll: document.documentElement.scrollWidth - innerWidth };
+}
+
+// Why: counting an offset arrow as a line hides real wrapping regressions among false alarms.
+test('the line measurement distinguishes icons, wrapped words and clipped labels', async (t) => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.setContent(`<div class="md-next-card">
+    <a style="display:inline-flex;align-items:center"><span>Review and copy</span><svg width="12" height="30"></svg></a>
+  </div>`);
+  const link = page.locator('a');
+  assert.equal((await link.evaluate(labelLayout)).lines, 1);
+  await link.locator('span').evaluate(s => { s.style.width = '7ch'; });
+  assert.ok((await link.evaluate(labelLayout)).lines > 1);
+  await link.evaluate(a => { a.style.cssText = 'display:block;width:7ch;overflow:hidden;white-space:nowrap'; });
+  assert.ok((await link.evaluate(labelLayout)).clipped);
+});
+
+// Why: the judge must be able to read the whole next action on a small phone.
 test('At 320 px the Up next card with "Review and copy" does not wrap or clip', { timeout: 120000 }, async (t) => {
   const { page, errors } = await fixture(t, { allCopied: true });
   await open(page, '#/', '#md-start', 320);
   const go = page.locator('.md-next-card .md-go');
   assert.match(await go.innerText(), /Review and copy/);
   assert.match(await go.getAttribute('href'), /\/review$/);
-  const m = await go.evaluate((el) => {
-    const r = el.getBoundingClientRect(), lh = parseFloat(getComputedStyle(el).lineHeight) || 20;
-    const text = document.createRange(); text.selectNodeContents(el);
-    const lines = new Set([...text.getClientRects()].filter((x) => x.width > 1).map((x) => Math.round(x.top)));
-    const card = el.closest('.md-next-card').getBoundingClientRect();
-    return { right: r.right, cardRight: card.right, vw: innerWidth, scroll: el.scrollWidth - el.clientWidth, lines: lines.size, lh, docScroll: document.documentElement.scrollWidth - innerWidth };
-  });
+  const m = await go.evaluate(labelLayout);
+  assert.ok(m.lines > 0 && !m.clipped, 'the label is present and fits inside the button');
   assert.ok(m.right <= m.cardRight + 0.5 && m.right <= m.vw, 'the button stays inside the card and the page');
   assert.ok(m.scroll <= 0, 'no clipped text');
   assert.ok(m.lines <= 1, 'one line of text');
