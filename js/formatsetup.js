@@ -97,7 +97,11 @@ function renderFormatSetup() {
       const box = document.querySelector(`[data-bind="${side}.${slot}"]`).parentElement;
       const sp = on.find((x) => x.slot === slot);
       box.hidden = !sp;
-      if (sp) box.querySelector('label').textContent = on.length > 1 ? sp.label : 'Debater';
+      if (!sp) continue;
+      const label = box.querySelector('label');
+      label.textContent = on.length > 1 ? sp.label : 'Debater';
+      // For a screen reader the side comes first ("Affirmative 1A"), but not twice ("Pro 1", not "Pro Pro 1").
+      box.querySelector('input').setAttribute('aria-labelledby', (label.textContent.startsWith(fmt.sides[side].name) ? '' : 'setup-' + side + ' ') + label.id);
     }
   }
   $('#prep-min-label').textContent = fmt.prep.mode === 'perDebater' ? 'Prep per debater (minutes)' : 'Prep per team (minutes)';

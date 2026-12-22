@@ -53,7 +53,8 @@ main:has(.cg-screen) { max-width: 1120px; }
 .cg-leg select { margin-left: auto; font: inherit; min-height: var(--h-md); border: 1px solid var(--border-ctl); border-radius: var(--r-md); background: var(--panel); color: var(--text); }
 @media (max-width: 820px) {
   .cg-log { grid-template-columns: 1fr; }
-  .cg-line { grid-template-columns: 1fr auto; }
+  .cg-line { grid-template-columns: minmax(0, 1fr) auto; }
+  .cg-line .cg-stats { white-space: normal; text-align: right; }
   .cg-line .cg-cells { grid-column: 1 / -1; grid-row: 2; }
   .cg-clock { margin-left: 0; }
 }

@@ -135,6 +135,14 @@ new ResizeObserver(measureRoundBar).observe(document.querySelector('.roundbar'))
 // Measured on resize and right after the strip changes (resize observers wait for a paint, which a hidden tab skips).
 function measureHeader() { document.documentElement.style.setProperty('--header-h', Math.ceil(document.querySelector('header').getBoundingClientRect().height) + 'px'); }
 new ResizeObserver(measureHeader).observe(document.querySelector('header'));
+// When the header line is full the menu scrolls in its own space: the open place must stay in view, and so must the
+// button that Tab reaches (only a key: a scroll under the finger would take the tap away).
+function showOpenPlace() {
+  const nav = $('#nav'), open = nav.querySelector('button:focus-visible') || nav.querySelector('[aria-current]');
+  if (open) nav.scrollLeft = open.offsetLeft - nav.offsetLeft - (nav.clientWidth - open.offsetWidth) / 2;
+}
+new ResizeObserver(showOpenPlace).observe($('#nav'));
+$('#nav').addEventListener('focusin', (e) => { if (e.target.matches(':focus-visible')) showOpenPlace(); });
 
 // ---------- flow ----------
 // A round nobody has touched opens on a calm start screen instead of an empty flow.

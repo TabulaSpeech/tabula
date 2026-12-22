@@ -207,3 +207,114 @@ test('At 320 px the Up next card with "Review and copy" does not wrap or clip', 
   for (const scheme of ['light', 'dark']) { await page.emulateMedia({ colorScheme: scheme }); await shot(page, `myday-upnext-320-${scheme}`); }
   assert.deepEqual(errors, []);
 });
+
+// Double text size: each type token (core/tokens.css) is doubled before the app draws, so later parts are large too.
+const largeText = (page) => page.addInitScript(() => addEventListener('DOMContentLoaded', () => {
+  const root = document.documentElement, css = getComputedStyle(root), sizes = [1, 2, 3, 4, 5].map((i) => [i, css.getPropertyValue('--fs-' + i).trim()]);
+  for (const [i, v] of sizes) root.style.setProperty('--fs-' + i, `calc(2 * (${v}))`);
+}));
+
+// Why: a judge who reads with large text saw half of "My day", and had to push every page sideways to read it.
+test('with text at 200% on a phone the header shows both links and no screen scrolls sideways', { timeout: 120000 }, async (t) => {
+  const { page, errors, seed, review } = await fixture(t);
+  await largeText(page);
+  const hash = (name) => seed.screens.find((s) => s.name === name).hash;
+  const screens = [['#/', '.md-next-card'], ['#/pick', '#pk-search'], ['#/new', '#setup-start'], ['#/history', '#screen h1'], ['#/settings', '#screen h1'], [hash('rate'), '#rank-reason'], ['#/round/' + review.id + '/rank', '.board-row'], ['#/round/' + review.id + '/review', '.review-open'], [hash('congress'), '.cg-steps'], [hash('practice-room'), '#screen h1']];
+  for (const width of [320, 390]) for (const [address, ready] of screens) {
+    await open(page, address, ready, width);
+    const v = await page.evaluate(() => { const bar = document.querySelector('header.bar').getBoundingClientRect(), links = [...document.querySelectorAll('.bar-nav a')].filter((a) => a.checkVisibility()).map((a) => a.getBoundingClientRect()); return { size: parseFloat(getComputedStyle(document.querySelector('#nav-myday')).fontSize), page: document.documentElement.scrollWidth, cut: links.some((r) => r.top < bar.top - 0.5 || r.bottom > bar.bottom + 0.5) }; });
+    assert.ok(v.size >= 26, 'the text is large'); assert.equal(v.cut, false, address + ' header at ' + width); assert.ok(v.page <= width, address + ' at ' + width + ': ' + v.page);
+    // One more link ("My rounds") is there while assigned rounds are on (help-menu.css).
+    await page.evaluate(() => document.querySelector('#nav-myday').insertAdjacentHTML('afterend', '<a class="b quiet" id="nav-meet" href="#/meet">My rounds</a>'));
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth) <= width, address + ' with My rounds at ' + width);
+    assert.equal(await page.evaluate(() => { const bar = document.querySelector('header.bar').getBoundingClientRect(); return [...document.querySelectorAll('.bar-nav a')].some((a) => a.checkVisibility() && a.getBoundingClientRect().bottom > bar.bottom + 0.5); }), false, 'all links are in the header');
+    await page.evaluate(() => document.querySelector('#nav-meet').remove());
+    // The menu at the right opens just under the header, however tall the header is.
+    if (address === '#/') {
+      await page.locator('.account-navigation summary').first().click();
+      const gap = await page.evaluate(() => document.querySelector('.account-navigation .account-nav-panel').getBoundingClientRect().top - document.querySelector('header.bar').getBoundingClientRect().bottom);
+      assert.ok(Math.abs(gap) <= 2, 'the menu opens under the header: ' + gap);
+    }
+  }
+  assert.deepEqual(errors, []);
+});
+
+// Why: a keyboard judge typed room notes into a box that the bar at the bottom covered.
+test('Tab on Rate and Rank never leaves the focused control behind the bottom bar, and typing does not move the page', { timeout: 120000 }, async (t) => {
+  const { page, errors, seed, review } = await fixture(t);
+  for (const [address, ready] of [[seed.screens.find((s) => s.name === 'rate').hash, '#rank-reason'], ['#/round/' + review.id + '/rank', '.board-row']]) {
+    await open(page, address, ready, 1366); await page.setViewportSize({ width: 1366, height: 768 });
+    let stops = 0;
+    for (const key of ['Tab', 'Shift+Tab']) for (let i = 0; i < 45; i++) {
+      await page.keyboard.press(key);
+      const v = await page.evaluate(() => { const el = document.activeElement, bar = document.querySelector('.ballot-foot'); if (!el.closest('#screen') || bar.contains(el)) return null; const r = el.getBoundingClientRect(); return { name: el.id || el.textContent.trim().slice(0, 30), seen: Math.min(r.bottom, bar.getBoundingClientRect().top) - Math.max(r.top, 0), need: Math.min(r.height, 44) }; });
+      if (v) { stops++; assert.ok(v.seen >= v.need - 1, address + ' ' + key + ': ' + JSON.stringify(v)); }
+    }
+    assert.ok(stops > 10, 'the walk went through the screen');
+    await page.locator('#rank-reason').focus();
+    await page.keyboard.press('Shift+Tab'); await page.keyboard.press('Tab');
+    const at = await page.evaluate(() => scrollY); await page.keyboard.type('Clear and calm'); await page.waitForTimeout(150);
+    assert.equal(await page.evaluate(() => scrollY), at, 'typing never moves the page');
+  }
+  assert.deepEqual(errors, []);
+});
+
+// Why: in a room the clock is pinned to the top, and Shift+Tab put the focus on a chip behind it.
+test('Tab in a room never leaves the focused control behind the clock', { timeout: 120000 }, async (t) => {
+  const { page, errors, live } = await fixture(t);
+  for (const width of [390, 768]) {
+    await open(page, '#/round/' + live.id, '#timer-box', width);
+    let stops = 0;
+    for (const key of ['Tab', 'Shift+Tab']) for (let i = 0; i < 60; i++) {
+      await page.keyboard.press(key);
+      const v = await page.evaluate(() => { const el = document.activeElement, clock = document.querySelector('#timer-box > .timer-mini.is-on'); if (!clock || !el.closest('#screen') || clock.contains(el)) return null; const r = el.getBoundingClientRect(); return { name: el.id || el.textContent.trim().slice(0, 30), seen: Math.min(r.bottom, innerHeight) - Math.max(r.top, clock.getBoundingClientRect().bottom), need: Math.min(r.height, 44) }; });
+      if (v) { stops++; assert.ok(v.seen >= v.need - 1, key + ' at ' + width + ': ' + JSON.stringify(v)); }
+    }
+    assert.ok(stops > 5, 'the clock was over the room during the walk');
+  }
+  assert.deepEqual(errors, []);
+});
+
+// Why: forced colours remove the tints, and the open page then looked like the other one.
+test('in forced colours the open page and the Congress step on now look different from the others', { timeout: 60000 }, async (t) => {
+  const { page, seed } = await fixture(t);
+  await page.emulateMedia({ forcedColors: 'active' });
+  // Filled with the system's highlight colour, and the other one is not.
+  const differs = (a, b) => page.evaluate(([x, y]) => { const probe = document.createElement('i'); probe.style.cssText = 'forced-color-adjust:none;color:Highlight'; document.body.append(probe); const fill = getComputedStyle(probe).color; probe.remove(); const bg = (s) => getComputedStyle(document.querySelector(s)).backgroundColor; return bg(x) === fill && bg(y) !== fill; }, [a, b]);
+  await open(page, '#/', '.md-next-card', 390); await page.emulateMedia({ forcedColors: 'active' });
+  assert.equal(await differs('#nav-myday', '#nav-history'), true);
+  await open(page, seed.screens.find((s) => s.name === 'congress').hash, '.cg-steps', 390); await page.emulateMedia({ forcedColors: 'active' });
+  assert.equal(await differs('.cg-steps li.on', '.cg-steps li:not(.on)'), true);
+  // The focus ring is drawn on the fill, so it has the colour of the words there.
+  await page.locator('.cg-steps li.on a').focus(); await page.keyboard.press('Shift+Tab'); await page.keyboard.press('Tab');
+  assert.deepEqual(await page.evaluate(() => { const a = document.activeElement, css = getComputedStyle(a), probe = document.createElement('i'); probe.style.cssText = 'forced-color-adjust:none;color:HighlightText'; document.body.append(probe); const want = getComputedStyle(probe).color; probe.remove(); return [Boolean(a.closest('.cg-steps li.on')), css.outlineStyle !== 'none', css.outlineColor === want]; }), [true, true, true]);
+});
+
+// Why: in a room with two runs the Stop button of the clock at the top was off the screen on a phone.
+test('every button of the clock at the top is on the screen on a phone and a small laptop, also with text at 200%', { timeout: 120000 }, async (t) => {
+  const { page, errors, seed, live } = await fixture(t);
+  const rooms = ['#/round/' + live.id, seed.screens.find((s) => s.name === 'room-pcc').hash, seed.screens.find((s) => s.name === 'room-imp').hash];
+  const names = [];
+  for (const large of [false, true]) {
+    if (large) await largeText(page);
+    for (const width of [320, 375, 390, 821]) for (const address of rooms) {
+      await open(page, address, '#timer-box', width);
+      await page.locator('#timer-box [data-key="startstop"]').first().waitFor();
+      const start = page.locator('#timer-box [data-key="startstop"]:visible', { hasText: /^\s*(Start|Speech started)/ });
+      while (await start.count()) await start.first().click(); // prep first where the event has it, then the speech
+      await page.waitForFunction(() => { scrollTo(0, document.documentElement.scrollHeight); return document.querySelector('#timer-box > .timer-mini.is-on'); }, null, { polling: 100 });
+      names.push(...await page.locator('#timer-box > .timer-mini.is-on button:visible').allTextContents());
+      const out = await page.locator('#timer-box > .timer-mini.is-on button:visible').evaluateAll((els) => els.map((b) => ({ name: b.textContent.trim(), ...b.getBoundingClientRect().toJSON() })).filter((b) => b.left < 0 || b.right > innerWidth || b.top < 0));
+      assert.deepEqual(out.map((b) => b.name), [], `${address} at ${width}, large text: ${large}`);
+      // Stop must not change places with "start Con" when the clock's word or time gets longer: a tap would start a run.
+      if (width < 400) assert.equal(...await page.evaluate(() => {
+        const bar = document.querySelector('#timer-box > .timer-mini.is-on'), word = bar.querySelector('.tm-word'), old = word.textContent;
+        const at = (text) => { word.textContent = text; const top = bar.querySelector('.b').offsetTop; return JSON.stringify([...bar.querySelectorAll('.b')].map((b) => [b.offsetLeft, b.offsetTop - top])); };
+        const two = bar.querySelectorAll('.b').length > 1, all = [at('On'), at('1 minute left now')]; word.textContent = old;
+        return two ? all : ['', ''];
+      }), `${address} at ${width}: the buttons stay in place`);
+    }
+  }
+  assert.ok(names.some((n) => /start Con/.test(n)) && names.some((n) => /Stop/.test(n)), 'the long button and Stop were there: ' + names);
+  assert.deepEqual(errors, []);
+});

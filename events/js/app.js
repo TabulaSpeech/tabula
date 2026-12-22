@@ -202,6 +202,19 @@ function renderHeader(screen) {
   const meetNav = $('#nav-meet');
   if (meetNav) { if (screen === 'meet') meetNav.setAttribute('aria-current', 'page'); else meetNav.removeAttribute('aria-current'); }
 }
+// After Tab or Shift+Tab the focused control must not be behind the bar at the bottom (Rate, Rank, Room setup) or the
+// clock at the top (the room). Only after that key: a tap and typing never move the page. (Debate: keepFocusSeen in js/decide.js.)
+document.addEventListener('keyup', (e) => {
+  const el = document.activeElement, low = document.querySelector('#screen .ballot-foot, #setup-form .setup-btns');
+  const clock = document.querySelector('#timer-box > .timer-mini.is-on');
+  if (e.key !== 'Tab' || e.ctrlKey || e.altKey || e.metaKey || !el || !el.closest('#screen') || (!low && !clock) || (low && low.contains(el)) || (clock && clock.contains(el))) return;
+  const r = el.getBoundingClientRect(), gap = 8;
+  const top = clock ? clock.getBoundingClientRect().bottom : 0, end = low ? Math.min(low.getBoundingClientRect().top, window.innerHeight) : window.innerHeight;
+  if (Math.min(r.bottom, end) - Math.max(r.top, top) >= Math.min(r.height, 44)) return;
+  const up = r.top - top - gap;
+  window.scrollBy(0, up < 0 ? up : Math.min(up, r.bottom - end + gap));
+});
+
 const renderOffline = () => { $('#offline-chip').hidden = navigator.onLine !== false; };
 
 // The page's AI part. assignedOpen: the round on screen is an assigned round (events/js/assigned.js), which has no AI.

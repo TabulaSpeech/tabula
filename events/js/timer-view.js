@@ -259,7 +259,7 @@ export function createTimerView(opts) {
       barOn = !it.isIntersecting && it.boundingClientRect.top < 0;
       if (barOn) placeBar();
       mini.classList.toggle('is-on', barOn);
-    });
+    }, { rootMargin: '0px 0px 100000px 0px' }); // a card below the screen counts as seen, so a jump past it (End key) shows the bar too
     seen.observe(card);
     // The pane moves or changes width with the window, the roster toggle and font loads. The page's own box is
     // watched too: a window that grows past the page's widest layout moves the pane without changing its width.

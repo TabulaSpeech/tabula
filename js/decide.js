@@ -584,6 +584,22 @@ function drawBallotCheck() {
     : '<p class="good">Ballot looks complete.</p>';
   if ($('#ballot-check').innerHTML !== html) $('#ballot-check').innerHTML = html;
 }
+
+// After Tab or Shift+Tab, the focused control must not be behind the sticky header or the bar at the bottom: the ballot
+// bar on the ballot, the clock on the flow. Only after that key: a click, typing and the draft panel never move the page.
+function keepFocusSeen(area, bar) {
+  $(area).addEventListener('keyup', (e) => {
+    const el = document.activeElement;
+    if (e.key !== 'Tab' || e.ctrlKey || e.altKey || e.metaKey || !e.currentTarget.contains(el)) return; // Ctrl+Tab changes the browser tab
+    const r = el.getBoundingClientRect(), gap = 8;
+    const top = document.querySelector('header').getBoundingClientRect().bottom, low = $(bar).getBoundingClientRect().top;
+    if (Math.min(r.bottom, low) - Math.max(r.top, top) >= Math.min(r.height, 44)) return;
+    const up = r.top - top - gap; // below 0: behind the header. A control taller than the space shows its top.
+    window.scrollBy(0, up < 0 ? up : Math.min(up, r.bottom - low + gap));
+  });
+}
+keepFocusSeen('.ballot-card', '.ballot-bar');
+keepFocusSeen('#flow', '.roundbar');
 function renderSaveStatus() {
   const el = $('#save-status'); if (!el) return;
   const t = lastSave.err === 'full' ? "Not saved: this browser's storage is full"

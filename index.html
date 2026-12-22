@@ -35,7 +35,7 @@
   /* Status colour comes only from these classes (colour rule 4), and always goes with words. */
   .is-error { color: var(--error); } .is-caution { color: var(--caution); } .is-ok { color: var(--ok); } .is-quiet { color: var(--text-3); font-weight: var(--fw-1); }
   /* Header: flat on the page colour, with one line under it (V6). */
-  /* 5.1: one row of 52 px (brand · nav · spacer · chip · offline · ? · gear); it wraps only in the narrow layout. The
+  /* 5.1: one row of 52 px (brand · nav · spacer · chip · offline · ? · gear); it wraps in the narrow layout, and with very large text. The
      recording strip is its own full-width row under it. */
   header { display: block; background: var(--canvas); border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: var(--z-bar); font-size: var(--fs-2); }
   .hrow { display: flex; flex-wrap: nowrap; gap: var(--s2) var(--s4); align-items: center; min-height: calc(var(--h-lg) + var(--s3)); padding: 0 var(--s4); }
@@ -69,7 +69,7 @@
   @media (max-width: 819.98px) {
     .card-head > .card-actions { display: contents; }
     .card-head > .card-actions > .ai-action { order: 1; }
-    .card-head > .card-actions > .card-tools { order: 2; flex: 1 0 100%; }
+    .card-head > .card-actions > .card-tools { order: 2; flex: 1 1 100%; min-width: 0; }
   }
   .grid { display: grid; gap: var(--s3); grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
   label { display: block; font-size: var(--fs-2); font-weight: var(--fw-2); color: var(--text-2); margin-bottom: var(--s1); }
@@ -105,6 +105,7 @@
   button.b.danger:disabled, button.b.danger[aria-disabled="true"] { background: var(--sunk); color: var(--text-3); border-color: var(--border); cursor: not-allowed; }
   .row { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; }
   .row.nowrap { flex-wrap: nowrap; }
+  .row:not(.nowrap) > .b { max-width: 100%; white-space: normal; } .row > input[type="file"] { max-width: 100%; } /* large text must not widen the page */
   .aff { color: var(--aff); } .neg { color: var(--neg); }
   .muted { color: var(--text-3); font-size: var(--fs-2); }
   .status-line { font-weight: var(--fw-3); margin: var(--s2) 0 0; }
@@ -256,7 +257,7 @@
   .iconbtn:hover { color: var(--text); background: var(--sunk); border-color: var(--text-2); }
   .iconbtn[aria-current="page"] { background: var(--border); color: var(--text); }
   button.b.small { min-height: var(--h-sm); padding: 0 var(--s2); font-size: var(--fs-1); }
-  .subnav { display: flex; gap: var(--s0); margin: 0 0 var(--s3); border-bottom: 1px solid var(--border); padding-bottom: var(--s2); font-size: var(--fs-2); }
+  .subnav { display: flex; flex-wrap: wrap; gap: var(--s0); margin: 0 0 var(--s3); border-bottom: 1px solid var(--border); padding-bottom: var(--s2); font-size: var(--fs-2); }
   .subnav[hidden] { display: none; }
   /* The Flow workspace: speeches pane, the grid, Insights. Panes sit flat on the page colour (Q1): no fill, border or shadow.
      Insights is the 270 px pane when open, else a 32 px edge (V9, Q8). */
@@ -459,6 +460,7 @@
   }
   .field-help { margin: var(--s1) 0 0; font-size: var(--fs-2); }
   .remember-row { margin: var(--s2) 0 0; color: var(--text); font-size: var(--fs-2); }
+  .check-row:not(:has(> .muted)) { flex-wrap: nowrap; } /* the words stay beside the box; a grey note may take its own line */
   .check-row { margin: 0; color: var(--text); font-size: var(--fs-2); }
   .sub-pick { margin-top: var(--s4); padding-top: var(--s3); border-top: 1px solid var(--border); }
   .sub-pick h3 { font-family: var(--font-display); font-size: var(--fs-3); font-weight: var(--fw-4); margin: 0 0 var(--s1); }
@@ -747,12 +749,15 @@
     .b-winner { display: block; margin-top: var(--s3); }
     .b-legend { float: none; display: flex; justify-content: space-between; width: 100%; margin: 0 0 var(--s3); }
     .win-seg.seg { display: grid; grid-template-columns: 1fr 1fr; }
-    .win-card { position: relative; justify-content: center; gap: var(--s1); min-width: 0; min-height: 44px; padding: var(--s1) var(--s2); font-weight: var(--fw-2); }
+    .win-card { position: relative; flex-wrap: wrap; justify-content: center; gap: var(--s1); min-width: 0; min-height: 44px; padding: var(--s1) var(--s2); font-weight: var(--fw-2); }
     .win-card, .win-card:has(input:checked) { border: 0; border-radius: 0; }
     .win-card + .win-card, .win-card + .win-card:has(input:checked) { border-left: 1px solid var(--border-ctl); }
     .win-card input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
-    .win-card .win-word { flex: none; white-space: nowrap; }
-    .win-card .win-code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-2); }
+    .fb-code { overflow-wrap: anywhere; }
+    .win-card .win-word { flex: 0 1 auto; min-width: 0; text-align: center; }
+    /* The code has its own line and one weight, so picking a winner never changes the height. */
+    .win-card .win-code:not(:empty) { flex-basis: 100%; }
+    .win-card .win-code { min-width: 0; max-width: 100%; font-weight: var(--fw-2); overflow-wrap: anywhere; text-align: center; font-size: var(--fs-2); }
     .win-card:has(input:focus-visible) { outline: 2px solid var(--ring); outline-offset: -3px; }
     .win-card:has(input:checked) { font-weight: var(--fw-4); box-shadow: inset 0 0 0 2px currentColor; }
     .win-card.aff:has(input:checked) { background: var(--aff-tint); color: var(--aff); }
@@ -761,9 +766,13 @@
     .pts-table thead { display: none; }
     .pts-table, .pts-table tbody { display: block; }
     .pts-table { margin-top: 0; }
-    .pts-table tr { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: var(--s2); align-items: center; padding: var(--s1) 0; margin: 0; border: 0; border-top: 1px solid var(--border); border-radius: 0; }
+    /* One line when it fits. With large text, or names on a very small phone, the rank goes to a second line. */
+    .pts-table tr { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--s2); align-items: center; padding: var(--s1) 0; margin: 0; border: 0; border-top: 1px solid var(--border); border-radius: 0; }
     .pts-table tr:last-child { border-bottom: 1px solid var(--border); }
     .pts-table th, .pts-table td { border: 0; padding: 0; }
+    .pts-table .sp-cell { flex: 1 1 1.2em; min-width: min-content; } /* never narrower than its code (1A, Pro 1) */
+    .pts-table .sp-cell:has(.muted:not(:empty)) { flex-basis: 3.5em; } /* room for a name; a 360 px phone still has one line */
+    @media (max-width: 339.98px) { .pts-table tr { column-gap: var(--s1); } } /* a 320 px phone keeps one line too */
     .pts-table .sp-cell .muted { display: block; font-size: var(--fs-1); }
     .pts-table .rank-cell { display: none; }
     .pts-table .rank-sel-cell { display: block; }
@@ -918,6 +927,26 @@
      screen readers. The whole wordmark goes, never only the product word. */
   @media (max-width: 359.98px) { .hrow .wordmark { display: none; } }
   @media (max-width: 479.98px) { .hrow:has(> .clock-chip:not([hidden])) .wordmark { display: none; } }
+  /* One line from 820 px up. The format button must not cover the last place in the menu: a tablet gets smaller gaps and
+     the short format name. When the line is still full (a running clock, large text), the menu scrolls in its own space.
+     Only when less than 8em is left for the menu does the end of the row go to a second line, on the right. */
+  @media (min-width: 820px) {
+    .hrow { flex-wrap: wrap; justify-content: flex-end; }
+    .hrow > nav { flex: 1000 1 8em; max-width: max-content; overflow-x: auto; scrollbar-width: none; margin: -6px; padding: 6px; } /* 6px: room for the demo's ring */
+    .hrow > nav button { flex: none; }
+    .hrow > nav button:focus-visible { outline-offset: -2px; }
+  }
+  @media (min-width: 820px) and (max-width: 1099.98px) {
+    .hrow:has(> .clock-chip:not([hidden])) { gap: var(--s2); }
+    .hrow:has(> .clock-chip:not([hidden])) > nav button { padding: 0 var(--s2); }
+  }
+  @media (min-width: 820px) and (max-width: 959.98px) { .hrow:has(> :is(#clock-chip, #asg-pill):not([hidden])) > #signin-link { display: none; } } /* the account menu has Sign in too */
+  @media (min-width: 820px) and (max-width: 879.98px) { .hrow:has(> :is(#clock-chip, #asg-pill):not([hidden])) > #format-chip { display: none; } } /* Round shows the format too */
+  @media (min-width: 820px) and (max-width: 999.98px) {
+    .hrow { gap: var(--s2); }
+    .hrow > nav button { padding: 0 var(--s2); }
+    .hrow .fmt-chip .fmt-full { display: none; } .hrow .fmt-chip .fmt-short { display: inline; }
+  }
   /* 5.6 The narrow layout (under 820 px, Q-10). a: row 1 (48 px) brand mark, chip, offline dot, ?, gear; row 2 (40 px)
      four equal nav buttons; the strip under it. b: Flow is the clock view (no grid, panes or round bar). */
   @media (max-width: 819.98px) {
@@ -960,6 +989,9 @@
     .flow .col.is-current::after { outline-color: Highlight; }
     /* "Now" keeps a filled look in system colours, so it still differs from the outline "Viewing" pill. */
     .col-mark.is-now { forced-color-adjust: none; background: CanvasText; color: Canvas; }
+    /* The open place, tab or sheet, and a pressed choice, keep a filled look: forced colours remove the backgrounds. */
+    nav button[aria-current="page"], .subnav button[aria-current="page"], .iconbtn[aria-current="page"], .seg button[aria-pressed="true"], .sub-btn[aria-pressed="true"], .mobile-flow-actions button[aria-pressed="true"], #flow-tabs button.on {
+      forced-color-adjust: none; background: Highlight !important; color: HighlightText !important; outline-color: CanvasText; }
     .flow-hl { display: none; }
     .rec-strip { border-top: 1px solid CanvasText; }
     .tip-box { border: 1px solid CanvasText; }
@@ -1116,16 +1148,16 @@
     </div>
     <p class="muted field-help" id="ai-limits" hidden></p>
     <div class="grid">
-      <div><label>Tournament</label><input data-bind="tournament"></div>
-      <div><label>Round</label><input data-bind="roundName" placeholder="Round 3"></div>
-      <div><label>Judge</label><input data-bind="judge"></div>
+      <div><label for="setup-tournament">Tournament</label><input id="setup-tournament" data-bind="tournament"></div>
+      <div><label for="setup-roundName">Round</label><input id="setup-roundName" data-bind="roundName" placeholder="Round 3"></div>
+      <div><label for="setup-judge">Judge</label><input id="setup-judge" data-bind="judge"></div>
     </div>
     <div class="grid mt-3" data-flag="roundDetails" hidden>
-      <div><label>Room</label><input data-bind="room"></div>
-      <div><label>Start time</label><input data-bind="start" placeholder="9:00 AM"></div>
-      <div><label>Flight</label><input data-bind="flight" placeholder="A"></div>
+      <div><label for="setup-room">Room</label><input id="setup-room" data-bind="room"></div>
+      <div><label for="setup-start">Start time</label><input id="setup-start" data-bind="start" placeholder="9:00 AM"></div>
+      <div><label for="setup-flight">Flight</label><input id="setup-flight" data-bind="flight" placeholder="A"></div>
     </div>
-    <div class="mt-3"><label>Resolution</label><input data-bind="topic" placeholder="Resolved: The United States federal government should…"></div>
+    <div class="mt-3"><label for="setup-topic">Resolution</label><input id="setup-topic" data-bind="topic" placeholder="Resolved: The United States federal government should…"></div>
     <details class="mt-3 noprint" id="paste-round" data-flag="pasteRound" hidden>
       <summary class="muted">Paste the round from the tournament site</summary>
       <p class="muted field-help" id="paste-round-help">Copy your round from your judge page or the pairings, and paste it here. Tabula reads it in this browser. It does not connect to the tournament site.</p>
@@ -1138,18 +1170,18 @@
     </details>
   </div>
   <div class="grid">
-    <div class="card"><h2 class="aff" data-side-name="aff">Affirmative</h2>
-      <label>Team code</label><input data-bind="aff.team">
+    <div class="card"><h2 id="setup-aff" class="aff" data-side-name="aff">Affirmative</h2>
+      <label for="setup-aff-team" id="setup-aff-team-label">Team code</label><input id="setup-aff-team" data-bind="aff.team" aria-labelledby="setup-aff setup-aff-team-label">
       <div class="grid mt-2">
-        <div><label>1A</label><input data-bind="aff.d1"></div>
-        <div><label>2A</label><input data-bind="aff.d2"></div>
+        <div><label for="setup-aff-d1" id="setup-aff-d1-label">1A</label><input id="setup-aff-d1" data-bind="aff.d1" aria-labelledby="setup-aff setup-aff-d1-label"></div>
+        <div><label for="setup-aff-d2" id="setup-aff-d2-label">2A</label><input id="setup-aff-d2" data-bind="aff.d2" aria-labelledby="setup-aff setup-aff-d2-label"></div>
       </div>
     </div>
-    <div class="card"><h2 class="neg" data-side-name="neg">Negative</h2>
-      <label>Team code</label><input data-bind="neg.team">
+    <div class="card"><h2 id="setup-neg" class="neg" data-side-name="neg">Negative</h2>
+      <label for="setup-neg-team" id="setup-neg-team-label">Team code</label><input id="setup-neg-team" data-bind="neg.team" aria-labelledby="setup-neg setup-neg-team-label">
       <div class="grid mt-2">
-        <div><label>1N</label><input data-bind="neg.d1"></div>
-        <div><label>2N</label><input data-bind="neg.d2"></div>
+        <div><label for="setup-neg-d1" id="setup-neg-d1-label">1N</label><input id="setup-neg-d1" data-bind="neg.d1" aria-labelledby="setup-neg setup-neg-d1-label"></div>
+        <div><label for="setup-neg-d2" id="setup-neg-d2-label">2N</label><input id="setup-neg-d2" data-bind="neg.d2" aria-labelledby="setup-neg setup-neg-d2-label"></div>
       </div>
     </div>
   </div>
@@ -1229,6 +1261,7 @@
 </section>
 
 <section class="tab pane pane-center" id="tab-flow" aria-label="Flow">
+  <h2 class="sr-only">Flow</h2>
   <button class="b" id="phone-show-clock" type="button" aria-controls="clock-view" hidden>Show clock</button>
   <div class="start-panel" id="start-panel" hidden>
     <img src="assets/tabula-mark-black.png" alt="" width="48" height="39" class="start-mark on-light"><img src="assets/tabula-mark-white.png" alt="" width="48" height="39" class="start-mark on-dark">
@@ -1534,8 +1567,8 @@
         <div class="b-field"><div class="b-label"><label for="b-rfd">RFD · everyone sees it</label><span class="b-tag" data-tag="rfd"></span></div><textarea id="b-rfd" data-bind="ballot.rfd" rows="6"></textarea></div>
         <div class="b-sec-head b-field"><h3 class="b-sec-title">Team comments</h3><span class="b-tag" data-tag="comments"></span></div>
         <div class="b-comments">
-          <div class="b-field"><div class="b-label"><label for="b-affFb" class="aff"><span data-side-word="aff" data-side-after=" team comments">Aff team comments</span> <span id="fb-aff-code"></span></label></div><textarea id="b-affFb" data-bind="ballot.affFb" rows="5"></textarea></div>
-          <div class="b-field"><div class="b-label"><label for="b-negFb" class="neg"><span data-side-word="neg" data-side-after=" team comments">Neg team comments</span> <span id="fb-neg-code"></span></label></div><textarea id="b-negFb" data-bind="ballot.negFb" rows="5"></textarea></div>
+          <div class="b-field"><div class="b-label"><label for="b-affFb" class="aff"><span data-side-word="aff" data-side-after=" team comments">Aff team comments</span> <span id="fb-aff-code" class="fb-code"></span></label></div><textarea id="b-affFb" data-bind="ballot.affFb" rows="5"></textarea></div>
+          <div class="b-field"><div class="b-label"><label for="b-negFb" class="neg"><span data-side-word="neg" data-side-after=" team comments">Neg team comments</span> <span id="fb-neg-code" class="fb-code"></span></label></div><textarea id="b-negFb" data-bind="ballot.negFb" rows="5"></textarea></div>
         </div>
         <div id="ballot-check" class="ballot-check" role="status"></div>
       </div>

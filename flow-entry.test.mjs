@@ -17,7 +17,8 @@ test('startup opens Flow for new and returning judges without replacing their ro
     const element={classList:{toggle(){}},removeAttribute(){},setAttribute(){}};
     const world={R:round,S:{},L:logic,can:()=>false,$:()=>element,document:{body:{dataset:{}},querySelectorAll:()=>[],addEventListener(){}},sdState:()=>({}),acctBoot:Promise.resolve()};
     world.save=()=>saved.push(JSON.parse(JSON.stringify(world.R)));
-    for(const name of ['restoreClocksOnLoad','bindAll','renderSpeeches','renderClock','renderPrep','renderTranscript','renderRecStrip','renderRecNotice','renderSingleKeys','renderNetNote','renderConnections','checkHelper','renderReadLevel','renderRange','applyPanes','renderAudio','listMics','applyCapabilities','renderPrepPresets','showDrawer','resumeClips','renderSdList','studyBoot','welcomeWhenKnown','measureRoundBar','closeDraftPanel','renderFlow','renderInsights','renderChip'])world[name]=()=>{};
+    // CHANGED: showOpenPlace added to the stand-ins; it only scrolls the menu (js/flow.js), as measureRoundBar only measures (was: not in the list).
+    for(const name of ['showOpenPlace','restoreClocksOnLoad','bindAll','renderSpeeches','renderClock','renderPrep','renderTranscript','renderRecStrip','renderRecNotice','renderSingleKeys','renderNetNote','renderConnections','checkHelper','renderReadLevel','renderRange','applyPanes','renderAudio','listMics','applyCapabilities','renderPrepPresets','showDrawer','resumeClips','renderSdList','studyBoot','welcomeWhenKnown','measureRoundBar','closeDraftPanel','renderFlow','renderInsights','renderChip'])world[name]=()=>{};
     runInNewContext(navigation+'\n'+source,world);
     assert.equal(world.document.body.dataset.place,'flow');
     assert.equal(world.R.tab,'flow');

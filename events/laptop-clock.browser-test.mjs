@@ -320,3 +320,17 @@ test('the Congress bar and the practice bar stay hidden on a wide screen', { tim
   }
   assert.deepEqual(f.errors, []);
 });
+
+// Why: a judge who reads with large text had to scroll sideways on a phone to see the cross-ex room.
+test('cross-ex: the room fits a phone with text at 200%', { timeout: 60000 }, async (t) => {
+  const f = await fixture(t);
+  await f.page.addInitScript(() => addEventListener('DOMContentLoaded', () => { const css = getComputedStyle(document.documentElement); for (const n of [1, 2, 3, 4, 5]) { const now = css.getPropertyValue('--fs-' + n).trim(); if (now) document.documentElement.style.setProperty('--fs-' + n, 'calc(2 * ' + now + ')'); } }));
+  for (const width of [320, 390]) {
+    await open(f, 'room-cx', width, 800, 'light');
+    await f.page.locator('#timer-box .timer-go').click(); await f.page.clock.runFor(5000);
+    await f.page.locator('#timer-box [data-key="startstop"]').click(); await f.page.clock.runFor(1000); // cross-ex comes next
+    const field = f.page.locator('#cx-school');
+    assert.equal(await field.isVisible(), true);
+    assert.equal(await f.page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0, `at ${width}`);
+  }
+});
