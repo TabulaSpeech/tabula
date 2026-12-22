@@ -272,7 +272,11 @@ test('every text box in Round setup has a name, with its side, in each format', 
   assert.deepEqual(policy.filter((n) => n.startsWith('(no name')), []);
   for (const n of ['Tournament', 'Round', 'Judge', 'Resolution', 'Affirmative Team code', 'Affirmative 1A', 'Negative Team code', 'Negative 2N']) assert.ok(policy.includes(n), n + ' in ' + policy);
   await page.evaluate(() => { R.format = 'pf'; renderFormatSetup(); });
-  assert.ok((await names()).some((n) => /^Pro .+/.test(n)), 'the side follows the format');
+  const pf = await names();
+  for (const n of ['Pro Team code', 'Pro 1', 'Con 2']) assert.ok(pf.includes(n), n + ' in ' + pf);
+  await page.evaluate(() => { R.format = 'ld'; renderFormatSetup(); });
+  const ld = await names();
+  for (const n of ['Affirmative Debater', 'Negative Debater']) assert.ok(ld.includes(n), n + ' in ' + ld);
   // The label is tied to its box: a tap on the word goes to the box.
   await page.locator('#setup-aff-team-label').click();
   assert.equal(await page.evaluate(() => document.activeElement.dataset.bind), 'aff.team');
@@ -292,6 +296,12 @@ test('with text at 200% on a phone no menu word and no clock digit is covered, a
       return out;
     });
     assert.deepEqual(covered, [], width + ' px');
+    // While the judge types an entry the header shows only the menu: it must not slide off the top or over the flow.
+    await page.locator('#mobile-compose-toggle').click();
+    await page.locator('#mobile-analytic').focus();
+    await page.waitForFunction(() => document.body.classList.contains('mobile-typing'));
+    const typing = await page.evaluate(() => { const b = [...document.querySelectorAll('#nav button')].map((el) => el.getBoundingClientRect()), h = document.querySelector('header').getBoundingClientRect(); return { top: Math.min(...b.map((x) => x.top)) - h.top, bottom: h.bottom - Math.max(...b.map((x) => x.bottom)) }; });
+    assert.ok(typing.top >= -1 && typing.bottom >= -1, 'typing at ' + width + ' px: ' + JSON.stringify(typing));
     for (const tab of ['setup', 'flow', 'ballot', 'log', 'ai']) {
       await page.evaluate((id) => showTab(id), tab); await doubleText(page);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth) <= width, tab + ' at ' + width + ' px: ' + await page.evaluate(() => document.documentElement.scrollWidth));
@@ -314,7 +324,13 @@ test('in forced colours the open place, Decide tab and argument sheet look diffe
   const differs = (on, off) => page.evaluate(([a, b]) => getComputedStyle(document.querySelector(a)).backgroundColor !== getComputedStyle(document.querySelector(b)).backgroundColor, [on, off]);
   assert.equal(await differs('#nav button[aria-current]', '#nav button:not([aria-current])'), true, 'place');
   assert.equal(await differs('#flow-tabs button.on', '#flow-tabs button:not(.on)'), true, 'sheet');
-  assert.equal(await page.locator('#flow-tabs button.on').getAttribute('aria-current'), 'true');
+  // The focus ring keeps a system colour too, also when the app's own theme does not match the contrast theme.
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
+  await page.keyboard.press('Tab');
+  for (const sel of ['#nav button[aria-current]', '#flow-tabs button.on']) {
+    await page.locator(sel).focus();
+    assert.equal(await page.locator(sel).evaluate((el) => { const probe = document.createElement('i'); probe.style.cssText = 'forced-color-adjust:none;color:CanvasText'; document.body.append(probe); const same = getComputedStyle(el).outlineColor === getComputedStyle(probe).color; probe.remove(); return same; }), true, 'ring on ' + sel);
+  }
   await page.evaluate(() => showTab('ballot'));
   assert.equal(await differs('#subnav button[aria-current]', '#subnav button:not([aria-current])'), true, 'Decide tab');
 });

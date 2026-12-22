@@ -104,7 +104,7 @@
   body.mobile-flow-enabled .roundbar .rb-prep .t { font-size: var(--fs-3); }
   body.mobile-flow-enabled .roundbar .rb-prep button { min-height: 44px; min-width: 44px; padding: 0 var(--s2); }
   body.mobile-flow-enabled.show-phone-flow .flow-documents { margin: var(--s2) 0; }
-  body.mobile-flow-enabled.mobile-typing .hrow { grid-template-areas: "nav nav nav nav nav nav"; grid-template-rows: 44px; min-height: 44px; }
+  body.mobile-flow-enabled.mobile-typing .hrow { grid-template-areas: "nav nav nav nav nav nav"; grid-template-rows: minmax(44px, auto); min-height: 44px; }
   body.mobile-flow-enabled.mobile-typing .hrow > :not(nav) { display: none; }
   body.mobile-flow-enabled.mobile-typing .roundbar .rb-preps, body.mobile-flow-enabled.mobile-typing .flowbar { display: none; }
   body.mobile-flow-enabled.mobile-typing .rec-strip { font-size: var(--fs-1); }

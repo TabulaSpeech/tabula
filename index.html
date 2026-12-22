@@ -456,7 +456,8 @@
   }
   .field-help { margin: var(--s1) 0 0; font-size: var(--fs-2); }
   .remember-row { margin: var(--s2) 0 0; color: var(--text); font-size: var(--fs-2); }
-  .check-row { flex-wrap: nowrap; margin: 0; color: var(--text); font-size: var(--fs-2); }
+  .check-row:not(:has(.muted)) { flex-wrap: nowrap; } /* the words stay beside the box; a grey note may take its own line */
+  .check-row { margin: 0; color: var(--text); font-size: var(--fs-2); }
   .sub-pick { margin-top: var(--s4); padding-top: var(--s3); border-top: 1px solid var(--border); }
   .sub-pick h3 { font-family: var(--font-display); font-size: var(--fs-3); font-weight: var(--fw-4); margin: 0 0 var(--s1); }
   .sub-pick > p { margin: 0 0 var(--s2); }
@@ -956,7 +957,7 @@
     .col-mark.is-now { forced-color-adjust: none; background: CanvasText; color: Canvas; }
     /* The open place, tab or sheet, and a pressed choice, keep a filled look: forced colours remove the backgrounds. */
     nav button[aria-current="page"], .subnav button[aria-current="page"], .iconbtn[aria-current="page"], .seg button[aria-pressed="true"], .sub-btn[aria-pressed="true"], #flow-tabs button.on {
-      forced-color-adjust: none; background: Highlight !important; color: HighlightText !important; }
+      forced-color-adjust: none; background: Highlight !important; color: HighlightText !important; outline-color: CanvasText; }
     .flow-hl { display: none; }
     .rec-strip { border-top: 1px solid CanvasText; }
     .tip-box { border: 1px solid CanvasText; }
@@ -1226,6 +1227,7 @@
 </section>
 
 <section class="tab pane pane-center" id="tab-flow" aria-label="Flow">
+  <h2 class="sr-only">Flow</h2>
   <button class="b" id="phone-show-clock" type="button" aria-controls="clock-view" hidden>Show clock</button>
   <div class="start-panel" id="start-panel" hidden>
     <img src="assets/tabula-mark-black.png" alt="" width="48" height="39" class="start-mark on-light"><img src="assets/tabula-mark-white.png" alt="" width="48" height="39" class="start-mark on-dark">

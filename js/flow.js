@@ -440,7 +440,7 @@ $('#flow').addEventListener('focusout', () => { if (flowRedrawPending) { flowRed
 // A sheet tab: the short name on the tab, the full argument name on a long hover (data-tip) and for screen readers.
 function sheetTab(name, attr, on) {
   const { short, full } = L.sheetLabel(name);
-  return `<button ${attr} class="${on ? 'on' : ''}"${on ? ' aria-current="true"' : ''}${full ? ` data-tip="${escapeHtml(full)}" aria-label="${escapeHtml(full)}"` : ''}>${escapeHtml(short)}</button>`;
+  return `<button ${attr} class="${on ? 'on' : ''}"${full ? ` data-tip="${escapeHtml(full)}" aria-label="${escapeHtml(full)}"` : ''}>${escapeHtml(short)}</button>`;
 }
 // Label tips (data-tip) and help bubbles (?) are one module in ui.js (V11, spec 4.4).
 // Status colour comes only from the .is-error / .is-caution / .is-ok classes (spec colour rule 4). .is-quiet is not a
