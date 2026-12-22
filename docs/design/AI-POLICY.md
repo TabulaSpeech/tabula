@@ -47,7 +47,10 @@ Related: `docs/STUDENT-EDITION.md` (§1e judging tools, §5a coach controls, §1
 
 **Before:** a school could only decide whether it paid for judge AI, and a judge's own key or plan kept working. That is no longer the rule.
 
-**Student judges:** a student who judges a novice round is still a student. See 1b.
+**Who counts as a linked judge:** only a person whose role at the school is judge.
+
+- **A coach who judges** is not a linked judge. Their own rounds follow the coach rules.
+- **A student who judges** a novice round is still a student. See 1b.
 
 ### 1b. One person, two roles
 
@@ -92,7 +95,7 @@ The master switch **"AI tools: off"** sets all of these to off. "Flow only" is t
 - **Students: no default. The admin must pick** "Flow only" or "Flow + AI clerk" when the program is made. Until the pick is saved, students are in Flow only (fail closed). A school should make this choice on purpose. A default either way would surprise half the schools.
   - "Flow + AI clerk" uses the student-edition defaults (STUDENT-EDITION §5a): AI clerk tools on in practice, off in tournament mode; transcription off in tournament mode.
 - **Coaches:** all on.
-- **School judges:** judge AI: on. The server's live answer still decides (rule 0).
+- **School judges:** judge AI is on and the school pays. A school can also choose that judges use their own key or plan, or turn judge AI off (1a). The server's live answer still decides (rule 0).
 - **Student judges may use judge AI:** off.
 
 ### 2c. Managed and linked accounts
