@@ -575,10 +575,10 @@ export function createAssignedClient(env) {
     const accepted = (store.get(K.accepted, null) || {})[meetId] || '';
     const out = roundsOutcome(r.status, r.body, { accepted, fallback: env.pointsFallback, kind: env.kind });
     // What the list holds, also a round this copy cannot read, or one behind a new statement. An empty
-    // list counts only when it is the answer (it hides the meet): with a new statement or an unknown schema it says nothing. Nor does a list
-    // with a round that has no id here.
+    // list counts only when it is the answer (it hides the meet): with a new statement or an unknown schema it says nothing. A list
+    // with a round that has no id here makes it unknown (null) what the list holds.
     const ids = r.status === 200 && r.body && Array.isArray(r.body.rounds) ? r.body.rounds.map((x) => x && x.panel_id) : null;
-    if (ids && (ids.length || out.state === 'rounds') && ids.every((x) => typeof x === 'string') && outbox.hasMeet(meetId)) outbox.setListed(meetId, ids);
+    if (ids && (ids.length || out.state === 'rounds') && outbox.hasMeet(meetId)) outbox.setListed(meetId, ids.every((x) => typeof x === 'string') ? ids : null);
     statement = out.state === 'accept' ? out.statement : null;
     if (out.state === 'accept') { others = othersDone = 0; kinds = out.kinds || null; }
     if (out.state === 'rounds') {

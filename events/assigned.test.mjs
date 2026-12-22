@@ -543,6 +543,10 @@ test('sendState: a ballot the sign-in stopped is not sent yet, and the line says
   const r = room([entry('A12', '1'), entry('B07', '2')]);
   const it = { status: 'refused', error: 'signin', rev: 1, payload: assignedPayload(r).payload };
   const s = sendState(r, it);
-  assert.deepEqual([s.id, s.label, s.save], ['signin', 'Not sent yet', 'Your ballot is only on this device and is not sent yet. Sign in, then press "Submit to organiser".']);
-  assert.equal(sendState(r, { ...it, receipt: { rev: 1 } }).save, 'The organiser has your earlier ballot. This one is only on this device and is not sent yet. Sign in, then press "Send the fix".');
+  assert.deepEqual([s.id, s.label, s.save], ['signin', 'Not sent yet', 'Your ballot is only on this device and is not sent yet. Sign in if the page asks, then press "Submit to organiser".']);
+  const fix = sendState(r, { ...it, rev: 2, receipt: { rev: 1 } });
+  assert.equal(sendState(r, { ...it, receipt: { rev: 1 } }).id, 'sent', 'the same ballot pressed again: the organiser has it');
+  assert.equal(sendState({ ...r, reasonForRank: 'Another reason.' }, { ...it, receipt: { rev: 1 } }).id, 'changed');
+  assert.deepEqual([fix.id, fix.label], ['changed', 'Changes not sent']);
+  assert.equal(fix.save, 'The organiser has your earlier ballot. This one is only on this device and is not sent yet. Sign in if the page asks, then press "Send the fix".');
 });

@@ -830,8 +830,8 @@ export function createOutbox(o) {
   // mine: true, false, or null (not known yet: no push until a list or GET /meets says the meet is this app's).
   function setMeetMine(meetId, mine) { const m = meets(); const e = m[meetId] || {}; m[meetId] = { ...e, mine: mine == null ? null : Boolean(mine), seen: Number.isFinite(e.seen) ? e.seen : o.now() }; putMeets(m); }
   const isMine = (meetId) => (meets()[meetId] || {}).mine === true;
-  // The rounds the meet's last list held. -> isListed: false only when a list came and left the round out.
-  function setListed(meetId, panelIds) { const m = meets(); m[meetId] = { ...(m[meetId] || {}), listed: panelIds.slice() }; putMeets(m); }
+  // The rounds the meet's last list held (null: not known). -> isListed: false only when a list came and left the round out.
+  function setListed(meetId, panelIds) { const m = meets(); m[meetId] = { ...(m[meetId] || {}), listed: panelIds }; putMeets(m); }
   const isListed = (meetId, panelId) => { const l = (meets()[meetId] || {}).listed; return !Array.isArray(l) || l.includes(panelId); };
   // The meet's list was loaded now: the start of the 30-day keep when the server sends no end.
   function setMeetSeen(meetId) { const m = meets(); m[meetId] = { ...(m[meetId] || {}), seen: o.now() }; putMeets(m); }

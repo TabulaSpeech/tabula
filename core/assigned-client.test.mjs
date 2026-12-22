@@ -2383,6 +2383,10 @@ each('a refused round: "not on your list" only when the list has no such round, 
   assert.equal(line(), A.TEXT.notListed);
   rounds = [{ ...ROUND('panel-0001'), kind, schema_version: 99 }]; await client.load(); // back, and the only one
   assert.equal(line(), A.TEXT.panelChanged);
+  rounds = [second]; await client.load();
+  assert.equal(line(), A.TEXT.notListed);
+  rounds = [{ id: 'panel-0001', kind }, second]; await client.load(); // one with no id here: not known any more
+  assert.equal(line(), A.TEXT.panelChanged);
 });
 
 // Why: an empty list with a new statement, or in a schema this copy cannot read, hides nothing, so the round still on
