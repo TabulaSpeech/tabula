@@ -17,6 +17,14 @@ everything a judge enters stays on their own device.
 changed. The build stops if the page or the service worker (`sw-files.js`) needs a file that is not in the output.
 `build-events.test.mjs` checks the output.
 
+A deploy build names its mode and is strict: `node build-events.mjs --strict --mode=prod` or
+`node build-events.mjs --strict --mode=staging`. Strict stops the build when the files are not exactly one commit, or
+when there is no mode. `version.json` holds the commit, the build time and the mode.
+
+Assigned rounds are off in the source, in the production build and in a build with no mode. Only the staging build turns
+them on, in its built copy (`scripts/staging-switch.mjs`; the debate build does the same with `node build-app.mjs --strict
+--mode=staging`). The worker's release name then ends in `-staging`.
+
 `events/_headers` holds the security headers (CSP, HSTS, nosniff, no referrer, microphone off, no framing) and
 no-cache for the page, `sw.js` and `sw-files.js`.
 
@@ -28,10 +36,10 @@ No deploys from Thursday noon to Saturday night while tournaments run: judges ar
    such as `AAAA 100::`, proxied, is enough). The Worker route answers in front of it.
 2. One time: create the Cloudflare Access application for events.tabulaspeech.dev (same policy as the debate staging
    site) before the first staging deploy.
-3. Staging: `npx wrangler deploy -c wrangler.events.jsonc --env staging`
+3. Staging: `npx wrangler deploy -c wrangler.events.jsonc --env staging` (its own build command: `--mode=staging`)
 4. Smoke check staging, with an Access service token in the environment:
    `CF_ACCESS_CLIENT_ID=... CF_ACCESS_CLIENT_SECRET=... node events/smoke-host.mjs https://events.tabulaspeech.dev`
-5. Production: `npx wrangler deploy -c wrangler.events.jsonc`
+5. Production: `npx wrangler deploy -c wrangler.events.jsonc` (its build command: `--mode=prod`)
 6. Smoke check production: `node events/smoke-host.mjs https://events.tabulaspeech.com` (this also checks the
    forensics redirect).
 
