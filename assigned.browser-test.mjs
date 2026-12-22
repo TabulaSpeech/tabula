@@ -216,19 +216,30 @@ test('first visit by a meet link: the meet first and no Welcome; with no link th
   assert.deepEqual([byLink.errors, plain.errors, off.errors], [[], [], []]);
 });
 
-// Why: with "My rounds" in the phone header the menu words ran into each other ("DecideHistory").
-test('phone header: every menu word has its own space beside "My rounds"', async (t) => {
+// Why: with "My rounds" in the phone header the menu words ran into each other ("DecideHistory"). A phone may also show
+// a wider font than this machine, so the words must fit with room to spare: with a wide font, and with wide letters.
+test('phone header: every menu word has its own space beside "My rounds", also in a wider font', async (t) => {
   const { page, errors } = await open(t, { viewport: { width: 390, height: 844 } });
   await page.goto(server.url + '?flags=assignedRounds:on');
   await page.locator('#asg-pill').waitFor();
-  for (const width of [320, 360, 390]) {
+  const fonts = { 'the app font': '', 'a wide font': 'header * { font-family: "DejaVu Sans", Verdana, sans-serif !important; }', 'wide letters': 'header * { letter-spacing: 0.04em !important; }',
+    'a wide font with wide letters': 'header * { font-family: "DejaVu Sans", Verdana, sans-serif !important; letter-spacing: 0.04em !important; }' };
+  await page.evaluate(() => { const s = document.createElement('style'); s.id = 'test-font'; document.head.append(s); });
+  for (const [font, css] of Object.entries(fonts)) for (const width of [320, 360, 390]) {
+    const at = ' at ' + width + ' in ' + font;
     await page.setViewportSize({ width, height: 844 });
-    const words = await page.locator('#nav button').evaluateAll((els) => els.map((e) => { const r = document.createRange(); r.selectNodeContents(e); const b = r.getBoundingClientRect(); return { word: e.textContent.trim(), left: b.left, right: b.right, over: e.scrollWidth > e.clientWidth + 1 }; }));
+    await page.evaluate((x) => { document.getElementById('test-font').textContent = x; }, css);
+    const words = await page.locator('#nav button').evaluateAll((els) => els.map((e) => { const r = document.createRange(); r.selectNodeContents(e); const b = r.getBoundingClientRect(), box = e.getBoundingClientRect(); return { word: e.textContent.trim(), left: b.left, right: b.right, height: box.height, inside: b.left >= box.left && b.right <= box.right, over: e.scrollWidth > e.clientWidth }; }));
     assert.equal(words.length, 4);
-    words.forEach((w, i) => { assert.equal(w.over, false, w.word + ' fits its button at ' + width); if (i) assert.ok(w.left - words[i - 1].right >= 4, words[i - 1].word + ' and ' + w.word + ' stand apart at ' + width); });
+    words.forEach((w, i) => {
+      assert.equal(w.over, false, w.word + ' fits its button' + at); assert.ok(w.inside, w.word + ' stands inside its button' + at); assert.ok(w.height >= 44, w.word + ' is big enough to tap' + at);
+      if (i) assert.ok(w.left - words[i - 1].right >= 4, words[i - 1].word + ' and ' + w.word + ' stand apart' + at);
+    });
+    const [brand, account] = await page.evaluate(() => ['.hrow .brand', '#family-account > summary'].map((q) => { const b = document.querySelector(q).getBoundingClientRect(); return { left: b.left, right: b.right }; }));
+    assert.ok(brand.right <= words[0].left && words[3].right <= account.left && brand.left >= 0 && account.right <= width, 'the mark and the account button are clear of the words' + at);
     const pill = await page.locator('#asg-pill').boundingBox();
-    assert.ok(pill.x >= 0 && pill.x + pill.width <= width && pill.height >= 44, 'My rounds is on the screen and big enough to tap');
-    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no sideways scroll at ' + width);
+    assert.ok(pill.x >= 0 && pill.x + pill.width <= width && pill.height >= 44, 'My rounds is on the screen and big enough to tap' + at);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no sideways scroll' + at);
   }
   assert.deepEqual(errors, []);
 });
