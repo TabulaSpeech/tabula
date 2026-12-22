@@ -21,7 +21,7 @@ const FlowMobile = (() => {
   }
   const matches = (e, id) => id === 'unspecified' ? e.speech == null : e.speech === id;
   const name = (id) => id === 'unspecified' ? 'Speech unspecified' : L.shortSpeech(id);
-  function resetRound() { if (round !== R) { round = R; compare = related = null; open = state().composing === true ? 'add' : null; } }
+  function resetRound() { if (round !== R) { form.removeAttribute('data-target'); round = R; compare = related = null; open = state().composing === true ? 'add' : null; } }
   // Another speech or entry in view closes Compare and Related; Add, Check and Flow tools stay open.
   const leaveView = () => { if (open === 'compare' || open === 'related') open = null; };
   function choose(id) {
@@ -35,6 +35,17 @@ const FlowMobile = (() => {
   // FlowItems, which loads after this file, so it is read when a handler runs.
   const fieldList = () => FlowItems.FIELDS;
   const form = $('#flow-mobile-compose'), field = (name) => form.elements[name];
+  const status = document.createElement('span');
+  status.className = 'mobile-save';
+  status.setAttribute('role', 'status');
+  form.querySelector('.mobile-compose-head').appendChild(status);
+  // Saves write the whole round. Changing speeches or opening Add can fail or retry a draft too.
+  let savedText = '';
+  function showSave(ok = !lastSave.err) {
+    const text = ok ? savedText : 'Not saved';
+    if (text !== status.textContent) status.textContent = text;
+    status.classList.toggle('is-error', !ok);
+  }
   // A draft is { title, author, date, notes } per speech and group. An older draft is the title as a string.
   function draftFor(key) {
     const d = state().drafts?.[key];
@@ -61,9 +72,24 @@ const FlowMobile = (() => {
     // While the entry editor is open, Add is disabled and its composer is hidden, so it is not expanded or selected.
     toggle.setAttribute('aria-expanded', String(open === 'add' && !toggle.disabled));
     const viewed = speech(), ids = [...FMT().flowSpeeches];
-    if (A.live(f).some(e => e.speech == null) || viewed === 'unspecified') ids.push('unspecified');
+    const live = A.live(f), counts = new Map();
+    const groupsHere = new Set(current.groups.map(g => g.id));
+    for (const e of live) {
+      const id = e.speech ?? 'unspecified';
+      if (groupsHere.has(e.group)) counts.set(id, (counts.get(id) || 0) + 1);
+    }
+    for (const ref of A.references(f)) {
+      if (!groupsHere.has(ref.group)) continue;
+      const id = A.referenceEntry(f, ref).speech ?? 'unspecified';
+      counts.set(id, (counts.get(id) || 0) + 1);
+    }
+    if (live.some(e => e.speech == null) || viewed === 'unspecified') ids.push('unspecified');
     const picker = $('#mobile-speech');
-    picker.innerHTML = ids.map(id => `<option value="${esc(id)}">${esc(name(id))}</option>`).join('');
+    picker.innerHTML = ids.map(id => {
+      const n = counts.get(id);
+      const suffix = n ? ' · ' + n + (n === 1 ? ' entry' : ' entries') : '';
+      return `<option value="${esc(id)}">${esc(name(id))}${suffix}</option>`;
+    }).join('');
     picker.value = viewed;
     $('#mobile-previous').disabled = ids.indexOf(viewed) <= 0;
     $('#mobile-next').disabled = ids.indexOf(viewed) === ids.length - 1;
@@ -77,8 +103,10 @@ const FlowMobile = (() => {
     if (form.dataset.target !== key) {
       form.dataset.target = key;
       const draft = draftFor(key);
+      savedText = Object.values(draft).some(Boolean) ? 'Draft saved here' : '';
       for (const n of fieldList()) field(n).value = typeof draft[n] === 'string' ? draft[n] : '';
     }
+    showSave();
     $('#mobile-add-label').textContent = 'Add an entry to ' + name(viewed);
     $('#mobile-compare').setAttribute('aria-pressed', String(open === 'compare'));
     $('#mobile-check').setAttribute('aria-pressed', String(open === 'check'));
@@ -88,8 +116,8 @@ const FlowMobile = (() => {
   function clockLabel() {
     if (!active() || !$('#mobile-view-label')) return;
     const viewed = speech(), timed = runSp().id;
-    $('#mobile-view-label').closest('.mobile-view-line').hidden = viewed === timed && !R.run;
-    $('#mobile-view-label').textContent = name(viewed) + ' viewed · ' + L.shortSpeech(timed) + (R.run ? ' running' : ' clock paused');
+    $('#mobile-view-label').closest('.mobile-view-line').hidden = viewed === timed;
+    $('#mobile-view-label').textContent = 'Clock · ' + L.shortSpeech(timed) + (R.run ? ' running' : ' paused');
     const back = $('#mobile-return');
     back.hidden = viewed === timed || !FMT().flowSpeeches.includes(timed);
     back.textContent = 'View ' + L.shortSpeech(timed);
@@ -102,7 +130,7 @@ const FlowMobile = (() => {
       ${list.map(e => `<div class="mobile-entry" data-group="${esc(e.group)}" data-column="${A.columnOf(FMT(), e)}">${e.id === editor?.id ? editorHtml() : entryHtml(e, speechId === 'unspecified', entries)}</div>`).join('')}
       ${refs.map(referenceHtml).join('')}
       ${editing && !editor.id ? editorHtml() : ''}
-      ${!list.length && !refs.length && !editing ? `<p class="mobile-empty">${speechId === 'unspecified' ? 'No unassigned entries in this group.' : 'No entries in ' + esc(name(speechId)) + '. Choose Add for a note, or open Documents.'}</p>` : ''}
+      ${!list.length && !refs.length && !editing && open !== 'add' ? `<p class="mobile-empty">${speechId === 'unspecified' ? 'No unassigned entries in this group.' : current.groups.length === 1 ? 'Choose Add for your first ' + esc(name(speechId)) + ' entry.' : 'No entries yet.'}</p>` : ''}
       ${(group.legacyDetails || []).map(old => `<details><summary>Original details · ${esc(old.speech)}</summary><p class="mobile-original">${esc(old.detailed || old.brief)}</p></details>`).join('')}
     </section>`;
   }
@@ -167,7 +195,8 @@ const FlowMobile = (() => {
     const draft = Object.fromEntries(FIELDS.map(n => [n, field(n).value]));
     if (FIELDS.some(n => draft[n])) state().drafts[form.dataset.target] = draft;
     else delete state().drafts[form.dataset.target];
-    save();
+    savedText = state().drafts[form.dataset.target] ? 'Draft saved here' : '';
+    showSave(save());
   });
   form.addEventListener('submit', e => {
     e.preventDefault();
@@ -181,8 +210,10 @@ const FlowMobile = (() => {
     // The form stays open for the next entry: all fields clear and Title gets focus.
     state().drafts ??= {}; delete state().drafts[form.dataset.target];
     for (const n of FIELDS) field(n).value = '';
-    save();
+    savedText = 'Saved here';
+    const ok = save();
     FlowItems.redraw(); field('title').focus();
+    showSave(ok);
     $(`[data-entry="${CSS.escape(entry.id)}"]`)?.scrollIntoView({block:'nearest'});
   });
   // Enter saves and Shift + Enter adds a line, in Title and Notes the same as in the desktop entry editor.
