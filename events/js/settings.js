@@ -100,10 +100,12 @@ export function withSetting(settings, key, value) {
 // to the version that wrote it. It is left out when not known; readBackup never needs it (older files have none).
 // The assigned-round keys (store.js DEVICE_ONLY_KEYS) never go in a backup, even with includeKeys: they belong to this device.
 // Assigned rounds (rooms with assigned) never go in a backup either: they leave the device only to the organiser.
-const withoutAssigned = (raw) => { try { const v = JSON.parse(raw); return Array.isArray(v) ? JSON.stringify(v.filter((r) => !(r && r.assigned))) : raw; } catch { return raw; } };
-const onlyAssigned = (raw) => { try { const v = JSON.parse(raw); return Array.isArray(v) ? v.filter((r) => r && r.assigned) : []; } catch { return []; } };
+const withoutAssigned = (raw) => { try { const v = JSON.parse(raw); return Array.isArray(v) ? JSON.stringify(v.filter((r) => !(r && (r.assigned || r.teamRound)))) : raw; } catch { return raw; } };
+const onlyAssigned = (raw) => { try { const v = JSON.parse(raw); return Array.isArray(v) ? v.filter((r) => r && (r.assigned || r.teamRound)) : []; } catch { return []; } };
+// The ballot cards of team rounds (round-code.js) stay out too: a card with no room would come back on its own.
+const withoutTeamCards = (raw, rooms) => { try { const ids = new Set(JSON.parse(rooms || '[]').filter((r) => r && r.teamRound).map((r) => r.id)); const v = JSON.parse(raw); return Array.isArray(v) && ids.size ? JSON.stringify(v.filter((c) => !(c && ids.has(c.roundId)))) : raw; } catch { return raw; } };
 export const makeBackup = (saved, { includeKeys = false, now, release } = {}) =>
-  buildBackup(Object.fromEntries(Object.entries(saved || {}).filter(([k]) => !DEVICE_ONLY_KEYS.includes(k)).map(([k, v]) => [k, k === ROOMS_KEY ? withoutAssigned(v) : v])), { prefix: PREFIX, app: BACKUP_APP, secretKeys: [KEYS_KEY], includeSecrets: includeKeys, now,
+  buildBackup(Object.fromEntries(Object.entries(saved || {}).filter(([k]) => !DEVICE_ONLY_KEYS.includes(k)).map(([k, v]) => [k, k === ROOMS_KEY ? withoutAssigned(v) : k === CARDS_KEY ? withoutTeamCards(v, (saved || {})[ROOMS_KEY]) : v])), { prefix: PREFIX, app: BACKUP_APP, secretKeys: [KEYS_KEY], includeSecrets: includeKeys, now,
     extra: typeof release === 'string' && release ? { release } : {} });
 
 // The file name for a backup made at an ISO time.
@@ -168,8 +170,12 @@ export function restoreItems(current, backup) {
   if (typeof items[ROOMS_KEY] === 'string' || (current && typeof current[ROOMS_KEY] === 'string')) {
     const mine = onlyAssigned(current && current[ROOMS_KEY]);
     let fromFile = [];
-    try { const v = JSON.parse(items[ROOMS_KEY] || '[]'); fromFile = Array.isArray(v) ? v.filter((r) => !(r && r.assigned)) : []; } catch { fromFile = []; }
+    try { const v = JSON.parse(items[ROOMS_KEY] || '[]'); fromFile = Array.isArray(v) ? v.filter((r) => !(r && (r.assigned || r.teamRound))) : []; } catch { fromFile = []; }
     if (typeof items[ROOMS_KEY] === 'string' || mine.length) items[ROOMS_KEY] = JSON.stringify([...fromFile, ...mine]);
+    // The ballot cards of the device's own team rounds stay too (a backup never holds them; round-code.js).
+    const teamIds = new Set(mine.filter((r) => r.teamRound).map((r) => r.id));
+    if (teamIds.size) { const list = (raw) => { try { const v = JSON.parse(raw || '[]'); return Array.isArray(v) ? v : []; } catch { return []; } };
+      items[CARDS_KEY] = JSON.stringify([...list(items[CARDS_KEY]).filter((c) => !(c && teamIds.has(c.roundId))), ...list(current && current[CARDS_KEY]).filter((c) => c && teamIds.has(c.roundId))]); }
   }
   return items;
 }
