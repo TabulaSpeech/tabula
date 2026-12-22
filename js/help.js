@@ -159,6 +159,7 @@ async function welcomeWhenKnown(settled) {
   const hostedPlan = L.hasHostedPlan(capsGateNow(false)); // a plan is a plan, also while the AI tools switch is off
   $('#show-welcome').hidden = hostedPlan;
   if (hostedPlan && !S.setupDone) { S.setupDone = true; saveSettings(); }
+  if (typeof asgMeetFirst === 'function' && asgMeetFirst()) return; // came by a meet link: the meet first, no Welcome and no notes in this visit (js/assigned.js)
   if (L.shouldShowWelcome({ setupDone: S.setupDone, hostedPlan })) openWelcome(acctOut);
   else { await maybeAiToolsNote(); maybeD2Note(); } // the one-time AI tools note (js/settings.js), then the D2 note
 }
