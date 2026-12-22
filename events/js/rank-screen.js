@@ -89,6 +89,9 @@ export function boardHtml(room, view) {
   return `<ol class="board${view.tapMode ? ' tapping' : ''}" id="board" aria-label="Ranks, best first">${rows}</ol>`;
 }
 
+// The line above the board when the judge may give ratings (an assigned round): the range, and all or none.
+export const optionalLine = (scale) => (scale.optional ? `<p class="muted board-help">Points from ${esc(scale.min)} to ${esc(scale.max)} are optional. Give them to every speaker, or to none.</p>` : '');
+
 // The checklist under the board ("Before you review"), from rank.js checkBoard (with the rubric scores, step S4:
 // profile-layer.js layerProblems). A board still in speaking order is not ready (board.js orderSet): its first item is
 // "Still in speaking order." with "Keep this order", so the judge says the order is theirs. Not while tapping.
@@ -317,6 +320,7 @@ export function createRankScreen(env) {
           <button class="b quiet" type="button" id="restart">Start again</button></div>
         <p class="muted" id="tap-help" hidden>Tap best to last. Tap again to undo.</p>
         <p class="muted board-help">Best first. Alt+Up and Alt+Down move a row.${layerOf(r.profile).ranks === 'topN' ? ' Only the top ' + layerOf(r.profile).topN + ' are ranked on the ballot.' : ''}</p>
+        ${optionalLine(ratingScale(r.profile))}
         <div id="board-box"></div>
         <div id="no-time"></div>
         <div id="problems"></div>

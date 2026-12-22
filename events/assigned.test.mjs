@@ -8,7 +8,7 @@ import { parseRoute, SCREENS } from './js/routes.js';
 import { speakingOrder, assignedPayload, refreshAssignedRoom, assignedRoomChanged, serverCodes, codesCollide, roundProblem, assignedRoomOpts, takeLink, submitLineHtml, sweepAssigned, assignedGone, DEVICE_KEY, ACCEPTED_KEY, MEET_KEY, CODES_NOTE } from './js/assigned.js';
 import { ratingScale } from './js/rank.js';
 import { ranksBlock } from './js/ballot.js';
-import { boardHtml, problemsHtml } from './js/rank-screen.js';
+import { boardHtml, problemsHtml, optionalLine } from './js/rank-screen.js';
 import { rankHelpLines } from './js/help/help.js';
 import { historyRows, exportTable } from './js/history.js';
 import { speechSeasonRounds } from './season/season.js';
@@ -447,7 +447,9 @@ test('ratings: a round with a points range offers them in that range, all or non
   assert.match(assignedPayload(board('88.5', '95')).err, /B07: Use a number from 80 to 90/);
   assert.deepEqual(assignedPayload(board('88.5', '81')).payload.ratings, { A12: 88.5, B07: 81 });
   assert.ok(rankHelpLines({ profile }).includes('You can also give points from 80 to 90: to every speaker, or to none.'));
-  assert.match(boardHtml(board(null, null), { tapMode: true, limit: 600, now: 0 }), /placeholder="80–90"/);
+  assert.match(boardHtml(board(null, null), { tapMode: true, limit: 600, now: 0 }), /aria-label="Rating for A12, 80 to 90"/);
+  assert.match(optionalLine(ratingScale(profile)), /Points from 80 to 90 are optional\. Give them to every speaker, or to none\./);
+  assert.equal(optionalLine(ratingScale(made(null))), '');
 
   // A room kept from before, or a changed round, takes the round's range too and keeps the ratings given.
   const kept = refreshAssignedRoom({ ...board('88.5', '81'), profile: data.profiles.get('nsda-district') }, round({ min: 70, max: 100, step: 1 }));

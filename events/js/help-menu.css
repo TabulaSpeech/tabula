@@ -42,3 +42,9 @@
    (the icons are decorative, aria-hidden). */
 @media (max-width: 360px) { .bar-nav a.b > svg.i { display: none; } }
 @media (forced-colors: active) { .tip-box, .help-menu .menu-hint { border-color: CanvasText; } }
+/* While assigned rounds are on, the header has one more link ("My rounds"), and a phone has no place for it beside the
+   buttons: the links take their own row. */
+@media (max-width: 560px) {
+  header.bar:has(#nav-meet) { grid-template-rows: 44px 44px; }
+  .bar:has(#nav-meet) > .bar-nav { grid-column: 1 / -1; grid-row: 2; justify-content: flex-start; flex-wrap: nowrap; }
+}
