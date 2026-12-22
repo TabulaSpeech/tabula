@@ -13,9 +13,9 @@ let temp, server, browser;
 before(async () => { temp = mkdtempSync(join(existsSync('/Volumes/cre-scratch') ? '/Volumes/cre-scratch' : tmpdir(), 'ballot-phone-test-')); server = await serve(build(join(temp, 'app'))); browser = await chromium.launch(); });
 after(async () => { await browser?.close(); await server?.close(); if (temp) rmSync(temp, { recursive: true, force: true }); });
 
-async function ballotPage(fn, viewport = { width: 375, height: 812 }) {
+async function ballotPage(fn, viewport = { width: 375, height: 812 }, forcedColors = 'none') {
   const mobile = viewport.width < 820;
-  const context = await browser.newContext({ viewport, isMobile: mobile, hasTouch: mobile, colorScheme: 'dark' });
+  const context = await browser.newContext({ viewport, isMobile: mobile, hasTouch: mobile, colorScheme: 'dark', forcedColors });
   // CHANGED: the AI tools switch starts off and hides every AI control; these checks are about the AI switches, so it is on.
   // CHANGED: these saved settings are of a device that used AI, so the one-time AI tools note counts as seen too, or its
   // dialog covers the page under test (was: no aiToolsNote).
@@ -135,3 +135,59 @@ test('at 1280 px the rank radio grid stays and the switches are in the section h
   assert.equal(await page.locator('[data-rank-sel="1A"]').isVisible(), false);
   assert.equal(await page.locator('#tab-ballot .b-tag-btn').count(), 4);
 }, { width: 1280, height: 800 }));
+
+// Why: a judge who reads with large text must not have to slide the page sideways to reach the ranks.
+test('with all text at 200% the ballot does not scroll sideways, and every control in a speaker row stays on the screen', async () => {
+  for (const width of [320, 390]) await ballotPage(async (page) => {
+    const v = await page.evaluate(() => {
+      const all = [...document.querySelectorAll('body *')], sizes = all.map((el) => parseFloat(getComputedStyle(el).fontSize));
+      all.forEach((el, i) => el.style.setProperty('font-size', sizes[i] * 2 + 'px', 'important'));
+      const right = Math.max(...[...document.querySelectorAll('#pts-body input, #pts-body select, #pts-body button')].filter((el) => el.offsetParent).map((el) => el.getBoundingClientRect().right));
+      return { page: document.documentElement.scrollWidth, right };
+    });
+    assert.ok(v.page <= width, width + ': the page is ' + v.page + ' px wide');
+    assert.ok(v.right <= width, width + ': a control ends at ' + v.right);
+  }, { width, height: 812 });
+});
+
+// Why: at some sizes the sticky bar or header covered the control a keyboard judge had just reached, so they typed blind.
+test('Tab and Shift+Tab through the ballot never leave the focus behind the bar or the header', async () => {
+  for (const [width, height] of [[1366, 650], [1366, 768], [390, 844], [320, 568], [640, 400]]) await ballotPage(async (page) => {
+    // The top of a tall text box is enough: the judge sees the box and its first line.
+    const hidden = () => page.evaluate(() => {
+      const el = document.activeElement;
+      if (!el.closest('#tab-ballot') || el.closest('.ballot-bar') || el.matches('[type="radio"]')) return '';
+      const r = el.getBoundingClientRect(), top = document.querySelector('header').getBoundingClientRect().bottom, bar = document.querySelector('.ballot-bar').getBoundingClientRect().top;
+      const seen = Math.min(r.bottom, bar) - Math.max(r.top, top);
+      return seen >= Math.min(r.height, 24) - 1 ? '' : (el.id || el.dataset.protect || el.dataset.step || el.tagName) + ' ' + Math.round(r.top) + '-' + Math.round(r.bottom) + ', header ' + Math.round(top) + ', bar ' + Math.round(bar);
+    });
+    const bad = [];
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.locator('.b-tag-btn').first().focus();
+    for (const key of ['Tab', 'Shift+Tab']) for (let i = 0; i < 26; i++) { await page.keyboard.press(key); const h = await hidden(); if (h) bad.push(key + ' ' + h); }
+    assert.deepEqual(bad, [], width + 'x' + height);
+  }, { width, height });
+});
+
+// Why: in a high-contrast mode the plus and minus vanished, so nothing showed that the line opens.
+test('the plus and minus of a fold still show in forced colours', () => ballotPage(async (page) => {
+  await page.evaluate(() => showTab('setup'));
+  const summary = page.locator('#paste-round > summary');
+  const inked = async () => {
+    const box = await summary.boundingBox();
+    const shot = await page.screenshot({ clip: { x: box.x, y: box.y, width: 16, height: box.height } });
+    return page.evaluate(async (b64) => {
+      const img = new Image(); img.src = 'data:image/png;base64,' + b64; await img.decode();
+      const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; const x = c.getContext('2d'); x.drawImage(img, 0, 0);
+      const d = x.getImageData(0, 0, c.width, c.height).data; let n = 0;
+      for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i] - d[0]) + Math.abs(d[i + 1] - d[1]) + Math.abs(d[i + 2] - d[2]) > 200) n++;
+      return n;
+    }, shot.toString('base64'));
+  };
+  await summary.scrollIntoViewIfNeeded();
+  const plus = await inked();
+  assert.ok(plus >= 10, 'the plus is drawn: ' + plus + ' pixels');
+  await summary.click();
+  const minus = await inked();
+  assert.ok(minus >= 5 && minus < plus, 'the minus is drawn, with less ink than the plus: ' + minus);
+}, { width: 1280, height: 800 }, 'active'));
