@@ -175,7 +175,8 @@
     const fmt = op.format || POLICY;
     const ids = fmt.speakerIds;
     const noRange = op.range === null;
-    const rr = op.range ? ptsRange(op.range) : { min: op.minPts ?? 25, max: op.maxPts ?? 30 };
+    const rule = op.range && op.range.step > 0 ? op.range : null; // an assigned round: { min, max, step }, used as it is
+    const rr = rule || (op.range ? ptsRange(op.range) : { min: op.minPts ?? 25, max: op.maxPts ?? 30 });
     const o = { minPts: rr.min, maxPts: rr.max };
     const out = [];
     const b = ballot || {};
@@ -187,6 +188,7 @@
       const p = num(pts[s]);
       if (Number.isNaN(p)) out.push({ miss: 'pts', text: 'Give ' + label(s) + ' speaker points.' });
       else if (!noRange && (p < o.minPts || p > o.maxPts)) out.push({ miss: '', text: label(s) + ' has ' + p + ', outside ' + o.minPts + '–' + o.maxPts + '.' });
+      else if (rule && !CORE_POINTS.onStep(p, rule)) out.push({ miss: '', text: label(s) + ' has ' + p + '. Use steps of ' + rule.step + ', from ' + rule.min + ' to ' + rule.max + '.' });
     }
     if (fmt.ballot.speakerRanks) for (const s of ids) if (ranks[s] == null || String(ranks[s]).trim() === '') out.push({ miss: 'ranks', text: 'Give ' + label(s) + ' a rank.' });
     if (isLowPointWin(b, fmt)) out.push({ miss: '', text: 'Low-point win: the ' + fmt.sides[b.winner === 'aff' ? 'aff' : 'neg'].label + ' wins with fewer points. Check that you meant this.' });
