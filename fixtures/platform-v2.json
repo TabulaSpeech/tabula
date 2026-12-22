@@ -631,6 +631,60 @@
         "issuedAt": 1793704000000,
         "expiresAt": 1794913600000
       }
+    },
+    "judge-off": {
+      "note": "The school turned AI off for its judges: no AI and no setup.",
+      "record": {
+        "v": 2,
+        "product": "debate",
+        "edition": "judge",
+        "subject": {
+          "role": "judge",
+          "programId": "p_fixture",
+          "programName": "Lincoln HS Debate",
+          "managed": false
+        },
+        "features": {},
+        "aiSetup": false,
+        "account": {
+          "plan": "free",
+          "hosted": false
+        },
+        "versions": {
+          "settings": 4,
+          "entitlements": 1760440000000,
+          "resolver": 4
+        },
+        "issuedAt": 1795000000000,
+        "expiresAt": 1796209600000
+      }
+    },
+    "judge-off-solo": {
+      "note": "The same judge in a round of their own: off there too.",
+      "record": {
+        "v": 2,
+        "product": "debate",
+        "edition": "judge",
+        "subject": {
+          "role": "solo",
+          "programId": null,
+          "programName": null,
+          "managed": false
+        },
+        "features": {},
+        "aiSetup": false,
+        "account": {
+          "plan": "free",
+          "hosted": false
+        },
+        "versions": {
+          "settings": 0,
+          "entitlements": 0,
+          "resolver": 4
+        },
+        "issuedAt": 1795000000000,
+        "expiresAt": 1796209600000
+      }
     }
   }
 }

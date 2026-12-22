@@ -82,6 +82,23 @@ test('gateFor: an expired record hides all AI, in any round', () => {
   assert.equal(gateOf('solo', { record: { ...rec('solo'), expiresAt: NOW - 1 } }).mode, 'none');
 });
 
+// Why: when a school turned AI off for its judges, that answer must not turn into the judge's own AI once it is old.
+test('gateFor: a school\'s "off" for its judges stays off when it is new, old or offline, in every round and in both apps', () => {
+  const policy = globalThis.TabulaCore.policy, LATER = FIX['judge-off'].expiresAt + 1;
+  for (const [name, own] of [['judge-off', P], ['judge-off-solo', null]]) for (const product of ['debate', 'events']) {
+    const record = policy.parseCaps({ ...FIX[name], product }, { product, featureKeys: [...L.APP_FEATURES] });
+    assert.ok(record, name);
+    for (const live of [true, false]) for (const now of [NOW, LATER]) for (const programId of [own, P, null, 'prog_other0001']) {
+      const g = policy.gateFor({ record, live, programId, now }), at = [name, product, live, now, programId].join(' ');
+      for (const f of L.APP_FEATURES) assert.equal(L.canUse(g, f), false, at);
+      assert.equal(L.setupAllowed(g), false, at); assert.equal(L.ownKeyAllowed(g), false, at);
+    }
+  }
+  // And an old "on" is no answer either: it does not open the judge's own key.
+  assert.equal(gateOf('judge-self', { now: LATER }).mode, 'none');
+  assert.equal(gateOf('solo', { live: false }).mode, 'none');
+});
+
 // Why: a managed student has no picker, so its own round must use its school's fresh record; ignoring it would hide
 // AI the school allows, and an expired one must still fail closed.
 test('gateFor: a managed account\'s fresh record covers its own round', () => {

@@ -12,7 +12,7 @@ import { build as buildDebate } from './build-app.mjs';
 import { build as buildEvents } from './build-events.mjs';
 import { loadEventData } from './events/js/data.js';
 import { densitySeed } from './events/density-seed.mjs';
-import { debateRecord, eventsRecord } from './test-caps.mjs';
+import { debateRecord, eventsRecord, fixtureFile } from './test-caps.mjs';
 const { chromium } = createRequire(import.meta.url)('playwright');
 
 const DATA = await loadEventData(async (path) => JSON.parse(readFileSync(new URL('./events/' + path, import.meta.url), 'utf8')));
@@ -102,6 +102,7 @@ const OFF = {
   'an answer that is no JSON': { caps: (r) => r.fulfill({ status: 200, contentType: 'text/html', body: '<h1>Hello</h1>' }) },
   'an answer with a missing part': { caps: (r, rec) => { const { issuedAt, ...rest } = rec; return r.fulfill({ json: { ...rest, features: 'all' } }); } },
   'an answer that ran out': { caps: (r, rec) => r.fulfill({ json: { ...rec, issuedAt: Date.now() - 7200e3, expiresAt: Date.now() - 1000 } }) },
+  'a school that turned AI off for its judges, and that answer ran out': { caps: (r, rec) => r.fulfill({ json: { ...fixtureFile().fixtures['judge-off-solo'].record, product: rec.product, issuedAt: Date.now() - 7200e3, expiresAt: Date.now() - 1000 } }) },
   'an answer for the other app': { caps: (r, rec) => r.fulfill({ json: { ...rec, product: rec.product === 'debate' ? 'events' : 'debate' } }) },
   'a yes to nothing': { caps: (r, rec) => r.fulfill({ json: { ...rec, features: {}, aiSetup: false } }) },
   'signed out with ?ai=on': { caps: answer(401, {}), signedIn: false, query: '?ai=on' },
