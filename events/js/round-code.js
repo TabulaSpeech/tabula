@@ -53,6 +53,7 @@ export const TEXT = Object.freeze({
   final: 'Nothing is sent until you press Send. You can\'t take it back after you send.',
   notNow: 'Not now', sendButton: 'Send',
   sent: (n, of) => 'Sent to ' + n + ' of ' + of + ' students.',
+  sentNoCount: 'Ballot sent.',
   reload: 'Tabula could not check your sign-in on this page. Reload the page while online, then send.',
   teamOff: 'Sending is off for this team right now. The ballot stays on this device.',
   tryNotSent: 'This try was not sent. The earlier try may have gone.',
@@ -152,7 +153,7 @@ export function roomOptsFromOpen(reply, data, now) {
     return { code: String(e.entry), name: names.join(', '), names };
   });
   const of = whole(r.studentCount) ? r.studentCount : list.reduce((k, e) => k + (Array.isArray(e.names) ? e.names.filter((n) => n !== null).length : 0), 0);
-  const n = whole(r.ballotCount) ? r.ballotCount : of;
+  const n = r.ballotCount === null ? null : whole(r.ballotCount) ? r.ballotCount : of; // null: the count is not given, so the sheet shows none
   const place = typeof r.place === 'string' ? r.place.trim().slice(0, ROOM_MAX) : '';
   return { opts: { event, profile: holding(profile, entries.length), entries, round: ROUND_LABEL, now, place,
     teamRound: { roundId: r.id, event: event.id, at, count: { n, of } },
@@ -232,7 +233,7 @@ export function ballotBody(room, { programId, code, showName } = {}) {
 
 // ---------- the server's answers ----------
 // True when the server took this round's ballot.
-export const sentOk = (t) => Boolean(t && t.sent && t.sent.n != null);
+export const sentOk = (t) => Boolean(t && t.sent && (t.sent.n != null || t.sent.ok === true));
 // True when an answer says the feature is off: 503 speech_rounds_off, or a 404 that is not "no such round".
 export const isOff = (status, body) => { const c = body && body.error; return (status === 503 && c === 'speech_rounds_off') || (status === 404 && c !== 'no_such_round'); };
 // The line for an answer. route: 'open' | 'send'. uncertain: the last Send of this round did not get an answer.
@@ -498,7 +499,7 @@ export function createRoundCode(env, program = null, win = globalThis) {
   // What the line shows for a room: { text, button, done }.
   function lineState(r) {
     const t = r.teamRound;
-    if (t.sent) return t.sent.n == null ? { text: lines.get(r.id) || TEXT.hasBallot, done: true } : { text: TEXT.sent(t.sent.n, t.sent.of), done: true, ok: true };
+    if (t.sent) return !sentOk(t) ? { text: lines.get(r.id) || TEXT.hasBallot, done: true } : { text: t.sent.n == null ? TEXT.sentNoCount : TEXT.sent(t.sent.n, t.sent.of), done: true, ok: true };
     if (t.ended) return { text: TEXT.ended, done: true };
     const item = codeOf(r.id);
     if (!item) return { text: env.now() > sendByAt(t.at) ? TEXT.late : TEXT.noCode };
@@ -563,7 +564,8 @@ export function createRoundCode(env, program = null, win = globalThis) {
     if (!now) return;
     // Another account now: only a ballot the server took is recorded (the room is hidden; its code is gone already).
     const took = res.status === 200 && Boolean(res.body) && res.body.ok === true;
-    const sentMark = () => ({ n: Math.min(whole(res.body.sentCount) ? res.body.sentCount : 0, now.teamRound.count.of), of: now.teamRound.count.of });
+    // A null sentCount: the ballot went and the count is not given. ok tells it from a ballot that was already there (n: null).
+    const sentMark = () => (res.body.sentCount === null ? { n: null, of: now.teamRound.count.of, ok: true } : { n: Math.min(whole(res.body.sentCount) ? res.body.sentCount : 0, now.teamRound.count.of), of: now.teamRound.count.of });
     if (by !== mark) { if (took && !now.teamRound.sent) finish(now, { sent: sentMark() }, true); redraw(); return; }
     if (sentOk(now.teamRound)) { redraw(); return; } // a success already recorded stays
     // No answer, or a server error with no known code: the ballot may have gone. The exact bytes wait for Send again.

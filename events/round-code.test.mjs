@@ -560,3 +560,56 @@ test('re-Open toast: removed round entries by number, an entry added here in wor
   assert.deepEqual(words, ['entry 4', 'an entry you added here']);
   assert.equal(TEXT.left(words.join(', ')), 'Removed here because the coach took them out of the round: entry 4, an entry you added here.');
 });
+
+// ---- a round without a ballot count (null: the count is not given) ----
+const { sheetBodyHtml, teamStatusText, teamStatusTone } = await import('./js/round-code-view.js');
+const NO_COUNT = /\d+ of \d+|About|Sent to|\bnull\b/;
+// Sends one ballot for a room whose Open gave openCount, and gets this answer. Returns the kept room and its Review line.
+async function sendWith(openCount, body, status = 200) {
+  const base = judged();
+  const room = { ...base, teamRound: { ...base.teamRound, count: openCount } };
+  const store = memStore({ [ROOMS_KEY]: [room], [CODES_KEY]: { [room.id]: { code: 'KQXWMRTZ', uncertain: false } } });
+  const win = fakeWin({ cookie: 'tabula_si=1', answers: { '/api/v1/me/profile': () => ({ status: 200, body: PROFILE }) } });
+  const profile = win.fetch;
+  win.fetch = async (url, o) => (url.endsWith('/ballot') ? { status, json: async () => body } : profile(url, o));
+  const rc = createRoundCode(fakeEnv(store), null, win);
+  await tick(); await tick();
+  const text = ballotBody(room, { programId: 'team-0001', code: 'KQXWMRTZ' }).text;
+  await rc._sendForTest(room, text);
+  const after = store.get(ROOMS_KEY)[0];
+  return { after, line: rc.lineState(after), again: async () => { await rc._sendForTest(after, text); return store.get(ROOMS_KEY)[0]; } };
+}
+
+// Why: a judge who reads "About 4 of 4 students" or "0 of 4" when the server gave no count is told something false.
+test('a null ballotCount at Open: the send sheet has no count line; 0 and an absent count read as before', () => {
+  const countOf = (o) => roomOptsFromOpen(reply(o), DATA, NOW).opts.teamRound.count;
+  const sheet = (o) => sheetBodyHtml({ count: countOf(o), showName: false, err: '', text: TEXT });
+  assert.equal(countOf({ ballotCount: null }).n, null);
+  assert.doesNotMatch(sheet({ ballotCount: null }), NO_COUNT);
+  assert.ok(sheet({ ballotCount: null }).includes(TEXT.own), 'the other lines stay');
+  assert.match(sheet({ ballotCount: 0 }), /About 0 of 4 students get this ballot\./);
+  assert.match(sheet({ ballotCount: 3 }), /About 3 of 4 students get this ballot\./);
+  assert.match(sheet({ ballotCount: undefined }), /About 4 of 4 students get this ballot\./, 'an older server without the field');
+});
+
+// Why: a sent ballot that reads "Sent to 0" or "Already has a ballot" makes the judge think that it did not go.
+test('a null sentCount at Send: the ballot reads as sent with no count, the round closes, and a late 409 changes nothing', async () => {
+  for (const open of [{ n: null, of: 4 }, { n: 3, of: 4 }]) {
+    const { after, line, again } = await sendWith(open, { ok: true, sentCount: null, studentCount: 4 });
+    assert.equal(line.text, 'Ballot sent.');
+    assert.equal(line.ok, true); assert.equal(line.done, true); assert.equal(line.button, undefined);
+    assert.equal(after.state, 'done');
+    assert.equal(teamStatusText(after), 'Ballot sent'); assert.equal(teamStatusTone(after), 'ok');
+    assert.doesNotMatch(summaryHtml(after), NO_COUNT);
+    assert.deepEqual((await again()).teamRound.sent, after.teamRound.sent, 'a success already recorded stays');
+  }
+});
+
+// Why: a real 0 is true news, and a ballot that was already there must never read as this judge's ballot sent.
+test('0 as a number still shows at Send, and already_judged still reads as a ballot that was there', async () => {
+  assert.equal((await sendWith({ n: 0, of: 4 }, { ok: true, sentCount: 0, studentCount: 4 })).line.text, 'Sent to 0 of 4 students.');
+  const there = await sendWith({ n: null, of: 4 }, { error: 'already_judged' }, 409);
+  assert.equal(teamStatusText(there.after), 'Already has a ballot');
+  assert.equal(there.line.ok, undefined);
+  assert.equal(there.line.text, TEXT.hasBallotSure);
+});

@@ -27,11 +27,11 @@ export function lineHtml(st, t, roomId = '') {
   return `<div class="review-submit-line rc-line"${room}><p tabindex="-1" data-key="rc-line" data-rc-line>${esc(st.text)}</p>${st.button ? `<button class="b primary" type="button" data-vact="rc-send" data-key="rc-send"${st.busy ? ' aria-disabled="true"' : ''}>${esc(st.button)}</button>` : ''}</div>`;
 }
 
-// The send sheet's body. s: { count: { n, of }, showName, err, text }
+// The send sheet's body. s: { count: { n, of }, showName, err, text }. n null: the count is not given, so no count line.
 export function sheetBodyHtml(s) {
   const t = s.text;
   return `<div class="rc-sheet-body">
-    <p>${esc(t.about(s.count.n, s.count.of))}</p>
+    ${s.count.n === null ? '' : `<p>${esc(t.about(s.count.n, s.count.of))}</p>`}
     <p>${esc(t.own)}</p>
     <p class="muted">${esc(t.only)}</p>
     <label class="rc-check" for="rc-show-name"><input type="checkbox" id="rc-show-name"${s.showName ? ' checked' : ''}> ${esc(t.showName)}</label>
@@ -45,7 +45,7 @@ export const sheetFootHtml = (t) => `<div class="rc-sheet-acts"><button class="b
 export function teamStatusText(room) {
   const t = room && room.teamRound;
   if (!t) return '';
-  if (t.sent) return t.sent.n == null ? 'Already has a ballot' : 'Ballot sent';
+  if (t.sent) return t.sent.n == null && t.sent.ok !== true ? 'Already has a ballot' : 'Ballot sent';
   if (t.uncertain) return 'Not confirmed'; // a try got no answer: the ballot may have gone
   return t.ended ? 'Code ended' : 'Ballot not sent';
 }

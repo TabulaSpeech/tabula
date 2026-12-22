@@ -186,6 +186,30 @@ test('switch on: the fold is closed; open, no show, rank and send: the body is e
   assert.deepEqual(errors, []);
 });
 
+// Why: with no count from the server, the judge must still see that the ballot went, and never a false number, also
+// after a reload and in History.
+test('no ballot count: the sheet and the sent line show no number, also after a reload', async (t) => {
+  const { page, calls, errors } = await fixture(t, { answers: { open: () => ({ status: 200, body: { ...OPEN, ballotCount: null } }), ballot: () => ({ status: 200, body: { ok: true, sentCount: null, studentCount: 4 } }) } });
+  await page.goto(ORIGIN + '/#/');
+  await ready(page);
+  const id = await openRound(page);
+  await judgeAndReview(page, id);
+  await page.locator('[data-vact="rc-send"]').click();
+  await page.locator('.rc-sheet').getByText('Each student gets only their own rank and comment.', { exact: true }).waitFor();
+  assert.doesNotMatch(await page.locator('.rc-sheet').innerText(), /About|\d+ of \d+|null/);
+  await page.locator('[data-rc="send"]').click();
+  await page.locator('[data-rc-line]', { hasText: /^Ballot sent\.$/ }).waitFor();
+  assert.equal(ballots(calls).length, 1);
+  await page.reload();
+  await page.locator('[data-rc-line]', { hasText: /^Ballot sent\.$/ }).waitFor();
+  assert.equal(await page.locator('[data-vact="rc-send"]').count(), 0, 'no second Send');
+  await page.goto(ORIGIN + '/#/history');
+  await page.locator('#hist-table').waitFor();
+  assert.match(await page.locator('#hist-table').textContent(), /Ballot sent/);
+  assert.doesNotMatch(await page.locator('#hist-table').textContent(), /Already has a ballot/);
+  assert.deepEqual(errors, []);
+});
+
 // Why: a dropped answer must never send a different or second ballot, and the judge must learn it may have gone.
 test('no answer, then Send again: the same bytes and one 200; after a reload a 409 says it may have gone', async (t) => {
   const { page, calls, errors } = await fixture(t, { answers: { ballot: (c, n) => (n === 1 ? 'abort' : { status: 200, body: { ok: true, sentCount: 9, studentCount: 4 } }) } });
