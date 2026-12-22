@@ -150,7 +150,11 @@ $('#view-back').addEventListener('click', backToRunning);
 $('#t-start').addEventListener('click', toggleClock);
 $('#cv-start').addEventListener('click', toggleClock);
 // Reset and Next speech act on the running speech if one runs (pausing first returns the view to it); else on the viewed speech.
-function resetSpeechClock() { pauseSpeech(); delete R.timeLeft[sp().id]; saveClocks(); renderClock(); renderSpeeches(); }
+function resetSpeechClock() {
+  pauseSpeech();
+  if (L.judgingLocked(R) && roundHasWork(R)) R.programFixed = true; // the round's words stay, so its school stays too (js/judging.js)
+  delete R.timeLeft[sp().id]; saveClocks(); renderClock(); renderSpeeches();
+}
 function stepSpeech(dir) {
   const st = L.stepSpeechState(R.cur, dir, FMT());
   if (st.disabled) return false;
@@ -290,6 +294,8 @@ addEventListener('storage', (e) => {
   if (!inc || inc.id !== R.id || !L.clockUnitIsNewer(R, inc)) return;
   R.run = inc.run || null; R.prepRun = inc.prepRun || null;
   R.timeLeft = inc.timeLeft || {}; R.prepLeft = inc.prepLeft || R.prepLeft; R.savedAt = inc.savedAt;
+  // The school comes with the clock: this tab's save must not put its older one back.
+  takeSchool(inc);
   SPEECH_CLOCK.follow(); PREP_CLOCK.follow();
   // This tab's mic belonged to a clock that no longer runs here.
   if (recWanted && (!R.run || R.run.id !== recSpeechId)) stopRec();

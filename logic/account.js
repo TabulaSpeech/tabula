@@ -102,7 +102,7 @@
   //   'signedOut'  nobody is signed in
   //   'school'     the round's school is on this account
   //   'notMember'  it is not (another person on this computer), or the server said so (refused: that school's id)
-  //   'unknown'    the clock ran before the account was known, and this person has schools: they choose once
+  //   'unknown'    the clock ran with nobody signed in, and this person has schools: they choose once
   //   'own'        "Just me", a person with no schools, or an assigned round (which has no AI by its own rule)
   function roundSchool(round, profile, refused) {
     const r = round || {}, id = r.programId || null;
@@ -111,21 +111,21 @@
     if (id) return judgingFor(id, profile) && refused !== id ? 'school' : 'notMember';
     return !schoolFixed(r) || r.programKnown === true || !profile.programs.length ? 'own' : 'unknown';
   }
-  // The round's two school fields after the account changed. saved: the last choice on this device. A set round never
-  // loses its school. programKnown is true once the person had schools to choose from, so a null programId really means
-  // "Just me". A person with no schools needs no mark: roundSchool says 'own' until someone with schools signs in.
-  function roundSchoolFields(round, saved, profile) {
-    const id = round.programId || null;
-    if (!schoolFixed(round)) return { programId: judgingFor(saved, profile), programKnown: Boolean(profile && profile.programs.length) };
-    if (id || round.programKnown === true) return { programId: id, programKnown: true };
-    const last = judgingFor(saved, profile);
-    return { programId: last, programKnown: last !== null };
+  // The round's two school fields after the account changed. A sign-out never takes the school off a round, and a set
+  // round never gets one by itself: another judge may have run it. saved: the last choice on this device, for a round
+  // before its first speech. hasWork: the round has flow, transcript or ballot text, so it is not a new round.
+  // programKnown is true when an account was signed in at the choice, so a null programId really means "Just me".
+  function roundSchoolFields(round, saved, profile, hasWork) {
+    const id = round.programId || null, fixed = schoolFixed(round);
+    if (fixed || !profile) return { programId: id, programKnown: id !== null || (fixed && round.programKnown === true) };
+    if (id && (hasWork || judgingFor(id, profile))) return { programId: id, programKnown: true };
+    return { programId: judgingFor(saved, profile), programKnown: true };
   }
   // The same fields for a round opened from a file. A file that names a school keeps it, whoever opens it. A file that
-  // names none is "Just me", unless it says that the school was not known.
+  // names none is "Just me", unless it says that the school was not known. A damaged name is a school nobody is in.
   function openedSchool(round) {
-    const r = round || {}, named = r.programId !== null && r.programId !== undefined && r.programId !== '';
-    return { programId: named ? String(r.programId) : null, programFixed: named, programKnown: named || r.programKnown !== false };
+    const r = round || {}, id = r.programId, named = id !== null && id !== undefined && id !== '';
+    return { programId: named ? (typeof id === 'string' ? id : 'damaged') : null, programFixed: named, programKnown: named || r.programKnown !== false };
   }
   // What a Home link's ?program= asks for. requested: 'none' ("Just me") or a school id. -> { wanted, valid }: wanted is
   // the program id (null for "Just me"); valid is false when the school is not on this account (or signed out).

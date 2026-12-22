@@ -120,8 +120,8 @@ function freshRound(prev, fmt) {
     ballot: { winner: '', pts: {}, ranks: {}, rfd: '', touched: {}, aiFilled: {} },
     id: (crypto.randomUUID ? crypto.randomUUID() : String(Date.now())), cur: 0, flowIdx: 0, tab: 'flow',
     programId: null, // "Judging for": the school whose AI policy and credits apply (js/judging.js); null = Just me
-    programKnown: false, // the judge had schools to choose from when programId was set, so null means "Just me" (L.roundSchool)
-    programFixed: false, // the round came from a file that names a school, so "Judging for" is set (L.openedSchool)
+    programKnown: false, // an account was signed in when programId was set, so null means "Just me" (L.roundSchool)
+    programFixed: false, // "Judging for" is set without a running clock: a file that names a school (L.openedSchool), or a Reset after work
     // The clocks (spec 1.1). run = the running speech { id, endAt, beeped, rec }; prepRun = { side, endAt }.
     // savedAt stamps the clock fields as one unit, so a second tab can tell which clock is newer.
     run: null, prepRun: null, savedAt: 0,
@@ -453,6 +453,7 @@ function startNewRound(fmt) {
   const oldId = R.id;
   R = freshRound(R, fmt);
   applyLaunchJudging(R, acctProfile);
+  if (!R.programKnown) Object.assign(R, L.roundSchoolFields(R, store.get(JUDGING_KEY, null), acctProfile)); // offline too: the next page may get no answer
   save();
   (kept ? Promise.resolve() : docStore.clearRound(oldId)).finally(() => location.reload());
 }

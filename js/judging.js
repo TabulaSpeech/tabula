@@ -12,7 +12,7 @@ const JUDGING_KEY = 'tabula.judgingFor.v1';
 let requestedJudging = typeof location === 'undefined' ? null : new URL(location.href).searchParams.get('program');
 const restoredLaunchRound = typeof storedRound !== 'undefined' && Boolean(storedRound);
 function applyLaunchJudging(round, profile) {
-  if (requestedJudging === null || !profile) return false;
+  if (requestedJudging === null || !profile || L.schoolFixed(round)) return false;
   const { wanted, valid } = L.launchJudging(requestedJudging, profile);
   if (!valid) return false;
   round.programId = wanted; round.programKnown = true;
@@ -25,10 +25,19 @@ function applyLaunchJudging(round, profile) {
 function syncJudging(profile) {
   if (requestedJudging !== null) {
     if (!restoredLaunchRound && applyLaunchJudging(R, profile)) return;
-    Object.assign(R, L.roundSchoolFields(R, R.programId, profile));
+    Object.assign(R, L.roundSchoolFields(R, R.programId, profile, roundHasWork(R)));
     return;
   }
-  Object.assign(R, L.roundSchoolFields(R, store.get(JUDGING_KEY, null), profile));
+  Object.assign(R, L.roundSchoolFields(R, store.get(JUDGING_KEY, null), profile, roundHasWork(R)));
+}
+// The round has flow, transcript or ballot text; names and clocks alone do not count.
+const roundHasWork = (r) => !L.isRoundEmpty({ ...r, tournament: '', roundName: '', aff: null, neg: null, timeLeft: {} });
+// Another tab ran the clock of this round (js/clock.js): its school is the round's school.
+function takeSchool(saved) {
+  const was = R.programId;
+  R.programId = saved.programId || null; R.programKnown = saved.programKnown === true; R.programFixed = saved.programFixed === true;
+  renderJudging();
+  if (R.programId !== was) refreshCaps(R.programId);
 }
 // Whose rules this round has now (L.roundSchool). AI is on only for 'own' and 'school' (js/caps.js).
 let schoolRefused = null; // the school the server said this person is not in, until the account answers again
@@ -43,42 +52,55 @@ function renderLaunchJudging() {
 
 function renderJudging() {
   const opts = L.judgingOptions(acctProfile);
-  const state = schoolNow(), foreign = state === 'notMember', open = state === 'unknown';
+  const state = schoolNow(), open = schoolOpen(), foreign = state === 'notMember' && !open;
   const locked = L.schoolFixed(R) && !open;
   document.querySelectorAll('[data-judging-row]').forEach((row) => {
     row.hidden = !opts.length && !foreign;
     row.querySelector('select').hidden = foreign; // no choice to show: the line below says why
+    row.querySelector('[data-judging-set]').hidden = !open;
   });
   renderLaunchJudging();
   renderPracticeSlot();
-  if (foreign) document.querySelectorAll('[data-judging-help]').forEach((p) => { p.textContent = 'This round is for a school that is not on this account, so AI is not available in it.'; });
+  const say = (text) => document.querySelectorAll('[data-judging-help]').forEach((p) => { if (p.textContent !== text) p.textContent = text; }); // a live region: only new words
+  if (foreign) say('This round is for a school that is not on this account, so AI is not available in it.');
   if (!opts.length || foreign) return;
   const name = (acctProfile.programs.find((p) => p.id === R.programId) || {}).name;
   const help = open ? 'Choose who you judge this round for. Until then AI is not available in it.' : locked
     ? 'Set for this round. Start a new round to change it.'
     : (name ? name + "'s rules and credits apply to this round." : 'Your own rules and credits apply to this round.') + ' Pick before the first speech.';
   document.querySelectorAll('select[data-judging]').forEach((sel) => {
+    const picked = open && opts.some((o) => o.value === sel.value) && sel.options[0]?.value === '?' ? sel.value : '?'; // not set yet: it stays through a redraw
     sel.innerHTML = (open ? '<option value="?" disabled>Choose…</option>' : '') + opts.map((o) => `<option value="${escapeHtml(o.value)}">${escapeHtml(o.label)}</option>`).join('');
-    sel.value = open ? '?' : R.programId || '';
+    sel.value = open ? picked : R.programId || '';
     sel.disabled = locked;
   });
-  document.querySelectorAll('[data-judging-help]').forEach((p) => { p.textContent = help; });
+  say(help);
 }
 document.addEventListener('change', (e) => {
   if (!e.target.matches || !e.target.matches('select[data-judging]')) return;
-  if (L.schoolFixed(R) && schoolNow() !== 'unknown') { renderJudging(); return; } // a speech already ran; the round keeps its school
-  R.programId = L.judgingFor(e.target.value, acctProfile); R.programKnown = true;
+  if (schoolOpen()) return; // one arrow key changes a closed list, so this choice waits for its button
+  if (L.schoolFixed(R)) { renderJudging(); return; } // a speech already ran; the round keeps its school
+  chooseJudging(e.target.value);
+});
+document.addEventListener('click', (e) => {
+  const btn = e.target.closest && e.target.closest('[data-judging-set]');
+  if (!btn || !schoolOpen()) return;
+  const row = btn.closest('[data-judging-row]'), sel = row.querySelector('select');
+  if (sel.value === '?') { sel.focus(); return; }
+  chooseJudging(sel.value);
+  (sel.disabled ? row.querySelector('[data-judging-help]') : sel).focus(); // the button is gone
+});
+// The judge has to choose: the school is not known, or the server refused it before the first speech.
+const schoolOpen = () => schoolNow() === 'unknown' || (schoolNow() === 'notMember' && !L.schoolFixed(R) && acctProfile.programs.length > 0);
+function chooseJudging(value) {
+  R.programId = L.judgingFor(value, acctProfile); R.programKnown = true; schoolRefused = null;
   store.set(JUDGING_KEY, R.programId); save();
   renderJudging();
   refreshCaps(R.programId); // the school's AI policy for this round (js/caps.js)
-});
-// The server says the judge is not in that school (403 not_member). A round that is set keeps its school and has no AI.
-// Before the first speech: drop the choice and ask again.
-function dropJudging(programId) {
-  if (L.schoolFixed(R)) { schoolRefused = programId; renderJudging(); return; }
-  R.programId = null; store.set(JUDGING_KEY, null); save();
-  renderJudging(); refreshCaps(null);
 }
+// The server says the judge is not in that school (403 not_member). The round has no AI and keeps its school. Before the
+// first speech the judge can choose again; it never becomes "Just me" by itself.
+function dropJudging(programId) { schoolRefused = programId; renderJudging(); }
 
 // ----- Practice slot: the send sheet on the Ballot -----
 // Two switches. The host switch is on only on the test build's host (debate.tabulaspeech.dev), told apart by the same
@@ -111,6 +133,7 @@ function slotShown() {
   // An assigned round (js/assigned.js) carries meet_id and panel_id: it goes only to the organiser, so neither practice
   // button shows ("Send to students" in the bar, "Send to both sides" in the sheet).
   if (R.meet_id || R.panel_id || R.assigned) return false;
+  if (schoolRefused && schoolRefused === R.programId) return false; // the server said the judge is not in it
   return slotSignedIn() && Boolean(R.programId) && slotTeamOn(acctProfile.programs.find((p) => p.id === R.programId));
 }
 // A "Just me" round never gets the send button; once the round is set (after the first speech) and the judge has a

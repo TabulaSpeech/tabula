@@ -1103,7 +1103,8 @@
     <div class="judging-row" data-judging-row hidden>
       <label for="judging-for">Judging for</label>
       <select id="judging-for" class="w-auto" data-judging aria-describedby="judging-help"></select>
-      <p class="muted field-help" id="judging-help" data-judging-help></p>
+      <button class="b" type="button" data-judging-set hidden>Use for this round</button>
+      <p class="muted field-help" id="judging-help" data-judging-help role="status" tabindex="-1"></p>
       <p class="muted field-help judging-launch" id="judging-launch" data-judging-launch role="status" hidden></p>
     </div>
     <p class="muted field-help" id="ai-limits" hidden></p>
@@ -1234,7 +1235,8 @@
     <div class="judging-row start-judging" data-judging-row hidden>
       <label for="start-judging">Judging for</label>
       <select id="start-judging" class="w-auto" data-judging aria-describedby="start-judging-help"></select>
-      <p class="muted field-help" id="start-judging-help" data-judging-help></p>
+      <button class="b" type="button" data-judging-set hidden>Use for this round</button>
+      <p class="muted field-help" id="start-judging-help" data-judging-help role="status" tabindex="-1"></p>
       <p class="muted field-help judging-launch" id="start-judging-launch" data-judging-launch role="status" hidden></p>
     </div>
   </div>

@@ -575,7 +575,7 @@ const member = (...ids) => ({ displayName: 'Test Judge', paradigm: '', programs:
 // The server: it answers for the person who is signed in now (state.profile), and says yes to AI for every round it knows.
 async function openTeamRound(t, state, storage = DEBATE_SEED()) {
   const asked = [];
-  const o = await open('debate', { storage, caps: (r) => {
+  const o = await open('debate', { storage, signedIn: !state.wait, caps: (r) => {
     asked.push(r.request().url());
     const id = new URL(r.request().url()).searchParams.get('programId');
     if (!state.profile) return r.fulfill({ status: 401, json: {} });
@@ -591,6 +591,7 @@ async function openTeamRound(t, state, storage = DEBATE_SEED()) {
 }
 const roundNow = (page) => page.evaluate(() => ({ school: R.programId, saved: JSON.parse(localStorage.getItem('policyJudge.round.v1')).programId, ai: can('liveEval'), door: AI_DOOR.allows({ feature: 'liveEval', own: true }) }));
 const speak = (page) => page.evaluate(() => { R.timeLeft = { '1AC': 100 }; R.started = true; save(); });
+const sees = (page) => page.evaluate(() => [R.programId, can('liveEval'), schoolNow()]);
 const signIn = async (page, state, profile) => { state.profile = profile; await page.evaluate(() => refreshProfile()); };
 
 // Why: a session that ended in the middle of a round took the school off the round, so the school's AI rule no longer counted.
@@ -614,6 +615,59 @@ test('signed out in the middle of a round: the round keeps its school, and AI is
   await signIn(page, state, member(TEAM));
   assert.deepEqual(await roundNow(page), { school: TEAM, saved: TEAM, ai: true, door: true });
   assert.deepEqual(errors, []);
+});
+
+// Why: each of these ended with a school's round as somebody's own round, with AI on, or gave a round to another school.
+test('the round keeps its school in every other way it could be lost', { timeout: 90000 }, async (t) => {
+  const seed = { ...DEBATE_SEED(), 'tabula.judgingFor.v1': TEAM };
+  await t.test('signed out before the first speech, then a judge with no school', async (t) => {
+    const state = { profile: member(TEAM) }, { page } = await openTeamRound(t, state, seed);
+    await signIn(page, state, null); await speak(page); await signIn(page, state, member());
+    assert.deepEqual(await sees(page), [TEAM, false, 'notMember']);
+    await signIn(page, state, member(TEAM)); assert.deepEqual(await sees(page), [TEAM, true, 'school']);
+  });
+  await t.test('a judge\'s own round is not given to the last school on the device', async (t) => {
+    const state = { profile: member() }, { page } = await openTeamRound(t, state, seed);
+    await speak(page); await signIn(page, state, member(TEAM)); await signIn(page, state, member());
+    assert.deepEqual(await sees(page), [null, true, 'own']);
+  });
+  await t.test('Reset after work in the round', async (t) => {
+    const state = { profile: member(TEAM) }, { page } = await openTeamRound(t, state, seed);
+    await page.evaluate(() => { startSpeech(); R.transcripts['1AC'] = 'The plan solves.'; pauseSpeech(); resetSpeechClock(); });
+    await signIn(page, state, null); await signIn(page, state, member());
+    assert.deepEqual(await sees(page), [TEAM, false, 'notMember']);
+  });
+  await t.test('Reset in an empty round leaves the choice open, as before', async (t) => {
+    const state = { profile: member(TEAM) }, { page } = await openTeamRound(t, state, seed);
+    await page.evaluate(() => { startSpeech(); pauseSpeech(); resetSpeechClock(); renderJudging(); });
+    assert.equal(await page.locator('#judging-for').isEnabled(), true);
+  });
+  await t.test('a waiting Home link does not change a started round', async (t) => {
+    const state = { profile: member(TEAM) }, { page } = await openTeamRound(t, state, seed);
+    await page.evaluate((id) => { requestedJudging = id; }, OTHER_TEAM);
+    await speak(page); await signIn(page, state, member(TEAM, OTHER_TEAM));
+    assert.deepEqual(await sees(page), [TEAM, true, 'school']);
+  });
+  await t.test('another tab ran the first speech', async (t) => {
+    const state = { profile: member(TEAM) }, { page, context } = await openTeamRound(t, state, DEBATE_SEED());
+    await page.evaluate(() => save());
+    const two = await context.newPage(); await two.goto(HOST + '/'); await two.evaluate(() => acctBoot);
+    await page.evaluate(async (id) => { chooseJudging(id); startSpeech(); await new Promise((ok) => setTimeout(ok, 20)); pauseSpeech(); }, TEAM); // the newer clock has a later time
+    await two.waitForFunction(() => Object.keys(R.timeLeft).length > 0);
+    assert.equal(await two.evaluate(() => { save(); return R.programId; }), TEAM);
+    await two.waitForFunction(() => can('liveEval') && schoolNow() === 'school');
+    await page.reload(); await page.evaluate(() => acctBoot);
+    assert.deepEqual(await sees(page), [TEAM, true, 'school']);
+  });
+  await t.test('the server refuses the school before the first speech: the judge chooses again', async (t) => {
+    const state = { profile: member(TEAM, OTHER_TEAM) }, { page, context, asked } = await openTeamRound(t, state, seed);
+    await context.route('**/api/v1/me/capabilities*', (r) => { asked.push(r.request().url()); return new URL(r.request().url()).searchParams.get('programId') === TEAM ? r.fulfill({ status: 403, json: { error: 'not_member' } }) : r.fallback(); });
+    asked.length = 0; await page.evaluate(() => { showTab('setup'); return refreshCaps(R.programId); });
+    assert.deepEqual(await sees(page), [TEAM, false, 'notMember']); assert.equal(asked.length, 1);
+    await page.locator('#judging-for').selectOption(OTHER_TEAM); await page.locator('#judging-for + [data-judging-set]').click();
+    await page.waitForFunction(() => can('liveEval'));
+    assert.deepEqual(await sees(page), [OTHER_TEAM, true, 'school']);
+  });
 });
 
 // Why: the server can know that a judge left the school before the page does; the round then became the judge's own.
@@ -687,7 +741,14 @@ test('a first speech before the first answer about the account: AI waits until t
   const pick = page.locator('#judging-for');
   assert.equal(await pick.isEnabled(), true);
   assert.equal(await page.locator('#judging-help').textContent(), 'Choose who you judge this round for. Until then AI is not available in it.');
-  await page.evaluate((id) => { const s = document.querySelector('#judging-for'); s.value = id; s.dispatchEvent(new Event('change', { bubbles: true })); }, TEAM);
+  // With the keyboard: an arrow key changes a closed list at once, so the choice counts only with the button.
+  await page.evaluate(() => showTab('setup')); await pick.focus(); await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowDown');
+  assert.deepEqual(await roundNow(page), { school: null, saved: null, ai: false, door: false });
+  await page.evaluate(() => renderJudging());
+  await pick.selectOption(TEAM); await page.keyboard.press('Tab');
+  assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Use for this round');
+  await page.keyboard.press('Enter');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'judging-help', 'focus goes to the line that says it is set');
   await page.waitForFunction(() => can('liveEval'));
   assert.equal((await roundNow(page)).school, TEAM);
   assert.equal(await pick.isDisabled(), true, 'the choice is made once');

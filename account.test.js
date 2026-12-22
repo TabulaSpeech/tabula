@@ -178,21 +178,27 @@ test('roundSchool: only "Just me" and a school on this account may have AI; the 
   is({ ...ran, programId: null }, p, 'unknown'); is({ ...ran, programId: null, programKnown: true }, p, 'own'); is({ ...ran, programId: null }, none, 'own');
   is({ programId: null }, p, 'own'); is({ ...ran, programId: null, assigned: {} }, p, 'own');
 });
-test('roundSchoolFields: a sign-out never takes the school off a set round; the last choice fills an unknown one', () => {
+test('roundSchoolFields: a sign-out never takes the school off a round, and a set round never gets one by itself', () => {
   const p = { programs: [{ id: ID_A, name: 'A', role: 'judge' }] }, ran = { timeLeft: { '1AC': 1 } };
-  const f = (round, saved, profile) => Object.values(L.roundSchoolFields(round, saved, profile));
+  const f = (round, saved, profile, work) => Object.values(L.roundSchoolFields(round, saved, profile, work));
   for (const who of [null, { programs: [] }, p]) assert.deepEqual(f({ ...ran, programId: ID_B }, ID_A, who), [ID_B, true]);
   assert.deepEqual(f({ programId: ID_B, programFixed: true }, ID_A, p), [ID_B, true], 'from a file, before the first speech');
   assert.deepEqual(f({ ...ran, programId: null }, ID_A, null), [null, false]);
-  assert.deepEqual(f({ ...ran, programId: null }, ID_A, p), [ID_A, true]);
+  assert.deepEqual(f({ ...ran, programId: null }, ID_A, p), [null, false], 'the last choice on the device may be another judge\'s');
   assert.deepEqual(f({ ...ran, programId: null }, null, p), [null, false]);
   assert.deepEqual(f({ ...ran, programId: null, programKnown: true }, ID_A, p), [null, true], '"Just me" stays');
-  assert.deepEqual(f({ programId: ID_A }, null, p), [null, true], 'before the first speech the choice on this device counts');
-  assert.deepEqual(f({ programId: ID_A }, ID_A, null), [null, false]);
+  assert.deepEqual(f({ programId: null }, ID_A, p), [ID_A, true], 'before the first speech the last choice on this device counts');
+  assert.deepEqual(f({ programId: ID_A }, null, p), [ID_A, true]);
+  assert.deepEqual(f({ programId: ID_A }, null, null), [ID_A, true], 'signed out before the first speech');
+  assert.deepEqual(f({ programId: null, programKnown: true }, null, null), [null, false], 'who speaks next is not known');
+  assert.deepEqual(f({ programId: ID_B }, ID_A, p, false), [ID_A, true], 'a new round follows the person');
+  assert.deepEqual(f({ programId: ID_B }, ID_A, p, true), [ID_B, true], 'a round with text keeps its school');
+  assert.deepEqual(f({ programId: null }, null, { programs: [] }), [null, true], 'a judge with no schools starts an own round');
 });
 test('openedSchool: a file keeps the school it names', () => {
   assert.deepEqual(L.openedSchool({ programId: ID_A }), { programId: ID_A, programFixed: true, programKnown: true });
-  assert.deepEqual(L.openedSchool({ programId: 7 }), { programId: '7', programFixed: true, programKnown: true }, 'a damaged id is a school nobody is in');
+  assert.deepEqual(L.openedSchool({ programId: 7 }), { programId: 'damaged', programFixed: true, programKnown: true }, 'a damaged id is a school nobody is in');
+  assert.equal(L.openedSchool({ programId: [] }).programId, 'damaged');
   assert.deepEqual(L.openedSchool({}), { programId: null, programFixed: false, programKnown: true });
   assert.deepEqual(L.openedSchool({ programId: null, programKnown: false }), { programId: null, programFixed: false, programKnown: false });
 });
