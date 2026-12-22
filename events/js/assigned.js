@@ -12,8 +12,8 @@ import { rangeError } from '../../core/points.js';
 import { ballotComment } from './comments.js';
 import { ASSIGNED_DEVICE_KEY, ASSIGNED_OUTBOX_KEY, ASSIGNED_MEET_KEY, ASSIGNED_ACCEPTED_KEY, ASSIGNED_MEETS_KEY, ASSIGNED_PUSH_KEY, ASSIGNED_HIDDEN_KEY, ASSIGNED_SESSION_KEY, ASSIGNED_LISTED_KEY, ROOMS_KEY } from './store.js';
 import { ranksProblems, noShows } from './ballot.js';
-import { createOutbox, linkFromHash, hashHasLink, itemLine, meetHash, sentForGood, queued, changedLineShows, TEXT } from '../../core/assigned.js';
-import { createAssignedClient, dropEndedMeets, turnOffPush, pushOffOnce } from '../../core/assigned-client.js';
+import { createOutbox, linkFromHash, hashHasLink, itemLine, meetHash, sentForGood, queued, changedLineShows, sessionMarkOf, TEXT } from '../../core/assigned.js';
+import { createAssignedClient, readProfile, dropEndedMeets, turnOffPush, pushOffOnce } from '../../core/assigned-client.js';
 
 // The keys live in store.js: never in a backup file, and a restore keeps the device's own (settings.js).
 // The service-worker scope of this app (the same as offline.js registers): the key of the worker's record.
@@ -246,10 +246,22 @@ export async function clearAssignedDevice(nav = globalThis.navigator) {
 export function createAssigned(env) {
   const store = env.store;
   const keptMeets = () => (store.get(ROOMS_KEY, []) || []).map((r) => r && r.assigned && r.assigned.meetId);
+  // The session check also tells the AI part (page-ai.js): signed out, or another account than the last check saw, closes
+  // AI at once and asks again. No answer says nothing about the person.
+  let seen;
+  const checkProfile = async (fetch) => {
+    const out = await readProfile(fetch);
+    if (out.state === 'unknown') return out;
+    const mark = sessionMarkOf(out.profile), other = seen !== undefined && seen !== mark;
+    seen = mark;
+    if (out.state === 'out' || other) env.ai?.signedOut?.();
+    return out;
+  };
   const client = createAssignedClient({
+    readProfile: checkProfile,
     store, keys: KEYS, on: true, kind: 'speech', lockPrefix: 'tabula-events-assigned', now: env.now, workerScope: WORKER_SCOPE,
     pointsFallback: { min: 1, max: 100, step: 1 },
-    keptMeets, // the profile read and the session mark are the client's own (core/assigned-client.js)
+    keptMeets, // the session mark is the client's own (core/assigned-client.js)
     hidden: () => (env.leaveHidden ? env.leaveHidden() : env.refresh()), // a hidden room on screen leaves it (app.js)
     dropped: () => { if (sweepAssigned(store, env.now, client.outbox)) env.refresh(); client.worker(); }, // its room goes; the worker's record follows
     resumed: () => (env.leaveHidden ? env.leaveHidden() : env.refresh()),
