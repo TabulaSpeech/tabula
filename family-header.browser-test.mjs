@@ -246,3 +246,97 @@ test('desktop header keeps its icon buttons and hides the phone tool list', { ti
   const profile = await page.locator('#family-account [data-tabula-link=profile]').boundingBox();
   await aboutIsLast(page, Math.round(profile.x));
 });
+
+// The same pages with large text, in forced colours and for a screen reader.
+async function open(t, { width = 390, height = 844, forcedColors = 'none' } = {}) {
+  const context = await browser.newContext({ serviceWorkers: 'block', viewport: { width, height }, isMobile: width < 820, hasTouch: width < 820, forcedColors, colorScheme: 'dark' });
+  t.after(() => context.close());
+  await context.addInitScript(() => localStorage.setItem('policyJudge.settings.v1', JSON.stringify({ setupDone: true, tourOffered: true, d2NoteShown: true, aiToolsNote: 'shown', recOn: false })));
+  await context.route('**/api/**', (r) => r.fulfill({ status: 401, json: {} }));
+  const page = await context.newPage();
+  await page.goto(server.url); await page.evaluate(() => acctBoot); await page.locator('#start-flow').click();
+  return page;
+}
+// Only what is not large yet: a tab draws some rows again when it opens.
+const doubleText = (page) => page.evaluate(() => { const all = [...document.querySelectorAll('body *')].filter((el) => !el.style.getPropertyPriority('font-size')), sizes = all.map((el) => parseFloat(getComputedStyle(el).fontSize)); all.forEach((el, i) => el.style.setProperty('font-size', sizes[i] * 2 + 'px', 'important')); });
+
+// Why: without a name, a screen reader says only "edit text", and a judge can put a code or a debater on the wrong side.
+test('every text box in Round setup has a name, with its side, in each format', async (t) => {
+  const page = await open(t);
+  await page.evaluate(() => showTab('setup'));
+  const names = () => page.evaluate(() => [...document.querySelectorAll('#tab-setup [data-bind]')].filter((el) => el.matches('input:not([type="hidden"])') && el.checkVisibility()).map((el) => {
+    const by = (el.getAttribute('aria-labelledby') || '').split(' ').filter(Boolean).map((id) => document.getElementById(id).textContent).join(' ');
+    return by || (el.labels[0] ? el.labels[0].textContent : '') || el.getAttribute('aria-label') || '(no name: ' + el.dataset.bind + ')';
+  }));
+  const policy = await names();
+  assert.deepEqual(policy.filter((n) => n.startsWith('(no name')), []);
+  for (const n of ['Tournament', 'Round', 'Judge', 'Resolution', 'Affirmative Team code', 'Affirmative 1A', 'Negative Team code', 'Negative 2N']) assert.ok(policy.includes(n), n + ' in ' + policy);
+  await page.evaluate(() => { R.format = 'pf'; renderFormatSetup(); });
+  assert.ok((await names()).some((n) => /^Pro .+/.test(n)), 'the side follows the format');
+  // The label is tied to its box: a tap on the word goes to the box.
+  await page.locator('#setup-aff-team-label').click();
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.bind), 'aff.team');
+});
+
+// Why: a judge who reads with large text could not see the seconds of the clock, or read which place is open.
+test('with text at 200% on a phone no menu word and no clock digit is covered, and no place scrolls sideways', async (t) => {
+  for (const width of [320, 390]) {
+    const page = await open(t, { width });
+    await doubleText(page);
+    const covered = await page.evaluate(() => {
+      const text = (el) => { const g = document.createRange(); g.selectNodeContents(el); return g.getBoundingClientRect(); };
+      const meet = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
+      const nav = [...document.querySelectorAll('#nav button')], out = [];
+      nav.forEach((a, i) => nav.slice(i + 1).forEach((b) => { if (meet(text(a), text(b))) out.push(a.textContent + ' x ' + b.textContent); }));
+      for (const id of ['#t-start', '#mobile-clock', '#cur-label']) if (meet(text(document.querySelector('#clock')), document.querySelector(id).getBoundingClientRect())) out.push('clock x ' + id);
+      return out;
+    });
+    assert.deepEqual(covered, [], width + ' px');
+    for (const tab of ['setup', 'flow', 'ballot', 'log', 'ai']) {
+      await page.evaluate((id) => showTab(id), tab); await doubleText(page);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth) <= width, tab + ' at ' + width + ' px: ' + await page.evaluate(() => document.documentElement.scrollWidth));
+    }
+  }
+});
+
+// Why: at normal size the four places stay on one line, as before, or every phone page loses a row of the screen.
+test('at normal size the phone menu is one row of four equal buttons', async (t) => {
+  for (const width of [320, 390]) {
+    const page = await open(t, { width });
+    const v = await page.evaluate(() => { const b = [...document.querySelectorAll('#nav button')].map((el) => el.getBoundingClientRect()); return { rows: new Set(b.map((r) => Math.round(r.top))).size, widths: b.map((r) => r.width), header: document.querySelector('header').getBoundingClientRect().height }; });
+    assert.equal(v.rows, 1); assert.ok(Math.max(...v.widths) - Math.min(...v.widths) < 1.5, String(v.widths)); assert.ok(v.header <= 53, String(v.header));
+  }
+});
+
+// Why: forced colours remove the backgrounds, and every place, tab and argument sheet then looked the same.
+test('in forced colours the open place, Decide tab and argument sheet look different from the others', async (t) => {
+  const page = await open(t, { width: 1280, height: 800, forcedColors: 'active' });
+  const differs = (on, off) => page.evaluate(([a, b]) => getComputedStyle(document.querySelector(a)).backgroundColor !== getComputedStyle(document.querySelector(b)).backgroundColor, [on, off]);
+  assert.equal(await differs('#nav button[aria-current]', '#nav button:not([aria-current])'), true, 'place');
+  assert.equal(await differs('#flow-tabs button.on', '#flow-tabs button:not(.on)'), true, 'sheet');
+  assert.equal(await page.locator('#flow-tabs button.on').getAttribute('aria-current'), 'true');
+  await page.evaluate(() => showTab('ballot'));
+  assert.equal(await differs('#subnav button[aria-current]', '#subnav button:not([aria-current])'), true, 'Decide tab');
+});
+
+// Why: a judge who types an entry by keyboard could not see the date and notes boxes: the clock bar covered them.
+test('Tab through a new entry on a laptop never leaves the box behind the clock bar', async (t) => {
+  for (const [height, big] of [[768, true], [560, false]]) {
+    const page = await open(t, { width: 1366, height });
+    if (big) await doubleText(page);
+    await page.locator('#flow textarea').first().focus();
+    for (let i = 0; i < 5; i++) {
+      await page.keyboard.press('Tab');
+      const v = await page.evaluate(() => { const r = document.activeElement.getBoundingClientRect(); return { in: Boolean(document.activeElement.closest('#flow')), name: document.activeElement.name || document.activeElement.textContent, bottom: r.bottom, bar: document.querySelector('.roundbar').getBoundingClientRect().top }; });
+      if (v.in) assert.ok(v.bottom <= v.bar, JSON.stringify(v) + ' at ' + height);
+    }
+  }
+});
+
+// Why: words under their checkbox read as a label for the next line, so a judge may print the wrong parts.
+test('on a phone each print choice has its words beside the checkbox', async (t) => {
+  const page = await open(t);
+  await page.evaluate(() => { showTab('ballot'); document.querySelector('#print-btn').click(); });
+  const beside = await page.locator('#print-ai').evaluate((box) => { const g = document.createRange(); g.selectNodeContents(box.parentElement.lastChild); return g.getBoundingClientRect().left >= box.getBoundingClientRect().right; });
+  assert.equal(beside, true);
+});
