@@ -224,6 +224,11 @@ test('with text at 200% on a phone the header shows both links and no screen scr
     await open(page, address, ready, width);
     const v = await page.evaluate(() => { const bar = document.querySelector('header.bar').getBoundingClientRect(), links = [...document.querySelectorAll('.bar-nav a')].filter((a) => a.checkVisibility()).map((a) => a.getBoundingClientRect()); return { size: parseFloat(getComputedStyle(document.querySelector('#nav-myday')).fontSize), page: document.documentElement.scrollWidth, cut: links.some((r) => r.top < bar.top - 0.5 || r.bottom > bar.bottom + 0.5) }; });
     assert.ok(v.size >= 26, 'the text is large'); assert.equal(v.cut, false, address + ' header at ' + width); assert.ok(v.page <= width, address + ' at ' + width + ': ' + v.page);
+    // One more link ("My rounds") is there while assigned rounds are on (help-menu.css).
+    await page.evaluate(() => document.querySelector('#nav-myday').insertAdjacentHTML('afterend', '<a class="b quiet" id="nav-meet" href="#/meet">My rounds</a>'));
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth) <= width, address + ' with My rounds at ' + width);
+    assert.equal(await page.evaluate(() => { const bar = document.querySelector('header.bar').getBoundingClientRect(); return [...document.querySelectorAll('.bar-nav a')].some((a) => a.checkVisibility() && a.getBoundingClientRect().bottom > bar.bottom + 0.5); }), false, 'all links are in the header');
+    await page.evaluate(() => document.querySelector('#nav-meet').remove());
     // The menu at the right opens just under the header, however tall the header is.
     if (address === '#/') {
       await page.locator('.account-navigation summary').first().click();
@@ -250,6 +255,22 @@ test('Tab on Rate and Rank never leaves the focused control behind the bottom ba
     await page.keyboard.press('Shift+Tab'); await page.keyboard.press('Tab');
     const at = await page.evaluate(() => scrollY); await page.keyboard.type('Clear and calm'); await page.waitForTimeout(150);
     assert.equal(await page.evaluate(() => scrollY), at, 'typing never moves the page');
+  }
+  assert.deepEqual(errors, []);
+});
+
+// Why: in a room the clock is pinned to the top, and Shift+Tab put the focus on a chip behind it.
+test('Tab in a room never leaves the focused control behind the clock', { timeout: 120000 }, async (t) => {
+  const { page, errors, live } = await fixture(t);
+  for (const width of [390, 768]) {
+    await open(page, '#/round/' + live.id, '#timer-box', width);
+    let stops = 0;
+    for (const key of ['Tab', 'Shift+Tab']) for (let i = 0; i < 60; i++) {
+      await page.keyboard.press(key);
+      const v = await page.evaluate(() => { const el = document.activeElement, clock = document.querySelector('#timer-box > .timer-mini.is-on'); if (!clock || !el.closest('#screen') || clock.contains(el)) return null; const r = el.getBoundingClientRect(); return { name: el.id || el.textContent.trim().slice(0, 30), seen: Math.min(r.bottom, innerHeight) - Math.max(r.top, clock.getBoundingClientRect().bottom), need: Math.min(r.height, 44) }; });
+      if (v) { stops++; assert.ok(v.seen >= v.need - 1, key + ' at ' + width + ': ' + JSON.stringify(v)); }
+    }
+    assert.ok(stops > 5, 'the clock was over the room during the walk');
   }
   assert.deepEqual(errors, []);
 });

@@ -744,7 +744,9 @@
     .win-card + .win-card, .win-card + .win-card:has(input:checked) { border-left: 1px solid var(--border-ctl); }
     .win-card input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
     .win-card .win-word { flex: none; white-space: nowrap; }
-    .win-card .win-code { min-width: 0; max-width: 100%; overflow-wrap: anywhere; text-align: center; font-size: var(--fs-2); }
+    /* The code has its own line and one weight, so picking a winner never changes the height. */
+    .win-card .win-code:not(:empty) { flex-basis: 100%; }
+    .win-card .win-code { min-width: 0; max-width: 100%; font-weight: var(--fw-2); overflow-wrap: anywhere; text-align: center; font-size: var(--fs-2); }
     .win-card:has(input:focus-visible) { outline: 2px solid var(--ring); outline-offset: -3px; }
     .win-card:has(input:checked) { font-weight: var(--fw-4); box-shadow: inset 0 0 0 2px currentColor; }
     .win-card.aff:has(input:checked) { background: var(--aff-tint); color: var(--aff); }

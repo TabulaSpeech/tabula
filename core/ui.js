@@ -403,7 +403,11 @@ export function createUI({ behind }) {
     const trap = (e) => {
       if (e.key !== 'Tab') return;
       const f = focusables(); if (!f.length) return;
-      e.preventDefault(); f[trapNext(f.indexOf(document.activeElement), f.length, e.shiftKey)].focus();
+      const el = document.activeElement;
+      let at = f.indexOf(el);
+      // A line of text that code gave the focus to (tabindex="-1") is no stop: go on from its place, not from the top.
+      if (at < 0 && el !== card && card.contains(el)) { const before = f.filter((x) => el.compareDocumentPosition(x) & Node.DOCUMENT_POSITION_PRECEDING).length; at = e.shiftKey ? before : before - 1; }
+      e.preventDefault(); f[trapNext(at, f.length, e.shiftKey)].focus();
     };
     const onBackdrop = (e) => { if (e.target === wrap) close(); };
     function open(focusEl) {

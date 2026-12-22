@@ -472,6 +472,8 @@ test('Send to students by keyboard: Enter opens the code, and the focus goes to 
   answer = { status: 200, json: { id: 'round_1234', aff: debaters(['Avery Chen', 'Kai Moss']), neg: debaters(['Sam Ortiz', 'Lee Park']), ballotCount: 2, debaterCount: 4 } };
   await page.keyboard.press('Enter');
   await page.locator('#slot-count').waitFor(); assert.equal(await focus(), 'slot-count', 'the line that says who gets the ballot');
+  await page.keyboard.press('Tab');
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.slotPts), 'A0', 'Tab goes on to the first points box');
 });
 
 // Why: with large text the team code was cut to "(..." and a judge could not check which team wins.
@@ -481,5 +483,16 @@ test('with text at 200% on a phone the team code in the winner buttons shows in 
     await page.evaluate(() => { R.aff.team = 'Lakeside AB'; R.neg.team = 'Hillview CD'; showTab('ballot'); }); await doubleText(page);
     const v = await page.locator('.win-code').evaluateAll((els) => els.map((el) => [el.textContent, el.scrollWidth <= el.clientWidth + 1]));
     assert.equal(v.length, 2); for (const [text, whole] of v) assert.equal(whole, true, text + ' at ' + width);
+  }
+});
+
+// Why: when the picked half grew, the ballot below it moved under the judge's finger.
+test('picking a winner on a phone does not change the height of the winner buttons', async (t) => {
+  for (const width of [320, 390]) for (const [aff, neg] of [['Lakeside AB', 'Hillview CD'], ['Lakeside Preparatory Academy ABC', 'Mt CD'], ['', '']]) {
+    const page = await open(t, { width });
+    await page.evaluate(([a, n]) => { R.aff.team = a; R.neg.team = n; showTab('ballot'); }, [aff, neg]);
+    const height = () => page.locator('.win-seg').evaluate((el) => el.getBoundingClientRect().height);
+    const before = await height();
+    for (const side of ['aff', 'neg']) { await page.locator(`input[name="winner"][value="${side}"]`).check({ force: true }); assert.equal(await height(), before, `${aff || 'no code'}, ${side} at ${width}`); }
   }
 });
