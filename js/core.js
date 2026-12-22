@@ -199,6 +199,7 @@ function showTab(id) {
   document.querySelectorAll('#subnav button').forEach((b) => { const on = b.dataset.tab === id; b.classList.toggle('on', on); if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   if (id !== 'ballot') closeDraftPanel(false);
   document.querySelectorAll('#nav button').forEach((b) => { const on = b.dataset.tab === place; b.classList.toggle('on', on); if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+  showOpenPlace();
   if (place === 'ai') $('#settings-btn').setAttribute('aria-current', 'page'); else $('#settings-btn').removeAttribute('aria-current');
   if (id === 'ballot') renderBallot();
   if (id === 'log') { renderLog(); renderBackup(); }

@@ -918,7 +918,7 @@
      Only when less than 8em is left for the menu does the end of the row go to a second line, on the right. */
   @media (min-width: 820px) {
     .hrow { flex-wrap: wrap; justify-content: flex-end; }
-    .hrow > nav { flex: 1000 1 8em; max-width: max-content; overflow-x: auto; scrollbar-width: none; }
+    .hrow > nav { flex: 1000 1 8em; max-width: max-content; overflow-x: auto; scrollbar-width: none; margin-block: -6px; padding-block: 6px; } /* 6px: room for the demo's ring */
     .hrow > nav button { flex: none; }
     .hrow > nav button:focus-visible { outline-offset: -2px; }
   }
@@ -926,6 +926,8 @@
     .hrow:has(> .clock-chip:not([hidden])) { gap: var(--s2); }
     .hrow:has(> .clock-chip:not([hidden])) > nav button { padding: 0 var(--s2); }
   }
+  @media (min-width: 820px) and (max-width: 959.98px) { .hrow:has(> #clock-chip:not([hidden])) > #signin-link { display: none; } } /* the account menu has Sign in too */
+  @media (min-width: 820px) and (max-width: 879.98px) { .hrow:has(> #clock-chip:not([hidden])) > #format-chip { display: none; } } /* Round shows the format too */
   @media (min-width: 820px) and (max-width: 999.98px) {
     .hrow { gap: var(--s2); }
     .hrow > nav button { padding: 0 var(--s2); }

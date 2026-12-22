@@ -378,7 +378,7 @@ test('with text at 200% on a phone the last row of the account menu can be reach
 
 // Why: a format button over "History" hides the word and takes the tap: the judge opens Round setup and not the saved ballots.
 test('the format button and the clock never cover the menu: on a tablet, and on a laptop with text at 200%', async (t) => {
-  for (const [width, big] of [[820, false], [912, false], [960, false], [1024, false], [1366, false], [1024, true], [1366, true]]) for (const clock of [false, true]) {
+  for (const [width, big] of [[820, false], [860, false], [880, false], [912, false], [960, false], [1024, false], [1366, false], [1024, true], [1366, true]]) for (const clock of [false, true]) {
     const page = await open(t, { width, height: 768 }), at = width + (big ? ' large' : '') + (clock ? ' clock' : '');
     for (const format of ['policy-hs', 'ld', 'pf']) {
       await page.evaluate((f) => { R = freshRound(undefined, L.getFormat(f)); showTab('flow'); }, format);
@@ -395,7 +395,11 @@ test('the format button and the clock never cover the menu: on a tablet, and on 
       assert.deepEqual(v.over, [], format + ' at ' + at);
       assert.ok(v.wide <= width, at); assert.ok(v.seen > 0.4, 'the menu keeps room at ' + at + ': ' + v.seen);
       if (!big) assert.ok(v.header <= 53, 'one line at normal size: ' + v.header);
-      if (!clock && !big) assert.equal(v.seen, 1, 'the whole menu shows at ' + at);
+      if (!big) assert.equal(v.seen, 1, 'the whole menu shows at ' + format + ' ' + at);
+      // Where the menu does scroll, the open place is in view.
+      await page.evaluate(() => showTab('log'));
+      const open = await page.evaluate(() => { const n = document.querySelector('#nav').getBoundingClientRect(), b = document.querySelector('#nav [aria-current]').getBoundingClientRect(); return b.left >= n.left - 1 && b.right <= n.right + 1; });
+      assert.equal(open, true, 'the open place at ' + format + ' ' + at);
     }
     // A menu that opens off the left edge cannot be read.
     for (const [id, panel] of [['#family-account', '#family-account > .account-nav-panel'], ['#family-apps', '#family-apps > .account-nav-panel']]) {
@@ -405,6 +409,14 @@ test('the format button and the clock never cover the menu: on a tablet, and on 
       await page.evaluate((x) => { document.querySelector(x).open = false; }, id);
     }
   }
+});
+
+// Why: the demo points at the next button with a ring; a cut ring looks like a drawing fault and points at nothing.
+test('the demo ring around a menu button has room above and below', async (t) => {
+  const page = await open(t, { width: 1366, height: 768, query: '?demo=policy' });
+  await page.locator('#nav .demo-target').first().waitFor();
+  const room = await page.evaluate(() => { const b = document.querySelector('#nav .demo-target'), s = getComputedStyle(b), need = parseFloat(s.outlineWidth) + parseFloat(s.outlineOffset), n = document.querySelector('#nav').getBoundingClientRect(), r = b.getBoundingClientRect(); return { need, top: r.top - n.top, bottom: n.bottom - r.bottom }; });
+  assert.ok(room.need > 0 && room.top >= room.need && room.bottom >= room.need, JSON.stringify(room));
 });
 
 // Why: a third Decide tab made the whole ballot page scroll sideways with large text.
