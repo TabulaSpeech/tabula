@@ -990,4 +990,8 @@ main { padding-left: max(var(--s4), env(safe-area-inset-left)); padding-right: m
 .asg-main { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s1) var(--s2); min-width: 0; }
 .asg-meta, .asg-codes { overflow-wrap: anywhere; }
 .asg-row .b { flex: none; min-height: 44px; }
+.asg-other { margin: var(--s3) 0; padding: var(--s3); border: 1px solid var(--border); border-radius: var(--r-lg); }
+.asg-other p { margin: 0 0 var(--s2); }
+.asg-other .b { min-height: 44px; }
+.asg-other .warn { margin: var(--s2) 0 0; }
 .asg-statement { max-height: 50vh; overflow-y: auto; overflow-wrap: anywhere; margin: var(--s3) 0; }

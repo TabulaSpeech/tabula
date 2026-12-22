@@ -356,6 +356,10 @@
   .asg-pill { font-size: var(--fs-1); padding: 0 var(--s2); border-radius: 999px; border: 1px solid var(--border); }
   .asg-pill[data-asg-status="now"], .asg-pill[data-asg-status="due"] { font-weight: 600; }
   .asg-row .b { flex: none; min-height: 44px; }
+  .asg-other { margin: var(--s3) 0; padding: var(--s3); border: 1px solid var(--border); border-radius: var(--r-lg); }
+  .asg-other p { margin: 0 0 var(--s2); }
+  .asg-other .b { min-height: 44px; }
+  .asg-other .warn { margin: var(--s2) 0 0; }
   .asg-statement { max-height: 50vh; overflow-y: auto; overflow-wrap: anywhere; margin: var(--s3) 0; }
   html[data-ai-off~="transcription"] [data-ai="transcription"], html[data-ai-off~="aiFlow"] [data-ai="aiFlow"],
   html[data-ai-off~="liveEval"] [data-ai="liveEval"], html[data-ai-off~="analysis"] [data-ai="analysis"],
@@ -929,8 +933,8 @@
     .hrow:has(> .clock-chip:not([hidden])) { gap: var(--s2); }
     .hrow:has(> .clock-chip:not([hidden])) > nav button { padding: 0 var(--s2); }
   }
-  @media (min-width: 820px) and (max-width: 959.98px) { .hrow:has(> #clock-chip:not([hidden])) > #signin-link { display: none; } } /* the account menu has Sign in too */
-  @media (min-width: 820px) and (max-width: 879.98px) { .hrow:has(> #clock-chip:not([hidden])) > #format-chip { display: none; } } /* Round shows the format too */
+  @media (min-width: 820px) and (max-width: 959.98px) { .hrow:has(> :is(#clock-chip, #asg-pill):not([hidden])) > #signin-link { display: none; } } /* the account menu has Sign in too */
+  @media (min-width: 820px) and (max-width: 879.98px) { .hrow:has(> :is(#clock-chip, #asg-pill):not([hidden])) > #format-chip { display: none; } } /* Round shows the format too */
   @media (min-width: 820px) and (max-width: 999.98px) {
     .hrow { gap: var(--s2); }
     .hrow > nav button { padding: 0 var(--s2); }

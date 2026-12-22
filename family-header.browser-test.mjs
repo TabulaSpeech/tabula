@@ -310,11 +310,12 @@ test('with text at 200% on a phone no menu word and no clock digit is covered, a
 });
 
 // Why: at normal size the four places stay on one line, as before, or every phone page loses a row of the screen.
-test('at normal size the phone menu is one row of four equal buttons', async (t) => {
+test('at normal size the phone menu is one row of four buttons', async (t) => {
   for (const width of [320, 390]) {
     const page = await open(t, { width });
     const v = await page.evaluate(() => { const b = [...document.querySelectorAll('#nav button')].map((el) => el.getBoundingClientRect()); return { rows: new Set(b.map((r) => Math.round(r.top))).size, widths: b.map((r) => r.width), header: document.querySelector('header').getBoundingClientRect().height }; });
-    assert.equal(v.rows, 1); assert.ok(Math.max(...v.widths) - Math.min(...v.widths) < 1.5, String(v.widths)); assert.ok(v.header <= 53, String(v.header));
+    // CHANGED: each word gets the width it needs, so a wider font fits (was: Math.max(...v.widths) - Math.min(...v.widths) < 1.5).
+    assert.equal(v.rows, 1); assert.ok(Math.min(...v.widths) >= 40, String(v.widths)); assert.ok(v.header <= 53, String(v.header));
   }
 });
 
