@@ -129,7 +129,7 @@ test('the guide opens in a new tab, online and offline, and the ballot keeps its
 
 // Why: a judge of an LD or PF round must not be sent to the policy guide, which teaches a different round.
 test('the link follows the format of the round', () => ballotPage(async (page) => {
-  const hrefs = await page.evaluate(() => ['policy-hs', 'ld', 'pf'].map((format) => { R.format = format; renderAskLink(); return document.querySelector('#b-ask a').href; }));
+  const hrefs = await page.evaluate(() => ['policy-hs', 'ld', 'pf'].map((format) => { R.format = format; showTab('ballot'); return document.querySelector('#b-ask a').href; }));
   assert.deepEqual(hrefs, [GUIDES + 'policy/first-round-judge/#after-the-round-deciding', GUIDES + 'lincoln-douglas/first-round-judge/', GUIDES + 'public-forum/first-round-judge/']);
 }));
 
