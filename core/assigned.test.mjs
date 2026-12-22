@@ -1355,3 +1355,12 @@ test('ballotRequest: the owner goes with an account\'s ballot, never with a devi
   assert.equal(owner('in:a1:mark-of-ana'), 'in:a1:mark-of-ana');
   for (const o of ['device:abc', 'in:u1', undefined, null]) assert.equal(owner(o), undefined);
 });
+
+// Why: the server makes the same owner from the account mark it holds. If the two sides differ by one digit, every
+// ballot of an account is refused. These values are in the server's tests too.
+test('the owner mark: fixed values, the same on the server', () => {
+  assert.equal(A.MARK_ACCOUNT + A.shortHash('acct-mark-example-0001'), 'in:a1:44ce3829dcb7bc05');
+  assert.equal(A.MARK_ACCOUNT + A.shortHash('Zz-_09azAZ'), 'in:a1:60d6ecc68f02162a');
+  assert.equal(A.sessionMarkOf({ account_mark: 'acct-mark-example-0001' }), 'in:a1:44ce3829dcb7bc05');
+  assert.equal(A.sessionMarkOf({ account_mark: 'Zz-_09azAZ' }), A.MARK_UNKNOWN, 'under 16 characters: not a mark the app takes');
+});

@@ -2610,13 +2610,16 @@ each('six waiting ballots and a server that stops answering: one send and one ch
 // Why: a ballot got a 401 and the check after it had no answer: it waited with no timer. A timer of a few seconds would
 // send it again and again while that lasts.
 each('a 401 with no answer to the check after it: it goes again about once a minute', async (kind) => {
+ for (const ballots of [1, 2]) { // another waiting ballot asked for a check in 5 s
   const { client, state, w, h, rest, sent, press } = await anaRig(kind, { '/ballots': () => REFUSED });
   state.now += 6000; let n = 0;
   h.next = () => (n++ % 2 ? { state: 'unknown' } : { state: 'in', profile: P('Ana') }); // before the send: Ana; after it: nothing
   press(1); await rest();
   assert.deepEqual([sent(), client.itemOf(MEET, 'panel-0001').status], [1, 'waiting']);
+  if (ballots === 2) { press(2); await rest(); }
   await runClock(w, state, rest, 600_000);
-  assert.ok(sent() >= 5 && sent() <= 11, sent() + ' sends in ten minutes');
+  assert.ok(sent() >= 5 && sent() <= 12, sent() + ' sends in ten minutes');
+ }
 });
 
 // Why: the judge who presses Check again when all is well must see such a ballot go at once.

@@ -203,7 +203,7 @@ export function createAssignedClient(env) {
     canSend: (x) => (isDevice(x.owner) ? x.owner === ownerFor(x.meetId) : sessionOk && liveMark === lastMark() && Boolean(x.owner) && x.owner === account()),
     refresh: (due) => (due.some((x) => !isDevice(x.owner)) ? recentCheck() : null),
     // Before a refusal of an account's ballot is taken for good: a fresh check that the session is still its owner's.
-    confirm: async (x) => { if (isDevice(x.owner)) return true; await freshCheck(); if (noAnswer) checkAfter(60000); return sessionOk && x.owner === account(); }, // no answer: the ballot waits, and the check runs again in a minute
+    confirm: async (x) => { if (isDevice(x.owner)) return true; await freshCheck(); if (noAnswer) { if (retryTimer != null) { w.clearTimeout(retryTimer); retryTimer = null; } checkAfter(60000); } return sessionOk && x.owner === account(); }, // no answer: the ballot waits, and the check runs again in a minute (not in the 5 s of another waiting ballot)
     mark: () => lastMark(),
     tokenDead: (meetId) => dropToken(meetId),
   });
