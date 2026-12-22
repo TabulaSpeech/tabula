@@ -373,9 +373,12 @@ export const noticeRequest = (meetId, noticeId, deviceToken) => ({ url: base(mee
 export const handoffRequest = (meetId, kind, deviceToken) => ({ url: base(meetId) + 'handoff', init: jsonInit('POST', { kind }, deviceToken) });
 export const checkInRequest = (meetId, deviceToken) => ({ url: base(meetId) + 'check-in', init: jsonInit('POST', {}, deviceToken) });
 export const acceptRequest = (meetId, version, deviceToken) => ({ url: base(meetId) + 'accept', init: jsonInit('POST', { version }, deviceToken) });
+// owner: the account whose ballot this is (never sent for a device's). The server refuses it with a 401 when the session
+// is another account's: only the server can know that for sure.
 export const ballotRequest = (item, deviceToken, kind) => ({
   url: base(item.meetId) + 'ballots',
-  init: jsonInit('POST', { client_ballot_id: item.id, rev: item.rev, panel_id: item.panelId, panel_version: item.panelVersion, schema_version: item.schemaVersion, kind, payload: item.payload }, deviceToken),
+  init: jsonInit('POST', { client_ballot_id: item.id, rev: item.rev, panel_id: item.panelId, panel_version: item.panelVersion, schema_version: item.schemaVersion, kind, payload: item.payload,
+    ...(typeof item.owner === 'string' && item.owner.startsWith(MARK_ACCOUNT) ? { owner: item.owner } : {}) }, deviceToken),
 });
 
 // The device token from the answer to the link exchange, or null.
@@ -571,11 +574,13 @@ const sameAsRefused = (item, round) => round.panelVersion === item.refusedVersio
 
 export function createOutbox(o) {
   // Only plain ballot records (damaged storage may hold anything): one bad record never stops a sweep or a send.
+  // The same ballot pressed twice, the second one stopped by a 401: the organiser has this very rev, so it is sent.
+  const asRead = (x) => (x.status === 'refused' && x.error === 'signin' && x.receipt && x.receipt.rev === x.rev ? { ...x, status: 'sent', tries: 0, error: '' } : x);
   const items = () => {
     const v = o.store.get(o.key, null);
     if (!v || typeof v !== 'object' || Array.isArray(v)) return {};
     const out = {};
-    for (const k of Object.keys(v)) { const x = v[k]; if (x && typeof x === 'object' && !Array.isArray(x) && typeof x.meetId === 'string' && x.id === k) out[k] = x; }
+    for (const k of Object.keys(v)) { const x = v[k]; if (x && typeof x === 'object' && !Array.isArray(x) && typeof x.meetId === 'string' && x.id === k) out[k] = asRead(x); }
     return out;
   };
   const put = (all) => o.store.set(o.key, all);
@@ -709,9 +714,7 @@ export function createOutbox(o) {
     const refusal = status === 409 || status === 403 || status === 401;
     if (refusal && ((o.mark && o.mark() !== markAt) || (o.confirm && !(await o.confirm(snap))))) {
       const now = items();
-      // The same session as before: the check had no answer. Later and later, not each time a check says "in" again.
-      const same = !o.mark || o.mark() === markAt, x = now[snap.id];
-      if (x) { const tries = same ? x.tries + 1 : x.tries; now[snap.id] = { ...x, status: 'waiting', tries, nextAt: same && x.rev === snap.rev ? o.now() + retryDelay(tries, o.random) : 0 }; put(now); }
+      if (now[snap.id]) { now[snap.id] = { ...now[snap.id], status: 'waiting', nextAt: 0 }; put(now); }
       return;
     }
     const all = items(), cur = all[snap.id];
@@ -761,8 +764,6 @@ export function createOutbox(o) {
       const wrongKind = status === 422 && body && body.error === 'wrong_kind';
       all[snap.id] = newer && !wrongKind ? { ...cur, status: 'waiting', nextAt: 0 } : { ...cur, status: 'refused', error: status === 401 ? 'signin' : str(body && body.error, 60) || 'refused' };
       // o.tokenDead(meetId) (optional): 401 device_invalid: the meet's device token is dead (the client drops it).
-      // The same ballot pressed again and stopped by a 401: the organiser has this very rev, so it stays sent.
-      if (status === 401 && !newer && cur.receipt && cur.receipt.rev === cur.rev) all[snap.id] = { ...cur, status: 'sent', tries: 0, error: '' };
       if (status === 401 && body && body.error === 'device_invalid' && o.tokenDead) { put(all); o.tokenDead(cur.meetId); return; }
     }
     put(all);
@@ -826,7 +827,7 @@ export function createOutbox(o) {
   // After a session change or a new device token: every held ballot, and every ballot refused for want of a session
   // (401), is waiting again, and goes with the new session or token.
   // only(item) (optional): just these ones.
-  function release(only = () => true) {
+  function release(only = () => true) { // not one the organiser has (stoppedBySignin)
     const all = items(); let n = 0;
     for (const x of Object.values(all)) if ((x.status === 'held' || stoppedBySignin(x)) && only(x)) { all[x.id] = { ...x, status: 'waiting', tries: 0, nextAt: 0 }; n++; }
     if (n) { put(all); changed(); flush(); }
@@ -1071,8 +1072,9 @@ export const queued = (item) => Boolean(item && (item.status === 'waiting' || it
 // that goes or went, or one refused as changed whose round copy came from a newer list (listSeq). Never over the
 // server's own text (a held ballot's gated text, a sign-in line, a refusal not released, or its last word).
 export const changedLineShows = (item, listSeq) => !item || ['waiting', 'sending', 'sent'].includes(item.status) || (item.status === 'refused' && item.error === 'panel_changed' && !item.unlisted && released(item, listSeq));
-// True for a ballot that a 401 stopped. The organiser does not have this rev (else it stays sent: createOutbox).
-export const stoppedBySignin = (item) => Boolean(item && item.status === 'refused' && item.error === 'signin');
+// True for a ballot that a 401 stopped and the organiser does not have: not when the receipt is for this very rev (the
+// same ballot pressed twice, the second one stopped).
+export const stoppedBySignin = (item) => Boolean(item && item.status === 'refused' && item.error === 'signin' && !(item.receipt && item.receipt.rev === item.rev));
 // True when the server answered this ballot for good: moved, final, or refused as the other app's kind (422
 // wrong_kind). Another tap sends nothing; the submit button is off.
 export const sentForGood = (item) => Boolean(item && (item.status === 'final' || item.status === 'moved' || (item.status === 'refused' && item.error === 'wrong_kind')));
@@ -1084,7 +1086,7 @@ export function itemLine(item, listSeq) {
   if (item.status === 'final') return item.error === 'ballot_exists' ? TEXT.exists : TEXT.final;
   if (item.status === 'sending') return TEXT.sending;
   if (stoppedBySignin(item)) return TEXT.ballotSignin;
-  if (item.status === 'refused') return item.error === 'wrong_kind' ? TEXT.wrongKind : item.error === 'panel_changed' ? item.unlisted ? TEXT.notListed : (released(item, listSeq) ? TEXT.roundChanged : TEXT.panelChanged) : TEXT.refused;
+  if (item.status === 'refused') return item.error === 'signin' ? receiptText(item.receipt.at) : item.error === 'wrong_kind' ? TEXT.wrongKind : item.error === 'panel_changed' ? item.unlisted ? TEXT.notListed : (released(item, listSeq) ? TEXT.roundChanged : TEXT.panelChanged) : TEXT.refused;
   if (item.status === 'held') return item.errorText || TEXT.refused;
   if (item.status === 'waiting') return TEXT.waiting;
   return '';

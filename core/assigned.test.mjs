@@ -1338,11 +1338,20 @@ test('itemLine: a refused round that the last list left out says so, and "Check 
 });
 
 // Why: beside the button a judge who was signed in read "You are not signed in"; the line must say that the ballot is
-// safe and what to do.
-// CHANGED: no case for a receipt of this very rev any more: such a ballot stays sent (core/assigned-client.test.mjs).
-test('itemLine: a ballot the sign-in stopped is saved here and not sent yet', () => {
+// safe and what to do. A ballot the organiser has must not read as not sent.
+test('itemLine: a ballot the sign-in stopped is saved here and not sent yet, unless the organiser has this very ballot', () => {
   const it = { status: 'refused', error: 'signin', rev: 2 };
   const words = 'Not sent yet. It is saved on this device. Press the button again. If that does not work, sign in again or ask the organiser for a new link.';
   assert.equal(A.itemLine(it), words);
   assert.equal(A.itemLine({ ...it, receipt: { at: 1000, rev: 1 } }), words);
+  assert.equal(A.itemLine({ ...it, receipt: { at: 1000, rev: 2 } }), A.receiptText(1000));
+});
+
+// Why: the server must know whose ballot it gets, to refuse it when the session is another account's. A link's ballot
+// belongs to the device: its owner is a hash of its token, and stays here.
+test('ballotRequest: the owner goes with an account\'s ballot, never with a device\'s', () => {
+  const it = { meetId: 'meet-0001', id: 'cb-0001', rev: 1, panelId: 'p-0001', panelVersion: 1, schemaVersion: 2, payload: {} };
+  const owner = (o) => JSON.parse(A.ballotRequest({ ...it, owner: o }, '').init.body).owner;
+  assert.equal(owner('in:a1:mark-of-ana'), 'in:a1:mark-of-ana');
+  for (const o of ['device:abc', 'in:u1', undefined, null]) assert.equal(owner(o), undefined);
 });

@@ -889,10 +889,9 @@ each('a fresh check with no answer while an account ballot waits sets the next c
   assert.equal(n(), before + 1);
 });
 
-// Why: a check that began under a second ago is used again, so a quick run of sends makes one profile call. After that
-// the next send checks again.
-// CHANGED: 5 seconds before. In that time another page can sign in another account, and the ballot went with its cookie.
-each('the session check before a send is used again for under a second', async (kind) => {
+// Why: a check of the last 5 seconds is used again, so a run of sends makes one profile call, not one per ballot.
+// After 5 seconds the next send checks again.
+each('the session check before a send is used again for 5 seconds', async (kind) => {
   const { client, store, state, w } = rig(kind, { server: { '/api/v1/me/profile': () => ({ status: 200, body: {} }) } });
   store.set(KEYS.meet, { meetId: MEET });
   as(state, client, P('A'));
@@ -900,7 +899,7 @@ each('the session check before a send is used again for under a second', async (
   client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { v: 1 }); await settle(); await settle();
   client.submit(MEET, { panelId: 'panel-0002', panelVersion: 1, schemaVersion: 2 }, { v: 2 }); await settle(); await settle();
   assert.equal(reads, 1, 'one check for both');
-  state.now += 1000; // CHANGED: 6000 before
+  state.now += 6000;
   client.submit(MEET, { panelId: 'panel-0003', panelVersion: 1, schemaVersion: 2 }, { v: 3 }); await settle(); await settle();
   assert.equal(reads, 2);
   assert.equal(w.calls.filter((c) => c.path.endsWith('/ballots')).length, 3);
@@ -2474,25 +2473,25 @@ each('Check again right after a check: a stopped ballot never goes with another 
   }
 });
 
-// Why: the same ballot pressed twice, the second stopped by a 401: the organiser has it, so nothing sends it again.
-// CHANGED: it was kept as stopped (refused) with special cases for its words; now it stays sent.
-each('the same ballot pressed again and stopped by a 401 stays sent, and goes from the device after the lock', async (kind) => {
-  let n = 0, state = 'open';
-  const { client, store, w, state: server } = rig(kind, { profile: { state: 'in', profile: P('Ana') }, server: { '/my-rounds': () => ({ status: 200, body: { ...ROUNDS, rounds: ROUNDS.rounds.map((r) => ({ ...r, state })) } }), '/ballots': () => (++n === 1 ? { status: 200, body: { state: 'submitted' } } : { status: 401, body: { error: 'unauthorized' } }) } });
-  store.set(KEYS.meet, { meetId: MEET }); store.set(KEYS.accepted, { [MEET]: STATEMENT.version }); server.accepted = true;
+// Why: the same ballot pressed twice, the second stopped by a 401: the organiser has it, so nothing sends it again,
+// it reads as sent, and it goes from the device after the lock.
+each('a stopped ballot whose receipt is for this very rev is not sent again by itself', async (kind) => {
+  let n = 0;
+  const { client, store, w, state } = rig(kind, { profile: { state: 'in', profile: P('Ana') }, server: { '/ballots': () => (++n === 1 ? { status: 200, body: { state: 'submitted' } } : { status: 401, body: { error: 'unauthorized' } }) } });
+  store.set(KEYS.meet, { meetId: MEET }); store.set(KEYS.accepted, { [MEET]: STATEMENT.version }); state.accepted = true;
   const rest = async () => { for (let i = 0; i < 12; i++) await settle(); };
   const sent = () => w.calls.filter((c) => c.path.endsWith('/ballots')).length;
   const press = () => client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2, codes: ['A12'], listSeq: null }, { codes: ['A12'] });
-  as(server, client, P('Ana')); await client.start(); await rest();
+  as(state, client, P('Ana')); await client.start(); await rest();
   press(); await rest(); press(); await rest();
   assert.equal(sent(), 2);
-  assert.equal(client.itemOf(MEET, 'panel-0001').status, 'sent');
   await client.checkAgain(); await rest(); await client.start(); await rest();
-  as(server, client, null); as(server, client, P('Ana')); await client.start(); await rest();
+  as(state, client, null); as(state, client, P('Ana')); await client.start(); await rest();
   assert.equal(sent(), 2);
   assert.match(A.itemLine(client.itemOf(MEET, 'panel-0001')), /^Received at /);
-  state = 'locked'; await client.load(); await rest();
-  assert.equal(client.itemOf(MEET, 'panel-0001'), null, 'locked, with its receipt: no copy stays here');
+  assert.equal(client.itemOf(MEET, 'panel-0001').status, 'sent');
+  client.outbox.prune(MEET, ['panel-0001']);
+  assert.equal(client.itemOf(MEET, 'panel-0001'), null, 'the round is locked: no copy stays here');
 });
 
 // Why: Check again asked twice who is signed in, and Open worked on the old list during the second time. With no answer
@@ -2515,44 +2514,6 @@ each('Check again with a stopped ballot: busy until its list is here; one check 
   assert.equal(reads, 1);
 });
 
-// Why: a shared device: a ballot of Ana, pressed two seconds after a check, went with the cookie of Ben, who had signed
-// in on another page. It must wait for Ana.
-each('a waiting ballot never goes on a check a few seconds old when the cookie is another account\'s now', async (kind) => {
-  const { client, store, w, state } = rig(kind, { profile: { state: 'in', profile: P('Ana') } });
-  store.set(KEYS.meet, { meetId: MEET }); store.set(KEYS.accepted, { [MEET]: STATEMENT.version }); state.accepted = true;
-  const rest = async () => { for (let i = 0; i < 12; i++) await settle(); };
-  const sent = () => w.calls.filter((c) => c.path.endsWith('/ballots')).length;
-  as(state, client, P('Ana')); await client.start(); await rest();
-  state.now += 2000; state.profile = { state: 'in', profile: P('Ben') };
-  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2, codes: ['A12'], listSeq: null }, { codes: ['A12'] }); await rest();
-  assert.equal(sent(), 0);
-  state.now += 2000; state.profile = { state: 'in', profile: P('Ana') };
-  await client.liveCheck(); await rest();
-  assert.equal(sent(), 1, 'Ana again: it goes');
-});
-
-// Why: a check before each send must not turn into a stream of calls while the server cannot be reached.
-each('no answer: a waiting ballot asks again later and later, not in a loop', async (kind) => {
-  let reads = 0;
-  const { client, store, w, state } = rig(kind, { profile: { state: 'in', profile: P('Ana') }, more: { readProfile: async () => { reads++; return state.profile; } } });
-  store.set(KEYS.meet, { meetId: MEET });
-  const rest = async () => { for (let i = 0; i < 12; i++) await settle(); };
-  as(state, client, P('Ana')); await client.start(); await rest();
-  state.now += 6000; state.profile = { state: 'unknown' }; reads = 0;
-  for (let i = 1; i <= 3; i++) client.submit(MEET, { panelId: 'panel-000' + i, panelVersion: 1, schemaVersion: 2, codes: ['A12'], listSeq: null }, { codes: ['A12'] });
-  await rest();
-  const start = state.now, times = []; let ran = 0;
-  while (state.now - start < 600_000 && ran < 100) { // ten minutes: each timer runs when it is due
-    const due = w.timers.map((x, i) => ({ ...x, i })).filter((x) => !x.cleared && !x.ran).sort((a, b) => a.ms - b.ms)[0];
-    if (!due) break;
-    w.timers[due.i].ran = true; ran++; state.now += due.ms; times.push(due.ms); due.fn(); await rest();
-  }
-  assert.ok(reads <= 10, reads + ' checks in ten minutes: ' + times.join());
-  assert.equal(w.calls.filter((c) => c.path.endsWith('/ballots')).length, 0);
-  state.profile = { state: 'in', profile: P('Ana') }; state.now += 6000; await client.liveCheck(); await rest();
-  assert.equal(w.calls.filter((c) => c.path.endsWith('/ballots')).length, 3, 'the answer is back: all three go');
-});
-
 // Why: Check again after a check with no answer used that failed check once more, and the stopped ballot stayed.
 each('Check again just after one with no answer asks anew, and a stopped ballot goes', async (kind) => {
   for (const linked of [false, true]) {
@@ -2571,33 +2532,6 @@ each('Check again just after one with no answer asks anew, and a stopped ballot 
   }
 });
 
-// Why: a slow answer "Ana" can be older than the sign-in of Ben on another page; it must not send Ana's ballot.
-each('a check that took long is not used for a send', async (kind) => {
-  let hold = null;
-  const { client, store, w, state } = rig(kind, { profile: { state: 'in', profile: P('Ana') }, more: { readProfile: async () => { const was = state.profile; if (hold) await hold; return was; } } });
-  store.set(KEYS.meet, { meetId: MEET });
-  const rest = async () => { for (let i = 0; i < 12; i++) await settle(); };
-  as(state, client, P('Ana')); await client.start(); await rest();
-  let go; hold = new Promise((r) => { go = r; });
-  state.now += 6000; const slow = client.liveCheck(); await rest();
-  state.now += 2000; state.profile = { state: 'in', profile: P('Ben') };
-  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2, codes: ['A12'], listSeq: null }, { codes: ['A12'] }); await rest();
-  hold = null; go(); await slow; await rest();
-  assert.equal(w.calls.filter((c) => c.path.endsWith('/ballots')).length, 0);
-});
-
-// Why: a ballot got a 401 and the check after it had no answer: the ballot waited with no timer to try again.
-each('a refusal with no answer to the check after it: the ballot waits, and a timer is set', async (kind) => {
-  const { client, store, w, state } = rig(kind, { profile: { state: 'in', profile: P('Ana') }, server: { '/ballots': () => { state.profile = { state: 'unknown' }; return { status: 401, body: { error: 'unauthorized' } }; } } });
-  store.set(KEYS.meet, { meetId: MEET });
-  const rest = async () => { for (let i = 0; i < 12; i++) await settle(); };
-  as(state, client, P('Ana')); await client.start(); await rest();
-  const before = w.timers.length;
-  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2, codes: ['A12'], listSeq: null }, { codes: ['A12'] }); await rest();
-  assert.equal(client.itemOf(MEET, 'panel-0001').status, 'waiting');
-  assert.ok(w.timers.slice(before).some((x) => !x.cleared && x.ms >= 5000), 'the check runs again later');
-});
-
 // For the tests below: a signed-in Ana, a ballot n, the ballots sent, and a hold for the next session checks.
 async function anaRig(kind, server = {}) {
   const h = { hold: null, reads: 0 };
@@ -2611,42 +2545,6 @@ async function anaRig(kind, server = {}) {
 }
 const REFUSED = { status: 401, body: { error: 'unauthorized' } }, TAKEN = { status: 200, body: { state: 'submitted' } };
 
-// Why: two things waited for one slow check. Check again began a new check first, and the ballot took that one's start
-// time for an answer: it went on the old answer "Ana" with the cookie of Ben.
-each('a slow check that Check again waits for too: a ballot pressed meanwhile waits for the new check', async (kind) => {
-  let ok = false;
-  const { client, state, h, rest, sent, press } = await anaRig(kind, { '/ballots': () => (ok ? TAKEN : REFUSED) });
-  press(1); await rest();
-  assert.equal(client.itemOf(MEET, 'panel-0001').status, 'refused');
-  ok = true; state.now += 6000;
-  let go; h.hold = new Promise((r) => { go = r; });
-  client.liveCheck(); await rest();
-  const run = client.checkAgain(); await rest();
-  state.now += 2000; state.profile = { state: 'in', profile: P('Ben') };
-  press(2); await rest();
-  let go2; h.hold = new Promise((r) => { go2 = r; });
-  go(); await rest();
-  assert.equal(sent(), 1, 'the new check is still out');
-  h.hold = null; go2(); await run; await rest();
-  assert.equal(sent(), 1, 'it says Ben');
-});
-
-// Why: a ballot stopped by a 401 whose check had no answer went again every 5 seconds for as long as that lasted.
-each('a 401 again and again with no answer to the check after it: later and later', async (kind) => {
-  const { state, w, h, rest, sent, press } = await anaRig(kind, { '/ballots': () => REFUSED });
-  state.now += 6000; let n = 0;
-  h.next = () => (n++ % 2 ? { state: 'unknown' } : { state: 'in', profile: P('Ana') }); // before the send: Ana; after it: nothing
-  press(1); await rest();
-  const start = state.now;
-  for (let i = 0; i < 400 && state.now - start < 600_000; i++) { // ten minutes: each timer runs when it is due
-    for (const x of w.timers) x.due ??= state.now + x.ms;
-    const x = w.timers.filter((y) => !y.cleared && !y.ran).sort((a, b) => a.due - b.due)[0];
-    if (!x) break;
-    x.ran = true; state.now = Math.max(state.now, x.due); x.fn(); await rest();
-  }
-  assert.ok(sent() >= 2 && sent() <= 20, sent() + ' sends in ten minutes');
-});
-
 // Why: only a receipt for this very ballot means that the organiser has it. A changed ballot that a 401 stopped must not
 // read as received.
 each('a changed ballot stopped by a 401 is not sent, though an older one has its receipt', async (kind) => {
@@ -2658,22 +2556,78 @@ each('a changed ballot stopped by a 401 is not sent, though an older one has its
   assert.equal(A.itemLine(item), A.TEXT.ballotSignin);
 });
 
-// Why: a device clock can be set back. An old check must not count as new until the clock is past it.
-each('the clock set back: a send asks anew', async (kind) => {
-  const { state, h, rest, sent, press } = await anaRig(kind);
-  state.now -= 500_000; h.reads = 0; state.profile = { state: 'in', profile: P('Ben') };
-  press(1); await rest();
-  assert.ok(h.reads >= 1);
-  assert.equal(sent(), 0);
+// Runs each timer when it is due, for ms of the clock.
+async function runClock(w, state, rest, ms) {
+  const end = state.now + ms;
+  for (let i = 0; i < 1000; i++) {
+    for (const x of w.timers) x.due ??= state.now + x.ms;
+    const x = w.timers.filter((y) => !y.cleared && !y.ran).sort((a, b) => a.due - b.due)[0];
+    if (!x || x.due > end) break;
+    x.ran = true; state.now = Math.max(state.now, x.due); x.fn(); await rest();
+  }
+  state.now = end;
+}
+
+// Why: a shared device: a check can be old when its answer comes, and Ben may have signed in on another page since. No
+// check on the device can close that. The ballot says whose it is, and the server refuses it: it waits for Ana.
+each('Ben signs in during a slow check: the server refuses Ana\'s ballot, which waits for Ana', async (kind) => {
+  const taken = [];
+  const { client, state, w, h, rest, sent, press } = await anaRig(kind, { '/ballots': (call) => {
+    const now = A.sessionMarkOf(state.profile.profile); // the server's rule: the session must be the owner's
+    if (call.body.owner !== now) return { status: 401, body: { error: 'account_changed' } };
+    taken.push(call.body.owner); return TAKEN;
+  } });
+  state.now += 6000; let go; h.hold = new Promise((r) => { go = r; });
+  press(1); await rest(); // the check goes out; its answer will be Ana
+  state.now += 10_000; state.profile = { state: 'in', profile: P('Ben') };
+  h.hold = null; go(); await rest();
+  const item = Object.values(client.outbox.items())[0];
+  assert.deepEqual([sent(), taken.length, item.status], [1, 0, 'waiting']);
+  assert.equal(item.receipt, null);
+  await runClock(w, state, rest, 600_000); await client.checkAgain(); await rest();
+  assert.equal(sent(), 1, 'as Ben it does not go again');
+  state.now += 6000; state.profile = { state: 'in', profile: P('Ana') };
+  await client.liveCheck(); await rest();
+  assert.deepEqual([sent(), taken], [2, [A.sessionMarkOf(P('Ana'))]]);
+  assert.equal(client.itemOf(MEET, 'panel-0001').status, 'sent');
 });
 
-// Why: no answer, and a ballot pressed within the same second: it must not wait without a timer.
-each('a ballot pressed just after a check with no answer: a timer is set', async (kind) => {
-  const { client, state, w, h, rest, sent, press } = await anaRig(kind);
-  state.now += 6000; state.profile = { state: 'unknown' };
-  await client.liveCheck(); await rest();
-  const before = w.timers.length; h.reads = 0;
+// Why: a server that stops answering must not hold the ballots of every page for minutes, one wait after the other.
+each('six waiting ballots and a server that stops answering: one send and one check wait, the others are left', async (kind) => {
+  const s = { mode: 'down' };
+  const { client, state, h, rest, sent, press } = await anaRig(kind, { '/ballots': () => { state.now += 15_000; throw new Error('timeout'); } });
+  state.now += 6000; h.next = () => ({ state: 'unknown' });
+  for (let i = 1; i <= 6; i++) { press(i); await rest(); }
+  assert.equal(sent(), 0);
+  h.next = () => { if (s.mode === 'down') { s.mode = 'hung'; return { state: 'in', profile: P('Ana') }; } state.now += 15_000; return { state: 'unknown' }; };
+  state.now += 6000; const start = state.now;
+  await client.liveCheck(); await rest(); await rest();
+  assert.equal(sent(), 1);
+  assert.ok(state.now - start <= 30_000, (state.now - start) + ' ms');
+  assert.equal(Object.values(client.outbox.items()).filter((x) => x.status === 'waiting').length, 6, 'nothing is lost');
+});
+
+// Why: a ballot got a 401 and the check after it had no answer: it waited with no timer. A timer of a few seconds would
+// send it again and again while that lasts.
+each('a 401 with no answer to the check after it: it goes again about once a minute', async (kind) => {
+  const { client, state, w, h, rest, sent, press } = await anaRig(kind, { '/ballots': () => REFUSED });
+  state.now += 6000; let n = 0;
+  h.next = () => (n++ % 2 ? { state: 'unknown' } : { state: 'in', profile: P('Ana') }); // before the send: Ana; after it: nothing
   press(1); await rest();
-  assert.deepEqual([sent(), h.reads], [0, 0]);
-  assert.ok(w.timers.slice(before).some((x) => !x.cleared && x.ms >= 5000));
+  assert.deepEqual([sent(), client.itemOf(MEET, 'panel-0001').status], [1, 'waiting']);
+  await runClock(w, state, rest, 600_000);
+  assert.ok(sent() >= 5 && sent() <= 11, sent() + ' sends in ten minutes');
+});
+
+// Why: the judge who presses Check again when all is well must see such a ballot go at once.
+each('Check again after a 401 with no answer to its check: the ballot goes', async (kind) => {
+  let ok = false;
+  const { client, state, h, rest, sent, press } = await anaRig(kind, { '/ballots': () => (ok ? TAKEN : REFUSED) });
+  state.now += 6000; let n = 0;
+  h.next = () => (n++ ? { state: 'unknown' } : { state: 'in', profile: P('Ana') });
+  press(1); await rest();
+  assert.equal(sent(), 1);
+  ok = true; h.next = null; state.now += 1000;
+  await client.checkAgain(); await rest();
+  assert.deepEqual([sent(), client.itemOf(MEET, 'panel-0001').status], [2, 'sent']);
 });
