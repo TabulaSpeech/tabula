@@ -119,10 +119,10 @@
 @media (max-width: 819.98px) {
   body.mobile-flow-enabled .mobile-save { margin-left: auto; font-size: var(--fs-1); color: var(--text-2); }
   body.mobile-flow-enabled .mobile-save.is-error { color: var(--error); font-weight: var(--fw-4); }
-  body.mobile-flow-enabled .mobile-compose-head:has(.mobile-compose-target:not([hidden])) { flex-wrap: wrap; }
+  body.mobile-flow-enabled .mobile-compose-head { flex-wrap: wrap; }
   body.mobile-flow-enabled .mobile-compose-target:not([hidden]) { min-width: 7rem; }
   body.mobile-flow-enabled .roundbar #cur-label { font-size: var(--fs-3); font-weight: var(--fw-4); }
-  body.mobile-flow-enabled .roundbar .rb-speech { align-items: center; }
+  body.mobile-flow-enabled .roundbar .rb-speech { flex-wrap: wrap; align-items: center; row-gap: var(--s3); } /* large text: a long speech name goes above the clock */
   body.mobile-flow-enabled .mobile-flow-actions #mobile-compose-toggle:enabled[aria-expanded="false"] {
     background: var(--panel); border-color: var(--border-ctl);
   }

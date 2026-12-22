@@ -309,6 +309,27 @@ test('with text at 200% on a phone no menu word and no clock digit is covered, a
   }
 });
 
+// Why: "Pro Constructive" is long; with large text it pushed the last digit of the clock off the screen, so 4:00 read as 4:0.
+test('with text at 200% on a phone the clock and the save words stay on the screen in every format, also with a long speech name', async (t) => {
+  for (const width of [320, 360, 390]) for (const big of [false, true]) {
+    for (const format of ['policy-hs', 'ld', 'pf']) {
+      const page = await open(t, { width });
+      await page.evaluate((f) => { R = freshRound(undefined, L.getFormat(f)); R.started = true; save(); renderFlow(); renderSpeeches(); renderClock(); renderPrep(); }, format);
+      await page.locator('#mobile-compose-toggle').click();
+      await page.fill('#mobile-analytic', 'Transit');
+      if (big) await doubleText(page);
+      const off = await page.evaluate(() => {
+        const text = (el) => { const g = document.createRange(); g.selectNodeContents(el); return g.getBoundingClientRect(); }, clock = text(document.querySelector('#clock')), out = [];
+        for (const id of ['#cur-label', '#clock', '.mobile-save', '#t-start', '#mobile-clock']) { const r = text(document.querySelector(id)); if (!r.width || r.left < 0 || r.right > innerWidth) out.push(id + ' ' + Math.round(r.left) + '-' + Math.round(r.right)); }
+        for (const id of ['#cur-label', '#t-start', '#mobile-clock']) { const r = document.querySelector(id).getBoundingClientRect(); if (Math.min(r.right, clock.right) - Math.max(r.left, clock.left) > 1 && Math.min(r.bottom, clock.bottom) - Math.max(r.top, clock.top) > 1) out.push('clock x ' + id); }
+        return out;
+      });
+      assert.deepEqual(off, [], format + ' at ' + width + (big ? ' large' : ''));
+      await page.context().close();
+    }
+  }
+});
+
 // Why: at normal size the four places stay on one line, as before, or every phone page loses a row of the screen.
 test('at normal size the phone menu is one row of four buttons', async (t) => {
   for (const width of [320, 390]) {
