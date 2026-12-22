@@ -156,7 +156,7 @@ main:has(.room-grid) { max-width: 1120px; }
 .cmt-sheet { display: grid; gap: var(--s3); margin-top: var(--s4); }
 .chip-title { margin: 0 0 var(--s1); font-size: var(--fs-2); font-weight: var(--fw-3); color: var(--text-2); }
 .chips, .chks { display: flex; flex-wrap: wrap; gap: var(--s2); }
-.chip { min-height: var(--h-md); padding: 0 var(--s3); border-radius: var(--r-pill); border: 1px solid var(--border-ctl); background: var(--panel); color: var(--text); font: inherit; font-size: var(--fs-2); cursor: pointer; }
+.chip { min-height: var(--h-md); padding: 0 var(--s3); border-radius: var(--r-pill); border: 1px solid var(--border-ctl); background: var(--panel); color: var(--text); font: inherit; font-size: var(--fs-2); cursor: pointer; max-width: 100%; }
 .chk { display: inline-flex; align-items: center; gap: var(--s2); min-height: var(--h-md); padding: 0 var(--s1) 0 var(--s3); border-radius: var(--r-md); border: 1px solid var(--border-ctl); background: var(--panel); color: var(--text); font: inherit; font-size: var(--fs-2); cursor: pointer; text-align: left; }
 .cmt-sheet-notes { margin-top: var(--s1); }
 .cmt-sheet textarea { font-size: var(--fs-3); }
@@ -392,6 +392,8 @@ a.pk-pick { text-decoration: none; } /* the Congress row is a link (step S6) */
 .cross-note, .waiting-line { margin: 0 0 var(--s2); font-size: var(--fs-2); }
 .crossex { margin: var(--s3) 0; padding: var(--s3); border: 1px solid var(--border); border-radius: var(--r-md); }
 .cx-fields { display: flex; flex-wrap: wrap; gap: var(--s3); }
+.cx-fields .field { grid-template-columns: minmax(0, auto); min-width: 0; max-width: 100%; }
+.cx-fields .field input { max-width: 100%; }
 .cx-warn { margin: var(--s2) 0; padding: var(--s2) var(--s3); background: var(--error-tint); border: 1px solid var(--error); border-radius: var(--r-md); }
 .cx-clock { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin-top: var(--s2); }
 .cx-digits { font-family: var(--font-mono); font-size: var(--fs-4); min-width: 6ch; }
@@ -618,6 +620,11 @@ main:has(#setup-form) { max-width: 1040px; }
   .tm-track { flex: 1 1 2.5rem; min-width: 2.5rem; display: flex; }
   .tm-track .track-mini { max-width: none; }
   .timer-mini .b { flex: none; min-height: 44px; max-width: 100%; white-space: normal; }
+}
+/* Two buttons on a phone: always on their own row, so Stop never changes places with "start Con" while the clock runs. */
+@media (max-width: 480px) {
+  .timer-mini:not(.is-cx):has(.b ~ .b)::after { content: ''; order: 1; flex: 0 0 100%; margin-top: calc(-1 * var(--s2)); }
+  .timer-mini:not(.is-cx):has(.b ~ .b) .b { order: 2; }
 }
 @media (forced-colors: active) {
   .track-fill, .track-tick { background: CanvasText; forced-color-adjust: none; }

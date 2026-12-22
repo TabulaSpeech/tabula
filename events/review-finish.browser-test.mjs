@@ -291,13 +291,13 @@ test('in forced colours the open page and the Congress step on now look differen
 });
 
 // Why: in a room with two runs the Stop button of the clock at the top was off the screen on a phone.
-test('every button of the clock at the top is on the screen on a phone, also with text at 200%', { timeout: 120000 }, async (t) => {
+test('every button of the clock at the top is on the screen on a phone and a small laptop, also with text at 200%', { timeout: 120000 }, async (t) => {
   const { page, errors, seed, live } = await fixture(t);
   const rooms = ['#/round/' + live.id, seed.screens.find((s) => s.name === 'room-pcc').hash, seed.screens.find((s) => s.name === 'room-imp').hash];
   const names = [];
   for (const large of [false, true]) {
     if (large) await largeText(page);
-    for (const width of [320, 390]) for (const address of rooms) {
+    for (const width of [320, 375, 390, 821]) for (const address of rooms) {
       await open(page, address, '#timer-box', width);
       await page.locator('#timer-box [data-key="startstop"]').first().waitFor();
       const start = page.locator('#timer-box [data-key="startstop"]:visible', { hasText: /^\s*(Start|Speech started)/ });
@@ -306,6 +306,13 @@ test('every button of the clock at the top is on the screen on a phone, also wit
       names.push(...await page.locator('#timer-box > .timer-mini.is-on button:visible').allTextContents());
       const out = await page.locator('#timer-box > .timer-mini.is-on button:visible').evaluateAll((els) => els.map((b) => ({ name: b.textContent.trim(), ...b.getBoundingClientRect().toJSON() })).filter((b) => b.left < 0 || b.right > innerWidth || b.top < 0));
       assert.deepEqual(out.map((b) => b.name), [], `${address} at ${width}, large text: ${large}`);
+      // Stop must not change places with "start Con" when the clock's word or time gets longer: a tap would start a run.
+      if (width < 400) assert.equal(...await page.evaluate(() => {
+        const bar = document.querySelector('#timer-box > .timer-mini.is-on'), word = bar.querySelector('.tm-word'), old = word.textContent;
+        const at = (text) => { word.textContent = text; const top = bar.querySelector('.b').offsetTop; return JSON.stringify([...bar.querySelectorAll('.b')].map((b) => [b.offsetLeft, b.offsetTop - top])); };
+        const two = bar.querySelectorAll('.b').length > 1, all = [at('On'), at('1 minute left now')]; word.textContent = old;
+        return two ? all : ['', ''];
+      }), `${address} at ${width}: the buttons stay in place`);
     }
   }
   assert.ok(names.some((n) => /start Con/.test(n)) && names.some((n) => /Stop/.test(n)), 'the long button and Stop were there: ' + names);
