@@ -20,17 +20,18 @@
 #family-account .account-about > svg { flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
 .family-mobile-tools { display: none; }
 @media (max-width: 819.98px) {
-  header .hrow { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; grid-template-rows: 52px; grid-template-areas: "brand nav apps"; gap: 0 var(--s1); padding: 0 var(--s2); }
+  header .hrow { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; grid-template-rows: minmax(52px, auto); grid-template-areas: "brand nav apps"; gap: 0 var(--s1); position: relative; padding: 0 var(--s2); }
   header .hrow .brand { min-height: 44px; min-width: 44px; justify-content: center; }
   header .hrow .wordmark, header .hrow > .spacer, header .hrow > #signin-link { display: none; }
-  /* Each menu word gets the width it needs and an equal share of the rest, so a wider font on the phone still fits. */
-  header .hrow nav { min-width: 0; grid-template-columns: repeat(4, auto); }
-  header .hrow nav button { min-width: 0; min-height: 44px; padding: 0; font-size: var(--fs-1); }
+  /* One line: each menu word gets the width it needs and an equal share of the rest, so a wider font on the phone still
+     fits. With large text the words go to a second line, so no word covers the next. */
+  header .hrow nav { display: flex; flex-wrap: wrap; min-width: 0; }
+  header .hrow nav button { flex: 1 1 auto; min-width: max-content; min-height: 44px; padding: 0; font-size: var(--fs-1); }
   header .hrow .family-navigation { grid-area: apps; justify-self: end; }
   /* My rounds has a row of its own, so it takes no width from the menu words. */
   header .hrow > #asg-pill { grid-area: 2 / 1 / 3 / -1; justify-self: end; }
   .hrow .account-nav { position: static; }
-  .hrow #family-account > .account-nav-panel { inset-inline: var(--s2); width: auto; top: 52px; max-height: calc(100dvh - 64px); }
+  .hrow #family-account > .account-nav-panel { inset-inline: var(--s2); width: auto; top: 100%; max-height: max(160px, calc(100dvh - var(--header-h, 52px) - var(--rb-h, 0px) - var(--s3))); }
   .family-mobile-tools { display: flex; flex-direction: column; }
   /* App rows come after the account rows, below a divider, and look the same as the account links. */
   #family-account > .account-nav-panel > #family-mobile-tools { margin-top: var(--s2); padding-top: var(--s2); border-top: 1px solid var(--border); }

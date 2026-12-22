@@ -768,6 +768,9 @@
     .rank-sel-cell select { min-height: 44px; width: auto; min-width: 5.5em; }
     .step { width: 44px; height: 44px; }
     .stepper input { width: 4.5em; min-height: 44px; }
+    @media (max-width: 374.98px) { .stepper input { width: 3.5em; } } /* one line on a small phone with a wide system font too */
+    .ballot-head > .row { min-width: 0; max-width: 100%; } .ballot-head .b { max-width: 100%; white-space: normal; }
+    .ballot-bar .b { position: relative; max-width: 100%; white-space: normal; } .ballot-bar .sr-only { left: 0; } /* large text must not widen the page */
     .ranks-set { display: inline; margin-left: var(--s2); }
     /* The switch looks small, but its hit area is 44 px. It sits alone at the end of its section header, and the
        Winner header has space above it, so no other control's hit area overlaps it (the browser test checks this). */
