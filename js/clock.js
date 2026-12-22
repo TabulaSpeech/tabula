@@ -127,6 +127,7 @@ function speechStarted(run) {
   recStoppedByReload = false;
   saveClocks(); renderClock(); renderSpeeches();
   if ($('#rec-on').checked) wantRec();
+  renderJudging(); // "Judging for" is set now
   renderRecStrip(); syncInsightsReady(); // the round now has something to read
 }
 function pauseSpeech() { SPEECH_CLOCK.stop(); }
@@ -291,11 +292,13 @@ let otherTabWarned = false;
 addEventListener('storage', (e) => {
   if (e.key !== STORE || !e.newValue) return;
   let inc; try { inc = JSON.parse(e.newValue); } catch { return; }
-  if (!inc || inc.id !== R.id || !L.clockUnitIsNewer(R, inc)) return;
+  if (!inc || inc.id !== R.id) return;
+  const newer = L.clockUnitIsNewer(R, inc), ours = R.programAt || 0, theirs = inc.programAt || 0;
+  if (theirs > ours || (theirs === ours && newer)) takeSchool(inc); // the newest choice of "Judging for"
+  if (!newer) return;
   R.run = inc.run || null; R.prepRun = inc.prepRun || null;
   R.timeLeft = inc.timeLeft || {}; R.prepLeft = inc.prepLeft || R.prepLeft; R.savedAt = inc.savedAt;
-  // The school comes with the clock: this tab's save must not put its older one back.
-  takeSchool(inc);
+  if (theirs < ours) save(); // the other tab did not have this tab's choice yet
   SPEECH_CLOCK.follow(); PREP_CLOCK.follow();
   // This tab's mic belonged to a clock that no longer runs here.
   if (recWanted && (!R.run || R.run.id !== recSpeechId)) stopRec();

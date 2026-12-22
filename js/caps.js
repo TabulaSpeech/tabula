@@ -163,7 +163,7 @@ let capsAskedAt = -Infinity; // when the last question went out, on the page's o
 let capsRetry = false; // the last question got no usable answer: ask again at the next check
 async function refreshCaps(programId) {
   if (capsFixtureName || demoOn) return; // a dev fixture stands in for the server
-  if (!schoolAllowsAI()) { capsRetry = false; clearCaps(); return; } // nothing to ask: not for the judge's own round either
+  if (!['own', 'school'].includes(L.roundSchool(R, acctProfile))) { capsRetry = false; clearCaps(); return; } // nothing to ask: not for the judge's own round either
   dropStaleCaps(); // the answer on the page is for another round: off while the new one is on its way
   const ask = ++capsAsk;
   capsAskedAt = performance.now();
@@ -176,6 +176,7 @@ async function refreshCaps(programId) {
   if (ask !== capsAsk) return; // a newer question is out, or the person signed out
   capsRetry = out.state === 'unknown';
   if (out.state === 'notMember') { takeCaps(null); dropJudging(programId); return; }
+  if (out.state === 'in' && schoolRefused) { schoolRefused = null; renderJudging(); }
   takeCaps(out.state === 'in' ? out.record : null);
 }
 // Signed out, no answer from the account server, or offline: all AI is off at once.

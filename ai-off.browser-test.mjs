@@ -637,6 +637,23 @@ test('the round keeps its school in every other way it could be lost', { timeout
     await signIn(page, state, null); await signIn(page, state, member());
     assert.deepEqual(await sees(page), [TEAM, false, 'notMember']);
   });
+  await t.test('only a reason for decision, and no clock yet', async (t) => {
+    const state = { profile: member(TEAM) }, { page } = await openTeamRound(t, state, seed);
+    await page.evaluate(() => { R.ballot.rfd = 'Aff won the framework.'; save(); showTab('setup'); });
+    for (const other of [member(), member(OTHER_TEAM)]) {
+      await signIn(page, state, null); await signIn(page, state, other);
+      assert.deepEqual(await sees(page), [TEAM, false, 'notMember']);
+      assert.equal(await page.locator('[data-judging-set]:visible').count(), 0, 'nothing to choose in another judge\'s round');
+    }
+    await signIn(page, state, member(TEAM)); assert.deepEqual(await sees(page), [TEAM, true, 'school']);
+    assert.equal(await page.locator('#judging-for').isEnabled(), true, 'the judge can still change it before the first speech');
+  });
+  await t.test('an own round with text and no clock yet stays the judge\'s own', async (t) => {
+    const state = { profile: member() }, { page } = await openTeamRound(t, state, seed);
+    await page.evaluate(() => { R.transcripts['1AC'] = 'The plan solves.'; save(); });
+    await signIn(page, state, member(TEAM)); await signIn(page, state, member());
+    assert.deepEqual(await sees(page), [null, true, 'own']);
+  });
   await t.test('Reset in an empty round leaves the choice open, as before', async (t) => {
     const state = { profile: member(TEAM) }, { page } = await openTeamRound(t, state, seed);
     await page.evaluate(() => { startSpeech(); pauseSpeech(); resetSpeechClock(); renderJudging(); });
@@ -657,6 +674,31 @@ test('the round keeps its school in every other way it could be lost', { timeout
     assert.equal(await two.evaluate(() => { save(); return R.programId; }), TEAM);
     await two.waitForFunction(() => can('liveEval') && schoolNow() === 'school');
     await page.reload(); await page.evaluate(() => acctBoot);
+    assert.deepEqual(await sees(page), [TEAM, true, 'school']);
+  });
+  await t.test('chosen in one tab, and the clock started in the other', async (t) => {
+    const state = { profile: member(TEAM) }, { page, context } = await openTeamRound(t, state, DEBATE_SEED());
+    await page.evaluate(() => save());
+    const two = await context.newPage(); await two.goto(HOST + '/'); await two.evaluate(() => acctBoot);
+    await page.evaluate((id) => chooseJudging(id), TEAM);
+    await two.waitForFunction((id) => R.programId === id, TEAM);
+    await two.evaluate(() => startSpeech());
+    await page.waitForFunction(() => R.run);
+    for (const p of [page, two]) assert.equal((await sees(p))[0], TEAM);
+  });
+  await t.test('the server goes on refusing: one line, not read again at every check, and gone when it says yes', async (t) => {
+    let no = true; const state = { profile: member(TEAM, OTHER_TEAM) }, { page, context } = await openTeamRound(t, state, seed);
+    await context.route('**/api/v1/me/capabilities*', (r) => (no ? r.fulfill({ status: 403, json: { error: 'not_member' } }) : r.fallback()));
+    await page.evaluate(() => { showTab('setup'); return refreshCaps(R.programId); });
+    await page.locator('#judging-for').selectOption(OTHER_TEAM);
+    await page.evaluate(() => { window.__said = []; new MutationObserver(() => window.__said.push(document.querySelector('#judging-help').textContent)).observe(document.querySelector('#judging-help'), { childList: true }); });
+    await page.evaluate(() => refreshProfile()); await page.evaluate(() => refreshProfile());
+    assert.deepEqual(await page.evaluate(() => window.__said), []);
+    assert.equal(await page.locator('#judging-for').inputValue(), OTHER_TEAM, 'the choice before its button stays');
+    await page.evaluate(() => startSpeech());
+    assert.equal(await page.locator('#judging-for + [data-judging-set]').isHidden(), true, 'a speech runs: nothing to choose any more');
+    assert.deepEqual(await sees(page), [TEAM, false, 'notMember']);
+    no = false; await page.evaluate(() => refreshProfile());
     assert.deepEqual(await sees(page), [TEAM, true, 'school']);
   });
   await t.test('the server refuses the school before the first speech: the judge chooses again', async (t) => {

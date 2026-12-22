@@ -111,14 +111,16 @@
     if (id) return judgingFor(id, profile) && refused !== id ? 'school' : 'notMember';
     return !schoolFixed(r) || r.programKnown === true || !profile.programs.length ? 'own' : 'unknown';
   }
-  // The round's two school fields after the account changed. A sign-out never takes the school off a round, and a set
-  // round never gets one by itself: another judge may have run it. saved: the last choice on this device, for a round
-  // before its first speech. hasWork: the round has flow, transcript or ballot text, so it is not a new round.
+  // The round's school fields after the account changed. A sign-out never takes the school off a round, and a round with
+  // a clock or words in it never gets one by itself: another judge may have run it. saved: the last choice on this device, for a round
+  // before its first speech. hasWork: the round has flow, transcript or ballot text, so it is not a new round;
+  // when nobody was signed in then, it is set like a round with a clock, so a judge with schools chooses.
   // programKnown is true when an account was signed in at the choice, so a null programId really means "Just me".
   function roundSchoolFields(round, saved, profile, hasWork) {
-    const id = round.programId || null, fixed = schoolFixed(round);
-    if (fixed || !profile) return { programId: id, programKnown: id !== null || (fixed && round.programKnown === true) };
-    if (id && (hasWork || judgingFor(id, profile))) return { programId: id, programKnown: true };
+    const id = round.programId || null, known = id !== null || round.programKnown === true;
+    if (schoolFixed(round) || hasWork) return { programId: id, programKnown: known, programFixed: round.programFixed === true || (Boolean(profile) && !known) };
+    if (!profile) return { programId: id, programKnown: id !== null };
+    if (judgingFor(id, profile)) return { programId: id, programKnown: true };
     return { programId: judgingFor(saved, profile), programKnown: true };
   }
   // The same fields for a round opened from a file. A file that names a school keeps it, whoever opens it. A file that

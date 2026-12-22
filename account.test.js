@@ -180,7 +180,7 @@ test('roundSchool: only "Just me" and a school on this account may have AI; the 
 });
 test('roundSchoolFields: a sign-out never takes the school off a round, and a set round never gets one by itself', () => {
   const p = { programs: [{ id: ID_A, name: 'A', role: 'judge' }] }, ran = { timeLeft: { '1AC': 1 } };
-  const f = (round, saved, profile, work) => Object.values(L.roundSchoolFields(round, saved, profile, work));
+  const f = (round, saved, profile, work) => Object.values(L.roundSchoolFields(round, saved, profile, work)).slice(0, 2);
   for (const who of [null, { programs: [] }, p]) assert.deepEqual(f({ ...ran, programId: ID_B }, ID_A, who), [ID_B, true]);
   assert.deepEqual(f({ programId: ID_B, programFixed: true }, ID_A, p), [ID_B, true], 'from a file, before the first speech');
   assert.deepEqual(f({ ...ran, programId: null }, ID_A, null), [null, false]);
@@ -194,6 +194,8 @@ test('roundSchoolFields: a sign-out never takes the school off a round, and a se
   assert.deepEqual(f({ programId: ID_B }, ID_A, p, false), [ID_A, true], 'a new round follows the person');
   assert.deepEqual(f({ programId: ID_B }, ID_A, p, true), [ID_B, true], 'a round with text keeps its school');
   assert.deepEqual(f({ programId: null }, null, { programs: [] }), [null, true], 'a judge with no schools starts an own round');
+  assert.deepEqual(f({ programId: null, programKnown: true }, ID_A, p, true), [null, true], 'an own round with text stays own');
+  assert.deepEqual(L.roundSchoolFields({ programId: null }, ID_A, p, true), { programId: null, programKnown: false, programFixed: true }, 'text from when nobody was signed in: the judge chooses');
 });
 test('openedSchool: a file keeps the school it names', () => {
   assert.deepEqual(L.openedSchool({ programId: ID_A }), { programId: ID_A, programFixed: true, programKnown: true });

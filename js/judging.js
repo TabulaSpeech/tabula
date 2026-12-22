@@ -15,7 +15,7 @@ function applyLaunchJudging(round, profile) {
   if (requestedJudging === null || !profile || L.schoolFixed(round)) return false;
   const { wanted, valid } = L.launchJudging(requestedJudging, profile);
   if (!valid) return false;
-  round.programId = wanted; round.programKnown = true;
+  round.programId = wanted; round.programKnown = true; round.programAt = Date.now();
   store.set(JUDGING_KEY, wanted);
   requestedJudging = null;
   const clean = new URL(location.href); clean.searchParams.delete('program');
@@ -31,16 +31,17 @@ function syncJudging(profile) {
   Object.assign(R, L.roundSchoolFields(R, store.get(JUDGING_KEY, null), profile, roundHasWork(R)));
 }
 // The round has flow, transcript or ballot text; names and clocks alone do not count.
-const roundHasWork = (r) => !L.isRoundEmpty({ ...r, tournament: '', roundName: '', aff: null, neg: null, timeLeft: {} });
-// Another tab ran the clock of this round (js/clock.js): its school is the round's school.
+const hasWords = (v) => (v && typeof v === 'object' ? Object.values(v).some(hasWords) : typeof v === 'number' || Boolean(typeof v === 'string' && v.trim()));
+const roundHasWork = (r) => hasWords(r.ballot) || !L.isRoundEmpty({ ...r, tournament: '', roundName: '', aff: null, neg: null, timeLeft: {} });
+// Another tab has the newest choice, or ran the clock of this round (js/clock.js): its school is the round's school.
 function takeSchool(saved) {
   const was = R.programId;
-  R.programId = saved.programId || null; R.programKnown = saved.programKnown === true; R.programFixed = saved.programFixed === true;
+  R.programId = saved.programId || null; R.programKnown = saved.programKnown === true; R.programAt = saved.programAt || 0; R.programFixed = saved.programFixed === true;
   renderJudging();
   if (R.programId !== was) refreshCaps(R.programId);
 }
 // Whose rules this round has now (L.roundSchool). AI is on only for 'own' and 'school' (js/caps.js).
-let schoolRefused = null; // the school the server said this person is not in, until the account answers again
+let schoolRefused = null; // the school the server said this person is not in, until it says yes or the person changes
 const schoolNow = () => L.roundSchool(R, acctProfile, schoolRefused);
 const schoolAllowsAI = () => ['own', 'school'].includes(schoolNow());
 // The note under "Judging for" after Home opened Debate with ?program= (L.launchJudgingNote has the rules).
@@ -90,10 +91,10 @@ document.addEventListener('click', (e) => {
   chooseJudging(sel.value);
   (sel.disabled ? row.querySelector('[data-judging-help]') : sel).focus(); // the button is gone
 });
-// The judge has to choose: the school is not known, or the server refused it before the first speech.
-const schoolOpen = () => schoolNow() === 'unknown' || (schoolNow() === 'notMember' && !L.schoolFixed(R) && acctProfile.programs.length > 0);
+// The judge has to choose: the school is not known, or the server refused the judge's own choice before the first speech.
+const schoolOpen = () => schoolNow() === 'unknown' || (schoolNow() === 'notMember' && !L.schoolFixed(R) && L.roundSchool(R, acctProfile) === 'school');
 function chooseJudging(value) {
-  R.programId = L.judgingFor(value, acctProfile); R.programKnown = true; schoolRefused = null;
+  R.programId = L.judgingFor(value, acctProfile); R.programKnown = true; R.programAt = Date.now(); schoolRefused = null;
   store.set(JUDGING_KEY, R.programId); save();
   renderJudging();
   refreshCaps(R.programId); // the school's AI policy for this round (js/caps.js)

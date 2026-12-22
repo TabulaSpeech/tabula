@@ -57,7 +57,7 @@ function applyProfile(next) {
   acctProfile = next;
   if (next) store.set(PROFILE_CACHE, acctCacheable(next)); else store.del(PROFILE_CACHE);
   if (typeof asgAccountChanged === 'function') asgAccountChanged(next); // assigned rounds: push again with the session (js/assigned.js)
-  schoolRefused = null;
+  if (acctPerson(was) !== acctPerson(next)) schoolRefused = null;
   syncJudging(next);
   // Signed out, another person or another school: the last answer about AI is not theirs. Off until the server answers.
   if (acctPerson(was) !== acctPerson(next)) clearCaps(); else dropStaleCaps();
