@@ -32,6 +32,12 @@ async function ballotPage(fn, viewport = { width: 375, height: 812 }, forcedColo
   } finally { await context.close(); }
 }
 
+// Why: the smallest phones have the least room; a code that is cut off could put points on the wrong speaker.
+test('on a 320 px phone too, each speaker is one row and the speaker code fits', () => ballotPage(async (page) => {
+  const rows = await page.locator('#pts-body tr[data-speaker]').evaluateAll((trs) => trs.map((tr) => ({ h: tr.getBoundingClientRect().height, cell: tr.querySelector('.sp-cell').getBoundingClientRect().width, code: tr.querySelector('.sp-cell strong').getBoundingClientRect().width })));
+  for (const r of rows) assert.ok(r.h < 64 && r.code <= r.cell + 1, JSON.stringify(r));
+}, { width: 320, height: 568 }));
+
 // Why: on a phone each speaker took two or three stacked lines inside its own card; the owner could not use it.
 test('on a 375 px phone each speaker is one row: label, points stepper and rank', () => ballotPage(async (page) => {
   const rows = await page.locator('#pts-body tr[data-speaker]').evaluateAll((trs) => trs.map((tr) => {
@@ -152,7 +158,8 @@ test('with all text at 200% the ballot does not scroll sideways, and every contr
 
 // Why: at some sizes the sticky bar or header covered the control a keyboard judge had just reached, so they typed blind.
 test('Tab and Shift+Tab through the ballot never leave the focus behind the bar or the header', async () => {
-  for (const [width, height] of [[1366, 650], [1366, 768], [390, 844], [320, 568], [640, 400]]) await ballotPage(async (page) => {
+  for (const [width, height, big] of [[1366, 650], [1366, 768], [390, 844], [320, 568], [640, 400], [390, 844, true]]) await ballotPage(async (page) => {
+    if (big) await page.evaluate(() => { const all = [...document.querySelectorAll('body *')], sizes = all.map((el) => parseFloat(getComputedStyle(el).fontSize)); all.forEach((el, i) => el.style.setProperty('font-size', sizes[i] * 2 + 'px', 'important')); });
     // The top of a tall text box is enough: the judge sees the box and its first line.
     const hidden = () => page.evaluate(() => {
       const el = document.activeElement;
@@ -165,9 +172,24 @@ test('Tab and Shift+Tab through the ballot never leave the focus behind the bar 
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.locator('.b-tag-btn').first().focus();
     for (const key of ['Tab', 'Shift+Tab']) for (let i = 0; i < 26; i++) { await page.keyboard.press(key); const h = await hidden(); if (h) bad.push(key + ' ' + h); }
-    assert.deepEqual(bad, [], width + 'x' + height);
+    assert.deepEqual(bad, [], width + 'x' + height + (big ? ' with text at 200%' : ''));
   }, { width, height });
 });
+
+// Why: a page that jumps while the judge types the reason, or works in the draft panel, loses their place.
+test('at 1366x650 typing a reason and using the draft panel do not move the page', () => ballotPage(async (page) => {
+  await page.locator('#b-rfd').click();
+  for (const key of ['A', 'Enter', 'B', 'Enter', 'C', 'Enter', 'D']) await page.keyboard.press(key);
+  const typed = await page.evaluate(() => scrollY);
+  assert.ok(typed <= 8, 'typing moved the page ' + typed + ' px');
+  await page.evaluate(() => { scrollTo(0, 0); $('#draft-open').disabled = false; });
+  await page.locator('#draft-open').click();
+  await page.locator('#ballot-input').focus();
+  for (let i = 0; i < 3; i++) await page.keyboard.press('Tab');
+  assert.equal(await page.evaluate(() => Boolean(document.activeElement.closest('#draft-panel'))), true);
+  const tabbed = await page.evaluate(() => scrollY);
+  assert.ok(tabbed <= 24, 'Tab in the draft panel moved the page ' + tabbed + ' px');
+}, { width: 1366, height: 650 }));
 
 // Why: in a high-contrast mode the plus and minus vanished, so nothing showed that the line opens.
 test('the plus and minus of a fold still show in forced colours', () => ballotPage(async (page) => {

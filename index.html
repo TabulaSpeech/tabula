@@ -597,8 +597,6 @@
   .wide-only { display: inline; } .narrow-only { display: none; }
   /* Ballot: the left column, at most about 760 px; the draft panel opens on the right at 1280 px and up (4.1). */
   .ballot-main { max-width: 760px; }
-  /* Tab and Shift+Tab must not leave the focus behind the sticky header or the sticky ballot bar. */
-  html:has(#tab-ballot.on) { scroll-padding: calc(var(--header-h) + var(--s2)) 0 160px; }
   .ballot-card { padding: var(--s3) var(--s4); }
   .ballot-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); }
   .ballot-head h2 { margin: 0; }
@@ -757,7 +755,8 @@
     .pts-table tr { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--s2); align-items: center; padding: var(--s1) 0; margin: 0; border: 0; border-top: 1px solid var(--border); border-radius: 0; }
     .pts-table tr:last-child { border-bottom: 1px solid var(--border); }
     .pts-table th, .pts-table td { border: 0; padding: 0; }
-    .pts-table .sp-cell { flex: 1 1 1.5em; min-width: 0; }
+    .pts-table .sp-cell { flex: 1 1 1.2em; min-width: 0; }
+    @media (max-width: 339.98px) { .pts-table tr { column-gap: var(--s1); } } /* a 320 px phone keeps one line too */
     .pts-table .sp-cell .muted { display: block; font-size: var(--fs-1); }
     .pts-table .rank-cell { display: none; }
     .pts-table .rank-sel-cell { display: block; }

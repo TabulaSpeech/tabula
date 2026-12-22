@@ -493,6 +493,17 @@ document.addEventListener('click', (e) => {
   toggleBallotProtection(b.dataset.protect);
 });
 
+// After Tab or Shift+Tab, the focused control must not be behind the sticky header or the sticky ballot bar. Only after
+// that key, and only on the ballot itself: a click, typing and the draft panel never move the page.
+$('.ballot-card').addEventListener('keyup', (e) => {
+  const el = document.activeElement;
+  if (e.key !== 'Tab' || !e.currentTarget.contains(el)) return;
+  const r = el.getBoundingClientRect(), gap = 8;
+  const top = document.querySelector('header').getBoundingClientRect().bottom, bar = $('.ballot-bar').getBoundingClientRect().top;
+  if (Math.min(r.bottom, bar) - Math.max(r.top, top) >= Math.min(r.height, 44)) return;
+  const up = r.top - top - gap; // below 0: behind the header. A control taller than the space shows its top.
+  window.scrollBy(0, up < 0 ? up : Math.min(up, r.bottom - bar + gap));
+});
 function renderBallot() {
   if (typeof renderPracticeFeedback === 'function') renderPracticeFeedback();
   const r = ptsRangeNow();
