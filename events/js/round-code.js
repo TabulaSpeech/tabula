@@ -316,7 +316,7 @@ export function createRoundCode(env, program = null, win = globalThis) {
   const store = env.store, doc = win.document;
   const fetcher = win === globalThis ? undefined : win.fetch.bind(win); // tests pass a fake window; the page uses the adapter's own
   let offNow = false; // the server said the feature is off (until the page loads again)
-  let teams = [], fresh = false, mark = 'out', had = false, busy = false, foldOpen = false, typed = '', team = null, msg = '';
+  let teams = [], fresh = false, mark = 'out', had = false, turn = 0, busy = false, foldOpen = false, typed = '', team = null, msg = '';
   const frozen = new Map(); // roomId -> the exact body text of a try that got no answer
   const lines = new Map(); // roomId -> the last message on the Review line
   let sheet = null;
@@ -339,7 +339,7 @@ export function createRoundCode(env, program = null, win = globalThis) {
   const closeAI = () => env.ai?.signedOut?.();
   const call = async (path, text) => { const r = await roundCall(path, text, fetcher); if (r.status === 401) closeAI(); return r; };
   // No cookie: signed out. The stored mark says so too, so a later page opened offline never shows the last account.
-  const signedOut = () => { teams = []; fresh = false; mark = 'out'; if (storedMark() !== 'out') keepMark('out'); parkCards(mark); };
+  const signedOut = () => { turn++; teams = []; fresh = false; mark = 'out'; if (storedMark() !== 'out') keepMark('out'); parkCards(mark); };
   // The card of a hidden round leaves My day: it waits in the room (no names, no code) until its owner is back.
   function parkCards(m) {
     let cards = store.get(CARDS_KEY, []) || [], moved = false;
@@ -362,10 +362,11 @@ export function createRoundCode(env, program = null, win = globalThis) {
     if (moved) { store.set(ROOMS_KEY, next); store.set(CARDS_KEY, cards); }
   }
   // A session change: the rounds of any other owner hide, and their codes and frozen bodies go.
-  function setMark(m) {
+  // atStart: the page's first check. AI asked its own question at the same start, so a first sign-in closes nothing then.
+  function setMark(m, atStart) {
     const was = mark;
     mark = m;
-    if (m === 'out' || (was.startsWith('in:') && was !== m)) closeAI();
+    if (m === 'out' || (was !== m && (!atStart || was.startsWith('in:')))) closeAI();
     keepMark(m);
     parkCards(m);
     const all = readCodes(store);
@@ -389,11 +390,15 @@ export function createRoundCode(env, program = null, win = globalThis) {
     }
   };
 
-  async function check() {
+  const lost = () => { had = false; closeAI(); signedOut(); after(); };
+  async function check(atStart = false) {
     had = cookie();
     if (!had || globalThis.TabulaDemo) { signedOut(); after(); return; }
+    const my = ++turn;
     const read = await readTeams(fetcher);
-    if (read.state === 'in') { fresh = true; teams = teamsFrom(read); setMark(sessionMarkOf(read.profile)); after(); return; }
+    if (my !== turn) return; // a sign-out or a newer check came first: this answer is old
+    if (read.state !== 'out' && !cookie()) { lost(); return; }
+    if (read.state === 'in') { fresh = true; teams = teamsFrom(read); setMark(sessionMarkOf(read.profile), atStart); after(); return; }
     if (read.state === 'out') { teams = []; fresh = false; setMark('out'); after(); return; }
     teams = []; fresh = false; after(); // unknown (offline, a timeout, another answer): off; the judge's own rounds stay
   }
@@ -402,10 +407,10 @@ export function createRoundCode(env, program = null, win = globalThis) {
     if (doc.visibilityState === 'hidden') return;
     const now = cookie();
     if (now && !had) check();
-    else if (!now && had) { had = false; closeAI(); signedOut(); after(); }
+    else if (!now && had) lost();
   }
   // At start: the device's last mark shows the judge's own rounds until the read answers (offline, they stay).
-  if (cookie() && !globalThis.TabulaDemo) { mark = storedMark(); parkCards(mark); check(); } else if (!globalThis.TabulaDemo) signedOut();
+  if (cookie() && !globalThis.TabulaDemo) { mark = storedMark(); parkCards(mark); check(true); } else if (!globalThis.TabulaDemo) signedOut();
   win.addEventListener('pageshow', changed);
   doc.addEventListener('visibilitychange', changed);
 
