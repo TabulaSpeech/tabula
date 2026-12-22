@@ -2393,7 +2393,7 @@ each('a refused round: an empty list that is not the answer yet does not change 
   store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET }); store.set(KEYS.accepted, { [MEET]: STATEMENT.version }); state.accepted = true;
   await client.load();
   client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2, codes: ['A12'], listSeq: client.listSeq() }, { codes: ['A12'] }); await settle(); await settle();
-  for (const [next, accept] of [[{ ...ROUNDS, rounds: [], statement: { ...STATEMENT, version: 'test-2' } }, true], [{ ...ROUNDS, rounds: [], schema_version: 99 }, false]]) {
+  for (const [next, accept] of [[{ ...ROUNDS, rounds: [], statement: { ...STATEMENT, version: 'test-2' } }, true], [{ ...ROUNDS, rounds: [], schema_version: 99 }, false], [{ ...ROUNDS, rounds: [{ id: 'panel-0001', kind }], schema_version: 99 }, false]]) {
     body = next; await client.load();
     assert.equal(Boolean(client.statement()), accept);
     assert.equal(client.isHidden(MEET, 'panel-0001'), false, 'the round still shows');

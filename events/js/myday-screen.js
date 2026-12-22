@@ -46,7 +46,7 @@ export const itemKey = (it) => (it.card ? 'c:' + it.card.id : 'r:' + it.round.id
 // An assigned round whose ballot was submitted (assigned.js sendState id; 'none': not submitted yet): the card says where
 // the ballot is, not how many speakers were timed. [status for the pill, word, short word]
 const BALLOT_WORDS = Object.freeze({ sent: ['submitted', 'Ballot sent', 'Sent'], waiting: ['ballotOpen', 'Ballot waits to be sent', 'Not sent yet'], changed: ['ballotOpen', 'Changes not sent', 'Changes not sent'],
-  refused: ['ballotOpen', 'Ballot refused', 'Refused'], closed: ['ballotOpen', 'Round closed', 'Closed'] });
+  refused: ['ballotOpen', 'Ballot refused', 'Refused'], signin: ['ballotOpen', 'Ballot not sent yet', 'Not sent yet'], closed: ['ballotOpen', 'Round closed', 'Closed'] });
 
 // What one item shows: { key, eventId, short, name, title, meta, facts, tournament, status, word, shortWord, due,
 // progress, startHash, openHash, goHash, goWord, canEdit, canSubmit }. goHash and goWord are the one main step
@@ -256,11 +256,11 @@ export function createMydayScreen(env) {
   const mayClear = () => kept === 'may-clear' && !isStandalone();
 
   // Where the submitted ballot of an assigned round is now ('' for any other round).
-  // One refused for the sign-in alone goes again after it: it waits.
+  // One stopped by the sign-in alone was not refused by the organiser: it is only not sent yet.
   const ballotOf = (r) => {
     if (!env.assigned || !r || !r.assigned) return '';
     const item = env.assigned.itemOfRoom(r);
-    return item && item.status === 'refused' && item.error === 'signin' ? 'waiting' : sendState(r, item).id;
+    return item && item.status === 'refused' && item.error === 'signin' ? 'signin' : sendState(r, item).id;
   };
   const ballotsOf = (rounds) => rounds.map(ballotOf).join();
 
