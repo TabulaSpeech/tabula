@@ -6,6 +6,10 @@ import { readFileSync } from 'node:fs';
 import { ASSIGNED_ROUNDS_ON } from './js/assigned-flags.js';
 import { parseRoute, SCREENS } from './js/routes.js';
 import { speakingOrder, assignedPayload, refreshAssignedRoom, assignedRoomChanged, serverCodes, codesCollide, roundProblem, assignedRoomOpts, takeLink, submitLineHtml, sweepAssigned, assignedGone, DEVICE_KEY, ACCEPTED_KEY, MEET_KEY, CODES_NOTE } from './js/assigned.js';
+import { ratingScale } from './js/rank.js';
+import { ranksBlock } from './js/ballot.js';
+import { boardHtml, problemsHtml, optionalLine } from './js/rank-screen.js';
+import { rankHelpLines } from './js/help/help.js';
 import { historyRows, exportTable } from './js/history.js';
 import { speechSeasonRounds } from './season/season.js';
 import { ROOMS_KEY, ASSIGNED_MEETS_KEY } from './js/store.js';
@@ -420,4 +424,47 @@ test('assigned rooms hold every entry of a large round', () => {
 // Why: the check line must not cover a held ballot's gated text from the server.
 test('submit line: a held ballot keeps the server\'s text under a changed round', () => {
   assert.match(submitLineHtml({ status: 'held', error: 'not_available', errorText: 'Fictional gated text.' }, escapeHtml, true), /Fictional gated text\./);
+});
+
+// Why: a round's rating range reached the device, but the room had no rating field, so no judge could give a rating.
+// Ratings are the judge's choice: none sends no ratings and asks for none; one asks for all, or the board is uneven.
+test('ratings: a round with a points range offers them in that range, all or none; a round without one offers none', () => {
+  const round = (points) => ({ panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2, kind: 'speech', label: 'Round 1', recordingAllowed: false, event: { id: 'oo' },
+    rules: { points: points || { min: 70, max: 100, step: 1 }, source: points ? { points } : {} }, source: { room: 'D-1', speakers: [{ code: 'A12', order: 1 }, { code: 'B07', order: 2 }] } });
+  const data = { events: new Map([['oo', { id: 'oo' }]]), profiles: new Map([['nsda-district', JSON.parse(read('./profiles/nsda-district.v1.json'))]]) };
+  const made = (points) => assignedRoomOpts(round(points), data, 'meet-0001', 0, 'o').profile;
+  assert.equal(ratingScale(made(null)).kind, 'none');
+  const profile = made({ min: 80, max: 90, step: 0.5 });
+  assert.deepEqual(ratingScale(profile), { kind: 'points', min: 80, max: 90, step: 0.5, fellBack: false, optional: true });
+  assert.equal(data.profiles.get('nsda-district').rating, 'none', 'the shared profile does not change');
+
+  const a = { meetId: 'meet-0001', panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2, rules: { points: { min: 80, max: 90, step: 0.5 } } };
+  const board = (x, y) => ({ ...room([entry('A12', '1', { rating: x }), entry('B07', '2', { rating: y })]), profile, assigned: a });
+  assert.deepEqual(assignedPayload(board(null, null)).payload.ratings, {});
+  assert.deepEqual(ranksBlock(board(null, null)).rated, false, 'no empty Rating column to review');
+  assert.match(problemsHtml(board(null, null), { tapMode: true }), /Every speaker has a rank\./);
+  assert.equal(assignedPayload(board('88.5', null)).err, 'Give B07 a rating, or clear every rating.');
+  assert.match(assignedPayload(board('88.5', '95')).err, /B07: Use a number from 80 to 90/);
+  assert.deepEqual(assignedPayload(board('88.5', '81')).payload.ratings, { A12: 88.5, B07: 81 });
+  assert.ok(rankHelpLines({ profile }).includes('You can also give points from 80 to 90: to every speaker, or to none.'));
+  assert.match(boardHtml(board(null, null), { tapMode: true, limit: 600, now: 0 }), /aria-label="Rating for A12, 80 to 90"/);
+  assert.match(optionalLine(ratingScale(profile)), /Points from 80 to 90 are optional\. Give them to every speaker, or to none\./);
+  assert.equal(optionalLine(ratingScale(made(null))), '');
+
+  // A range this app cannot show, or a broken one, must never stop the ballot: the round offers no ratings.
+  for (const bad of [{ min: 0.5, max: 9.5, step: 0.5 }, {}, { min: 90, max: 80, step: 1 }]) {
+    const p = made(bad);
+    assert.equal(ratingScale(p).kind, 'none');
+    assert.equal(assignedPayload({ ...board(null, null), profile: p }).err, undefined);
+  }
+  // The organiser takes the range away: the field and the ratings given both go.
+  const none = refreshAssignedRoom(board('88.5', '81'), round(null));
+  assert.equal(ratingScale(none.profile).kind, 'none');
+  assert.equal('ratingOptional' in none.profile, false);
+  assert.deepEqual(assignedPayload(none).payload.ratings, {});
+
+  // A changed round takes the new range and keeps the ratings given.
+  const kept = refreshAssignedRoom({ ...board('88.5', '81'), profile: data.profiles.get('nsda-district') }, round({ min: 70, max: 100, step: 1 }));
+  assert.equal(ratingScale(kept.profile).max, 100);
+  assert.equal(kept.entries[0].rating, '88.5');
 });
