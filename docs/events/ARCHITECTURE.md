@@ -243,7 +243,7 @@ events/
 - **What one "round" means in Speech Events** is a pricing choice. Clean-up of a 6-speaker room is a small text job, far cheaper than a recorded debate round.
 - The judge's "Judging for" picker (cloud plan step 3) is reused in Room setup.
 - **Plan rules live on the platform, not in the app.** The shared school and admin platform (designed in the server's spec, owned by another session) serves one capabilities API with `product = "events"`. The app reads it and never decides plan rules itself. Speech Events asked that platform for: shared rules profiles per program (P3), a default league pack per program, a separate `recording` key (practice only, with consent), the task names above, and a round model that can hold a day-window. The platform has accepted all of these (the server's spec). The app reads `GET /api/v1/me/capabilities?v=2&product=events` (the server's API spec). The platform maps `programs.product = "speech"` to API product `events`.
-- **Hired judges and solo judges** use their own account or none. A school's policy never covers them (`docs/design/AI-POLICY.md` §1a).
+- **Hired judges and solo judges** use their own account or none. A school's policy does not cover them while they are not linked to that school. When a school turns judge AI off, a judge linked to it has no AI in any round (`docs/design/AI-POLICY.md` §1a).
 
 ## 10. Offline, install and devices
 
