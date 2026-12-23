@@ -271,7 +271,8 @@ export function createAssigned(env) {
     dropped: () => { if (sweepAssigned(store, env.now, client.outbox)) env.refresh(); client.worker(); }, // its room goes; the worker's record follows
     resumed: () => (env.leaveHidden ? env.leaveHidden() : env.refresh()),
     listShown: () => Boolean(document.getElementById('asg-body')),
-    toast: (text, o) => env.ui.toast(text, { ...o, key: 'assigned' }),
+    toast: (text, o) => env.ui.toast(text, { key: 'assigned', ...o }),
+    dismissToast: (key) => env.ui.dismissToast(key),
     reown: (from, to, meetId) => { if (reownRooms(store, from, to, meetId)) env.refresh(); },
     live: () => (env.live ? env.live() : true), // false once this page lost the writer
   });

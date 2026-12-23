@@ -62,7 +62,8 @@ const asgClient = ASG_CLIENT.createAssignedClient({
   dropped: () => asgSweep(),
   resumed: () => asgSweep(),
   listShown: () => { const s = document.getElementById('asg-sheet'); return Boolean(s && !s.hidden); },
-  toast: (text, o) => toast(text, { ...o, key: 'assigned' }),
+  toast: (text, o) => toast(text, { key: 'assigned', ...o }),
+  dismissToast: (key) => dismissToast(key),
   linked: () => { asgClearMeetHash(); renderAssigned(); }, // the link page is done
   reown: (from, to, meetId) => asgReown(from, to, meetId),
 });
@@ -98,6 +99,11 @@ for (const [name, get] of [['asgLink', () => asgClient.link()], ['asgBusy', () =
 // days after the meet, or stopped for good): kept rounds and their docs, and the open round (then the page reloads into
 // a new round). For a meet that ended 2 days ago, its token, its statement answer and the meet itself go too.
 // It also puts away the open round when it is hidden (a session change or a gated answer): it stays kept, unreadable.
+// While a new link waits for Continue, or its call is out, the page does not load again: the link lives only in memory and
+// would be lost. The round only leaves the screen (asg-away), and the sweep runs again after the link (its list, or the
+// closed sheet).
+let asgAway = false, asgAwayGone = false; // asgAwayGone: the round behind the link page is gone for good
+function asgSetAway(on) { asgAway = on; document.body.classList.toggle('asg-away', on); }
 function asgSweep() {
   asgOutbox.expire();
   const gone = (a) => Boolean(a && a.meetId && asgOutbox.isGone(a.meetId, a.panelId));
@@ -124,12 +130,13 @@ function asgSweep() {
   }
   // The open round's state is read before the ended meets' keys and records go (core: dropEndedMeets prunes the meet
   // record last, and with it what says the round is gone; the device token, which decides the owner, goes too).
-  const openGone = Boolean(R.assigned) && gone(R.assigned);
+  const openGone = Boolean(R.assigned) && (asgAwayGone || gone(R.assigned));
   const hidden = Boolean(R.assigned) && !openGone && !asgClient.visible(R.assigned.meetId, R.assigned.panelId, R.assigned.owner); // hidden, or another account's
   const tokensGone = ASG_CLIENT.dropEndedMeets(store, ASG_KEYS, asgOutbox);
   if (tokensGone || !asgOn) asgClient.worker(); // the worker's record drops old device tokens too
   if (resetting || !R.assigned) return;
-  if (!openGone && !hidden) return;
+  if (!openGone && !hidden) { if (asgAway) asgSetAway(false); return; }
+  if (asgClient.link() || (asgAway && asgClient.busy())) { asgAwayGone = openGone; asgSetAway(true); return; }
   stopAll(); // the clocks stop first, so a kept round keeps its time
   const kept = hidden ? asgKeepRound() : false; // hidden: kept for later, never shown now
   resetting = true;
@@ -368,7 +375,7 @@ function openAssignedSheet() {
     wrap.querySelector('#asg-title').textContent = ASG.TEXT.myRounds;
     document.body.append(wrap);
     // Any close (the buttons, Esc, the dim layer) drops a link token and leaves the meet address.
-    asgDlg = modalDialog(wrap, document.getElementById('asg-card'), { name: 'assigned', rank: 85, onClose: () => { asgClient.dropOther(); asgClient.dropLink(); asgClearMeetHash(); drawAsgDay(); } });
+    asgDlg = modalDialog(wrap, document.getElementById('asg-card'), { name: 'assigned', rank: 85, onClose: () => { asgClient.dropOther(); asgClient.dropLink(); asgClearMeetHash(); drawAsgDay(); if (asgAway) asgSweep(); } });
   }
   drawAssignedSheet();
   // Already open: a tapped notice may have switched the meet (its list is not loaded yet).
@@ -500,10 +507,14 @@ if (asgOn) {
     else if (a === 'close' && asgDlg) asgDlg.close(); // the dialog's onClose drops the link
   });
 }
+// A new link is taken first: the sweep may load the page again, and the link would be lost.
+const asgBoot = window.TabulaLinkBoot ? window.TabulaLinkBoot.take() : null;
+const asgBootLink = typeof asgBoot === 'string' && ASG.hashHasLink(asgBoot);
+if (asgBootLink) asgTakeLink(asgBoot);
 // With the switch on or off: copies the device must no longer keep go at every page start (before any call). A failure
 // here never stops the page (the next start sweeps again).
 try { asgSweep(); } catch {}
 if (asgOn) asgClient.start(); // each page start: meets not yet registered with this session and push token (every held meet once a day)
-asgTakeLink(window.TabulaLinkBoot ? window.TabulaLinkBoot.take() : null);
+if (!asgBootLink) asgTakeLink(asgBoot);
 window.addEventListener('hashchange', () => asgTakeLink()); // a link opened while the page is open leaves the address too; leaving the link page drops the token
 renderAssigned();

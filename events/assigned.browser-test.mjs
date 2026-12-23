@@ -1113,3 +1113,26 @@ test('each reason box of an assigned round says that the students may read it; a
   assert.equal(await page.getByText('they may read this').count(), 0);
   assert.deepEqual(errors, []);
 });
+
+// Why: a ballot waited, the old link had ended, and the judge opened the new one. The ballot was received, but the red line
+// "Your link for this meet has ended" stayed on the screen.
+test('a new link after the old one ended: the ballot goes, and the red line goes too', async (t) => {
+  const fresh = 'N'.repeat(40); let ended = false, calls = [];
+  const old = () => !String(calls.at(-1).headers['x-tabula-device'] || '').includes(fresh), dead = { status: 401, body: { error: 'device_invalid' } };
+  const f = await fixture(t, { width: 390, over: { device: () => ({ status: 200, body: { device_token: ended ? fresh : DEVICE, row_mark: 'row-mark-0001' } }),
+    ballots: () => (old() ? ended ? dead : { status: 503, body: {} } : { status: 200, body: { state: 'submitted', ballot_id: 'b-1' } }) } });
+  const { page, errors } = f; calls = f.calls;
+  await openRanked(page);
+  await page.locator('[data-vact="asg-submit"]').click();
+  await page.locator('#review-status', { hasText: 'Waiting to be sent' }).waitFor();
+  ended = true;
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  const red = page.locator('.toast', { hasText: 'Your link for this meet has ended' });
+  await red.waitFor();
+  await page.evaluate((h) => { location.hash = h; }, '#/meet/meet-0001/link/' + 'M'.repeat(40));
+  await page.locator('[data-asg-continue]').click();
+  await page.locator('[data-asg-row]').first().waitFor();
+  await red.waitFor({ state: 'detached' });
+  assert.deepEqual(calls.filter((c) => c.path.endsWith('/ballots')).at(-1).headers['x-tabula-device'], fresh);
+  assert.deepEqual(errors, []);
+});

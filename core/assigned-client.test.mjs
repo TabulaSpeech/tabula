@@ -3156,3 +3156,46 @@ each('an old stored token reads its judge from the meet record; a new value neve
   for (const bad of [{ token: 5, row: 'row-a' }, [], 7, null]) { r.store.set(KEYS.device, { [MEET]: bad }); assert.equal(r.client.token(MEET), ''); }
   r.store.set(KEYS.device, 'damaged'); assert.equal(r.client.token(MEET), '');
 });
+
+// ---------- a new link after the old one ended ----------
+// Why: a ballot waited, the old link had ended, and the judge opened the new one. The ballot was received, but "Your link
+// for this meet has ended" stayed on the screen, so the judge asked for one more link.
+each('the "link has ended" message goes when a new link works, here or in another page, and does not come over its screen', async (kind) => {
+  for (const how of ['before the link', 'on the link page', 'another page', 'another meet']) {
+    const gone = [], net = { ended: false };
+    const r = await freeRig(kind, { '/device': () => ({ status: 200, body: { device_token: NEW_TOKEN, row_mark: 'row-mark-0001' } }),
+      '/ballots': (c) => (!net.ended ? { status: 503 } : tokenOf(c) === NEW_TOKEN ? { status: 200, body: { state: 'submitted' } } : DEAD) }, { dismissToast: (k) => gone.push(k) });
+    r.store.set(KEYS.device, { [MEET]: { token: DEVICE, row: 'row-mark-0001' } });
+    r.client.submit(MEET, ROUND_1, { codes: ['A12'] }); await r.rest(); net.ended = true;
+    const said = () => r.extra.toasts.filter((x) => x === A.TEXT.linkEnded).length;
+    const open = () => r.client.startLink({ meetId: MEET, token: 'L'.repeat(40) });
+    if (how === 'on the link page') open();
+    await r.client.outbox.flush({ now: true }); await r.rest();
+    assert.deepEqual([said(), gone, r.client.token(MEET)], [how === 'on the link page' ? 0 : 1, [], ''], how);
+    if (how === 'another page' || how === 'another meet') { r.store.set(KEYS.device, { [how === 'another page' ? MEET : OTHER]: { token: NEW_TOKEN, row: 'row-a' } }); r.w.fire('storage', { key: KEYS.device }); } else { if (how !== 'on the link page') open(); await r.client.continueLink(); await r.rest(); assert.equal(r.client.itemOf(MEET, 'panel-0001').status, 'sent'); }
+    assert.deepEqual(gone, how === 'on the link page' || how === 'another meet' ? [] : ['assigned-ended'], how);
+  }
+});
+
+// Why: another page had cleared this page's list (it saw the old link end). After Check in the judge read "Could not check
+// in" over an empty list, and also after a check-in that worked.
+each('after Check in the list comes back when another page had cleared it, with the check-in\'s own words', async (kind) => {
+  for (const late of [true, false]) {
+    const r = await freeRig(kind, { '/check-in': (c) => { if (tokenOf(c) !== DEVICE) return { status: 204 }; r.store.set(KEYS.device, { [MEET]: { token: NEW_TOKEN, row: 'row-a' } }); return DEAD; } });
+    r.store.set(KEYS.device, { [MEET]: { token: late ? DEVICE : NEW_TOKEN, row: 'row-a' } }); await r.client.load(); await r.rest();
+    r.w.fire('storage', { key: KEYS.hidden }); assert.equal(r.client.rounds(), null);
+    await r.client.checkIn(); await r.rest();
+    assert.deepEqual([r.client.rounds() && r.client.rounds().length, r.client.message(), r.client.note()], [2, late ? A.TEXT.checkInFailed : '', late ? '' : A.TEXT.checkedIn]);
+  }
+});
+
+// Why: a notice tapped just after Continue dropped the link, and its one call was never made.
+each('a tapped notice after Continue was pressed does not take the link away', async (kind) => {
+  let n = 0;
+  const r = await freeRig(kind, { '/device': () => { n++; return { status: 200, body: { device_token: NEW_TOKEN } }; } });
+  r.w.location.hash = A.meetHash(MEET); r.client.startLink({ meetId: MEET, token: 'L'.repeat(40) });
+  const p = r.client.continueLink();
+  r.w.swListeners.message({ data: { type: 'tabula-assigned-open', meetId: MEET } });
+  await p; await r.rest();
+  assert.deepEqual([n, r.client.token(MEET)], [1, NEW_TOKEN]);
+});

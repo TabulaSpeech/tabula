@@ -21,7 +21,7 @@
 //   hidden(meetIds): content of these meets was just hidden (the app puts away or leaves a round on screen)
 //   dropped(): a ballot left the outbox for good (the app deletes the copies the device must no longer keep)
 //   resumed() (optional): the page came back from the back-forward cache
-//   toast(text, { kind }): a short message
+//   toast(text, { kind, key }): a short message; dismissToast(key) (optional): that message goes
 //   linked(meetId) (optional): a link exchange gave this device a token for the meet
 //   reown(from, to, meetId) (optional): kept copies of that meet owned by from are owned by to now: a link for a meet
 //     the account reached first moves the account's copies to the device;
@@ -236,6 +236,8 @@ export function createAssignedClient(env) {
   // 401 device_invalid: the meet's device token is dead (revoked or replaced). It goes from the device, the worker's
   // record and GET /meets; the link's own work stays on the device (its owner names the old token) until the meet ends.
   // sent: the token the call went with. A late answer for an old one never takes the new link's away. -> dropped?
+  let ended = null; // the meet whose "link has ended" message may be on screen: a new link for it ends the message
+  function linkWorks() { if (ended && token(ended)) { ended = null; if (env.dismissToast) env.dismissToast('assigned-ended'); } }
   function dropToken(meetId, sent) {
     const all = links();
     if (!sent || token(meetId) !== sent) return false;
@@ -249,7 +251,8 @@ export function createAssignedClient(env) {
       delete registered[meetId];
       store.set(K.push, { ...p, queue, registered });
     }
-    env.toast(TEXT.linkEnded, { kind: 'error' });
+    // Not while a new link for the meet waits for Continue: the judge has what the message asks for.
+    if (!(link && link.meetId === meetId)) { ended = meetId; env.toast(TEXT.linkEnded, { kind: 'error', key: 'assigned-ended' }); }
     worker(); tell(); // its list stays until the next load (checkList), with the line of a ballot that still waits (other)
     return true;
   }
@@ -536,7 +539,7 @@ export function createAssignedClient(env) {
       // keeps it and a fix goes with the same ballot id.
       if (from) { const to = ownerFor(l.meetId); outbox.reown(from, to, l.meetId); if (env.reown) env.reown(from, to, l.meetId); }
       store.set(K.meet, { meetId: l.meetId });
-      link = null;
+      link = null; linkWorks();
       worker();
       outbox.release(); // a new device token: held ballots go again
       pushMeets([l.meetId]); // once a list showed a round of this app's kind (load registers it then)
@@ -715,10 +718,19 @@ export function createAssignedClient(env) {
     if (sent !== gen || sentMark !== lastMark() || meet() !== meetId || by !== ownerFor(meetId) || !live()) { tell(); return; }
     const out = checkInOutcome(r.status, r.body);
     if (out && out.gated) hideMeets([meetId]); // a gated answer for this meet
-    if (out === 'device') { note = ''; message = dropToken(meetId, sentToken) || !token(meetId) ? TEXT.linkEnded : TEXT.checkInFailed; tell(); return; } // a new link is here: the judge tries again
+    if (out === 'device') { note = ''; message = dropToken(meetId, sentToken) || !token(meetId) ? TEXT.linkEnded : TEXT.checkInFailed; await listBack(); tell(); return; } // a new link is here: the judge tries again
     note = out === 'ok' ? TEXT.checkedIn : '';
     message = out === 'ok' ? '' : out.text || (out.gated ? TEXT.notAvailable : out === 'offline' ? TEXT.offline : out === 'signin' ? TEXT.signin : TEXT.checkInFailed);
+    if (!(out && out.gated)) await listBack();
     tell();
+  }
+  // Another page here may have cleared the list meanwhile (it saw the old link end): the list is asked for again, and the
+  // check-in's own words stay.
+  async function listBack() {
+    if (rounds || statement || !token(meet())) return;
+    const n = note, m = message;
+    await load();
+    if (rounds) { note = n; message = m; }
   }
   // ---------- the other app ----------
   // The block on My rounds for the rounds of the other kind (core/assigned.js otherApp), or null: only for a list or a
@@ -856,6 +868,7 @@ export function createAssignedClient(env) {
       // The address may name that meet already: setting it again fires no event, so the list is loaded here (and
       // the link page, or the message of a link that did not work, no longer covers it).
       if (w.location.hash !== meetHash(d.meetId)) w.location.hash = meetHash(d.meetId);
+      else if (link && busy) return; // Continue was pressed: its call goes, and then the list
       else if (useMeet(d.meetId)) { if (link) dropLink(); linkMsg = ''; loadChecked(); }
     });
     // Back online: a fresh session check (the state may have changed while offline), then the queues go.
@@ -873,7 +886,7 @@ export function createAssignedClient(env) {
       // The meet record changes on every list (its keep time): the list stays; the app sweeps (a round gone for good).
       if (e.key !== K.outbox && e.key !== K.meets && e.key !== K.device) { rounds = null; roundsMeet = null; }
       if (e.key === K.session && env.on) liveCheck(); // another page saw a new session: this page checks it too
-      checkList();
+      checkList(); linkWorks();
       env.hidden([]);
       tell();
     });

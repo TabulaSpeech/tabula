@@ -1335,3 +1335,73 @@ test('a ballot of another judge that waits here: My rounds says so, in plain wor
   assert.equal(calls.filter((c) => c.path.endsWith('/ballots')).length, 0);
   assert.deepEqual(errors, []);
 });
+
+// The organiser made a new link for the same judge: the old device token is dead, and GET /meets leaves its meet out.
+// The /device call gives a new token. hold: answers wait until release() (so a tap comes before them).
+const NEW_DEVICE = 'N'.repeat(40);
+function newLinkServer() {
+  const s = { dead: false, calls: null, gate: null };
+  const old = () => s.dead && !String(s.calls.at(-1).headers['x-tabula-device'] || '').includes(NEW_DEVICE);
+  const gone = { status: 401, body: { error: 'device_invalid' } };
+  s.over = {
+    device: () => ({ status: 200, body: { device_token: s.dead ? NEW_DEVICE : DEVICE, row_mark: 'row-mark-0001' } }),
+    meets: () => ({ status: 200, body: { meets: old() ? [] : [{ id: 'meet-0001' }], signed_in: false } }),
+    push: () => (old() ? gone : { status: 204, body: undefined }),
+  };
+  s.rounds = () => (old() ? gone : { status: 200, body: ROUNDS });
+  return s;
+}
+
+// Why: a judge got a new link while a round of the ended link was still open on the phone. The server left the meet out,
+// the page put the round away and loaded itself again, and the new link was gone: "Your link for this meet has ended".
+// Continue, pressed in that moment, made no call. Also when the old token was dropped before the new link was opened.
+test('a new link after the old one ended: its screen stays, and Continue always makes its call', async (t) => {
+  for (const how of ['wait', 'at once', 'dropped before']) {
+    const s = newLinkServer(), { page: first, calls, errors } = await open(t, { viewport: { width: 390, height: 844 }, over: s.over });
+    s.calls = calls;
+    await first.goto(server.url + '?flags=assignedRounds:on' + LINK);
+    await accept(first);
+    await Promise.all([first.waitForEvent('load'), first.locator('#asg-card [data-asg-open="panel-0001"]').click()]);
+    await first.waitForFunction(() => typeof R !== 'undefined' && R.assigned && document.getElementById('asg-submit'));
+    await first.locator('#b-rfd').evaluate((el) => { el.value = 'Kept words.'; el.dispatchEvent(new Event('input', { bubbles: true })); });
+    if (how === 'dropped before') await first.evaluate(() => localStorage.setItem('tabula.assignedDevice.v1', '{}'));
+    const context = first.context(); await first.close();
+    s.dead = true; s.over.myrounds = s.rounds;
+    const page = await context.newPage(); page.setDefaultTimeout(10000); page.on('pageerror', (e) => errors.push(e.message));
+    let loads = 0; page.on('load', () => { loads++; });
+    const n = calls.length, made = (end) => calls.slice(n).filter((c) => c.path.endsWith(end)).length;
+    await page.goto(server.url + '?flags=assignedRounds:on#/meet/meet-0001/link/' + 'M'.repeat(40));
+    const go = page.locator('#asg-card [data-asg="continue"]');
+    if (how !== 'at once') { // the start calls all came back
+      for (let i = 0; i < 100 && !made('/meets') && how === 'wait'; i++) await page.waitForTimeout(30);
+      await page.waitForTimeout(600);
+      if (how === 'wait') assert.equal(await page.evaluate(() => document.querySelector('header').checkVisibility({ visibilityProperty: true })), false, 'the hidden round does not show behind the link page');
+    }
+    assert.equal(await page.getByText('Your link for this meet has ended').count(), 0, how);
+    await go.click();
+    await page.locator('#asg-card [data-asg-open="panel-0001"]').waitFor();
+    assert.deepEqual([made('/device'), loads], [1, 1], how + ': one exchange, and the page did not load again');
+    // The same judge: the round is still open, with the words.
+    await page.locator('#asg-card .ask-x').click();
+    await page.waitForTimeout(200);
+    assert.deepEqual([await page.evaluate(() => R.assigned && R.assigned.panelId), await page.locator('#b-rfd').inputValue(), await page.locator('header').first().isVisible()], ['panel-0001', 'Kept words.', true], how);
+    assert.deepEqual(errors, []);
+  }
+});
+
+// Why: the round that waits to be put away must still go when the judge leaves the link page without Continue.
+test('a new link that is not used: closing its page puts the hidden round away', async (t) => {
+  const s = newLinkServer(), { page, calls } = await open(t, { over: s.over });
+  s.calls = calls;
+  await page.goto(server.url + '?flags=assignedRounds:on' + LINK);
+  await accept(page);
+  await Promise.all([page.waitForEvent('load'), page.locator('#asg-card [data-asg-open="panel-0001"]').click()]);
+  await page.waitForFunction(() => typeof R !== 'undefined' && R.assigned);
+  s.dead = true; s.over.myrounds = s.rounds;
+  await page.goto('about:blank');
+  await page.goto(server.url + '?flags=assignedRounds:on#/meet/meet-0001/link/' + 'M'.repeat(40));
+  await page.waitForFunction(() => asgHide.isHidden('meet-0001', 'panel-0001'));
+  await Promise.all([page.waitForEvent('load'), page.locator('#asg-card .ask-x').click()]);
+  await page.waitForFunction(() => typeof R !== 'undefined' && !R.assigned);
+  assert.equal(await page.locator('header').first().isVisible(), true);
+});
