@@ -9,8 +9,8 @@ import { speakingOrder, assignedPayload, refreshAssignedRoom, assignedRoomChange
 import { ratingScale, ratingError } from './js/rank.js';
 import { stepRating } from './js/board.js';
 import { parseRounds } from '../core/assigned.js';
-import { ranksBlock } from './js/ballot.js';
-import { summaryHtml, ranksStageHtml, commentsStageHtml, saveStageHtml } from './js/review-screen.js';
+import { ranksBlock, checklist, copyAllText, printModel } from './js/ballot.js';
+import { summaryHtml, ranksStageHtml, commentsStageHtml, reasonCardHtml, saveStageHtml } from './js/review-screen.js';
 import { boardHtml, problemsHtml, optionalLine } from './js/rank-screen.js';
 import { rankHelpLines } from './js/help/help.js';
 import { historyRows, exportTable } from './js/history.js';
@@ -559,4 +559,20 @@ test('unsentBallots: a ballot the sign-in stopped counts, unless the organiser h
   assert.equal(count(it, { ...it, receipt: { rev: 1 } }), 2);
   assert.equal(count({ ...it, receipt: { rev: 2 } }, { status: 'sent' }, { status: 'refused', error: 'panel_changed' }), 0);
   assert.equal(count({ status: 'waiting' }, { status: 'sending' }, { status: 'held' }), 3);
+});
+
+// Why: "Room notes" sounds private, but the organiser gets this text and the students may read it. On an assigned round
+// with ratings and no ranks each place names it for what it is. Every other round keeps its own words.
+test('an assigned round with no ranks says "Reason for the ratings", never "Room notes"', () => {
+  const base = room([entry('A12', ''), entry('B07', '')]);
+  const words = (r) => { const all = checklist(r).map((c) => c.label).join('|') + commentsStageHtml(r, { order: 'speaking', editing: null }) + reasonCardHtml(r, true, '') + copyAllText(r, null) + JSON.stringify(printModel(r, null, 0));
+    return ['Reason for the ratings', 'Room notes', 'Reason for rank'].map((w) => all.split(w).length - 1); };
+  const noRanks = { ...base, profile: { id: 'rules-1', ranks: 'off' } };
+  const [ratings, notes, rank] = words(noRanks);
+  assert.ok(ratings >= 5, 'the check, the row, the card, Copy all and the print sheet: ' + ratings);
+  assert.deepEqual([notes, rank], [0, 0]);
+  const own = words({ ...noRanks, assigned: undefined });
+  assert.equal(own[0], 0); assert.ok(own[1] > 0, 'an own round keeps "Room notes"');
+  const ranked = words(base);
+  assert.deepEqual([ranked[0], ranked[1]], [0, 0]); assert.ok(ranked[2] > 0);
 });

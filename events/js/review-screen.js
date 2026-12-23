@@ -19,7 +19,7 @@ import { limitOf } from './timer.js';
 import { trackFeedbackSelection } from './edit-selection.js';
 import { createCleanup, cleanupShown } from './cleanup-view.js';
 import { createRoomComparison } from './room-comparison-view.js';
-import { rankStageLabel, ranksShown, layerOf, notRankedText, reasonLabel } from './profile-layer.js';
+import { rankStageLabel, ranksShown, layerOf, notRankedText, roomReasonLabel } from './profile-layer.js';
 import { OVER_GRACE_PILL } from './rank.js';
 import { mountReviewKit } from '../comment-kit/kit-view.js';
 import { findCard, cancelledCard, roundCard, markSubmitted } from './card-change.js';
@@ -142,7 +142,7 @@ export const showsReason = (room, editing) => hasRanksStage(room) || Boolean(Str
 // The reason for rank as a full card (in the detail sheet): its text or edit box, Edit, and Copy reason.
 export function reasonCardHtml(room, editing, next) {
   const reason = String(room.reasonForRank || '');
-  const title = reasonLabel(room.profile); // the same word as the checklist (§4 repair)
+  const title = roomReasonLabel(room); // the same word as the checklist (§4 repair)
   const readers = reasonReaders(room, 'edit-reason-readers');
   return `<div class="card reason-card"><div class="card-head"><span>${title}</span>
       <button class="b small quiet" type="button" data-vact="edit" data-id="reason" data-key="edit-reason" aria-expanded="${editing}">${editing ? 'Done' : icon('pencil') + 'Edit'}</button></div>
@@ -160,7 +160,7 @@ export const rowOrder = (room, order) => (ranksShown(room.profile) ? (order === 
 export function commentsStageHtml(room, view) {
   const list = cards(room, rowOrder(room, view.order), view.event);
   const reason = String(room.reasonForRank || '');
-  const title = reasonLabel(room.profile);
+  const title = roomReasonLabel(room);
   const next = nextCopy(room, list);
   const reasonOn = showsReason(room, view.editing);
   const html = `<section class="review-stage" aria-labelledby="stage2"><h2 id="stage2" tabindex="-1">${hasRanksStage(room) ? '2. ' : ''}Comments</h2>
@@ -282,7 +282,7 @@ export function createReviewScreen(env) {
   function sheetTitle(id) {
     const r = room();
     if (!r) return '';
-    if (id === 'reason') return reasonLabel(r.profile);
+    if (id === 'reason') return roomReasonLabel(r);
     const c = cards(r, 'speaking', event(r)).find((x) => x.id === id);
     return c ? 'Comment · ' + c.code : 'Comment';
   }

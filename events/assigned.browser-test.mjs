@@ -1103,7 +1103,12 @@ test('each reason box of an assigned round says that the students may read it; a
   await change({ ranks: 'off' });
   assert.equal(await see('rank/' + id, '#rank-reason'), said, 'Rate');
   await page.locator('h1', { hasText: /^Rate/ }).waitFor();
-  await change({ own: true, ranks: 'all' });
+  const name = page.locator('label[for="rank-reason"]');
+  assert.equal(await name.innerText(), 'Reason for the ratings');
+  await change({ own: true });
+  assert.equal(await see('rank/' + id, '#rank-reason'), '');
+  assert.equal(await name.innerText(), 'Room notes', 'an own round');
+  await change({ ranks: 'all' });
   assert.deepEqual(await boxes(), ['', '', '']);
   assert.equal(await page.getByText('they may read this').count(), 0);
   assert.deepEqual(errors, []);

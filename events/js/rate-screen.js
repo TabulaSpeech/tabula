@@ -14,7 +14,7 @@ import { icon } from './icons.js';
 import { problemsListHtml, readyHtml, ballotFootHtml, ratedOk, rubricProgress, rateRowOpen, problemTarget } from './ballot-status.js';
 import { ratingScale, ratingError, ratingTies, overtimeRow } from './rank.js';
 import { boardCtx, ratingsOf, withRating } from './board.js';
-import { layerOf, layerProblems } from './profile-layer.js';
+import { layerOf, layerProblems, roomReasonLabel } from './profile-layer.js';
 import { rateCellsHtml, rateInputOf, digitValue, rubricGridHtml, scoreClick, scoreInput, scoreKey, isScoreBox, freeSteps } from './score-view.js';
 import { patchHtml, createPressGate } from './score-patch.js';
 import { rateKeymap, rateDigit, keyOf } from './keys.js';
@@ -270,7 +270,7 @@ export function createRateScreen(env) {
         <p class="muted board-help">No ranks. Rate each speaker.</p>
         <div id="rate-box"></div>
         <div id="problems"></div>
-        <label class="field" for="rank-reason"><span>Room notes</span></label>
+        <label class="field" for="rank-reason"><span>${roomReasonLabel(r)}</span></label>
         ${readers.html}
         <textarea id="rank-reason" rows="3"${readers.attr}>${esc(r.reasonForRank || '')}</textarea>
         <div class="ballot-foot" id="ballot-foot"></div>`;

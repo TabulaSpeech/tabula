@@ -14,7 +14,7 @@ import { boardCtx, ranksOf, isOverGrace, orderSet } from './board.js';
 import { clockText } from './timer.js';
 import { pieceLine } from './piece.js';
 import { questionOf } from './question.js';
-import { layerOf, layerProblems, ranksShown, shownRank, notRankedText, rubricScores, rubricTotal, rubricMax, reasonLabel } from './profile-layer.js';
+import { layerOf, layerProblems, ranksShown, shownRank, notRankedText, rubricScores, rubricTotal, rubricMax, roomReasonLabel, RATINGS_REASON } from './profile-layer.js';
 import { storedRunsLine, topicOf } from './runs.js';
 import { ROOM_WORDS } from './state-words.js';
 
@@ -128,7 +128,7 @@ export function checklist(room) {
     const ranked = list.filter((e) => e.rank).length;
     first = { label: ranked + ' of ' + n + ' ranked', ok: ranked === n };
   }
-  const lines = [first, comments, { label: reasonLabel(room.profile) + ' written', ok: Boolean(String(room.reasonForRank || '').trim()) }];
+  const lines = [first, comments, { label: roomReasonLabel(room) + ' written', ok: Boolean(String(room.reasonForRank || '').trim()) }];
   // A board still in speaking order (board.js orderSet): the first line says so, so Review never says "All checks met".
   return ranksShown(room.profile) && !orderSet(room) ? [{ label: 'Ranks not set', ok: false }].concat(lines) : lines;
 }
@@ -187,6 +187,9 @@ const entryLead = (c) => {
   return lines.length ? lines.join('\n') + '\n\n' : '';
 };
 
+// The heading of the reason on paper and in "Copy all".
+const sheetReason = (room) => (roomReasonLabel(room) === RATINGS_REASON ? RATINGS_REASON : 'Reason for rank');
+
 // "Copy all": one block for paper or email: the ranks, then each comment, then the reason for rank.
 export function copyAllText(room, event) {
   const head = [event ? event.name : 'Custom event', room.round, room.tournament].filter(Boolean).join(' · ');
@@ -194,7 +197,7 @@ export function copyAllText(room, event) {
   const parts = [head].concat(hasRanksStage(room) ? ['', block.ranked ? 'Ranks' : 'Ratings', block.text] : []);
   // A no-show with no comment is its heading only: there was no speech to comment on.
   for (const c of cards(room, 'speaking', event)) parts.push('', cardHead(c, (w) => ' (' + w + ')'), ...leadLines(c), ...(c.comment || !c.noShow ? [c.comment || '(no comment)'] : []));
-  if (String(room.reasonForRank || '').trim()) parts.push('', 'Reason for rank', room.reasonForRank.trim());
+  if (String(room.reasonForRank || '').trim()) parts.push('', sheetReason(room), room.reasonForRank.trim());
   return parts.join('\n');
 }
 
@@ -221,7 +224,7 @@ export function printModel(room, event, limit) {
     sections: [{ kind: 'facts', items: facts }].concat(hasRanksStage(room) ? [{ kind: 'table', title: ranked ? 'Ranks' : 'Ratings', head, rows: tableRows }] : [])
       // Every no-show keeps its section, even with no comment: a comments-only sheet has no table to list it.
       .concat(cards(room, 'speaking', event).map((c) => ({ kind: 'text', title: [cardHead(c, (w) => ' · ' + w), c.piece].filter(Boolean).join(' · '), cls: 'ps-entry', text: entryLead(c) + c.comment })))
-      .concat([{ kind: 'text', title: 'Reason for rank', cls: 'ps-reason', text: room.reasonForRank || '' }]),
+      .concat([{ kind: 'text', title: sheetReason(room), cls: 'ps-reason', text: room.reasonForRank || '' }]),
   };
 }
 

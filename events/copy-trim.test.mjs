@@ -110,7 +110,7 @@ test('rank and rate: short help, Room notes, and the all-over-grace rule with it
   assert.match(rk, /<label class="field" for="rank-reason"><span>Reason for rank<\/span><\/label>/);
   const rt = read('js/rate-screen.js');
   assert.match(rt, /No ranks\. Rate each speaker\./);
-  assert.match(rt, /<span>Room notes<\/span>/);
+  assert.match(rt, /<span>\$\{roomReasonLabel\(r\)\}<\/span>/); // CHANGED: the name comes from profile-layer.js (an assigned round has its own)
   assert.match(read('js/profile-layer.js'), /ranks === 'off' \? 'Room notes'/);
   assert.match(read('js/rank.js'), /"Everyone went over grace, so no one can be 1st\. Time wrong\? Clear the flag on the timer\."/);
 });
