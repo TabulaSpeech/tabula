@@ -2685,6 +2685,35 @@ test('a move to a link never writes over the link\'s own copy', async (t) => {
   }, [theirs, ours]);
   assert.deepEqual(await run({ id: 'r', at: 1, rfd: 'Old' }, { id: 'r', at: 2, rfd: 'New' }), ['device: New', 'in: Old']);
   assert.deepEqual(await run({ id: 'r', at: 2, rfd: 'New' }, { id: 'r', at: 1, rfd: 'Old' }), ['device: New']);
-  assert.deepEqual(await run({ id: 'r', at: 2, rfd: 'Mine' }, { id: 'q', at: 1, rfd: 'Another round' }), ['device: Another round', 'in: Mine']);
+  assert.deepEqual(await run({ id: 'r', at: 2, rfd: 'Mine' }, { id: 'q', at: 1, rfd: 'Another round' }), ['device: Another round', 'device: Mine'], 'the newest has the place, the other one is set aside');
+  assert.equal(await page.evaluate(() => store.get(ASG_DRAFTS, {})[asgDraftKey({ meetId: 'meet-0001', panelId: 'panel-0001', owner: 'device:meet-0001:r1' })].ballot.rfd), 'Mine');
   assert.deepEqual(errors, []);
+});
+
+// Why: a judge used a link, later wrote and sent the round signed in, and then got a new link: the round opened with the old
+// words of the first link and "Send the fix", and a press would have put them over the good ballot.
+test('an old round of an earlier link never comes back over the words written signed in since', async (t) => {
+  for (const old of ['', 'Old link words.']) {
+    const row = { row_mark: 'row-of-one-0001', same_account: true, account_mark: JUDGE('Judge One').account_mark };
+    const p = await linkPages(t, { link: () => ({ status: 200, body: { device_token: 'F'.repeat(40), ...row } }) });
+    // what an earlier link of the same judge left on the device: another round object for the same place, with older words
+    await p.a.evaluate((w) => { const d = store.get(ASG_DRAFTS, {}) || {}, o = { ...R, id: 'earlier-link', wordsAt: 5, ballot: { ...R.ballot, winner: '', rfd: w }, assigned: { ...R.assigned, owner: 'device:meet-0001:rrow-of-one-0001' } }; d[asgDraftKey(o.assigned)] = o; store.set(ASG_DRAFTS, d); showTab('ballot'); }, old);
+    await p.a.locator('#asg-submit').click(); await p.a.locator('#asg-sent').waitFor();
+    await p.a.evaluate(() => asgKeepRound());
+    await p.openLink(); await p.press(p.b);
+    assert.deepEqual(await p.b.evaluate(() => [R.assigned.owner, R.ballot.rfd]), ['device:meet-0001:rrow-of-one-0001', 'Words of one.']);
+    await p.b.evaluate(() => showTab('ballot')); await p.b.locator('#asg-sent').waitFor();
+    assert.equal(await p.b.evaluate(() => Object.values(store.get(ASG_DRAFTS, {})).some((d) => d.id === 'earlier-link')), true, 'set aside, not deleted');
+    assert.deepEqual([sentWords(p.calls).length, p.errors], [1, []]);
+  }
+});
+
+// Why: a page that slept through a move could write the account's copy of the open link round, and after a sign-out the round
+// turned into the account's and went from the screen.
+test('the open round of a link never turns into another owner\'s round; that copy is kept apart', async (t) => {
+  const p = await linkPages(t); await p.openLink(); await p.press(p.b); await p.a.close();
+  p.be(null); await p.b.evaluate(() => asgAccountChanged(null));
+  await p.b.evaluate(() => { const o = { ...R, wordsAt: Date.now() + 1000, ballot: { ...R.ballot, rfd: 'From the page that slept.' }, assigned: { ...R.assigned, owner: 'in:a1:other' } }; localStorage.setItem(STORE, JSON.stringify(o)); asgWake(); save(); asgSweep(); });
+  assert.deepEqual(await p.b.evaluate(() => [R.assigned && R.assigned.owner.split(':')[0], R.ballot.rfd]), ['device', 'Words of one.']);
+  assert.ok((await p.all()).includes('From the page that slept.')); assert.deepEqual(p.errors, []);
 });

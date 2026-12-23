@@ -73,6 +73,11 @@ const asgClient = ASG_CLIENT.createAssignedClient({
 });
 // Kept rounds (and the open one) owned by from are owned by to now: a link for a meet the account reached first moves
 // the account's copies of that meet to the device (that meet only). -> how many moved.
+// Two rounds for one place among the kept ones (made under a link and under its account): the newest words have the place, and
+// the other one is set aside. It stays until its last day, as every kept round.
+function asgAside(drafts, there, round) {
+  if (there && there.id !== round.id) drafts[asgDraftKey(there.assigned) + '|' + there.id] = there;
+}
 function asgReown(from, to, meetId) {
   const drafts = store.get(ASG_DRAFTS, null) || {};
   const ofIt = (a) => Boolean(a && a.owner === from && a.meetId === meetId);
@@ -80,7 +85,8 @@ function asgReown(from, to, meetId) {
   for (const [key, round] of Object.entries(drafts)) {
     if (!round || !ofIt(round.assigned)) continue;
     const next = { ...round, assigned: { ...round.assigned, owner: to } }, there = drafts[asgDraftKey(next.assigned)];
-    if (there && (there.id !== round.id || asgAt(there) > asgAt(round))) continue; // the link has its own copy: both stay
+    if (there && asgAt(there) > asgAt(round)) continue; // the link has newer words: both stay
+    asgAside(drafts, there, round);
     delete drafts[key]; drafts[asgDraftKey(next.assigned)] = next; n++;
   }
   if (n) store.set(ASG_DRAFTS, drafts);
@@ -516,6 +522,8 @@ function asgStamp() {
 }
 // d: another copy of this page's round. What this page changed and could not save yet stays (storage full).
 function asgTake(d) {
+  // The round is the owner's in use here, and this copy is another owner's: it is kept apart, and never makes the round its own.
+  if (R.assigned && d.assigned && d.assigned.owner !== R.assigned.owner && R.assigned.owner === asgClient.ownerFor(R.assigned.meetId) && d.assigned.owner !== asgClient.movedFrom(R.assigned.meetId)) { asgPutDraft(d); return; }
   // The account's copy of a round that is the link's now (asgOpenRound): its newer words count, not its owner.
   if (R.assigned && d.assigned && d.assigned.owner !== R.assigned.owner && d.assigned.owner === asgClient.movedFrom(R.assigned.meetId)) d = { ...d, assigned: { ...d.assigned, owner: R.assigned.owner } };
   if (!R.assigned || asgAt(d) < asgAt(R)) return;
@@ -653,9 +661,9 @@ async function asgOpenRound(panelId) {
   const drafts = store.get(ASG_DRAFTS, null) || {};
   const key = asgDraftKey({ meetId: asgMeet(), panelId: r.panelId, owner: asgClient.ownerFor(asgMeet()) }); // its owner's own copy only
   // The link is the account's own: a page that had the round open may have put it away under the account since. The newest
-  // words of the same round open; the account's copy stays until its last day.
+  // words open; the account's copy stays until its last day.
   const from = asgClient.movedFrom(asgMeet()), theirs = from && drafts[asgDraftKey({ meetId: asgMeet(), panelId: r.panelId, owner: from })];
-  if (theirs && theirs.assigned && (!drafts[key] || (theirs.id === drafts[key].id && asgAt(theirs) > asgAt(drafts[key])))) drafts[key] = { ...theirs, assigned: { ...theirs.assigned, owner: asgClient.ownerFor(asgMeet()) } };
+  if (theirs && theirs.assigned && (!drafts[key] || asgAt(theirs) > asgAt(drafts[key]))) asgAside(drafts, drafts[key], theirs), drafts[key] = { ...theirs, assigned: { ...theirs.assigned, owner: asgClient.ownerFor(asgMeet()) } };
   const back = drafts[key];
   R = back && back.assigned ? Object.assign(freshRound(back, fmt), back, { programId: null, aiConsent: null, run: null, prepRun: null, openedAt: Date.now(), lastDay: undefined })
     : Object.assign(freshRound(R, fmt), L.assignedRoundFields(r, asgMeet(), asgClient.ownerFor(asgMeet())), { programId: null, aiConsent: null, started: true, openedAt: Date.now() });
