@@ -3405,3 +3405,18 @@ each('panel_changed, and then the change is undone: the ballot goes again once b
   version = 2; codes = ['C33']; await client.load(); await wait(); ok = true; version = 1; codes = ['A12']; await client.load(); await wait();
   assert.deepEqual([sent(), client.itemOf(MEET, 'panel-0001').status], [3, 'sent']);
 });
+
+// Why: the note "this link is the account's own" lets a page open the account's copy of a round under the link. A new link of
+// the same judge must keep it; any other link, or one with no judge row, must end it, or another judge could see that copy.
+each('movedFrom: only from the server\'s own word; the same judge\'s next link keeps it, any other link ends it', async (kind) => {
+  let body;
+  const { client, state } = rig(kind, { server: { '/device': () => ({ status: 200, body }) } });
+  state.profile = { state: 'in', profile: P('A') }; await client.liveCheck(); await settle();
+  const link = async (b) => { body = b; client.startLink({ meetId: MEET, token: 'L'.repeat(40) }); await client.continueLink(); await settle(); return client.movedFrom(MEET); };
+  const own = { device_token: 'A'.repeat(40), row_mark: 'row-of-one-0001', same_account: true, account_mark: P('A').account_mark }, from = await link(own);
+  assert.match(String(from), /^in:/);
+  assert.equal(await link({ device_token: 'B'.repeat(40), row_mark: 'row-of-one-0001' }), from, 'the same judge');
+  assert.equal(await link({ device_token: 'C'.repeat(40), row_mark: 'row-of-two-0001' }), null, 'another judge');
+  assert.equal(await link({ device_token: 'D'.repeat(40), row_mark: 'row-of-one-0001' }), null, 'it does not come back by itself');
+  assert.equal(await link({ device_token: 'E'.repeat(40) }), null);
+});

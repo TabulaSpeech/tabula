@@ -1501,3 +1501,33 @@ test('a phone keyboard: a long reason is written clear of the bar with Submit', 
   }
   assert.deepEqual(errors, []);
 });
+
+// Why: in Debate a round opened empty when a signed-in judge wrote in one page and opened their own link in a second one:
+// both pages wrote at the same moment. Here only one page writes at a time. The second one waits, calls and changes nothing,
+// and after the first is closed the room opens with its words. Another judge's link on the same device never shows them.
+test('own link in a second page: it waits for the first page, then the room has its words; another judge\'s link never shows them', async (t) => {
+  const mark = 'acct-mark-Fictional-Judge', acc = { displayName: 'Fictional Judge', account_mark: mark, programs: [] };
+  for (const own of [true, false]) {
+    const { page: a, context, calls, errors } = await fixture(t, { profile: () => ({ status: 200, body: acc }), over: { myrounds: () => ({ status: 200, body: ROUNDS }), accept: () => ({ status: 200, body: {} }),
+      device: () => ({ status: 200, body: own ? { device_token: DEVICE, same_account: true, account_mark: mark } : { device_token: 'T'.repeat(40), row_mark: 'row-of-two-0001', same_account: false } }) } });
+    const list = async (p) => { const yes = p.locator('[data-asg-accept]'), row = p.locator('[data-asg-open="panel-0001"]:enabled'); await yes.or(row).first().waitFor(); if (await yes.count()) await yes.click(); await row.waitFor(); };
+    const stored = (p) => p.evaluate(() => JSON.stringify({ ...localStorage }));
+    await a.goto(ORIGIN + '/'); await ready(a); await a.evaluate(() => { localStorage.setItem('tabulaEvents.assignedMeet.v1', JSON.stringify({ meetId: 'meet-0001' })); location.hash = '#/meet'; });
+    await list(a); await a.locator('[data-asg-open="panel-0001"]').click(); await a.waitForFunction(() => /^#\/round\//.test(location.hash));
+    await a.evaluate(() => { const k = 'tabulaEvents.rooms.v1', l = JSON.parse(localStorage.getItem(k)); l[0].entries[0].notes = 'Words of one.'; localStorage.setItem(k, JSON.stringify(l)); });
+    const b = await context.newPage(); b.setDefaultTimeout(10000);
+    const before = await stored(a), n = calls.length;
+    await b.goto(ORIGIN + '/' + LINK); await b.waitForFunction(() => document.documentElement.dataset.writer && document.documentElement.dataset.writer !== 'held'); await b.waitForTimeout(600);
+    assert.equal(await b.locator('[data-asg-continue], [data-asg-open], textarea').count(), 0, 'the second page waits');
+    assert.deepEqual([await stored(a), calls.length], [before, n], 'and changes and calls nothing');
+    await a.close(); await b.locator('#events-writer-retry').click(); await ready(b);
+    if (!(await b.locator('[data-asg-continue]').count())) await b.evaluate((h) => { location.hash = h; }, LINK);
+    await b.locator('[data-asg-continue]').click(); await list(b);
+    await b.locator('[data-asg-open="panel-0001"]').click(); await b.waitForFunction(() => /^#\/round\//.test(location.hash));
+    const rooms = await b.evaluate(() => JSON.parse(localStorage.getItem('tabulaEvents.rooms.v1')).map((r) => [r.assigned.owner.split(':')[0], JSON.stringify(r).includes('Words of one.')]).sort());
+    assert.deepEqual(rooms, own ? [['device', true]] : [['device', false], ['in', true]]);
+    const shown = await b.evaluate(() => [...document.querySelectorAll('textarea')].map((x) => x.value).join() + document.body.innerText);
+    if (!own) assert.ok(!shown.includes('Words of one.'));
+    assert.deepEqual(errors, []);
+  }
+});

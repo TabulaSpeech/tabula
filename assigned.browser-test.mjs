@@ -2537,3 +2537,99 @@ test('a phone keyboard: the line being typed in a long reason is never behind th
   await page.evaluate(() => { Object.defineProperty(visualViewport, 'height', { value: 508, configurable: true }); visualViewport.dispatchEvent(new Event('resize')); });
   await page.waitForFunction(() => getComputedStyle(document.querySelector('.ballot-bar')).position === 'static');
 });
+
+// ---------- a signed-in judge with an own link in a second page ----------
+// Two pages of one browser: a signed in, b with links. who(): the account the server sees; link: the answer to a link.
+const JUDGE = (name) => ({ displayName: name, account_mark: 'acct-mark-' + name.replace(' ', '-') + 'xxxx', programs: [] });
+async function linkPages(t, { bFirst = true, link } = {}) {
+  let who = JUDGE('Judge One');
+  const own = () => ({ status: 200, body: { device_token: DEVICE, same_account: true, account_mark: JUDGE('Judge One').account_mark } });
+  const env = { link: link || own };
+  const o = await open(t, { over: { device: () => env.link(), myrounds: () => ({ status: 200, body: ROUNDS }) } }), b = o.page, a = await b.context().newPage();
+  a.setDefaultTimeout(10000); a.on('pageerror', (e) => o.errors.push(e.message));
+  await b.context().route('**/api/v1/me/profile', (r) => (who ? r.fulfill({ json: who }) : r.fulfill({ status: 401, json: {} })));
+  const go = async (p) => { await p.goto(server.url + '?flags=assignedRounds:on'); await p.waitForFunction(() => typeof R !== 'undefined' && asgReady); await p.evaluate(() => asgLiveCheck()); };
+  const yes = async (p) => { const acc = p.locator('#asg-card [data-asg="accept"]'), row = p.locator('[data-asg-open="panel-0001"]'); await acc.or(row).first().waitFor(); if (await acc.count()) await acc.click(); await row.waitFor(); await p.waitForFunction(() => asgClient.rounds() && !asgClient.busy()); };
+  const press = async (p) => { await Promise.all([p.waitForEvent('load'), p.locator('[data-asg-open="panel-0001"]').click()]); await p.waitForFunction(() => typeof R !== 'undefined' && asgReady && R.assigned); };
+  const openLink = async (p = b) => { await p.evaluate((h) => { location.hash = h; }, LINK); await p.locator('#asg-card [data-asg="continue"]').click(); await a.waitForTimeout(700); await p.waitForFunction(() => typeof R !== 'undefined' && asgReady);
+    if (!(await p.locator('#asg-card').count())) await p.evaluate(() => openAssignedSheet()); // another judge's round was open here: the page put it away and loaded again
+    await yes(p); };
+  if (bFirst) await go(b);
+  await go(a); await a.evaluate(() => { store.set('tabula.assignedMeet.v1', { meetId: 'meet-0001' }); openAssignedSheet(); }); await yes(a); await press(a);
+  await a.evaluate(() => { R.ballot = { ...R.ballot, winner: 'aff', pts: { Aff: 28.5, Neg: 28 }, rfd: 'Words of one.' }; save(); renderAssigned(); });
+  if (!bFirst) await go(b);
+  const kept = () => b.evaluate(() => Object.values(store.get(ASG_DRAFTS, {})).map((d) => [String(d.assigned.owner).split(':')[0], d.ballot.rfd]).sort());
+  const all = () => b.evaluate(() => JSON.stringify({ ...localStorage }));
+  return { ...o, a, b, env, go, yes, press, openLink, kept, all, be: (x) => { who = x; } };
+}
+const sentWords = (calls) => calls.filter((c) => c.path.endsWith('/ballots')).map((c) => [c.body.payload.rfd, c.headers['x-tabula-device'] || 'account']);
+
+// Why: page b was open first; the judge wrote in page a, signed in, then opened their own link in page b: the round opened empty.
+// The account's copy must stay on the device too.
+test('own link in a second page: the round opens with the words, in both orders, and the account keeps its copy', async (t) => {
+  for (const bFirst of [true, false]) {
+    const p = await linkPages(t, { bFirst });
+    await p.openLink(); if (bFirst) await p.press(p.b); else await p.b.locator('[data-asg-open="panel-0001"]').click(); // the other order: page b has the round already
+    assert.deepEqual(await p.b.evaluate(() => [R.assigned.owner.split(':')[0], R.ballot.rfd, R.ballot.winner]), ['device', 'Words of one.', 'aff'], String(bFirst));
+    assert.deepEqual(await p.kept(), [['in', 'Words of one.']]);
+    // More words under the link; the older copy of the account never comes back over them.
+    await p.b.evaluate(() => { R.ballot.rfd = 'Newer words.'; save(); asgKeepRound(); }); await p.b.reload(); await p.b.waitForFunction(() => typeof R !== 'undefined' && asgReady && R.assigned);
+    await p.b.evaluate(() => { asgWake(); save(); });
+    assert.deepEqual(await p.b.evaluate(() => [R.assigned.owner.split(':')[0], R.ballot.rfd]), ['device', 'Newer words.']);
+    assert.deepEqual([(await p.kept()).find((x) => x[0] === 'in'), p.errors], [['in', 'Words of one.'], []]);
+  }
+});
+
+// Why: a page that slept can write newer words under the account after the move. They must come, and the round must stay the link's.
+test('own link in a second page: newer words written under the account after the move come, and the round stays the link\'s', async (t) => {
+  const p = await linkPages(t); await p.openLink(); await p.press(p.b);
+  await p.b.evaluate(() => { const d = store.get(ASG_DRAFTS, {}), k = Object.keys(d).find((x) => x.includes('|in:')); d[k] = { ...d[k], wordsAt: Date.now() + 1000, ballot: { ...d[k].ballot, rfd: 'Typed later in page a.' } }; store.set(ASG_DRAFTS, d); asgWake(); save(); });
+  assert.deepEqual(await p.b.evaluate(() => [R.assigned.owner.split(':')[0], R.ballot.rfd]), ['device', 'Typed later in page a.']);
+  assert.deepEqual(p.errors, []);
+});
+
+// Why: a ballot sent signed in must not be asked for or sent again after the move to the link.
+test('own link in a second page: a ballot sent before the move is still sent, once', async (t) => {
+  const p = await linkPages(t);
+  await p.a.evaluate(() => showTab('ballot')); await p.a.locator('#asg-submit').click(); await p.a.locator('#asg-sent').waitFor();
+  await p.openLink();
+  assert.equal(await p.b.locator('.asg-next').getAttribute('data-asg-row'), 'panel-0002');
+  await p.press(p.b); await p.b.evaluate(() => showTab('ballot')); await p.b.locator('#asg-sent').waitFor();
+  assert.deepEqual([sentWords(p.calls).length, p.errors], [1, []]);
+});
+
+// Why: two judges share one laptop. Judge one is signed in; judge two opens their own link. Nothing of judge one may show or
+// go with judge two's link: not on Open, not after a sign-out, and not when judge one's own link was used before.
+test('a shared device: another judge\'s link never shows or sends words of the signed-in judge, also after a sign-out', async (t) => {
+  const two = { status: 200, body: { device_token: 'T'.repeat(40), row_mark: 'row-of-two-0001', same_account: false } };
+  for (const ownFirst of [false, true]) for (const out of [false, true]) {
+    const p = await linkPages(t);
+    if (ownFirst) { p.env.link = () => ({ status: 200, body: { device_token: DEVICE, row_mark: 'row-of-one-0001', same_account: true, account_mark: JUDGE('Judge One').account_mark } }); await p.openLink(); await p.press(p.b); }
+    p.env.link = () => two; await p.openLink();
+    if (out) { p.be(null); await p.b.evaluate(() => asgAccountChanged(null)); await p.b.waitForTimeout(500); await p.go(p.b); await p.b.evaluate(() => openAssignedSheet()); await p.yes(p.b); }
+    assert.equal(await p.b.evaluate(() => asgClient.movedFrom('meet-0001')), null);
+    await p.press(p.b);
+    assert.deepEqual(await p.b.evaluate(() => [R.assigned.owner.split(':')[0], R.ballot.rfd || '', R.ballot.winner || '']), ['device', '', ''], `${ownFirst} ${out}`);
+    assert.ok(!(await p.b.evaluate(() => document.body.innerText + [...document.querySelectorAll('textarea, input')].map((x) => x.value).join())).includes('Words of one.'));
+    await p.b.evaluate(() => { R.ballot = { ...R.ballot, winner: 'neg', pts: { Aff: 27, Neg: 28 }, rfd: 'Words of two.' }; save(); showTab('ballot'); }); await p.b.locator('#asg-submit').click(); await p.b.locator('#asg-sent').waitFor();
+    assert.deepEqual(sentWords(p.calls), [['Words of two.', 'T'.repeat(40)]]);
+    assert.ok((await p.all()).includes('Words of one.'), 'they stay on the device for judge one');
+    assert.deepEqual(p.errors, []);
+  }
+});
+
+// Why: the note must come only from a server that says the link is this account's own. Offline, an older server, another
+// account's mark, or a link stored by an older version of this page: as before, and nothing of the account shows.
+test('own link: with no word of the server that it is the account\'s own, nothing of the account opens under it', async (t) => {
+  const bodies = [{ device_token: DEVICE }, { device_token: DEVICE, same_account: true, account_mark: JUDGE('Judge Two').account_mark }, { device_token: DEVICE, same_account: 'yes' }];
+  for (const body of bodies) {
+    const p = await linkPages(t, { link: () => ({ status: 200, body }) }); await p.openLink();
+    assert.equal(await p.b.evaluate(() => asgClient.movedFrom('meet-0001')), null);
+    await p.press(p.b); assert.deepEqual(await p.b.evaluate(() => [R.assigned.owner.split(':')[0], R.ballot.rfd || '']), ['device', '']);
+    assert.deepEqual([await p.kept(), p.errors], [[['in', 'Words of one.']], []]);
+  }
+  const p = await linkPages(t); // an older version stored the token alone, or damaged data
+  for (const v of ['D'.repeat(40), { token: 'D'.repeat(40), row: null }, { token: 'D'.repeat(40), from: 5 }, { token: 'D'.repeat(40), from: 'device:x' }, { from: 'in:a1:x' }]) {
+    assert.equal(await p.b.evaluate((x) => { store.set(ASG_KEYS.device, { 'meet-0001': x }); return asgClient.movedFrom('meet-0001'); }, v), null);
+  }
+});
