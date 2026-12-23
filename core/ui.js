@@ -16,16 +16,16 @@ export function escTop(layers) {
 // What a new toast does to the list. list: [{ key, msg, action }] oldest first; t: { key, msg, action }.
 // Returns { reuse: index or -1, close: [indexes to close, in order] }.
 // Rules (spec 4.3): the same key or text restarts that toast; only one toast with an action (Undo) at a time;
-// at most 3 toasts, so the oldest goes first.
+// at most 3 toasts, so the oldest goes first. A toast that stays (stay) is closed by neither rule and closes no Undo.
 export const TOAST_MAX = 3;
 export function toastPlan(list, t) {
   const l = list || [];
   const reuse = l.findIndex((x) => (t.key && x.key === t.key) || x.msg === t.msg);
   if (reuse >= 0) return { reuse, close: [] };
   const close = [];
-  if (t.action) l.forEach((x, i) => { if (x.action) close.push(i); });
+  if (t.action && !t.stay) l.forEach((x, i) => { if (x.action && !x.stay) close.push(i); });
   let left = l.length - close.length;
-  for (let i = 0; i < l.length && left >= TOAST_MAX; i++) if (!close.includes(i)) { close.push(i); left--; }
+  for (let i = 0; i < l.length && left >= TOAST_MAX; i++) if (!close.includes(i) && !l[i].stay) { close.push(i); left--; }
   return { reuse: -1, close: close.sort((a, b) => a - b) };
 }
 // The dialog button that gets focus first. buttons: [{ value, kind }]; opts: { focus, hasFocus, cancelValue }.
@@ -112,7 +112,7 @@ export function createUI({ behind }) {
     const region = document.getElementById(kind === 'error' ? 'toasts-alert' : 'toasts-polite');
     const spoken = toastSpoken(text, o.action ? o.action.label : '');
     if (region) { region.textContent = ''; setTimeout(() => { region.textContent = spoken; }, 60); }
-    const plan = toastPlan(toastList.map((t) => ({ key: t.key, msg: t.msg, action: Boolean(t.action) })), { key: o.key || '', msg: text, action: Boolean(o.action) });
+    const plan = toastPlan(toastList.map((t) => ({ key: t.key, msg: t.msg, action: Boolean(t.action), stay: t.stay })), { key: o.key || '', msg: text, action: Boolean(o.action), stay: Boolean(o.stay) });
     if (plan.reuse >= 0) {
       const same = toastList[plan.reuse];
       same.msg = text; same.el.querySelector('.toast-msg').textContent = text;
@@ -121,7 +121,7 @@ export function createUI({ behind }) {
     }
     plan.close.map((i) => toastList[i]).forEach(toastClose);
     const el = document.createElement('div');
-    el.className = 'toast' + (kind === 'error' ? ' is-error' : '');
+    el.className = 'toast' + (kind === 'error' ? ' is-error' : '') + (o.stay ? ' stays' : '');
     const t = { el, msg: text, key: o.key || '', kind, action: o.action || null, ms: o.stay ? 0 : toastMs(text, kind, Boolean(o.action)), stay: Boolean(o.stay), timer: null, left: 0, at: 0, hover: false, focus: false,
       origin: document.activeElement || null, visited: false, jumped: false };
     if (kind === 'error') { const i = document.createElement('span'); i.className = 'toast-icon'; i.setAttribute('aria-hidden', 'true'); i.textContent = '!'; el.append(i); }

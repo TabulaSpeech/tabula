@@ -252,10 +252,11 @@ function asgOpenMeetHash() {
   asgMeetFirst(true);
   asgClearMeetHash(); // also for a meet this device does not hold: the address goes back to the page's own
   const sheet = document.getElementById('asg-sheet');
-  if ((!sheet || sheet.hidden) && asgUnsent()) { toast(ASG.TEXT.news, { key: 'assigned-news', stay: true, action: { label: ASG.TEXT.myRounds, run: () => asgOpenMeet(m[1]) } }); return; }
+  if ((!sheet || sheet.hidden) && asgUnsent()) { dismissToast('assigned-news'); asgNews = m[1]; toast(ASG.TEXT.news, { key: 'assigned-news', stay: true, action: { label: ASG.TEXT.myRounds, run: () => asgOpenMeet(m[1]) } }); return; }
   asgOpenMeet(m[1]);
 }
-const asgUnsent = () => Boolean(R.assigned && asgClient.visible(R.assigned.meetId, R.assigned.panelId, R.assigned.owner)) && !ASG.ballotDone(asgClient.itemOf(R.assigned.meetId, R.assigned.panelId), L.assignedPayload(R, FMT()));
+let asgNews = ''; // the meet of the news line on screen: it goes when that meet's list opens
+const asgUnsent = () => Boolean(R.assigned && asgClient.visible(R.assigned.meetId, R.assigned.panelId, R.assigned.owner)) && !ASG.ballotDone(asgClient.itemOf(R.assigned.meetId, R.assigned.panelId), L.assignedPayload(R, FMT()), R.assigned.panelVersion);
 function asgOpenMeet(meetId) {
   // A judge with an account who comes from the other app for the first time: the account's meets are read first.
   if (!asgClient.useMeet(meetId)) { asgClient.findMeet(meetId).then((held) => {
@@ -341,21 +342,23 @@ const drawAsgDay = ASG.createDayLines(() => document.getElementById('asg-day'), 
   const sheet = document.getElementById('asg-sheet');
   return !sheet || sheet.hidden || asgClient.link() || asgClient.linkMsg() || !asgMeet() ? '' : ASG.dayHtml(asgClient.day(), escapeHtml, Date.now());
 });
+const asgKeepFocus = ASG.createFocusKeeper(); // a redraw keeps the focus where it was
 function drawAssignedSheet() {
   const card = document.getElementById('asg-body');
   if (!card) return;
   drawAsgDay();
   const keep = document.getElementById('asg-paste');
   const typed = keep ? keep.value : '';
-  const onOther = document.activeElement && document.activeElement.matches('#asg-card [data-asg="other"]');
-  card.innerHTML = asgSheetHtml();
-  if (onOther) { const b = card.querySelector('[data-asg="other"]'); if (b) b.focus(); } // a redraw keeps the focus on it
-  const field = document.getElementById('asg-paste');
-  if (field && typed) field.value = typed; // a redraw keeps what the judge pasted until they use it
+  asgKeepFocus(card, () => {
+    card.innerHTML = asgSheetHtml();
+    const field = document.getElementById('asg-paste');
+    if (field && typed) field.value = typed; // a redraw keeps what the judge pasted until they use it
+  });
 }
 
 function openAssignedSheet() {
   if (!asgOn) return;
+  if (asgNews && asgNews === asgMeet() && !asgClient.link()) { asgNews = ''; dismissToast('assigned-news'); }
   let wrap = document.getElementById('asg-sheet');
   if (!wrap) {
     wrap = document.createElement('div');

@@ -528,6 +528,8 @@
   .toast.is-error { background: var(--panel); color: var(--text); border: 1px solid var(--border-ctl); }
   .toast-icon { flex: none; padding: 5px 0; font-weight: var(--fw-5); color: var(--error); }
   .toast-msg { flex: 1; min-width: 0; padding: 5px 0; overflow-wrap: anywhere; }
+  .toast.stays { flex-wrap: wrap; }
+  .toast.stays .toast-msg { flex: 1 1 10em; }
   .toast-act { flex: none; min-height: var(--h-sm); min-width: var(--h-sm); padding: 0 var(--s2); border-radius: var(--r-md); background: transparent; color: inherit; font: inherit; font-weight: var(--fw-3); cursor: pointer; }
   .toast-act { border: 1px solid currentColor; }
   .toast-act:hover { background: color-mix(in srgb, currentColor 20%, transparent); }

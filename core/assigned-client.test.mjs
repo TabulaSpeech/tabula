@@ -2754,12 +2754,13 @@ each('free to go and standby show only with the list they came with', async (kin
 async function freeRig(kind, server = {}, more = {}) {
   const FREE = { ...ROUNDS, free_to_go: true, standby: [{ name: 'Round 3', starts_at: '2026-12-19T19:00:00Z', time_zone: 'UTC' }] };
   const a = { rounds: () => ({ status: 200, body: FREE }), accept: () => ({ status: 200 }) };
-  const r = rig(kind, { profile: { state: 'in', profile: P('Ana') }, more, server: { '/my-rounds': (c) => a.rounds(c), '/accept': (c) => a.accept(c), ...server } });
+  const h = { hold: null };
+  const r = rig(kind, { profile: { state: 'in', profile: P('Ana') }, more: { readProfile: async () => { if (h.hold) await h.hold; return r.state.profile; }, ...more }, server: { '/my-rounds': (c) => a.rounds(c), '/accept': (c) => a.accept(c), ...server } });
   r.store.set(KEYS.meet, { meetId: MEET }); r.store.set(KEYS.device, { [MEET]: DEVICE }); r.store.set(KEYS.accepted, { [MEET]: STATEMENT.version });
   await r.client.start(); await r.client.load(); await turns(48);
   const seen = () => [r.client.day().freeToGo, r.client.day().standby.length];
   assert.deepEqual(seen(), [true, 1]);
-  return { ...r, a, seen, FREE, rest: () => turns(48) };
+  return { ...r, h, a, seen, FREE, rest: () => turns(48) };
 }
 const NEW_STATEMENT = { status: 403, body: { error: 'statement_required', statement: { version: 'test-2', text: 'New.' } } };
 
@@ -2893,4 +2894,81 @@ each('a tapped notice for the meet in the address closes an open link page and l
   const lists = () => w.calls.filter((c) => c.path.endsWith('/my-rounds')).length, n = lists();
   w.swListeners.message({ data: { type: 'tabula-assigned-open', meetId: MEET } }); await rest();
   assert.deepEqual([client.link(), lists()], [null, n + 1]);
+});
+
+// Why: a slow answer. The judge opened the list again (or came back to the page) while a call was out: that call's answer is
+// an old one, and its "free to go" must not show while the new call is out.
+each('an answer to a call from before the list was opened again does not say "free to go"', async (kind) => {
+  const { client, w, state, a, seen, rest, FREE } = await freeRig(kind);
+  const out = []; a.rounds = () => new Promise((res) => { out.push(res); });
+  const p = client.load(); await rest(); client.loadChecked(); await rest();
+  out[0]({ status: 200, body: FREE }); await rest();
+  assert.deepEqual([out.length, seen()], [2, [false, 1]]);
+  out[1]({ status: 200, body: FREE }); await p; await rest();
+  assert.deepEqual(seen(), [true, 1], 'the new answer says so');
+  // The first list is still out, and the page shows again an hour later.
+  client.useMeet(OTHER); w.fire('storage', { key: KEYS.meet }); out.length = 0;
+  const q = client.load(); await rest();
+  state.now += 3_600_000; w.fireDoc('visibilitychange'); await rest();
+  out[0]({ status: 200, body: FREE }); await rest();
+  assert.deepEqual([out.length, seen()[0]], [2, false]);
+  out[1]({ status: 200, body: ROUNDS }); await q; await rest();
+  assert.deepEqual(seen(), [false, 0]);
+});
+
+// Why: the server does not answer just after the judge changed. The old judge's list must go, not stay under the new one.
+each('a load that fails never leaves the last judge\'s rounds under another one', async (kind) => {
+  const fail = () => ({ status: 503, body: {} });
+  const swapped = await freeRig(kind);
+  swapped.store.set(KEYS.device, { [MEET]: 'E'.repeat(40) }); // the storage event is not here yet
+  swapped.a.rounds = fail; await swapped.client.load(); swapped.w.fire('storage', { key: KEYS.device }); await swapped.rest();
+  assert.deepEqual([swapped.client.rounds(), swapped.seen()], [null, [false, 0]]);
+  const dead = await freeRig(kind);
+  dead.a.rounds = () => ({ status: 401, body: { error: 'device_invalid' } }); await dead.client.load(); await dead.rest();
+  assert.deepEqual(dead.seen(), [false, 0]);
+  dead.a.rounds = fail; await dead.client.checkAgain(); await dead.rest();
+  assert.deepEqual([dead.client.rounds(), dead.seen()], [null, [false, 0]], 'now it is the account\'s');
+});
+
+// Why: a false "another judge" or "your link has ended" sends a judge to the organiser for nothing.
+each('another meet, or an account that signs out, does not read as another judge or an ended link', async (kind) => {
+  const moved = await freeRig(kind);
+  moved.store.set(KEYS.device, { [MEET]: DEVICE, [OTHER]: 'E'.repeat(40) }); moved.store.set(KEYS.meet, { meetId: OTHER });
+  moved.w.fire('storage', { key: KEYS.device }); moved.w.fire('storage', { key: KEYS.meet });
+  assert.deepEqual([moved.client.rounds(), moved.client.message()], [null, '']);
+  const asked = await freeRig(kind);
+  asked.a.rounds = () => NEW_STATEMENT; await asked.client.load(); await asked.rest();
+  asked.store.set(KEYS.meet, { meetId: OTHER }); asked.w.fire('storage', { key: KEYS.meet });
+  assert.deepEqual([asked.client.statement(), asked.client.message()], [null, ''], 'one meet\'s statement never shows under another');
+  let st = NEW_STATEMENT;
+  const { client, store, w, rest } = await anaRig(kind, { '/my-rounds': () => st });
+  await client.load(); await rest(); assert.ok(client.statement());
+  store.set(KEYS.session, { mark: 'out' }); w.fire('storage', { key: KEYS.meets });
+  assert.deepEqual([client.statement(), client.message()], [null, A.TEXT.signin]);
+});
+
+// Why: a check-in that ends after another judge's link was opened must not read as this judge's.
+each('a check-in answered after another judge\'s link was opened does not say "checked in"', async (kind) => {
+  let go = null;
+  const r = await freeRig(kind, { '/check-in': () => new Promise((res) => { go = res; }) });
+  const p = r.client.checkIn(); await r.rest();
+  r.store.set(KEYS.device, { [MEET]: 'E'.repeat(40) }); r.w.fire('storage', { key: KEYS.device });
+  go({ status: 204 }); await p; await r.rest();
+  assert.deepEqual([r.client.note(), r.client.message()], ['', A.TEXT.otherJudge]);
+});
+
+// Why: the list goes with the session as it is, so the check comes first; and a judge who reads the statement is not
+// disturbed by a new load.
+each('the page shows again: the session check comes before the list, and a statement stays', async (kind) => {
+  const r = await freeRig(kind);
+  const paths = () => r.w.calls.map((c) => c.path).filter((x) => x.endsWith('/my-rounds')).length;
+  let n = paths(), free = null;
+  r.h.hold = new Promise((res) => { free = res; });
+  r.state.now += 120_000; r.w.fireDoc('visibilitychange'); await r.rest();
+  assert.equal(paths(), n, 'no list before the check is done');
+  free(); r.h.hold = null; await r.rest();
+  assert.equal(paths(), n + 1);
+  r.a.rounds = () => NEW_STATEMENT; await r.client.load(); await r.rest(); n = paths();
+  r.state.now += 120_000; r.w.fireDoc('visibilitychange'); await r.rest();
+  assert.equal(paths(), n);
 });

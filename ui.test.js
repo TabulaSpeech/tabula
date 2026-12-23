@@ -86,3 +86,12 @@ test('modalDialog: a radio group is one Tab stop in the focus trap', () => {
   assert.match(body, /el\.checked \|\| \(!group\.some\(\(r\) => r\.checked\) && group\[0\] === el\)/, 'only the checked radio, or the first when none is');
   assert.match(body, /const focusables = \(\) => [^\n]*&& oneStop\(el\)\)/, 'the Tab list uses the rule');
 });
+
+// Why: a line that stays until the person uses it (news of a meet) must not go because another message comes, and must not
+// take an Undo away.
+test('toastPlan: a toast that stays is not closed by another, and closes no Undo', () => {
+  const news = { key: 'n', msg: 'news', action: true, stay: true }, undo = { key: 'u', msg: 'gone', action: true };
+  assert.deepEqual(L.toastPlan([news], { key: 'x', msg: 'other', action: true }).close, []);
+  assert.deepEqual(L.toastPlan([undo], news).close, []);
+  assert.deepEqual(L.toastPlan([news, undo, { key: 'a', msg: 'a' }], { key: 'b', msg: 'b' }).close, [1], 'the oldest that may go');
+});

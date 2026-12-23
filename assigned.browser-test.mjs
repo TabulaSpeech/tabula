@@ -1268,7 +1268,7 @@ for (const width of [360, 320]) test('My rounds at 200% text on a ' + width + ' 
 // Why: a judge in the middle of a ballot taps a notice. The ballot must stay on screen, and the news must not be lost; once
 // the ballot is on its way, the notice opens the list at once.
 test('a tapped notice does not cover an unsent ballot: a line with a button opens My rounds', async (t) => {
-  const { page, errors } = await open(t, { viewport: { width: 390, height: 844 } });
+  const { page, calls, errors } = await open(t, { viewport: { width: 390, height: 844 } });
   await page.goto(server.url + '?flags=assignedRounds:on' + LINK);
   await accept(page);
   await Promise.all([page.waitForEvent('load'), page.locator('#asg-card [data-asg-open="panel-0001"]').click()]);
@@ -1279,9 +1279,29 @@ test('a tapped notice does not cover an unsent ballot: a line with a button open
   const line = page.locator('.toast', { hasText: 'There is news about your rounds.' });
   await line.waitFor();
   assert.deepEqual([await sheet(), await page.evaluate(() => location.hash)], [false, '']);
+  await page.evaluate(() => { toast('Cleared.', { key: 'other', action: { label: 'Undo', name: 'Undo: clear', run: () => {} } }); });
+  assert.equal(await line.count(), 1, 'another message does not take it away');
+  // Text twice as large on a small phone: the words and the button do not run into each other.
+  await page.setViewportSize({ width: 320, height: 740 });
+  const apart = await line.evaluate((el) => { for (const e of [el, ...el.querySelectorAll('*')]) e.style.fontSize = '28px'; const m = el.querySelector('.toast-msg'), a = el.querySelector('.toast-act').getBoundingClientRect(), r = m.getBoundingClientRect(); return { words: m.scrollWidth <= m.clientWidth && r.width >= 200, right: a.right <= 320, over: Math.min(r.right, a.right) - Math.max(r.left, a.left) > 0 && Math.min(r.bottom, a.bottom) - Math.max(r.top, a.top) > 0 }; });
+  assert.deepEqual(apart, { words: true, right: true, over: false });
+  await page.setViewportSize({ width: 390, height: 844 });
+  // A second notice, for another meet the device holds: the button opens that one.
+  await page.evaluate((d) => { const k = 'tabula.assignedDevice.v1'; localStorage.setItem(k, JSON.stringify({ ...JSON.parse(localStorage.getItem(k)), 'meet-0002': d })); location.hash = '#/meet/meet-0002'; }, 'E'.repeat(40));
+  await page.waitForTimeout(150);
+  await line.getByRole('button', { name: 'My rounds' }).click();
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('tabula.assignedMeet.v1')).meetId === 'meet-0002');
+  await page.locator('#asg-card .ask-x').click();
+  await tap(); await line.waitFor();
   await line.getByRole('button', { name: 'My rounds' }).click();
   await page.locator('#asg-card .asg-row').first().waitFor();
   assert.equal(await line.count(), 0);
+  // The list loads again by itself when the page shows again: the focus stays where it was.
+  const calls0 = calls.filter((c) => c.path.endsWith('/my-rounds')).length;
+  await page.evaluate((sel) => { document.querySelector(sel).focus(); const now = Date.now; Date.now = () => now() + 120000; document.dispatchEvent(new Event('visibilitychange')); }, '#asg-card [data-asg="checkin"]');
+  for (let i = 0; i < 100 && calls.filter((c) => c.path.endsWith('/my-rounds')).length === calls0; i++) await page.waitForTimeout(30);
+  assert.ok(calls.filter((c) => c.path.endsWith('/my-rounds')).length > calls0);
+  await page.waitForFunction((sel) => document.activeElement === document.querySelector(sel), '#asg-card [data-asg="checkin"]');
   await page.locator('#asg-card .ask-x').click();
   await page.evaluate(() => { R.ballot = { ...R.ballot, winner: 'aff', pts: { Aff: 28.5, Neg: 28 }, rfd: 'Aff won.' }; save(); showTab('ballot'); });
   await page.locator('#asg-submit').click();

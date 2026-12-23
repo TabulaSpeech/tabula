@@ -1493,8 +1493,8 @@ test('outbox: a plain flush during a forced one does not send a failed ballot ag
 
 // Why: a tapped notice leaves the screen only when the ballot needs nothing more from the judge.
 test('ballotDone: sent or on its way as it stands, or for good; anything else is still open', () => {
-  const payload = { a: 1 }, out = { payload: { a: 1 } }, it = (status, more = {}) => ({ status, payload, ...more });
-  for (const x of [it('sent'), it('waiting'), it('sending')]) { assert.equal(A.ballotDone(x, out), true, x.status); assert.equal(A.ballotDone(x, { payload: { a: 2 } }), false, 'changed since'); assert.equal(A.ballotDone(x, { err: 'x' }), false); }
-  for (const x of [it('moved'), it('final'), it('refused', { error: 'wrong_kind' })]) assert.equal(A.ballotDone(x, { err: 'x' }), true, x.status);
-  for (const x of [null, undefined, it('held'), it('refused', { error: 'signin' }), it('refused', { error: 'panel_changed' })]) assert.equal(A.ballotDone(x, out), false);
+  const payload = { a: 1 }, out = { payload: { a: 1 } }, it = (status, more = {}) => ({ status, payload, panelVersion: 2, ...more }), done = (x, o) => A.ballotDone(x, o, 2);
+  for (const x of [it('sent'), it('waiting'), it('sending')]) { assert.equal(done(x, out), true, x.status); assert.equal(done(x, { payload: { a: 2 } }), false, 'changed since'); assert.equal(done(x, { err: 'x' }), false); assert.equal(A.ballotDone(x, out, 3), false, 'the organiser changed the round'); }
+  for (const x of [it('moved'), it('final'), it('refused', { error: 'wrong_kind' })]) assert.equal(done(x, { err: 'x' }), true, x.status);
+  for (const x of [null, undefined, it('held'), it('refused', { error: 'signin' }), it('refused', { error: 'panel_changed' })]) assert.equal(done(x, out), false);
 });

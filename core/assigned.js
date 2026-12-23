@@ -491,9 +491,10 @@ export function roundsOutcome(status, body, { accepted = '', fallback, kind = nu
 
 // True when the ballot on screen needs nothing more from the judge: it is with the organiser or on its way as it stands, or
 // nothing more goes. item: its ballot in the outbox, or null; out: the app's payload of the page now ({ payload } or
-// { err }). Else a tapped notice does not leave it.
-export const ballotDone = (item, out) => Boolean(item) && (sentForGood(item)
-  || (['waiting', 'sending', 'sent'].includes(item.status) && !out.err && JSON.stringify(out.payload) === JSON.stringify(item.payload)));
+// { err }); panelVersion: the round's version on the page (the organiser may have changed it since the ballot went). Else a
+// tapped notice does not leave it.
+export const ballotDone = (item, out, panelVersion) => Boolean(item) && (sentForGood(item)
+  || (['waiting', 'sending', 'sent'].includes(item.status) && item.panelVersion === panelVersion && !out.err && JSON.stringify(out.payload) === JSON.stringify(item.payload)));
 
 // ---------- above the list: free to go, and standby ----------
 // Both come with the list and are kept only with it, in memory: they go when the list goes. An older server sends none.
@@ -542,6 +543,20 @@ export function createDayLines(find, html) {
       el = now; was = next;
       if (now) now.innerHTML = next;
     });
+  };
+}
+
+// Draws box again (draw()) and keeps the focus in it: on the same control, also when that one is off while a load is out
+// (then it gets the focus back once it is on again, unless the judge went to another control).
+export function createFocusKeeper() {
+  let want = '';
+  const nameOf = (el) => { if (el.id) return '#' + el.id; const a = [...el.attributes].find((x) => x.name.startsWith('data-asg')); return a ? '[' + a.name + '="' + a.value.replace(/["\\]/g, '\\$&') + '"]' : ''; };
+  return (box, draw) => {
+    const doc = box.ownerDocument, el = doc.activeElement;
+    if (el && el !== doc.body) want = box.contains(el) ? nameOf(el) : '';
+    draw();
+    const again = want ? box.querySelector(want) : null;
+    if (again && !again.disabled) { again.focus({ preventScroll: true }); want = ''; }
   };
 }
 
@@ -1168,5 +1183,5 @@ export function itemLine(item, listSeq) {
 }
 
 (globalThis.TabulaCore = globalThis.TabulaCore || {}).assigned = Object.freeze({ SCHEMA_VERSION, schemaOk, KINDS, kindsFrom, meetKindsFrom, MARK_ACCOUNT, MARK_UNKNOWN, NO_END_KEEP_MS, API_BASE, DEVICE_HEADER, meetIdOk, tokenOk, TEXT,
-  STATUS_LABEL, receiptText, linkFromHash, hashHasLink, deviceRequest, roundsRequest, acceptRequest, pushRequest, checkInRequest, serverText, deviceOutcome, acceptOutcome, checkInOutcome, freePushRequest, shortHash, sessionChanged, cacheableProfile, MEETS_TOKENS_MAX, MEETS_HEADER_MAX, pushTokenFrom, pushEndpoint, pushKeyRequest, pushKeyFrom, subscribePush, accountMarkOk, sessionMarkOf, retireRequest, meetsRequest, meetIdsFrom, renewRequest, noticeRequest, meetHash, linkUrl, pastedLink, TRY_AGAIN, createLinkPage, createPushQueue, createHideState, writeWorkerState, clearWorker, workerKey, closeMeetNotifications, ballotRequest, deviceTokenFrom, pointsRule, statementFrom, roundsOutcome, parseRounds, STANDBY_MAX, NO_DAY, zoneTime, dayFrom, dayHtml, ballotDone, createDayLines, KEEP_AFTER_MEET_MS,
+  STATUS_LABEL, receiptText, linkFromHash, hashHasLink, deviceRequest, roundsRequest, acceptRequest, pushRequest, checkInRequest, serverText, deviceOutcome, acceptOutcome, checkInOutcome, freePushRequest, shortHash, sessionChanged, cacheableProfile, MEETS_TOKENS_MAX, MEETS_HEADER_MAX, pushTokenFrom, pushEndpoint, pushKeyRequest, pushKeyFrom, subscribePush, accountMarkOk, sessionMarkOf, retireRequest, meetsRequest, meetIdsFrom, renewRequest, noticeRequest, meetHash, linkUrl, pastedLink, TRY_AGAIN, createLinkPage, createPushQueue, createHideState, writeWorkerState, clearWorker, workerKey, closeMeetNotifications, ballotRequest, deviceTokenFrom, pointsRule, statementFrom, roundsOutcome, parseRounds, STANDBY_MAX, NO_DAY, zoneTime, dayFrom, dayHtml, ballotDone, createDayLines, createFocusKeeper, KEEP_AFTER_MEET_MS,
   roundStatus, RETRY_MS, retryDelay, createOutbox, APP_OF_KIND, otherApp, otherAppPlace, handoffLink, otherAppMeet, handoffOutcome, handoffText, handoffRequest, itemLine, sentForGood, stoppedBySignin, queued, changedLineShows, subscriptionKeyOk });

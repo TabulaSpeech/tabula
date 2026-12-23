@@ -316,7 +316,7 @@ export function createAssigned(env) {
   // Room-based names, so the client's own submit(meetId, round, payload) and itemOf(meetId, panelId) stay as they are.
   const itemOfRoom = (room) => (room && room.assigned ? client.itemOf(room.assigned.meetId, room.assigned.panelId) : null);
   // True while this room's ballot still needs the judge (a tapped notice does not leave it).
-  const unsentRoom = (room) => Boolean(room && room.assigned) && !ballotDone(itemOfRoom(room), assignedPayload(room));
+  const unsentRoom = (room) => Boolean(room && room.assigned) && !ballotDone(itemOfRoom(room), assignedPayload(room), room.assigned.panelVersion);
   client.start();
   return Object.freeze({
     ...client, open, submitRoom, itemOfRoom, unsentRoom, checkSession: client.liveCheck,

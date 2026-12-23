@@ -328,13 +328,20 @@ function boot(data) {
 
   // A tapped notice (#/meet/<meet id>; only a notice or the other app makes that address) does not leave an unsent ballot
   // of an assigned round: the address goes back, and a line with a button says that there is news. -> stayed?
-  let shownHash = '', newsHash = '';
+  // An entry of the judge's own history (Back or Forward) is no notice: an address shown once is marked in its entry.
+  // newsMeet: the meet of the line on screen; the line goes when that meet's list opens.
+  let shownHash = '', newsHash = '', newsMeet = '';
   function keepBallot(r) {
     const wanted = location.hash, asked = newsHash === wanted;
     newsHash = '';
     const t = roundTarget(parseRoute(shownHash));
-    if (asked || !env.assigned || r.screen !== 'meet' || !r.id || env.assigned.link() || !current || !writer.isHeld() || !t || !env.assigned.unsentRoom(findRoom(env.rooms(), t.id))) return false;
+    if (r.screen !== 'meet' || !env.assigned) return false;
+    const seen = Boolean(history.state && history.state.meetShown);
+    if (r.id && !seen) history.replaceState({ ...history.state, meetShown: true }, '');
+    if (asked || seen || !r.id || env.assigned.link() || !current || !writer.isHeld() || !t || !env.assigned.unsentRoom(findRoom(env.rooms(), t.id))) return false;
     history.replaceState(null, '', location.pathname + location.search + shownHash);
+    ui.dismissToast('assigned-news');
+    newsMeet = r.id;
     ui.toast(ASSIGNED_TEXT.news, { key: 'assigned-news', stay: true, action: { label: ASSIGNED_TEXT.myRounds, run: () => { newsHash = wanted; if (location.hash === wanted) env.assigned.loadChecked(); else location.hash = wanted; } } });
     return true;
   }
@@ -365,6 +372,7 @@ function boot(data) {
       return;
     }
     showScreen(r.screen, r.id);
+    if (r.screen === 'meet' && newsMeet && env.assigned && newsMeet === env.assigned.meet()) { newsMeet = ''; ui.dismissToast('assigned-news'); }
   };
   window.addEventListener('hashchange', route);
 

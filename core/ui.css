@@ -19,6 +19,8 @@ button.b.quiet { border-color: transparent; background: transparent; }
 .toast.is-error { background: var(--panel); color: var(--text); border: 1px solid var(--border-ctl); }
 .toast-icon { padding: 5px 0; font-weight: var(--fw-5); color: var(--error); }
 .toast-msg { flex: 1; min-width: 0; padding: 5px 0; }
+.toast.stays { flex-wrap: wrap; }
+.toast.stays .toast-msg { flex: 1 1 10em; }
 .toast-act { min-height: var(--h-sm); padding: 0 var(--s2); border: 1px solid currentColor; border-radius: var(--r-md); background: transparent; color: inherit; font: inherit; font-weight: var(--fw-3); cursor: pointer; }
 .toast button.b.quiet { min-height: var(--h-sm); color: inherit; }
 .overlay { position: fixed; inset: 0; background: var(--scrim); display: grid; place-items: center; z-index: var(--z-dialog); padding: var(--s4); }

@@ -4,7 +4,7 @@
 import { escapeHtml as esc } from '../../core/sheets.js';
 import { icon } from './icons.js';
 import { statusPillHtml } from './status-pill.js';
-import { roundStatus, STATUS_LABEL, TEXT, handoffText, dayHtml, createDayLines } from '../../core/assigned.js';
+import { roundStatus, STATUS_LABEL, TEXT, handoffText, dayHtml, createDayLines, createFocusKeeper } from '../../core/assigned.js';
 import { roomLabel } from './assigned.js';
 import { homeScreenNeeded } from '../../core/assigned-client.js';
 
@@ -55,13 +55,12 @@ export function createAssignedScreen(env) {
     return msg + `<p>${TEXT.linkIntro}</p><div class="row mt-3">${choose}</div>`;
   }
   const drawDay = createDayLines(() => $('#asg-day'), () => (part.link() || part.linkMsg() || !part.meet() ? '' : dayHtml(part.day(), esc, env.now())));
+  const keepFocus = createFocusKeeper(); // a redraw keeps the focus where it was
   function draw() {
     const box = $('#asg-body');
     if (!box) return;
     drawDay();
-    const onOther = document.activeElement && document.activeElement.matches('[data-asg-open-other]');
-    drawBody(box);
-    if (onOther) { const b = $('[data-asg-open-other]'); if (b) b.focus(); } // a redraw keeps the focus on it
+    keepFocus(box, () => drawBody(box));
   }
   function drawBody(box) {
     const typed = $('#asg-paste') ? $('#asg-paste').value : '';

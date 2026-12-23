@@ -991,23 +991,53 @@ test('a tapped notice does not leave an unsent ballot: a line with a button open
   const hash = () => page.evaluate(() => location.hash), lists = () => calls.filter((c) => c.path.endsWith('/my-rounds')).length;
   const tap = () => page.evaluate(() => { location.hash = '#/meet/meet-0001'; });
   const line = page.locator('.toast', { hasText: 'There is news about your rounds.' });
+  // Back to My rounds is the judge's own way, no notice; Forward goes to the round again.
+  await page.evaluate(() => history.back());
+  await page.locator('[data-asg-row]').first().waitFor();
+  assert.deepEqual([await hash(), await line.count()], ['#/meet/meet-0001', 0]);
+  await page.evaluate(() => history.forward());
+  await page.waitForFunction(() => /^#\/round\//.test(location.hash));
   await page.goto(ORIGIN + '/#/rank/' + id);
-  await page.locator('#keep-order').click();
+  await page.locator('#keep-order').waitFor();
   const n = lists();
   await tap(); await line.waitFor();
   assert.deepEqual([await hash(), await page.locator('.rate-num').count(), lists()], ['#/rank/' + id, 2, n], 'the ballot stays');
+  await page.locator('#keep-order').click(); // a toast with Undo
+  assert.equal(await line.count(), 1, 'another message does not take it away');
+  // Text twice as large on a small phone: the words and the button do not run into each other.
+  await page.setViewportSize({ width: 320, height: 740 });
+  const apart = await line.evaluate((el) => { for (const e of [el, ...el.querySelectorAll('*')]) e.style.fontSize = '28px'; const m = el.querySelector('.toast-msg'), a = el.querySelector('.toast-act').getBoundingClientRect(), r = m.getBoundingClientRect(); return { words: m.scrollWidth <= m.clientWidth && r.width >= 200, right: a.right <= 320, over: Math.min(r.right, a.right) - Math.max(r.left, a.left) > 0 && Math.min(r.bottom, a.bottom) - Math.max(r.top, a.top) > 0 }; });
+  assert.deepEqual(apart, { words: true, right: true, over: false });
+  await page.setViewportSize({ width: 390, height: 844 });
+  // The judge's own link to My rounds is not stopped, and the line goes with it.
+  await page.locator('#nav-meet').click();
+  await page.locator('[data-asg-row]').first().waitFor();
+  assert.equal(await line.count(), 0);
+  await page.goto(ORIGIN + '/#/rank/' + id);
+  await page.locator('.rate-num').first().waitFor();
+  // Two notices for two meets the device holds: the button opens the last one.
+  await tap(); await line.waitFor();
+  await page.evaluate((d) => { const k = 'tabulaEvents.assignedDevice.v1'; localStorage.setItem(k, JSON.stringify({ ...JSON.parse(localStorage.getItem(k)), 'meet-0002': d })); location.hash = '#/meet/meet-0002'; }, 'E'.repeat(40));
+  await page.waitForTimeout(150);
+  await line.getByRole('button', { name: 'My rounds' }).click();
+  await page.waitForFunction(() => location.hash === '#/meet/meet-0002');
+  await page.goto(ORIGIN + '/#/rank/' + id);
+  await page.locator('.rate-num').first().waitFor();
+  await tap(); await line.waitFor();
   await line.getByRole('button', { name: 'My rounds' }).click();
   await page.locator('[data-asg-row]').first().waitFor();
   assert.deepEqual([await hash(), await line.count()], ['#/meet/meet-0001', 0]);
+  // The list loads again by itself when the page shows again: the focus stays where it was.
+  const calls0 = calls.filter((c) => c.path.endsWith('/my-rounds')).length;
+  await page.evaluate((sel) => { document.querySelector(sel).focus(); const now = Date.now; Date.now = () => now() + 120000; document.dispatchEvent(new Event('visibilitychange')); }, '[data-asg-checkin]');
+  for (let i = 0; i < 100 && calls.filter((c) => c.path.endsWith('/my-rounds')).length === calls0; i++) await page.waitForTimeout(30);
+  assert.ok(calls.filter((c) => c.path.endsWith('/my-rounds')).length > calls0);
+  await page.waitForFunction((sel) => document.activeElement === document.querySelector(sel), '[data-asg-checkin]');
   await page.goto(ORIGIN + '/#/review/' + id);
   await page.locator('[data-vact="asg-submit"]').click();
   await page.locator('[data-asg-line]', { hasText: /^Received at/ }).waitFor();
   await tap();
   await page.locator('[data-asg-row]').first().waitFor();
   assert.equal(await line.count(), 0, 'a sent ballot: the list opens');
-  // The judge's own way to My rounds is never stopped.
-  await page.goto(ORIGIN + '/#/rank/' + id);
-  await page.locator('#nav-meet').click();
-  await page.locator('[data-asg-row]').first().waitFor();
   assert.deepEqual(errors, []);
 });
