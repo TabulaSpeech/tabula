@@ -739,7 +739,7 @@ function asgLiftToasts() {
   const bar = document.querySelector('.ballot-bar.is-assigned'), r = bar && bar.getBoundingClientRect(), root = document.documentElement;
   // With room for the message below the bar (a tall window) it stays in its usual place there.
   const under = r ? innerHeight - r.bottom - (parseFloat(getComputedStyle(bar).bottom) || 0) : 0, need = document.getElementById('toasts').offsetHeight + 24;
-  const up = (r && r.height && under < need ? Math.max(0, Math.ceil(under + r.height)) : 0) + 'px';
+  const up = (r && r.height && under < need && !document.body.classList.contains('asg-typing') ? Math.max(0, Math.ceil(under + r.height)) : 0) + 'px';
   const over = document.body.classList.contains('asg-typing') ? need + 'px' : ''; // a message is over the page: the line being typed stays above it
   if (root.style.getPropertyValue('--asg-toast-h') !== over) root.style.setProperty('--asg-toast-h', over);
   if ((root.style.getPropertyValue('--asg-bar-h') || '0px') !== up) root.style.setProperty('--asg-bar-h', up);
@@ -751,14 +751,15 @@ function asgLiftToasts() {
 const ASG_NO_KEYBOARD = ['button', 'checkbox', 'color', 'file', 'image', 'radio', 'range', 'reset', 'submit'];
 function asgFreeBarWhileTyping() {
   const vv = window.visualViewport, KEYBOARD = 120;
-  let width = 0, tall = 0, timer = 0;
+  let width = 0, tall = 0, turned = false, timer = 0; // turned: the phone was turned with the keyboard open, so the tallest is not known
   const set = (on) => { if (document.body.classList.contains('asg-typing') !== on) { document.body.classList.toggle('asg-typing', on); asgLiftToasts(); } };
   const typing = () => { const el = document.activeElement; return Boolean(el && (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && !ASG_NO_KEYBOARD.includes(el.type))) && R.assigned && el.closest('#tab-ballot')); };
   const open = () => {
     const now = Math.min(innerHeight, vv ? vv.height * vv.scale : Infinity);
-    if (innerWidth !== width) { width = innerWidth; tall = now; if (document.body.classList.contains('asg-typing')) return typing(); } // turned while typing: still open
+    if (innerWidth !== width) { width = innerWidth; tall = now; turned = document.body.classList.contains('asg-typing'); }
+    if (!typing() || now - tall > KEYBOARD) turned = false; // the field was left, or the keyboard closed
     tall = Math.max(tall, now);
-    return tall - now > KEYBOARD;
+    return turned || tall - now > KEYBOARD;
   };
   const look = () => {
     const on = open() && typing() && matchMedia('(pointer: coarse)').matches;

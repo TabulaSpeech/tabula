@@ -2633,3 +2633,25 @@ test('own link: with no word of the server that it is the account\'s own, nothin
     assert.equal(await p.b.evaluate((x) => { store.set(ASG_KEYS.device, { 'meet-0001': x }); return asgClient.movedFrom('meet-0001'); }, v), null);
   }
 });
+
+// Why: after the phone was turned with the keyboard open, the bar lay over the typed line again; and at the end of the last
+// comment a message was lifted by the part of the bar that showed, right over the line.
+test('a phone keyboard: also after a turn, and in the last comment with a message on screen, the typed line stays clear', async (t) => {
+  const { page, errors } = await open(t, { viewport: { width: 390, height: 844 } });
+  const long = Array.from({ length: 40 }, (_, i) => 'Line ' + (i + 1)).join('\n');
+  await openAndFill(page, long); await page.evaluate((x) => { R.ballot = { ...R.ballot, winner: '', negFb: x }; save(); showTab('ballot'); }, long);
+  await page.locator('#asg-submit').click(); await page.locator('.toast.is-error').waitFor();
+  const typeAtEnd = async (sel) => { await page.locator(sel).evaluate((el) => el.setSelectionRange(1e6, 1e6)); await page.keyboard.type(' more'); await page.waitForTimeout(150); };
+  // The last line of a field scrolled to its end stands at the bottom of the field.
+  const seen = (sel) => page.locator(sel).evaluate((el) => { const f = el.getBoundingClientRect(), c = getComputedStyle(el), low = f.bottom - parseFloat(c.paddingBottom) - 1, line = [low - parseFloat(c.lineHeight), low];
+    const over = ['.toast', '.ballot-bar', 'header'].filter((q) => { const x = document.querySelector(q), b = x && x.getBoundingClientRect(); return b && b.bottom > line[0] + 2 && b.top < line[1] - 2; }); return { line, over, h: innerHeight, inside: line[1] <= innerHeight && line[0] >= 0 }; });
+  const neg = '[data-bind="ballot.negFb"]';
+  await page.locator(neg).tap();
+  for (const h of [544, 440]) { await page.setViewportSize({ width: 390, height: h }); await page.waitForFunction(() => document.body.classList.contains('asg-typing')); await typeAtEnd(neg); const s = await seen(neg); assert.ok(s.inside && !s.over.length, JSON.stringify(s)); }
+  await page.locator('.toast button').last().click(); await page.locator('#b-rfd').tap(); await page.waitForTimeout(400);
+  await page.setViewportSize({ width: 740, height: 260 }); await page.waitForTimeout(700); await page.evaluate(() => window.dispatchEvent(new Event('resize'))); await page.waitForTimeout(400);
+  assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.ballot-bar')).position), 'static', 'turned: the keyboard is still open');
+  await typeAtEnd('#b-rfd'); const s = await seen('#b-rfd'); assert.ok(s.inside && !s.over.length, JSON.stringify(s));
+  await page.setViewportSize({ width: 740, height: 390 }); await page.waitForFunction(() => getComputedStyle(document.querySelector('.ballot-bar')).position === 'sticky'); // it closed, the field still has the focus
+  assert.deepEqual(errors, []);
+});
