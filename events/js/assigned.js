@@ -103,13 +103,13 @@ export function takeAssignedPlace(room, round, seq) {
     rules: JSON.parse(JSON.stringify(round.rules)), recordingAllowed: round.recordingAllowed === true, listSeq: seq } };
 }
 // The room with the ballot that went: its ranks, ratings and no-shows. An entry that came back empty gets its comment again;
-// words the room still has stay.
+// words the room still has stay. "Check it" goes only when the room is then the ballot that went (open).
 export function restoreSentRoom(room, payload) {
   const of = (m, code) => { const k = Object.keys(m || {}).find((x) => normCode(str(x, CODE_MAX)) === code); return k === undefined ? null : m[k]; };
   const away = (payload.no_show || []).map((c) => normCode(str(c, CODE_MAX)));
   const entries = room.entries.map((e) => ({ ...e, rank: of(payload.ranks, e.code), rating: of(payload.ratings, e.code), status: away.includes(e.code) ? 'noShow' : e.status === 'waiting' || e.status === 'noShow' ? 'done' : e.status,
     ...(ballotComment(e).trim() ? {} : { comment: of(payload.comments, e.code) || '' }) }));
-  return { ...room, entries, reasonForRank: room.reasonForRank || payload.reason || '', assigned: { ...room.assigned, changed: false } };
+  return { ...room, entries, reasonForRank: room.reasonForRank || payload.reason || '' };
 }
 const seqOf = (a) => Math.max(a.listSeq || 0, a.roomSeq || 0); // the newest list this copy took something from
 
@@ -335,7 +335,10 @@ export function createAssigned(env) {
         // The same entries, and their ballot went: another speaking order or room is nothing to check.
         const next = refreshAssignedRoom(have, round, listSeq), item = client.itemOf(meetId, panelId);
         // The entries are again those of the ballot that went (a change was undone): the room shows that ballot.
-        if (!refused && !sameEntries(have, round) && item && item.status === 'sent' && sameJudged(item, round)) env.saveRoom(restoreSentRoom(next, item.payload));
+        if (!refused && !sameEntries(have, round) && item && (item.status === 'sent' || queued(item)) && Array.isArray(item.codes) && sameJudged(item, round)) {
+          const back = restoreSentRoom(next, item.payload);
+          env.saveRoom(ballotDone(item, assignedPayload(back)) ? { ...back, assigned: { ...back.assigned, changed: false } } : back);
+        }
         else env.saveRoom(!refused && sameEntries(have, round) && (!orderChanged(have, round) || (item && ballotDone(item, assignedPayload(have)))) ? { ...next, assigned: { ...next.assigned, changed: have.assigned.changed } } : next);
       }
       return have.id;

@@ -660,7 +660,10 @@ async function asgOpenRound(panelId) {
   if (back && back.assigned && !newer) R = asgClient.refusedChanged(asgMeet(), r.panelId) || L.assignedCodesChanged(R, r) ? L.refreshAssignedRound(R, r, asgMeet()) : L.takeAssignedPlace(R, r, listSeq);
   // The teams are again the ones of the ballot that went (a change was undone): the page shows that ballot.
   const went = asgClient.itemOf(asgMeet(), r.panelId);
-  if (R.assigned && !newer && R.assigned.changed && went && went.status === 'sent' && ASG.sameJudged(went, r) && back && L.assignedCodesChanged(back, r)) R = L.restoreSentBallot(R, went.payload);
+  if (R.assigned && !newer && R.assigned.changed && went && Array.isArray(went.codes) && (went.status === 'sent' || ASG.queued(went)) && ASG.sameJudged(went, r) && back && L.assignedCodesChanged(back, r)) {
+    R = L.restoreSentBallot(R, went.payload);
+    if (ASG.ballotDone(went, L.assignedPayload(R, FMT()))) R.assigned = { ...R.assigned, changed: false };
+  }
   if (R.assigned && !newer) R.assigned = { ...R.assigned, listSeq };
   // The kept copy goes only once the round on screen is saved (else it stays, and nothing is lost).
   if (save() && (store.get(STORE, null) || {}).id === R.id) { delete drafts[key]; store.set(ASG_DRAFTS, drafts); }
@@ -702,7 +705,7 @@ function asgTakePlace() {
   const r = asgListedNow(), next = r ? L.takeAssignedPlace(R, r, asgClient.listSeq()) : R;
   if (next === R) return;
   Object.assign(R, next); save(); // the same object: an Undo, an open box or a file that loads holds it
-  for (const el of document.querySelectorAll('[data-bind="room"], [data-bind="roundName"]')) el.value = getPath(R, el.dataset.bind) ?? '';
+  for (const el of document.querySelectorAll('[data-bind="room"], [data-bind="roundName"], [data-bind$=".d1"], [data-bind$=".d2"]')) el.value = getPath(R, el.dataset.bind) ?? '';
   const title = document.getElementById('ballot-title'); if (title) title.textContent = 'Ballot' + (R.roundName ? ' · ' + R.roundName : '');
 }
 // One line on the flow (round, room, codes) and one on the ballot (the room: the round and the codes stand there already).

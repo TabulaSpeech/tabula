@@ -35,7 +35,8 @@ test('assignedRoundFields: codes, room and range from the round, and the round i
   assert.deepEqual(f.ptsRange, { min: 25, max: 30 });
   // assert.deepEqual(f.assigned, { meetId: 'meet-0001', panelId: 'panel-0001', panelVersion: 2, schemaVersion: 2, label: 'Round 3', event: 'Lincoln-Douglas', rules: rules(), recordingAllowed: false }, // CHANGED: owner and kind
   // assert.deepEqual(f.assigned, { meetId: 'meet-0001', panelId: 'panel-0001', panelVersion: 2, schemaVersion: 2, owner: 'in:a:0123456789abcdef', kind: 'debate', label: 'Round 3', event: 'Lincoln-Douglas', rules: rules(), recordingAllowed: false }, // CHANGED: the round keeps the server's codes (what the ballot names)
-  assert.deepEqual(f.assigned, { meetId: 'meet-0001', panelId: 'panel-0001', panelVersion: 2, schemaVersion: 2, owner: 'in:a:0123456789abcdef', kind: 'debate', label: 'Round 3', event: 'Lincoln-Douglas', rules: rules(), recordingAllowed: false, codes: { aff: 'AB12', neg: 'CD34' } },
+  // CHANGED: names is new: the server's speaker names, to tell a name the organiser changed from one the judge typed
+  assert.deepEqual(f.assigned, { meetId: 'meet-0001', panelId: 'panel-0001', panelVersion: 2, schemaVersion: 2, owner: 'in:a:0123456789abcdef', kind: 'debate', label: 'Round 3', event: 'Lincoln-Douglas', rules: rules(), recordingAllowed: false, names: { aff: ['Avery Bell', ''], neg: ['Casey Diaz', ''] }, codes: { aff: 'AB12', neg: 'CD34' } },
     'low-point win and ties are off unless the server says true');
   assert.equal(L.assignedOutboxRound(f.assigned).kind, 'debate', 'the ballot kind comes from the round');
   const on = L.assignedRoundFields(parsed({ rules: { points: { min: 25, max: 30, step: 0.5 }, source: { low_point_win: true, ties: true } } }), 'meet-0001');
@@ -244,7 +245,7 @@ test('page code: both apps reopen a round on a new version or other codes', () =
   // assert.match(read('js/assigned.js'), /const took = !\(back && back\.assigned\) \|\| refused \|\| L\.assignedRoundChanged\(R, r\);\n {2}if \(back && back\.assigned && took\) R = L\.refreshAssignedRound\(R, r, asgMeet\(\)\);\n {2}if \(took\) asgClient\.reopened\(asgMeet\(\), r\.panelId\);/); // CHANGED: every open is told to the outbox (it counts only from a list newer than a refusal)
   // assert.match(read('js/assigned.js'), /if \(back && back\.assigned && \(refused \|\| L\.assignedRoundChanged\(R, r\)\)\) R = L\.refreshAssignedRound\(R, r, asgMeet\(\)\);\n {2}asgClient\.reopened\(asgMeet\(\), r\.panelId\);/); // CHANGED: the copy keeps its list number, and a copy from a newer list is never rewritten
   // Old: the same with "|| L.assignedRoundChanged(R, r)) R = L.refreshAssignedRound(...)" and nothing else. CHANGED: when only the room, the time or the panel changed, the round takes that and there is nothing to check; between the two lines a ballot that went comes back on the page when a change was undone
-  assert.match(read('js/assigned.js'), /if \(back && back\.assigned && !newer\) R = asgClient\.refusedChanged\(asgMeet\(\), r\.panelId\) \|\| L\.assignedCodesChanged\(R, r\) \? L\.refreshAssignedRound\(R, r, asgMeet\(\)\) : L\.takeAssignedPlace\(R, r, listSeq\);\n[\s\S]{0,480}\n {2}if \(R\.assigned && !newer\) R\.assigned = \{ \.\.\.R\.assigned, listSeq \};/);
+  assert.match(read('js/assigned.js'), /if \(back && back\.assigned && !newer\) R = asgClient\.refusedChanged\(asgMeet\(\), r\.panelId\) \|\| L\.assignedCodesChanged\(R, r\) \? L\.refreshAssignedRound\(R, r, asgMeet\(\)\) : L\.takeAssignedPlace\(R, r, listSeq\);\n[\s\S]{0,680}\n {2}if \(R\.assigned && !newer\) R\.assigned = \{ \.\.\.R\.assigned, listSeq \};/);
   // assert.match(read('events/js/assigned.js'), /if \(assignedRoomChanged\(have, round\)\) env\.saveRoom\(refreshAssignedRoom\(have, round\)\);/); // CHANGED: a ballot refused as changed reopens in full too
   // assert.match(read('events/js/assigned.js'), /if \(refused \|\| assignedRoomChanged\(have, round\)\) env\.saveRoom\(refreshAssignedRoom\(have, round\)\);\n {6}if \(refused\) client\.reopened\(meetId, panelId\);/); // CHANGED: every open that takes the server's fields marks the ballot opened again
   // assert.match(read('events/js/assigned.js'), /if \(took\) \{ env\.saveRoom\(refreshAssignedRoom\(have, round\)\); client\.reopened\(meetId, panelId\); \}/); // CHANGED: every open is told to the outbox
@@ -351,4 +352,15 @@ test('ballotStillNeeded: a score off the step of an assigned round is named; wit
   assert.deepEqual(at({ min: 25, max: 30, step: 0.5 }), ['Aff has 28.3. Use steps of 0.5, from 25 to 30.']);
   assert.deepEqual(at({ min: 25, max: 30 }), []);
   assert.deepEqual(at({ min: 28.5, max: 30, step: 0.5 }), ['Aff has 28.3, outside 28.5–30.', 'Neg has 28, outside 28.5–30.']);
+});
+
+// Why: points go by position (1A, 2A). When the organiser swaps two speakers, old names on screen give the points to the wrong student; but a name the judge typed must not go for a new room.
+test('takeAssignedPlace: a name the organiser changed is taken, a name the judge typed stays', () => {
+  const at = (panelVersion, speakers) => ({ ...parsed({ source: { room: 'Library', sides: { aff: { code: 'AB12', speakers }, neg: { code: 'CD34' } } } }), panelVersion });
+  const kept = { ...L.assignedRoundFields(at(1, ['Ann', 'Bo']), 'meet-0001', 'me'), ballot: {} };
+  const names = (r) => [r.aff.d1, r.aff.d2, r.neg.d1];
+  assert.deepEqual(names(L.takeAssignedPlace(kept, at(2, ['Bo', 'Ann']), 2)), ['Bo', 'Ann', ''], 'swapped');
+  const typed = { ...kept, aff: { ...kept.aff, d1: 'Anna' }, neg: { ...kept.neg, d1: 'Cy' } };
+  assert.deepEqual(names(L.takeAssignedPlace(typed, at(2, ['Ann', 'Bo']), 2)), ['Anna', 'Bo', 'Cy'], 'only the room or the version changed');
+  assert.deepEqual(names(L.takeAssignedPlace(typed, at(2, ['', '']), 2)), ['Anna', '', 'Cy'], 'names taken away: a typed one stays');
 });

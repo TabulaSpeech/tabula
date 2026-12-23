@@ -47,6 +47,7 @@
         meetId, panelId: round.panelId, panelVersion: round.panelVersion, schemaVersion: round.schemaVersion, owner, kind: round.kind,
         label: str(round.label, 80), event: str(round.event && round.event.name, 80),
         rules: { points: { ...p }, lowPointWin: ruleSrc.low_point_win === true, ties: ruleSrc.ties === true }, recordingAllowed: round.recordingAllowed === true,
+        names: { aff: [side('aff').d1, side('aff').d2], neg: [side('neg').d1, side('neg').d2] }, // the server's names (the ones on screen may be edited)
         codes: { aff: raw('aff'), neg: raw('neg') }, // what the ballot names (the fields on screen may be edited)
       },
     };
@@ -74,21 +75,28 @@
 
   // The same teams on the same sides, and only the rest changed (the room, the time, another judge): the round takes it
   // from the list and keeps all the judge's work, with nothing to check. seq: that list's number. -> kept itself when
-  // nothing changed. The speakers' names stay: the judge may have put them right. The room is taken also when the teams changed: it is where the judge must be.
+  // nothing changed. A speaker's name is taken when the organiser changed that name;
+  // else it stays, as the judge may have put it right. The room is taken also when the teams changed: it is where the judge must be.
   function takeAssignedPlace(kept, round, seq) {
     const a = kept.assigned, src = round.source || {};
     const fresh = assignedRoundFields(round, a.meetId, a.owner), room = typeof src.room === 'string' ? fresh.room : kept.room; // '' : no room now
     const one = !assignedCodesChanged(kept, round), rest = one && (a.panelVersion !== round.panelVersion || a.label !== fresh.assigned.label);
     if (!rest) return room === kept.room ? kept : Object.assign({}, kept, { room, assigned: Object.assign({}, a, { roomSeq: seq }) });
-    return Object.assign({}, kept, { room, roundName: fresh.roundName, ptsRange: fresh.ptsRange,
+    const side = (s) => {
+      const out = Object.assign({}, kept[s]);
+      ['d1', 'd2'].forEach((d, i) => { const was = a.names ? a.names[s][i] : '', now = fresh[s][d]; if (now !== was && (now || out[d] === was)) out[d] = now; });
+      return out;
+    };
+    return Object.assign({}, kept, { room, roundName: fresh.roundName, ptsRange: fresh.ptsRange, aff: side('aff'), neg: side('neg'),
       assigned: Object.assign({}, fresh.assigned, a.changed ? { changed: true } : {}, { listSeq: seq }) });
   }
 
   // The organiser changed the teams and undid it, and the judge opened the round in between: the ballot that went is for this
   // round again, so the page shows it as it went. A comment or reason the page still has stays. payload: what went.
+  // The caller takes "Check it" away only when the page is then the ballot that went.
   function restoreSentBallot(kept, payload) {
     const b = kept.ballot || {}, c = payload.comments || {};
-    return Object.assign({}, kept, { assigned: Object.assign({}, kept.assigned, { changed: false }), ballot: Object.assign({}, b, { winner: payload.winner, pts: Object.assign({}, payload.points), ranks: Object.assign({}, payload.ranks),
+    return Object.assign({}, kept, { ballot: Object.assign({}, b, { winner: payload.winner, pts: Object.assign({}, payload.points), ranks: Object.assign({}, payload.ranks),
       affFb: b.affFb || c.aff || '', negFb: b.negFb || c.neg || '', rfd: b.rfd || payload.rfd || '' }) });
   }
 

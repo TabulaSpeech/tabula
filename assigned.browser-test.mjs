@@ -2424,5 +2424,28 @@ test('a change that is undone after the judge opened it: opening the round shows
   body = ROUNDS;
   await reopen(); await page.evaluate(() => showTab('ballot')); await page.locator('#asg-sent').waitFor();
   assert.equal(await page.evaluate(() => JSON.stringify(L.assignedPayload(R, FMT()).payload)), was);
+  // Words written for the other team stay (they are the judge's), and then the page says to check it.
+  body = { ...ROUNDS, rounds: [{ ...ROUNDS.rounds[0], panel_version: 2, sides: { aff: { code: 'AB12' }, neg: { code: 'ZZ99' } } }, ROUNDS.rounds[1]] };
+  await reopen(); await page.evaluate(() => { R.ballot = { ...R.ballot, rfd: 'About ZZ99.' }; save(); });
+  body = ROUNDS; await reopen(); await page.evaluate(() => showTab('ballot'));
+  await page.locator('#asg-line', { hasText: 'Check it before you send.' }).waitFor();
+  assert.deepEqual(await page.evaluate(() => [R.ballot.rfd, R.ballot.negFb]), ['About ZZ99.', 'For neg.']);
   assert.deepEqual([calls.filter((c) => c.path.endsWith('/ballots')).length, errors], [1, []]);
+});
+
+// Why: the ballot that goes again after an undone change can still be on its way when the judge opens the round. The page
+// stayed empty for good, also after the organiser had the ballot.
+test('a change that is undone while the ballot is still on its way: opening the round shows that ballot', async (t) => {
+  let body = ROUNDS, answer = { status: 409, body: { error: 'panel_changed' } };
+  const { page, errors } = await open(t, { over: { myrounds: () => ({ status: 200, body }) }, ballot: () => answer });
+  await openAndFill(page, 'Kept words.'); await page.evaluate(() => { R.ballot = { ...R.ballot, negFb: 'For neg.' }; save(); showTab('ballot'); });
+  const was = await page.evaluate(() => JSON.stringify(L.assignedPayload(R, FMT()).payload));
+  body = { ...ROUNDS, rounds: [{ ...ROUNDS.rounds[0], panel_version: 2, sides: { aff: { code: 'AB12' }, neg: { code: 'ZZ99' } } }, ROUNDS.rounds[1]] };
+  await page.locator('#asg-submit').click(); await page.waitForFunction(() => asgClient.refusedChanged(asgMeet(), 'panel-0001') && !asgClient.busy());
+  const reopen = async () => { await page.locator('#asg-pill').click(); await page.waitForFunction(() => asgClient.rounds() && !asgClient.busy()); await Promise.all([page.waitForEvent('load'), page.locator('[data-asg-open="panel-0001"]').click()]); await page.waitForFunction(() => typeof R !== 'undefined' && R.assigned && document.getElementById('asg-line')); };
+  await reopen(); assert.equal(await page.evaluate(() => R.ballot.winner), '');
+  body = ROUNDS; answer = { status: 503, body: {} };
+  await reopen();
+  assert.deepEqual(await page.evaluate(() => [JSON.stringify(L.assignedPayload(R, FMT()).payload), Boolean(R.assigned.changed), asgClient.itemOf(asgMeet(), 'panel-0001').status]), [was, false, 'waiting']);
+  assert.deepEqual(errors, []);
 });
