@@ -1247,3 +1247,16 @@ for (const colorScheme of ['light', 'dark']) test('free to go and standby: above
   await page.waitForFunction(() => document.getElementById('asg-day').textContent === ''); // closed: nothing left to read
   assert.deepEqual(errors, []);
 });
+
+// Why: judges set large text on small phones. The paste-link field was wider than the screen, so the whole page moved
+// sideways.
+for (const width of [360, 320]) test('My rounds at 200% text on a ' + width + ' px phone: no sideways scroll', async (t) => {
+  const { page, errors } = await open(t, { viewport: { width, height: 740 } });
+  await page.goto(server.url + '?flags=assignedRounds:on' + LINK);
+  await accept(page);
+  await page.locator('[data-asg-row]').first().waitFor();
+  await page.evaluate((root) => { const els = [...document.querySelectorAll(root + ', ' + root + ' *')], px = els.map((e) => parseFloat(getComputedStyle(e).fontSize)); els.forEach((e, i) => { e.style.fontSize = px[i] * 2 + 'px'; }); }, '#asg-card');
+  const out = await page.evaluate((root) => { const box = document.querySelector(root); return { page: document.documentElement.scrollWidth, box: box.scrollWidth - box.clientWidth, right: Math.max(...[...document.querySelectorAll('#asg-body input, #asg-body button')].map((e) => Math.ceil(e.getBoundingClientRect().right))) }; }, '#asg-card');
+  assert.ok(out.page <= width && out.box <= 0 && out.right <= width, JSON.stringify(out));
+  assert.deepEqual(errors, []);
+});

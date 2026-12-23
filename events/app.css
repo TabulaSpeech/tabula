@@ -992,6 +992,8 @@ main { padding-left: max(var(--s4), env(safe-area-inset-left)); padding-right: m
 .asg-day > p { margin: 0 0 var(--s2); }
 .asg-day > ul { margin-bottom: var(--s4); }
 .asg-row .b { flex: none; min-height: 44px; }
+.asg-paste .row { flex-wrap: wrap; }
+.asg-paste input { flex: 1 1 12rem; min-width: 0; max-width: 100%; }
 .asg-other { margin: var(--s3) 0; padding: var(--s3); border: 1px solid var(--border); border-radius: var(--r-lg); }
 .asg-other p { margin: 0 0 var(--s2); }
 .asg-other .b { min-height: 44px; }
