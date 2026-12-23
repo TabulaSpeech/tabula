@@ -233,7 +233,7 @@ export function createRoomScreen(env, parts) {
       + (roomPrimary(r, e) === 'next' ? '' : `<div class="stage-foot"><button class="b" type="button" data-act="next" data-key="next">Next speaker${icon('arrow-right')}</button></div>`)
       // An empty room: "Add entry" also sits in the "Room options" menu; here it is the one next step. An assigned
       // round's entries are the organiser's: none is added here.
-      : r.assigned ? '<p class="muted">This round has no entries. Ask the organiser.</p>'
+      : r.assigned ? '<p class="muted">This round has no entries. Ask the organizer.</p>'
         : `<p class="muted">Add an entry to start.</p><p><button class="b" type="button" data-act="add" data-key="add-entry">${icon('plus')}Add entry</button></p>`;
     for (const v of views) if (v.mounted) v.mounted(ctx);
     foldDetails(r, e);

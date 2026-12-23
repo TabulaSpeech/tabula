@@ -1,5 +1,6 @@
 // Speech Events: assigned rounds (events/js/assigned.js, the #/meet route, the backup rule, the review finish line).
 // The shared rules have their own tests in core/assigned.test.mjs. Run with: node --test
+// CHANGED: the words on screen say "organizer" (they said "organiser"): the rest of both apps is in US spelling.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -39,28 +40,28 @@ test('sendState: the Review screen says where the ballot of an assigned round is
   assert.deepEqual(said(null), ['none', 'Not sent', 'Your ballot is only on this device. It is not sent yet.']);
   for (const st of ['waiting', 'sending', 'held']) assert.deepEqual(said(item(st)), ['waiting', 'Waiting to be sent', 'Your ballot is saved on this device and waits to be sent.'], st);
   assert.deepEqual(said(item('waiting', { rev: 2, receipt })), ['waiting', 'Waiting to be sent', 'Your fix is saved on this device and waits to be sent.']);
-  assert.deepEqual(said(item('sent', { receipt })), ['sent', 'Sent', 'The organiser has your ballot.']);
-  assert.deepEqual(said(item('moved')), ['sent', 'Sent', 'The organiser has your ballot.']);
-  assert.match(said(item('moved'), { ...r, reasonForRank: 'Another reason.' })[2], /^The organiser has your ballot\. It takes no more changes/);
+  assert.deepEqual(said(item('sent', { receipt })), ['sent', 'Sent', 'The organizer has your ballot.']);
+  assert.deepEqual(said(item('moved')), ['sent', 'Sent', 'The organizer has your ballot.']);
+  assert.match(said(item('moved'), { ...r, reasonForRank: 'Another reason.' })[2], /^The organizer has your ballot\. It takes no more changes/);
   assert.deepEqual(said(item('sent', { receipt, panelVersion: 1 }))[0], 'sent');
   // Old: ['changed', 'Changes not sent', …] for the same codes in a new version. CHANGED: the version also goes up when only the room or the time changes, and then the ballot stands
   assert.equal(said(item('sent', { receipt, panelVersion: 1 }), { ...r, assigned: { ...r.assigned, panelVersion: 2 } })[0], 'sent', 'the same codes in a changed round');
-  assert.deepEqual(said(item('refused')), ['refused', 'Refused', 'The organiser did not take your ballot. This one is only on this device.']);
-  assert.deepEqual(said(item('refused', { receipt })), ['refused', 'Refused', 'The organiser has your earlier ballot, but did not take this one. This one is only on this device.']);
+  assert.deepEqual(said(item('refused')), ['refused', 'Refused', 'The organizer did not take your ballot. This one is only on this device.']);
+  assert.deepEqual(said(item('refused', { receipt })), ['refused', 'Refused', 'The organizer has your earlier ballot, but did not take this one. This one is only on this device.']);
   assert.equal(said(item('final', { receipt }))[1], 'Closed');
   const edited = { ...r, reasonForRank: 'Another reason.' };
-  assert.deepEqual(said(item('sent', { receipt }), edited), ['changed', 'Changes not sent', 'The organiser has the ballot you sent. This page has changes that are not sent. To send them, press "Send the fix".']);
-  assert.match(said(item('waiting'), edited)[2], /^The ballot you submitted waits to be sent\. .* press "Submit to organiser"\.$/);
+  assert.deepEqual(said(item('sent', { receipt }), edited), ['changed', 'Changes not sent', 'The organizer has the ballot you sent. This page has changes that are not sent. To send them, press "Send the fix".']);
+  assert.match(said(item('waiting'), edited)[2], /^The ballot you submitted waits to be sent\. .* press "Submit to organizer"\.$/);
   assert.equal(said(item('sent', { receipt }), room([entry('A12', '1'), entry('B07', '')]))[0], 'changed', 'a rank taken away is a change too');
 });
 
 // Why: the reason of an assigned round goes to the organiser, who may give it to the students, and the lines about where the ballot is must follow
 // it. A judge's own round must keep every word it had.
-test('Review: an assigned round names the organiser and its own state; an own round reads as before', () => {
+test('Review: an assigned round names the organizer and its own state; an own round reads as before', () => {
   const r = room([entry('A12', '1'), entry('B07', '2')]);
   const own = { ...r, assigned: undefined };
   const view = { list: [], next: '', copied: '', open: new Set() };
-  assert.match(commentsStageHtml(r, view), /The organiser gets this reason\. Write for the students: they may read this\./); // CHANGED: the organiser may give it to the students
+  assert.match(commentsStageHtml(r, view), /The organizer gets this reason\. Write for the students: they may read this\./); // CHANGED: the organiser may give it to the students
   assert.doesNotMatch(commentsStageHtml(own, view), /they may read this/);
   assert.doesNotMatch(commentsStageHtml(r, view), /every student in the room/);
   assert.match(commentsStageHtml(own, view), /The reason for rank goes to every student in the room\./);
@@ -121,7 +122,7 @@ test('refreshAssignedRoom: codes still present keep rank and comments; a gone co
   assert.equal(r.entries[0].notes, '', 'a new code starts empty');
   assert.equal(r.current, r.entries[0].id, 'the entry on screen went: the first one shows');
   assert.deepEqual([r.round, r.assigned.room, r.assigned.panelVersion, r.assigned.rules.ties, r.assigned.owner, r.assigned.changed], ['Round 2B', 'D-15', 2, true, 'device:meet-0001:r1', true]);
-  assert.match(submitLineHtml(null, escapeHtml, true), /The organiser changed this round\. Check it before you send\./);
+  assert.match(submitLineHtml(null, escapeHtml, true), /The organizer changed this round\. Check it before you send\./);
   assert.doesNotMatch(submitLineHtml(null, escapeHtml, false), /Check it before you send/);
 });
 
@@ -147,13 +148,13 @@ test('makeBackup: the device token for assigned rounds is never in a backup file
 });
 
 // Why: on an assigned round the finish line must offer Submit to organiser and show the server's answer, not the copy-and-paste line for other rounds.
-test('submitLineHtml: Submit to organiser, then the receipt, the moved words or the final words', () => {
-  assert.match(submitLineHtml(null, escapeHtml), /data-vact="asg-submit"[^>]*>Submit to organiser</);
+test('submitLineHtml: Submit to organizer, then the receipt, the moved words or the final words', () => {
+  assert.match(submitLineHtml(null, escapeHtml), /data-vact="asg-submit"[^>]*>Submit to organizer</);
   // CHANGED: the time is in the device's own clock style (was 10:42. only).
   assert.match(submitLineHtml({ status: 'sent', rev: 1, receipt: { at: new Date(2026, 11, 19, 10, 42).getTime(), rev: 1 } }, escapeHtml, false, null, { id: 'sent' }, '#/x'), /Ballot sent[\s\S]*Received at 10:42(\s[AP]M)?\.[\s\S]*Next round[\s\S]*Change the ballot/); // CHANGED: after a good send the button is the way on; "Send the fix" comes only with a change
   assert.match(submitLineHtml({ status: 'sent', rev: 1, receipt: { at: 1, rev: 1 } }, escapeHtml, false, null, { id: 'changed' }), /Send the fix[\s\S]*Changes not sent\./);
-  assert.match(submitLineHtml({ status: 'moved' }, escapeHtml), /The organiser moved you\. They have your ballot and will place it\./);
-  assert.match(submitLineHtml({ status: 'final' }, escapeHtml), /The organiser has this ballot\. Ask them to change it\./);
+  assert.match(submitLineHtml({ status: 'moved' }, escapeHtml), /The organizer moved you\. They have your ballot and will place it\./);
+  assert.match(submitLineHtml({ status: 'final' }, escapeHtml), /The organizer has this ballot\. Ask them to change it\./);
 });
 
 // Why: no AI on an assigned round, and no new screen or call while the switch is off. These lines are the wiring.
@@ -453,7 +454,7 @@ test('roster menus: no Add or Remove on an assigned room', async () => {
   assert.equal(roomMenuItems({ assigned: true }).some((i) => i.id === 'add'), false);
   assert.ok(roomMenuItems({}).some((i) => i.id === 'add'));
   assert.match(read('js/room-screen.js'), /if \(r\.assigned && \(action === 'add' \|\| action === 'remove'\)\) return;/);
-  assert.match(read('js/room-screen.js'), /: r\.assigned \? '<p class="muted">This round has no entries\. Ask the organiser\.<\/p>'/, 'an empty assigned room has no Add button');
+  assert.match(read('js/room-screen.js'), /: r\.assigned \? '<p class="muted">This round has no entries\. Ask the organizer\.<\/p>'/, 'an empty assigned room has no Add button');
 });
 
 // Why: "Check it before you send." must not cover the server's last word, and ends only when a ballot was queued.
@@ -565,16 +566,16 @@ test('sendState: a ballot the sign-in stopped is not sent yet, and the line says
   const r = room([entry('A12', '1'), entry('B07', '2')]);
   const it = { status: 'refused', error: 'signin', rev: 1, payload: assignedPayload(r).payload };
   const s = sendState(r, it);
-  assert.deepEqual([s.id, s.label, s.save], ['signin', 'Not sent yet', 'Your ballot is only on this device and is not sent yet. Sign in if the page asks, then press "Submit to organiser".']);
+  assert.deepEqual([s.id, s.label, s.save], ['signin', 'Not sent yet', 'Your ballot is only on this device and is not sent yet. Sign in if the page asks, then press "Submit to organizer".']);
   const fix = sendState(r, { ...it, rev: 2, receipt: { rev: 1 } });
-  assert.equal(sendState(r, { ...it, receipt: { rev: 1 } }).id, 'sent', 'the same ballot pressed again: the organiser has it');
+  assert.equal(sendState(r, { ...it, receipt: { rev: 1 } }).id, 'sent', 'the same ballot pressed again: the organizer has it');
   assert.equal(sendState({ ...r, reasonForRank: 'Another reason.' }, { ...it, receipt: { rev: 1 } }).id, 'changed');
   assert.deepEqual([fix.id, fix.label], ['changed', 'Changes not sent']);
-  assert.equal(fix.save, 'The organiser has your earlier ballot. This one is only on this device and is not sent yet. Sign in if the page asks, then press "Send the fix".');
+  assert.equal(fix.save, 'The organizer has your earlier ballot. This one is only on this device and is not sent yet. Sign in if the page asks, then press "Send the fix".');
 });
 
 // Why: "Clear this device" said nothing about a ballot that a 401 had stopped, and it was lost.
-test('unsentBallots: a ballot the sign-in stopped counts, unless the organiser has this very ballot', () => {
+test('unsentBallots: a ballot the sign-in stopped counts, unless the organizer has this very ballot', () => {
   const count = (...list) => unsentBallots({ get: () => Object.fromEntries(list.map((x, i) => ['b' + i, x])) });
   const it = { status: 'refused', error: 'signin', rev: 2 };
   assert.equal(count(it, { ...it, receipt: { rev: 1 } }), 2);

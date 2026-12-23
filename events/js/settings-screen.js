@@ -374,7 +374,7 @@ export function createSettingsScreen(env) {
     const wrap = from === 'saved' || from === 'skipped';
     // Ballots for the organiser not sent yet (assigned rounds) go with the rest: the judge is told first.
     const unsent = unsentBallots(env.store);
-    const unsentLine = unsent ? [unsent === 1 ? '1 ballot for the organiser has not been sent yet. It will be lost.' : unsent + ' ballots for the organiser have not been sent yet. They will be lost.'] : [];
+    const unsentLine = unsent ? [unsent === 1 ? '1 ballot for the organizer has not been sent yet. It will be lost.' : unsent + ' ballots for the organizer have not been sent yet. They will be lost.'] : [];
     const pick = await env.ui.ask({
       title: 'Clear this device?',
       body: wrap

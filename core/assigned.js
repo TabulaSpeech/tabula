@@ -58,31 +58,31 @@ export const APP_OF_KIND = Object.freeze({ debate: HANDOFF_APPS.debate.name, spe
 
 // The words the judge reads.
 export const TEXT = Object.freeze({
-  moved: 'The organiser moved you. They have your ballot and will place it.',
-  final: 'The organiser has this ballot. Ask them to change it.',
+  moved: 'The organizer moved you. They have your ballot and will place it.',
+  final: 'The organizer has this ballot. Ask them to change it.',
   waiting: 'Saved on this device. It sends when you are online.',
   sending: 'Sending…',
-  refused: 'The organiser did not take this ballot. Check it and send again.',
+  refused: 'The organizer did not take this ballot. Check it and send again.',
   // signin: a 401, for a link judge (the device token ended) or a judge with an account (the session ended).
-  signin: 'You are not signed in to this meet now. Sign in again, or ask the organiser for a new link.',
+  signin: 'You are not signed in to this meet now. Sign in again, or ask the organizer for a new link.',
   schema: 'Update Tabula to see these rounds: reload the page.',
-  notAccepted: 'Your answer did not go through. Ask the organiser.',
-  wrongKind: 'This round belongs to the other Tabula app. Ask the organiser.',
-  exists: 'A ballot for this round is already in. Ask the organiser.', // 409 ballot_exists: one ballot per panel and judge row
+  notAccepted: 'Your answer did not go through. Ask the organizer.',
+  wrongKind: 'This round belongs to the other Tabula app. Ask the organizer.',
+  exists: 'A ballot for this round is already in. Ask the organizer.', // 409 ballot_exists: one ballot per panel and judge row
   // The words of the link page, the list and the submit button: the same in both apps (each app draws its own screens).
   // The line of a ballot that a 401 stopped (the account check may still say signed in).
-  ballotSignin: 'Not sent yet. It is saved on this device. Press the button again. If that does not work, sign in again or ask the organiser for a new link.',
+  ballotSignin: 'Not sent yet. It is saved on this device. Press the button again. If that does not work, sign in again or ask the organizer for a new link.',
   // The line of a ballot the server did not store because the judge must accept a new statement first (it goes by itself after that).
   statementDue: 'Not sent yet. It is saved on this device. Open My rounds and accept the statement. Then it sends by itself.',
-  myRounds: 'My rounds', submit: 'Submit to organiser', fix: 'Send the fix',
+  myRounds: 'My rounds', submit: 'Submit to organizer', fix: 'Send the fix',
   linkIntro: 'This link opens your assigned rounds for this meet on this device.',
   useHere: 'Use here (no alerts)', copyLink: 'Copy the link, then paste it in the home-screen app', askNew: 'Ask for a new link',
-  pasteLabel: 'Paste a link to a meet', pasteUse: 'Use this link', noMeet: 'Open the link the organiser sent you, or paste it here.',
+  pasteLabel: 'Paste a link to a meet', pasteUse: 'Use this link', noMeet: 'Open the link the organizer sent you, or paste it here.',
   studentsRead: 'Write for the students: they may read this.', // at the reason field: the organiser may give it to them
   news: 'There is news about your rounds.', // a notice tapped while an unsent ballot is open (its button: myRounds)
   stillWaits: 'A ballot still waits to be sent here. It is safe on this device.', // at the other app's button, and before freeToGo
   freeToGo: 'You are free to go. Thank you for judging.', standby: 'On standby as a spare judge', // above the list (dayHtml)
-  loading: 'Loading your rounds…', none: 'The organiser has not assigned you a round yet.',
+  loading: 'Loading your rounds…', none: 'The organizer has not assigned you a round yet.',
   checkIn: 'Check in', checkAgain: 'Check again', alerts: 'Turn on alerts', accept: 'Accept', notNow: 'Not now', next: 'Continue', close: 'Close',
   // The shared client's own lines (core/assigned-client.js), the same in both apps.
   notAvailable: 'This meet is not available on this device now.', // a gated answer that came with no text of its own
@@ -95,18 +95,18 @@ export const TEXT = Object.freeze({
   copied: 'Copied. Open the home-screen app and paste the link there.',
   copyBlocked: 'This browser blocked copying. Open the link again in the home-screen app.',
   notLink: 'That is not a link to a meet. Paste the whole link.',
-  panelChanged: 'The organiser changed this round. Open it again from My rounds.', // 409 panel_changed
-  notListed: 'This round is not on your list now. Ask the organiser.', // the same after the last list left the round out (it gives no reason)
-  roundChanged: 'The organiser changed this round. Check it before you send.', // reopened after a change, until the next submit
-  codesCollide: 'Two codes in this round look the same here. Ask the organiser.', // a round this device cannot open
-  codesUnusable: 'This round cannot be opened here. Ask the organiser.', // a code that is blank or not text, or too large a round
+  panelChanged: 'The organizer changed this round. Open it again from My rounds.', // 409 panel_changed
+  notListed: 'This round is not on your list now. Ask the organizer.', // the same after the last list left the round out (it gives no reason)
+  roundChanged: 'The organizer changed this round. Check it before you send.', // reopened after a change, until the next submit
+  codesCollide: 'Two codes in this round look the same here. Ask the organizer.', // a round this device cannot open
+  codesUnusable: 'This round cannot be opened here. Ask the organizer.', // a code that is blank or not text, or too large a round
   putAway: 'Your rounds changed on this device. The open round was put away. It is still saved here.', // after the page loaded again without it
   listChanged: 'Your rounds changed on this device. Load the page again.', // another page here opened another link for the meet
-  otherWaits: 'A ballot from another judge or link still waits on this device. It is not sent. Its judge can sign in or open a new link here, or tell the organiser.',
-  linkEnded: 'Your link for this meet has ended. Ask the organiser for a new link.', // 401 device_invalid: the token is dropped
+  otherWaits: 'A ballot from another judge or link still waits on this device. It is not sent. Its judge can sign in or open a new link here, or tell the organizer.',
+  linkEnded: 'Your link for this meet has ended. Ask the organizer for a new link.', // 401 device_invalid: the token is dropped
   another: 'Another link', statementTitle: 'Statement', // My rounds: the paste field behind one button, and the title over a statement
   ballotSent: 'Ballot sent', change: 'Change the ballot', nextRound: 'Next round', notSentChanges: 'Changes not sent.', // after a send
-  changedAfter: 'The organiser changed this round after you sent. Open it again from My rounds.',
+  changedAfter: 'The organizer changed this round after you sent. Open it again from My rounds.',
   open: 'Open', round: 'Round', // a list row (where the round is held stays in each app's own words)
   notOpenHere: 'This round is not open on this device now. Open it again from My rounds.',
   linkFromApp: 'If you came here from the other Tabula app, go back to it and press the button again.', // a dead link page
@@ -235,22 +235,22 @@ export function handoffOutcome(status, body, app) {
   if (status >= 200 && status < 300) return { link: body && body.link };
   if (status === 0) return { text: handoffText.offline(app) };
   if (status === 401 && error === 'device_invalid') return { device: true };
-  if (status === 401 && error === 'link_invalid') return { text: 'Your link for this meet does not work any more. Ask the organiser for a new link.' };
+  if (status === 401 && error === 'link_invalid') return { text: 'Your link for this meet does not work any more. Ask the organizer for a new link.' };
   if (status === 401) return { text: TEXT.signin };
   if (status === 403 && error === 'not_available') return { gated: true, text: serverText(body) };
   // The server's own words come as message here (as text on the other calls).
-  if (status === 403 && error === 'account_cannot_judge') return { text: serverText(body) || serverText({ text: body.message }) || 'This account cannot judge at this meet. Ask the organiser.' };
+  if (status === 403 && error === 'account_cannot_judge') return { text: serverText(body) || serverText({ text: body.message }) || 'This account cannot judge at this meet. Ask the organizer.' };
   if (status === 403 && error === 'origin_refused') return { text: 'The server refused this page. Reload the page, then press the button again.' };
   if (status === 400) return { text: 'This copy of Tabula is out of date. Reload the page, then press the button again.' };
-  if (status === 404) return { text: 'The server does not know this meet. Ask the organiser.' };
-  if (status === 409 && error === 'no_other_app') return { text: app + ' cannot open from here. Ask the organiser.' };
-  if (status === 409) return { text: 'This meet is closed. Ask the organiser.' };
+  if (status === 404) return { text: 'The server does not know this meet. Ask the organizer.' };
+  if (status === 409 && error === 'no_other_app') return { text: app + ' cannot open from here. Ask the organizer.' };
+  if (status === 409) return { text: 'This meet is closed. Ask the organizer.' };
   if (status === 429) return { text: 'You pressed the button too many times. Wait a minute, then press it again.' };
   return { text: app + ' cannot open now. Wait a minute, then press the button again.' };
 }
 export const handoffText = Object.freeze({
   offline: (app) => 'You need the network to open ' + app + '. Check your connection, then press the button again.',
-  badLink: (app) => 'The link to ' + app + ' was not right, so it did not open. Ask the organiser.',
+  badLink: (app) => 'The link to ' + app + ' was not right, so it did not open. Ask the organizer.',
   opening: (app) => 'Opening ' + app + '…',
 });
 

@@ -1,5 +1,6 @@
 // Tests for core/assigned.js: the link, the round list, the status, and the ballot outbox (resend, offline, rev order,
 // the 409 answers). Fakes stand in for fetch, storage, the clock and timers. Run with: node --test
+// CHANGED: the words on screen say "organizer" (they said "organiser"): the rest of both apps is in US spelling.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as A from './assigned.js';
@@ -108,7 +109,7 @@ test('outbox: 409 not_your_panel keeps the ballot and stops retrying, with the m
   const item = r.outbox.items()['cb-0001'];
   assert.equal(item.status, 'moved');
   assert.deepEqual(item.payload, BALLOT, 'the ballot stays on the device');
-  assert.equal(A.itemLine(item), 'The organiser moved you. They have your ballot and will place it.');
+  assert.equal(A.itemLine(item), 'The organizer moved you. They have your ballot and will place it.');
   await r.tick(60 * 60 * 1000);
   assert.equal(r.calls.length, 1);
 });
@@ -120,7 +121,7 @@ test('outbox: 409 ballot_final keeps the ballot and stops retrying, with the fin
   const item = r.outbox.items()['cb-0001'];
   assert.equal(item.status, 'final');
   assert.deepEqual(item.payload, BALLOT);
-  assert.equal(A.itemLine(item), 'The organiser has this ballot. Ask them to change it.');
+  assert.equal(A.itemLine(item), 'The organizer has this ballot. Ask them to change it.');
   await r.tick(60 * 60 * 1000);
   assert.equal(r.calls.length, 1);
 });
@@ -1341,17 +1342,17 @@ test('receiptText: one full stop, also after a time that ends in one', (t) => {
 // a copy that was opened again after the refusal.
 test('itemLine: a refused round that the last list left out says so, and "Check it before you send" does not show', () => {
   const it = { status: 'refused', error: 'panel_changed', refusedSeq: 1, unlisted: true };
-  assert.equal(A.itemLine(it, null), 'This round is not on your list now. Ask the organiser.');
-  assert.equal(A.itemLine(it, 5), 'This round is not on your list now. Ask the organiser.');
+  assert.equal(A.itemLine(it, null), 'This round is not on your list now. Ask the organizer.');
+  assert.equal(A.itemLine(it, 5), 'This round is not on your list now. Ask the organizer.');
   assert.equal(A.changedLineShows(it, 5), false);
   assert.equal(A.changedLineShows({ ...it, unlisted: false }, 5), true);
 });
 
 // Why: beside the button a judge who was signed in read "You are not signed in"; the line must say that the ballot is
 // safe and what to do. A ballot the organiser has must not read as not sent.
-test('itemLine: a ballot the sign-in stopped is saved here and not sent yet, unless the organiser has this very ballot', () => {
+test('itemLine: a ballot the sign-in stopped is saved here and not sent yet, unless the organizer has this very ballot', () => {
   const it = { status: 'refused', error: 'signin', rev: 2 };
-  const words = 'Not sent yet. It is saved on this device. Press the button again. If that does not work, sign in again or ask the organiser for a new link.';
+  const words = 'Not sent yet. It is saved on this device. Press the button again. If that does not work, sign in again or ask the organizer for a new link.';
   assert.equal(A.itemLine(it), words);
   assert.equal(A.itemLine({ ...it, receipt: { at: 1000, rev: 1 } }), words);
   assert.equal(A.itemLine({ ...it, receipt: { at: 1000, rev: 2 } }), A.receiptText(1000));

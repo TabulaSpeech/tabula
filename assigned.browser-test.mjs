@@ -1,5 +1,6 @@
 // Assigned rounds in the real built Debate app, with a fake server (page.route): the switch off, the link, "My rounds"
 // at 390 px and 1280 px, opening a round, what an assigned round hides, and Submit to organiser. Fictional data only.
+// CHANGED: the words on screen say "organizer" (they said "organiser"): the rest of both apps is in US spelling.
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, existsSync } from 'node:fs';
@@ -179,7 +180,7 @@ test('409 not_your_panel: the moved words show and the ballot stays', async (t) 
   await page.waitForFunction(() => typeof R !== 'undefined' && R.assigned && document.getElementById('asg-submit'));
   await page.evaluate(() => { R.ballot = { ...R.ballot, winner: 'neg', pts: { Aff: 27, Neg: 28 }, rfd: 'Neg won the weighing.' }; save(); showTab('ballot'); });
   await page.locator('#asg-submit').click();
-  await page.locator('#asg-line', { hasText: 'The organiser moved you. They have your ballot and will place it.' }).waitFor();
+  await page.locator('#asg-line', { hasText: 'The organizer moved you. They have your ballot and will place it.' }).waitFor();
   assert.equal(await page.evaluate(() => R.ballot.rfd), 'Neg won the weighing.');
   const box = await page.evaluate(() => Object.values(JSON.parse(localStorage.getItem('tabula.assignedOutbox.v1'))));
   assert.equal(box.length, 1); assert.equal(box[0].status, 'moved'); assert.equal(box[0].payload.rfd, 'Neg won the weighing.');
@@ -263,7 +264,7 @@ test('points and labels: an assigned round uses its own step and says who gets t
   await box.press('ArrowUp'); assert.equal(await box.inputValue(), '28');
   assert.match(await up.getAttribute('aria-label'), /points by 0\.5$/);
   assert.equal(await page.locator('#pts-head').textContent(), 'Points (25–30, steps of 0.5)');
-  assert.deepEqual(await page.locator('#pts-min, #pts-max').evaluateAll((els) => els.map((e) => e.readOnly)), [true, true], 'the range is the organiser\'s');
+  assert.deepEqual(await page.locator('#pts-min, #pts-max').evaluateAll((els) => els.map((e) => e.readOnly)), [true, true], 'the range is the organizer\'s');
   await box.fill('28.3'); await box.blur();
   await page.locator('#ballot-check', { hasText: /has 28\.3\. Use steps of 0\.5, from 25 to 30\./ }).waitFor();
   await up.click(); assert.equal(await box.inputValue(), '28.5');
@@ -273,7 +274,7 @@ test('points and labels: an assigned round uses its own step and says who gets t
   // Who gets the reason: on an assigned round "everyone sees it" is not true.
   const label = page.locator('label[for="b-rfd"]');
   // CHANGED: the organiser may give the reason to the students too, so the judge reads that before writing it.
-  assert.equal(await label.textContent(), 'Reason for decision (the organiser gets it, and may give it to both teams\' coaches and students)');
+  assert.equal(await label.textContent(), 'Reason for decision (the organizer gets it, and may give it to both teams\' coaches and students)');
   const readers = page.locator('#rfd-readers');
   assert.deepEqual([await readers.isVisible(), await readers.textContent(), await page.locator('#b-rfd').getAttribute('aria-describedby')], [true, 'Write for the students: they may read this.', 'rfd-readers']);
   assert.equal(await page.locator('#tab-ballot').getByText(/everyone sees/).count(), 0);
@@ -1009,7 +1010,7 @@ test('a tapped notice while a link page is open opens that meet', async (t) => {
 });
 
 // Why: when the organiser changed the open round, My rounds offers Open again and that takes the new panel version.
-test('the open round, changed by the organiser, opens again with the new panel version', async (t) => {
+test('the open round, changed by the organizer, opens again with the new panel version', async (t) => {
   const { page, errors } = await open(t);
   await openAndFill(page, 'Kept words.');
   assert.equal(await page.evaluate(() => R.assigned.panelVersion), 1);
@@ -1041,7 +1042,7 @@ test('a changed team: winner and points clear, the RFD stays, the check line sho
   await page.waitForFunction(() => typeof R !== 'undefined' && R.assigned && document.getElementById('asg-line'));
   assert.deepEqual(await page.evaluate(() => [R.neg.team, R.ballot.winner, R.ballot.pts, R.ballot.rfd]), ['XY99', '', {}, 'Kept words.']);
   assert.deepEqual(await page.evaluate(() => [R.ballot.affFb, R.ballot.negFb]), ['For aff.', ''], 'the changed side loses its comments');
-  assert.equal(await page.locator('#asg-line').textContent(), 'The organiser changed this round. Check it before you send.');
+  assert.equal(await page.locator('#asg-line').textContent(), 'The organizer changed this round. Check it before you send.');
   await page.evaluate(() => { R.ballot = { ...R.ballot, winner: 'neg', pts: { Aff: 27, Neg: 28 } }; save(); showTab('ballot'); });
   await page.locator('#asg-submit').click();
   await page.locator('#asg-line', { hasText: RECEIVED }).waitFor();
@@ -1059,7 +1060,7 @@ test('panel_changed at the same version: Open again is on, and the next submit g
   await page.evaluate(() => document.getElementById('paste-round-swap').click());
   assert.deepEqual(await page.evaluate(() => [R.aff.team, R.neg.team]), ['AB12', 'CD34'], 'Swap does nothing here');
   await page.locator('#asg-submit').click();
-  await page.locator('#asg-line', { hasText: 'The organiser changed this round. Open it again from My rounds.' }).waitFor();
+  await page.locator('#asg-line', { hasText: 'The organizer changed this round. Open it again from My rounds.' }).waitFor();
   await page.locator('#asg-pill').click();
   const btn = page.locator('#asg-card [data-asg-open="panel-0001"]');
   await btn.waitFor();
@@ -1178,7 +1179,7 @@ for (const [how, others] of [['the list still has another round', true], ['the l
     const put = others ? null : page.waitForEvent('load'); // an empty list puts the round away, as before
     await page.locator('#asg-pill').click();
     if (others) {
-      await page.locator('#asg-line', { hasText: /^This round is not on your list now\. Ask the organiser\.$/ }).waitFor();
+      await page.locator('#asg-line', { hasText: /^This round is not on your list now\. Ask the organizer\.$/ }).waitFor();
       assert.equal(await page.locator('#asg-card [data-asg-open="panel-0001"]').count(), 0);
       assert.equal(await page.evaluate(() => R.ballot.rfd), 'Kept words.');
       left = false;
@@ -1331,7 +1332,7 @@ test('a ballot of another judge that waits here: My rounds says so, in plain wor
   await page.evaluate(() => { const now = Date.now; Date.now = () => now() + 120000; document.dispatchEvent(new Event('visibilitychange')); });
   const line = page.locator('[data-asg-stray]');
   await line.waitFor();
-  assert.equal(await line.innerText(), 'A ballot from another judge or link still waits on this device. It is not sent. Its judge can sign in or open a new link here, or tell the organiser.');
+  assert.equal(await line.innerText(), 'A ballot from another judge or link still waits on this device. It is not sent. Its judge can sign in or open a new link here, or tell the organizer.');
   assert.ok(!(await page.locator('#asg-card').innerText()).includes('Z99'));
   assert.equal(calls.filter((c) => c.path.endsWith('/ballots')).length, 0);
   assert.deepEqual(errors, []);
@@ -2207,7 +2208,7 @@ test('the bar under an assigned ballot: one Submit and one line, then "Ballot se
   await openAndFill(page);
   await page.evaluate(() => { R.ballot.winner = ''; save(); showTab('ballot'); });
   const bar = page.locator('.ballot-bar'), buttons = () => bar.locator('button:visible').allInnerTexts(), line = page.locator('#asg-line');
-  assert.deepEqual(await buttons(), ['Submit to organiser']);
+  assert.deepEqual(await buttons(), ['Submit to organizer']);
   assert.equal(await line.innerText(), 'Still needed: winner.');
   const reason = await page.locator('#b-rfd').inputValue();
   await page.locator('#b-rfd').fill(''); await line.getByText('Still needed: winner, reason.').waitFor();
@@ -2297,7 +2298,7 @@ test('a round changed after the send: not "Ballot sent", first in My rounds, and
   const next = page.locator('#asg-card .asg-next');
   await next.getByText('ZZ99 vs CD34').waitFor(); assert.equal(await next.locator('[data-asg-status="submitted"]').count(), 0);
   await page.locator('#asg-card .ask-x').click();
-  await page.locator('#asg-line', { hasText: 'The organiser changed this round after you sent. Open it again from My rounds.' }).waitFor();
+  await page.locator('#asg-line', { hasText: 'The organizer changed this round after you sent. Open it again from My rounds.' }).waitFor();
   assert.deepEqual(await page.locator('.ballot-bar button:visible').allInnerTexts(), ['My rounds']);
   assert.equal(await page.locator('#asg-sent').isVisible(), false);
   await page.locator('#asg-go-next').click();
@@ -2362,7 +2363,7 @@ test('after the send: a new room, flight or judge keeps "Ballot sent"; turned si
   assert.equal(await page.locator('#ballot-title').textContent(), 'Ballot · Round 3, flight 2');
   assert.deepEqual(await show(4, { judges: 2 }), ['panel-0002', true, 'Room B-114'], 'a second judge');
   assert.deepEqual(await show(5, { sides: sides('CD34', 'AB12') }), ['panel-0001', false, 'Room B-114'], 'the sides are turned');
-  await page.locator('#asg-line', { hasText: 'The organiser changed this round after you sent.' }).waitFor();
+  await page.locator('#asg-line', { hasText: 'The organizer changed this round after you sent.' }).waitFor();
   assert.deepEqual(await show(6, { sides: sides('AB12', 'ZZ99'), room: 'Gym' }), ['panel-0001', false, 'Room Gym'], 'another team, and where it is now');
   assert.deepEqual(await show(1, {}), ['panel-0002', true, 'Room B-114'], 'undone: the first version is back');
   assert.deepEqual([calls.filter((c) => c.path.endsWith('/ballots')).length, await page.evaluate(() => [R.ballot.rfd, R.ballot.winner !== '', Boolean(R.assigned.changed)]), errors], [1, ['Kept words.', true, false], []]);

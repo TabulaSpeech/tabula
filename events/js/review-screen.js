@@ -170,7 +170,7 @@ export function commentsStageHtml(room, view) {
   const html = `<section class="review-stage" aria-labelledby="stage2"><h2 id="stage2" tabindex="-1">${hasRanksStage(room) && !room.assigned ? '2. ' : ''}Comments</h2>
     <ol class="review-rows">${list.map((c) => cardRowHtml(c, next, view.ai && !c.noShow ? (view.ai(c) || {}).button : '')).join('')}
     ${reasonOn ? rowHtml('reason', `<span class="rr-reason"><span>${title}</span></span>`, '', reason, Boolean(room.reasonCopiedAt), title.toLowerCase(), next, '', 'No ' + title.toLowerCase() + ' yet.') : ''}</ol>
-    ${reasonOn ? `<p class="muted review-hint">${room.teamRound ? esc(TEAM_REASON_HINT(title)) : room.assigned ? 'The organiser gets this reason. ' + TEXT.studentsRead : `The ${title.toLowerCase()} goes to every student in the room.`}</p>` : ''}
+    ${reasonOn ? `<p class="muted review-hint">${room.teamRound ? esc(TEAM_REASON_HINT(title)) : room.assigned ? 'The organizer gets this reason. ' + TEXT.studentsRead : `The ${title.toLowerCase()} goes to every student in the room.`}</p>` : ''}
   </section>`;
   // A team round has no copy step: no "Not copied" cue on its rows (a Copied cue still shows what was copied).
   return room.teamRound ? html.split(statusPillHtml('', 'Not copied')).join('') : html;

@@ -515,7 +515,7 @@ function renderBallot() {
   $('#fb-neg-code').textContent = R.neg.team ? '(' + R.neg.team + ')' : '';
   document.querySelectorAll('input[name="winner"]').forEach((x) => { x.checked = x.value === R.ballot.winner; });
   // An assigned round: the organiser gets the ballot, and decides who else reads the reason.
-  $('label[for="b-rfd"]').textContent = R.assigned ? 'Reason for decision (the organiser gets it, and may give it to both teams\' coaches and students)' : 'RFD · everyone sees it';
+  $('label[for="b-rfd"]').textContent = R.assigned ? 'Reason for decision (the organizer gets it, and may give it to both teams\' coaches and students)' : 'RFD · everyone sees it';
   const readers = $('#rfd-readers');
   readers.textContent = R.assigned ? ASG.TEXT.studentsRead : ''; readers.hidden = !R.assigned;
   if (R.assigned) $('#b-rfd').setAttribute('aria-describedby', 'rfd-readers'); else $('#b-rfd').removeAttribute('aria-describedby');

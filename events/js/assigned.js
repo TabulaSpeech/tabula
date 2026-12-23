@@ -184,19 +184,19 @@ export function assignedPayload(room) {
 export function sendState(room, item, listed = null, last = false) {
   const s = (id, tone, icon, label, save) => ({ id, tone, icon, label, save, ...(last ? { last } : {}) });
   if (!item) return s('none', 'caution', 'circle', 'Not sent', 'Your ballot is only on this device. It is not sent yet.');
-  if (item.status === 'final') return s('closed', 'caution', 'circle-alert', 'Closed', 'The organiser has a ballot for this round and takes no more changes. This page may differ from it.');
+  if (item.status === 'final') return s('closed', 'caution', 'circle-alert', 'Closed', 'The organizer has a ballot for this round and takes no more changes. This page may differ from it.');
   const has = Boolean(item.receipt); // an earlier rev of this ballot is in
   // Stopped by the sign-in, not by the organiser. The same ballot sent twice: the organiser has it (its receipt is for
   // this rev). Else the button sends the page as it is now.
   if (item.status === 'refused' && item.error === 'signin' && has && item.receipt.rev === item.rev) item = { ...item, status: 'sent' };
-  if (item.status === 'refused' && item.error === 'signin') return s(has ? 'changed' : 'signin', 'caution', 'circle', has ? 'Changes not sent' : 'Not sent yet', (has ? 'The organiser has your earlier ballot. This one' : 'Your ballot') + ' is only on this device and is not sent yet. Sign in if the page asks, then press "' + (has ? TEXT.fix : TEXT.submit) + '".');
-  if (item.status === 'refused') return s('refused', 'err', 'circle-alert', 'Refused', (has ? 'The organiser has your earlier ballot, but did not take this one.' : 'The organiser did not take your ballot.') + ' This one is only on this device.');
+  if (item.status === 'refused' && item.error === 'signin') return s(has ? 'changed' : 'signin', 'caution', 'circle', has ? 'Changes not sent' : 'Not sent yet', (has ? 'The organizer has your earlier ballot. This one' : 'Your ballot') + ' is only on this device and is not sent yet. Sign in if the page asks, then press "' + (has ? TEXT.fix : TEXT.submit) + '".');
+  if (item.status === 'refused') return s('refused', 'err', 'circle-alert', 'Refused', (has ? 'The organizer has your earlier ballot, but did not take this one.' : 'The organizer did not take your ballot.') + ' This one is only on this device.');
   if (item.status === 'sent' && listed && !sameJudged(item, listed) && !sameEntries(room, listed)) return s('reopen', 'caution', 'circle', 'Round changed', TEXT.changedAfter);
   const now = assignedPayload(room);
   const edited = Boolean(now.err) || !sameBallot(now.payload, item.payload);
-  if (item.status === 'moved') return s('sent', 'ok', 'circle-check', 'Sent', 'The organiser has your ballot.' + (edited ? ' It takes no more changes, so this page may differ from it.' : ''));
-  if (edited) return s('changed', 'caution', 'circle', 'Changes not sent', (item.status === 'sent' ? 'The organiser has the ballot you sent.' : 'The ballot you submitted waits to be sent.') + ' This page has changes that are not sent. To send them, press "' + (has ? TEXT.fix : TEXT.submit) + '".');
-  if (item.status === 'sent') return s('sent', 'ok', 'circle-check', 'Sent', 'The organiser has your ballot.');
+  if (item.status === 'moved') return s('sent', 'ok', 'circle-check', 'Sent', 'The organizer has your ballot.' + (edited ? ' It takes no more changes, so this page may differ from it.' : ''));
+  if (edited) return s('changed', 'caution', 'circle', 'Changes not sent', (item.status === 'sent' ? 'The organizer has the ballot you sent.' : 'The ballot you submitted waits to be sent.') + ' This page has changes that are not sent. To send them, press "' + (has ? TEXT.fix : TEXT.submit) + '".');
+  if (item.status === 'sent') return s('sent', 'ok', 'circle-check', 'Sent', 'The organizer has your ballot.');
   return s('waiting', 'caution', 'circle', 'Waiting to be sent', (has ? 'Your fix' : 'Your ballot') + ' is saved on this device and waits to be sent.');
 }
 

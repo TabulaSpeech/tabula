@@ -1,6 +1,7 @@
 // Speech Events: assigned rounds in the real built app with a fake server (context.route): the switch off, the link,
 // My rounds at 390 px and 1280 px, opening a round, and Submit to organiser offline then online. Fictional data only.
 // The "on" build is the same build with ASSIGNED_ROUNDS_ON set to true in its copy of assigned-flags.js.
+// CHANGED: the words on screen say "organizer" (they said "organiser"): the rest of both apps is in US spelling.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -190,7 +191,7 @@ test('switch on: open a round in speaking order, submit offline, then it sends o
   await page.waitForFunction(() => /^#\/round\//.test(location.hash));
   const id = await page.evaluate(() => location.hash.split('/')[2]);
   const room = await page.evaluate((rid) => JSON.parse(localStorage.getItem('tabulaEvents.rooms.v1')).find((r) => r.id === rid), id);
-  assert.deepEqual(room.entries.map((e) => e.code), ['A12', 'B07'], 'the organiser\'s speaking order');
+  assert.deepEqual(room.entries.map((e) => e.code), ['A12', 'B07'], 'the organizer\'s speaking order');
   assert.equal(room.assigned.panelId, 'panel-0001');
   assert.deepEqual([room.meet_id, room.panel_id], ['meet-0001', 'panel-0001']);
   // The judge ranks both speakers (as the Rank screen saves them), then opens Review.
@@ -271,7 +272,7 @@ test('Review says where the ballot is: not sent, waiting, sent, changed, refused
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no sideways scroll');
     if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT + '-state-' + label.replace(/ /g, '-') + '.png', fullPage: true });
   };
-  await page.getByText('The organiser gets this reason. Write for the students: they may read this.').waitFor(); // CHANGED: the organiser may give it to the students
+  await page.getByText('The organizer gets this reason. Write for the students: they may read this.').waitFor(); // CHANGED: the organiser may give it to the students
   assert.equal(await page.getByText('goes to every student in the room').count(), 0);
   await says('Not sent', /^$/);
   await context.setOffline(true);
@@ -288,7 +289,7 @@ test('Review says where the ballot is: not sent, waiting, sent, changed, refused
   await says('Changes not sent', /^Changes not sent\.$/);
   refuse = true;
   await page.locator('[data-vact="asg-submit"]').click();
-  await says('Refused', /^The organiser did not take this ballot\. Check it and send again\.$/);
+  await says('Refused', /^The organizer did not take this ballot\. Check it and send again\.$/);
   assert.deepEqual(errors, []);
 });
 
@@ -614,7 +615,7 @@ test('Clear this device: warns about unsent ballots; the worker record is emptie
   await page.evaluate(() => { const reg = navigator.serviceWorker.getRegistration; navigator.serviceWorker.getRegistration = async () => { const r = await reg(); const sub = await r.pushManager.getSubscription(); r.pushManager.getSubscription = async () => ({ ...sub, unsubscribe: async () => { window.__unsubscribed++; return true; } }); return r; }; });
   await page.evaluate(() => { location.hash = '#/settings/rounds'; });
   await page.locator('#set-clear').click();
-  await page.getByText('1 ballot for the organiser has not been sent yet. It will be lost.').waitFor();
+  await page.getByText('1 ballot for the organizer has not been sent yet. It will be lost.').waitFor();
   await page.getByRole('button', { name: 'Clear this device', exact: true }).last().click();
   await page.waitForFunction(() => window.__unsubscribed === 1);
   const rec = await page.evaluate(() => new Promise((resolve) => { const o = indexedDB.open('tabula-assigned', 1); o.onupgradeneeded = () => o.result.createObjectStore('kv'); o.onsuccess = () => { const g = o.result.transaction('kv').objectStore('kv').get('worker:/'); g.onsuccess = () => resolve(g.result || null); }; }));
@@ -687,7 +688,7 @@ test('a changed speaking order: kept codes keep their work, a gone code goes, th
   assert.deepEqual(r.entries.map((e) => [e.code, e.notes]), [['C40', ''], ['B07', 'Fictional comment 2.']]);
   assert.equal(r.assigned.changed, true);
   await page.evaluate((rid) => { location.hash = '#/round/' + rid + '/review'; }, id);
-  await page.locator('[data-asg-line]', { hasText: 'The organiser changed this round. Check it before you send.' }).waitFor();
+  await page.locator('[data-asg-line]', { hasText: 'The organizer changed this round. Check it before you send.' }).waitFor();
   // The judge ranks the new entry and sends: the new version, the server's codes in panel order; the check line ends.
   await page.evaluate((rid) => {
     const rooms = JSON.parse(localStorage.getItem('tabulaEvents.rooms.v1'));
@@ -718,7 +719,7 @@ test('panel_changed at the same version: open again, the next submit goes; a mov
   }, id);
   await page.goto(ORIGIN + '/#/round/' + id + '/review'); await page.reload(); await ready(page);
   await page.locator('[data-vact="asg-submit"]').click();
-  await page.locator('[data-asg-line]', { hasText: 'The organiser changed this round. Open it again from My rounds.' }).waitFor();
+  await page.locator('[data-asg-line]', { hasText: 'The organizer changed this round. Open it again from My rounds.' }).waitFor();
   assert.deepEqual(calls.filter((c) => c.path.endsWith('/ballots')).at(-1).body.payload.codes, ['A12', 'B07'], 'the panel order, not the room order');
   await page.goto(ORIGIN + '/#/meet'); await ready(page);
   await page.locator('[data-asg-open="panel-0001"]').click();
@@ -746,7 +747,7 @@ test('saved offline, refused as changed when back online: after Open again the n
   const next = { ...ROUNDS, rounds: ROUNDS.rounds.map((r) => (r.panel_id === 'panel-0001' ? { ...r, speakers: [{ code: 'A12', order: 1 }, { code: 'C40', order: 2 }] } : r)) };
   await page.route(/\/my-rounds$/, (route) => route.fulfill({ json: next }));
   await context.setOffline(false);
-  await page.locator('[data-asg-line]', { hasText: 'The organiser changed this round. Open it again from My rounds.' }).waitFor();
+  await page.locator('[data-asg-line]', { hasText: 'The organizer changed this round. Open it again from My rounds.' }).waitFor();
   await page.goto(ORIGIN + '/#/meet'); await ready(page);
   await page.locator('[data-asg-open="panel-0001"]').click();
   await page.waitForFunction(() => /^#\/round\//.test(location.hash));
@@ -771,7 +772,7 @@ test('refused as changed, room deleted, opened again: the new room sends as the 
   const id = await openRanked(page);
   await page.evaluate((rid) => { location.hash = '#/round/' + rid + '/review'; }, id);
   await page.locator('[data-vact="asg-submit"]').click();
-  await page.locator('[data-asg-line]', { hasText: 'The organiser changed this round. Open it again from My rounds.' }).waitFor();
+  await page.locator('[data-asg-line]', { hasText: 'The organizer changed this round. Open it again from My rounds.' }).waitFor();
   await page.evaluate((rid) => { // the judge deleted the room
     localStorage.setItem('tabulaEvents.rooms.v1', JSON.stringify(JSON.parse(localStorage.getItem('tabulaEvents.rooms.v1')).filter((r) => r.id !== rid)));
   }, id);
@@ -787,7 +788,7 @@ test('refused as changed, room deleted, opened again: the new room sends as the 
     localStorage.setItem('tabulaEvents.rooms.v1', JSON.stringify(rooms));
   }, id2);
   await page.goto(ORIGIN + '/#/round/' + id2 + '/review'); await page.reload(); await ready(page);
-  await page.locator('[data-asg-line]', { hasText: 'The organiser changed this round. Check it before you send.' }).waitFor();
+  await page.locator('[data-asg-line]', { hasText: 'The organizer changed this round. Check it before you send.' }).waitFor();
   await page.locator('[data-vact="asg-submit"]').click();
   await page.locator('[data-asg-line]', { hasText: RECEIVED }).waitFor();
   const sent = calls.filter((c) => c.path.endsWith('/ballots'));
@@ -891,11 +892,11 @@ for (const [how, others] of [['the list still has another round', true], ['the l
     await page.locator('[data-asg-line]', { hasText: 'Open it again from My rounds.' }).waitFor();
     left = true;
     await page.evaluate(() => { location.hash = '#/meet'; });
-    if (others) await page.locator('[data-asg-row="panel-0002"]').waitFor(); else await page.getByText('The organiser has not assigned you a round yet.').waitFor();
+    if (others) await page.locator('[data-asg-row="panel-0002"]').waitFor(); else await page.getByText('The organizer has not assigned you a round yet.').waitFor();
     assert.equal(await page.locator('[data-asg-open="panel-0001"]').count(), 0);
     await page.evaluate((rid) => { location.hash = '#/round/' + rid + '/review'; }, id);
     if (others) {
-      await page.locator('[data-asg-line]', { hasText: /^This round is not on your list now\. Ask the organiser\.$/ }).waitFor();
+      await page.locator('[data-asg-line]', { hasText: /^This round is not on your list now\. Ask the organizer\.$/ }).waitFor();
       await page.reload(); await ready(page);
       await page.locator('[data-asg-line]', { hasText: /^This round is not on your list now\./ }).waitFor(); // also after a reload
     } else assert.equal(await page.locator('[data-asg-line]').count(), 0, 'an empty list hides the round, as before');
@@ -1075,7 +1076,7 @@ test('a ballot of another judge that waits here: My rounds says so, in plain wor
   await page.evaluate(() => { const now = Date.now; Date.now = () => now() + 120000; document.dispatchEvent(new Event('visibilitychange')); });
   const line = page.locator('[data-asg-stray]');
   await line.waitFor();
-  assert.equal(await line.innerText(), 'A ballot from another judge or link still waits on this device. It is not sent. Its judge can sign in or open a new link here, or tell the organiser.');
+  assert.equal(await line.innerText(), 'A ballot from another judge or link still waits on this device. It is not sent. Its judge can sign in or open a new link here, or tell the organizer.');
   assert.ok(!(await page.locator('#asg-body').innerText()).includes('Z99'));
   assert.equal(calls.filter((c) => c.path.endsWith('/ballots')).length, 0);
   assert.deepEqual(errors, []);
@@ -1307,7 +1308,7 @@ test('Review of an assigned round: one Submit at the bottom, then "Ballot sent" 
   await page.reload(); await ready(page);
   await page.locator('#keep-order').click(); await page.locator('#go-review').click();
   const foot = page.locator('#review-submit'), words = () => foot.locator('a, button').allInnerTexts();
-  await foot.getByRole('button', { name: 'Submit to organiser' }).waitFor();
+  await foot.getByRole('button', { name: 'Submit to organizer' }).waitFor();
   assert.deepEqual(await page.locator('#screen h2').allInnerTexts(), ['Ranks', 'Comments']);
   await page.locator('#review-checks', { hasText: 'Still open: ' }).waitFor();
   assert.equal(await page.locator('#screen').getByText('Empty', { exact: true }).count(), 0, 'one line says what is open');
@@ -1318,7 +1319,7 @@ test('Review of an assigned round: one Submit at the bottom, then "Ballot sent" 
   assert.deepEqual((await page.getByRole('menuitem').allInnerTexts()).map((x) => x.split('\n')[0]), ['Save as PDF', 'Show speaking order']);
   await page.keyboard.press('Escape');
   for (const row of await page.locator('.review-open').all()) { await row.click(); await page.locator('.review-sheet').waitFor(); assert.equal(await page.locator('.review-sheet').getByRole('button', { name: /copy/i }).count(), 0); await page.keyboard.press('Escape'); }
-  await foot.getByRole('button', { name: 'Submit to organiser' }).click();
+  await foot.getByRole('button', { name: 'Submit to organizer' }).click();
   await foot.getByText(RECEIVED).waitFor();
   assert.deepEqual(await words(), ['Next round', 'Change the ballot']);
   assert.equal(await page.locator('#review-checks').count(), 0, 'sent: nothing is open');
@@ -1387,14 +1388,14 @@ test('a round changed after the send: Review and My day say so, and it is first 
   const { page, errors } = await fixture(t, { width: 390, over: { accept: () => { yes = true; return { status: 200, body: {} }; }, myrounds: () => (yes ? { status: 200, body: body || ROUNDS } : { status: 403, body: { error: 'statement_required', statement: STATEMENT } }) } });
   await openRanked(page);
   const review = await page.evaluate(() => location.hash), foot = page.locator('#review-submit');
-  await foot.getByRole('button', { name: 'Submit to organiser' }).click(); await foot.getByText('Ballot sent', { exact: true }).waitFor();
+  await foot.getByRole('button', { name: 'Submit to organizer' }).click(); await foot.getByText('Ballot sent', { exact: true }).waitFor();
   body = { ...ROUNDS, rounds: [{ ...ROUNDS.rounds[0], panel_version: 2, speakers: [{ code: 'Z99', order: 1 }, { code: 'B07', order: 2 }] }, ROUNDS.rounds[1]] };
   await foot.getByRole('link', { name: 'Next round' }).click();
   const next = page.locator('.asg-next');
   await next.getByText('Z99, B07').waitFor(); assert.equal(await next.locator('[data-asg-status="submitted"]').count(), 0);
   await page.evaluate(() => { location.hash = '#/'; }); await page.locator('#screen').getByText('Round changed').first().waitFor();
   await page.evaluate((h) => { location.hash = h; }, review);
-  await foot.getByText('The organiser changed this round after you sent. Open it again from My rounds.').waitFor();
+  await foot.getByText('The organizer changed this round after you sent. Open it again from My rounds.').waitFor();
   assert.deepEqual(await foot.locator('a, button').allInnerTexts(), ['My rounds']);
   await foot.getByRole('link', { name: 'My rounds' }).click();
   await next.getByRole('button', { name: 'Open' }).click();
@@ -1421,13 +1422,13 @@ test('what is missing never covers Submit; after the last ballot the button says
   await page.evaluate((h) => { location.hash = h + '/review'; }, roomHash);
   await ranks(false); await page.reload(); await ready(page);
   const foot = page.locator('#review-submit');
-  await foot.getByRole('button', { name: 'Submit to organiser' }).click();
+  await foot.getByRole('button', { name: 'Submit to organizer' }).click();
   await page.locator('.toast').first().waitFor();
   assert.ok(await page.evaluate(() => { const b = document.querySelector('#review-submit button').getBoundingClientRect(); return [...document.querySelectorAll('.toast')].every((x) => x.getBoundingClientRect().bottom <= b.top); }));
   await ranks(true); await page.reload(); await ready(page);
   await page.evaluate(() => { location.hash = '#/meet'; }); await page.locator('.asg-row').first().waitFor(); // the list is in
   await page.evaluate((h) => { location.hash = h + '/review'; }, roomHash);
-  await foot.getByRole('button', { name: 'Submit to organiser' }).click();
+  await foot.getByRole('button', { name: 'Submit to organizer' }).click();
   await foot.getByRole('link', { name: 'My rounds' }).waitFor();
   assert.deepEqual(errors, []);
 });
@@ -1439,7 +1440,7 @@ test('after the send: a new room, a taken-away room, a flight or another speakin
   const { page, errors } = await fixture(t, { width: 390, over: { accept: () => { yes = true; return { status: 200, body: {} }; }, myrounds: () => { calls++; return yes ? { status: 200, body: body || ROUNDS } : { status: 403, body: { error: 'statement_required', statement: STATEMENT } }; } } });
   await openRanked(page);
   const review = await page.evaluate(() => location.hash), foot = page.locator('#review-submit'), sent = foot.getByText('Ballot sent', { exact: true });
-  await foot.getByRole('button', { name: 'Submit to organiser' }).click(); await sent.waitFor();
+  await foot.getByRole('button', { name: 'Submit to organizer' }).click(); await sent.waitFor();
   const show = async (version, more, open = false) => {
     body = { ...ROUNDS, rounds: [{ ...ROUNDS.rounds[0], panel_version: version, ...more }, ROUNDS.rounds[1]] };
     const n = calls; await page.evaluate(() => { location.hash = '#/meet'; }); while (calls === n) await page.waitForTimeout(20);
@@ -1457,7 +1458,7 @@ test('after the send: a new room, a taken-away room, a flight or another speakin
   assert.deepEqual(await show(5, order('B07', 'A12')), ['panel-0002', 1, 'D-12'], 'another speaking order');
   assert.deepEqual(await show(5, order('B07', 'A12'), true), ['panel-0002', 1, 'D-12'], 'also when the judge opens it');
   assert.deepEqual(await show(6, { ...order('Z99', 'B07'), room: 'Gym' }), ['panel-0001', 0, 'Gym'], 'another entry, and where it is now');
-  await foot.getByText('The organiser changed this round after you sent.').waitFor();
+  await foot.getByText('The organizer changed this round after you sent.').waitFor();
   assert.deepEqual(await show(1, {}), ['panel-0002', 1, 'D-12'], 'undone: the first version is back');
   assert.deepEqual(errors, []);
 });
