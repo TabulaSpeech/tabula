@@ -38,9 +38,9 @@ export function createAssignedScreen(env) {
   // The rounds of the other kind are in the other app: one line and one button (core/assigned.js otherApp).
   // aria-disabled, not disabled, while the link is asked for, so the keyboard focus stays on the button.
   function otherHtml() {
-    const o = part.other();
-    if (!o) return '';
-    return `<div class="asg-other" data-asg-other><p><strong>${esc(o.line)}</strong></p>${o.waiting ? `<p class="muted" data-asg-other-waiting>${esc(o.waiting)}</p>` : ''}
+    const o = part.other(), stray = part.strayBallot() ? `<p class="muted" data-asg-stray>${esc(TEXT.otherWaits)}</p>` : '';
+    if (!o) return stray;
+    return stray + `<div class="asg-other" data-asg-other><p><strong>${esc(o.line)}</strong></p>${o.waiting ? `<p class="muted" data-asg-other-waiting>${esc(o.waiting)}</p>` : ''}
       <button class="b primary" type="button" data-asg-open-other${o.opening ? ' aria-disabled="true"' : ''}>${esc(o.opening ? handoffText.opening(o.app) : o.button)}</button>
       ${o.message ? `<p class="warn" role="alert" data-asg-other-msg>${esc(o.message)}</p>` : ''}</div>`;
   }

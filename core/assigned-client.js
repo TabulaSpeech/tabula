@@ -110,8 +110,15 @@ export function createAssignedClient(env) {
   const active = () => Boolean(env.on) && live();
   const net = (url, init) => w.fetch(url, { ...init, signal: w.AbortSignal && w.AbortSignal.timeout ? w.AbortSignal.timeout(15000) : undefined });
   const meet = () => { const m = store.get(K.meet, null); return m && meetIdOk(m.meetId) ? m.meetId : null; };
-  const devices = () => store.get(K.device, null) || {};
-  const token = (meetId) => { const all = devices(); return tokenOk(all[meetId]) ? all[meetId] : ''; };
+  // What a link left for a meet: { token, row }, the token and its judge row (row_mark, or null) in ONE stored value, so no
+  // page ever reads a new token with an old judge. An older store holds the token alone, and the row in the meet record.
+  const links = () => { const v = store.get(K.device, null); return plain(v) ? v : {}; };
+  const linkOf = (meetId, all = links()) => {
+    const v = Object.prototype.hasOwnProperty.call(all, meetId) ? all[meetId] : null, one = plain(v), t = one ? v.token : v;
+    return tokenOk(t) ? { token: t, row: one ? (typeof v.row === 'string' && v.row) || null : outbox.meetRow(meetId) } : null;
+  };
+  const token = (meetId) => { const l = linkOf(meetId); return l ? l.token : ''; };
+  const devices = () => { const all = links(), out = {}; for (const m of Object.keys(all)) { const l = linkOf(m, all); if (l) out[m] = l.token; } return out; }; // { [meetId]: token }
   // Every meet this device holds something for: the current one, those with a device token, those of kept rounds.
   const listedMeets = () => { const v = K.listed ? store.get(K.listed, null) : null; return Array.isArray(v) ? v.filter(meetIdOk) : []; };
   const allMeets = () => [...new Set([meet(), ...Object.keys(devices()), ...(env.keptMeets() || []), ...listedMeets(),
@@ -127,11 +134,10 @@ export function createAssignedClient(env) {
   const isDevice = (by) => typeof by === 'string' && by.startsWith('device:');
   // A link meet's owner is the link's own: its judge row (row_mark) when the server sent one, else its device token
   // (a hash). Another judge's link for the same meet on this device is another owner: it never sees or sends these.
+  const linkOwner = (meetId, l) => 'device:' + meetId + ':' + (l.row ? 'r' + l.row : 't' + shortHash(l.token));
   const ownerFor = (meetId) => {
-    const t = token(meetId);
-    if (!t) return account();
-    const row = outbox.meetRow(meetId);
-    return 'device:' + meetId + ':' + (row ? 'r' + row : 't' + shortHash(t));
+    const l = linkOf(meetId);
+    return l ? linkOwner(meetId, l) : account();
   };
   const signedIn = () => String(lastMark() || '').startsWith('in:');
   const listeners = new Set();
@@ -205,7 +211,8 @@ export function createAssignedClient(env) {
     store, key: K.outbox, meetsKey: K.meets, fetch: net, now: env.now, kind: env.kind,
     // A ballot of the device goes with the meet's device token; an account's with the session alone (the device may
     // hold another judge's token for the same meet).
-    deviceToken: (meetId, item) => (item && isDevice(item.owner) && item.owner === ownerFor(meetId) ? token(meetId) : ''),
+    // Asked just before the send: the token and its judge come from one read, and only this judge's ballot gets the token.
+    deviceToken: (meetId, item) => { const l = linkOf(meetId); return l && item && item.owner === linkOwner(meetId, l) ? l.token : ''; },
     online: () => !w.navigator || w.navigator.onLine !== false, random: Math.random,
     setTimer: (fn, ms) => w.setTimeout(fn, ms), clearTimer: (id) => w.clearTimeout(id), newId,
     changed: tell,
@@ -230,8 +237,8 @@ export function createAssignedClient(env) {
   // record and GET /meets; the link's own work stays on the device (its owner names the old token) until the meet ends.
   // sent: the token the call went with. A late answer for an old one never takes the new link's away. -> dropped?
   function dropToken(meetId, sent) {
-    const all = devices();
-    if (!sent || all[meetId] !== sent) return false;
+    const all = links();
+    if (!sent || token(meetId) !== sent) return false;
     delete all[meetId]; store.set(K.device, all);
     if (meetId === listMeet) day = NO_DAY; // gone for good, also when the same judge gets a new link
     // Its queued push calls and its registration mark go too: they would go with no token now.
@@ -523,8 +530,7 @@ export function createAssignedClient(env) {
       // The server echoes the session's account_mark with same_account: it must be this page's live account too.
       const echoed = out.accountMark ? MARK_ACCOUNT + shortHash(out.accountMark) : null;
       const from = out.sameAccount && same && !hadToken && echoed && echoed === sentAccount ? sentAccount : null;
-      store.set(K.device, { ...devices(), [l.meetId]: out.token });
-      outbox.setMeetRow(l.meetId, out.rowMark); // this token's judge row (or none): never an old token's
+      store.set(K.device, { ...links(), [l.meetId]: { token: out.token, row: out.rowMark || null } }); // one write: this token's judge row (or none), never an old token's
       outbox.setMeetSeen(l.meetId); // the 30-day keep starts now, also when no list ever loads
       // The meet is the device's now: what the account made for it (a draft, a ballot) moves with it, so the judge
       // keeps it and a fix goes with the same ballot id.
@@ -725,6 +731,12 @@ export function createAssignedClient(env) {
     const o = otherApp({ own: env.kind, kinds: kinds || seenKinds[meet()], mine: (rounds || []).length, others, done: othersDone, waiting });
     return o && { ...o, opening, message: otherMsg };
   }
+  // True when a ballot of this meet waits here for another judge than the one whose rounds these are and the one signed in
+  // (whose own ballot goes with the session, also while a link is open): it never goes with this link or account, and the list says that it waits (core/assigned.js TEXT.otherWaits), never whose or which.
+  function strayBallot() {
+    const cur = meet(), by = cur && ownerFor(cur);
+    return Boolean(by) && Object.values(outbox.items()).some((x) => x.meetId === cur && x.owner !== by && x.owner !== account() && (queued(x) || stoppedBySignin(x)));
+  }
   // A call out is left behind (the judge closed the list, or the page changed): its answer opens nothing.
   function dropOther() { otherCall++; opening = false; otherMsg = ''; }
   // Open this meet in the other app, in this window. A judge reached by a link gets a link for the other app first (it
@@ -861,7 +873,6 @@ export function createAssignedClient(env) {
       // The meet record changes on every list (its keep time): the list stays; the app sweeps (a round gone for good).
       if (e.key !== K.outbox && e.key !== K.meets && e.key !== K.device) { rounds = null; roundsMeet = null; }
       if (e.key === K.session && env.on) liveCheck(); // another page saw a new session: this page checks it too
-      // Another page's link for this meet writes the token, then its judge row (the meet record).
       checkList();
       env.hidden([]);
       tell();
@@ -904,7 +915,7 @@ export function createAssignedClient(env) {
     listSeq: () => (rounds && roundsMeet === meet() ? roundsSeq : null),
     // True when this round's ballot was refused as changed by the organiser (the app then reopens it in full).
     refusedChanged: (meetId, panelId) => { const by = ownerFor(meetId), it = by ? outbox.find(meetId, panelId, by) : null; return Boolean(it && it.status === 'refused' && it.error === 'panel_changed'); },
-    ownerFor, visible,
+    ownerFor, visible, strayBallot,
     isHidden: (meetId, panelId) => hide.isHidden(meetId, panelId),
     link: () => link, linkMsg: () => linkMsg, rounds: () => rounds, day: dayNow, statement: () => statement, message: () => message, note: () => note, busy: () => busy || waiting > 0,
     sessionOk: () => sessionOk,

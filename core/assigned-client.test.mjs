@@ -111,7 +111,8 @@ each('link page: nothing before Continue; the exchange keeps only the device tok
   await client.continueLink(); await settle();
   assert.deepEqual(w.calls.find((c) => c.path.endsWith('/device')).body, { link_token: TOKEN });
   assert.equal(client.link(), null);
-  assert.deepEqual(store.get(KEYS.device, null), { [MEET]: DEVICE });
+  // assert.deepEqual(store.get(KEYS.device, null), { [MEET]: DEVICE }); // CHANGED: the token and its judge row are one stored value
+  assert.deepEqual(store.get(KEYS.device, null), { [MEET]: { token: DEVICE, row: null } });
   assert.equal([...store.m.values()].join('').includes(TOKEN), false, 'the link token is never stored');
   assert.deepEqual(extra.linked, [MEET]);
   assert.ok(client.statement(), 'the statement comes first');
@@ -3054,4 +3055,104 @@ each('an "ended" answer with no link on the device asks once and says so', async
   r.a.rounds = () => (++n > 5 ? { status: 200, body: ROUNDS } : DEAD);
   await r.client.load(); await r.rest();
   assert.deepEqual([n, r.client.message()], [1, A.TEXT.linkEnded]);
+});
+
+// ---------- two judges on one device: a ballot never goes with another judge's token ----------
+const ROUND_1 = { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2, codes: ['A12'], listSeq: null };
+const tokenOf = (c) => (Object.entries(c.headers).find(([k]) => k.toLowerCase() === 'x-tabula-device') || [])[1] || '';
+// A device where judge A's ballot waits (no network), and a link page for the meet that gives judge B's token.
+async function twoJudges(kind, stored) {
+  const sent = [], net = { up: false };
+  const server = { '/device': () => ({ status: 200, body: { device_token: NEW_TOKEN, row_mark: 'row-b' } }),
+    '/ballots': (c) => { if (!net.up) return { status: 503 }; sent.push(tokenOf(c)); return { status: 200, body: { state: 'submitted' } }; } };
+  const r = await freeRig(kind, server);
+  if (stored) { r.store.set(KEYS.device, { [MEET]: { token: DEVICE, row: 'row-a' } }); } else r.client.outbox.setMeetRow(MEET, 'row-a');
+  const by = r.client.ownerFor(MEET);
+  assert.equal(by, 'device:' + MEET + ':rrow-a');
+  r.client.submit(MEET, ROUND_1, { codes: ['A12'] }); await r.rest();
+  const ballot = () => Object.values(r.client.outbox.items()).find((x) => x.owner === by);
+  assert.equal(ballot().status, 'waiting');
+  const linkB = async () => { r.client.startLink({ meetId: MEET, token: 'L'.repeat(40) }); await r.client.continueLink(); await r.rest(); };
+  return { ...r, sent, net, ballot, linkB, by };
+}
+
+// Why: the token and the judge row were two writes. A page that read between them sent judge A's ballot as judge B.
+// Every state the store has during judge B's link is opened by another page here, with the network up.
+for (const stored of [true, false]) each('no store a page can read while the judge changes sends the waiting ballot with the new token' + (stored ? '' : ' (an old store)'), async (kind) => {
+  const r = await twoJudges(kind, stored);
+  const states = [], set = r.store.set;
+  const copy = () => Object.fromEntries(Object.values(KEYS).map((k) => [k, r.store.get(k, null)]).filter(([, v]) => v != null));
+  r.store.set = (k, v) => { const out = set(k, v); states.push(structuredClone(copy())); return out; };
+  await r.linkB(); r.store.set = set;
+  const held = (s) => { const v = s[KEYS.device][MEET]; return typeof v === 'string' ? v : v.token; };
+  assert.ok(states.some((s) => held(s) === NEW_TOKEN));
+  for (const state of states) {
+    const sent = [], page = rig(kind, { server: { '/ballots': (c) => { sent.push(tokenOf(c)); return { status: 200, body: { state: 'submitted' } }; } } });
+    for (const [k, v] of Object.entries(state)) page.store.set(k, v);
+    page.client.outbox.online(); await page.client.outbox.flush({ now: true }); await turns(48);
+    assert.ok(!sent.includes(NEW_TOKEN), 'judge A\'s ballot went with judge B\'s token');
+  }
+});
+
+// Why: a normal change of judge. A's ballot waits and B reads that one waits; B's own goes; A's goes when A is back.
+each('a change of judge: the ballot waits, the page says so, and it goes with its own judge\'s next link', async (kind) => {
+  for (const stored of [true, false]) {
+    const r = await twoJudges(kind, stored);
+    assert.equal(r.client.strayBallot(), false, 'their own ballot is no other judge\'s');
+    await r.linkB(); r.net.up = true;
+    r.client.outbox.online(); await r.client.outbox.flush({ now: true }); await r.rest();
+    assert.deepEqual([r.sent, r.ballot().status, r.client.strayBallot()], [[], 'waiting', true]);
+    assert.equal(r.client.itemOf(MEET, 'panel-0001'), null, 'B sees nothing of it');
+    r.client.submit(MEET, ROUND_1, { codes: ['A12'] }); await r.rest();
+    assert.deepEqual(r.sent, [NEW_TOKEN], 'only B\'s own');
+    r.store.set(KEYS.device, { [MEET]: { token: 'F'.repeat(40), row: 'row-a' } }); // A opens a new link in another page
+    r.w.fire('storage', { key: KEYS.device });
+    await r.client.outbox.flush({ now: true }); await r.rest();
+    assert.deepEqual([r.sent, r.ballot().status, r.client.strayBallot()], [[NEW_TOKEN, 'F'.repeat(40)], 'sent', false]);
+  }
+});
+
+// Why: the signed-in judge's own ballot goes with the session, never with the link another judge opened, so the page may
+// not say that it is not sent. Once another account is signed in, it does wait, and the page says so.
+each('an account\'s ballot goes with its session alone while another judge\'s link is open, and waits for its account', async (kind) => {
+  const sent = [], net = { up: false };
+  const r = await freeRig(kind, { '/ballots': (c) => { if (!net.up) return { status: 503 }; sent.push(tokenOf(c)); return { status: 200, body: { state: 'submitted' } }; } });
+  r.store.set(KEYS.device, {}); r.client.submit(MEET, ROUND_1, { codes: ['A12'] }); await r.rest();
+  r.store.set(KEYS.device, { [MEET]: { token: NEW_TOKEN, row: 'row-b' } }); net.up = true;
+  assert.equal(r.client.strayBallot(), false);
+  await as(r.state, r.client, P('Ben')); await r.rest(); await r.client.outbox.flush({ now: true }); await r.rest();
+  assert.deepEqual([sent, r.client.strayBallot()], [[], true], 'another account: it waits');
+  await as(r.state, r.client, P('Ana')); await r.rest(); await r.client.outbox.flush({ now: true }); await r.rest();
+  assert.deepEqual([sent, r.client.strayBallot()], [[''], false], 'with the session, with no token');
+});
+
+// Why: the judge can change after the outbox chose the ballot and before the send. The last check is at the send itself.
+each('a judge who changes between the choice of a ballot and its send does not send it', async (kind) => {
+  const r = await twoJudges(kind, true); r.net.up = true;
+  const set = r.store.set; let swapped = false;
+  r.store.set = (k, v) => { const out = set(k, v); if (!swapped && k === KEYS.outbox && Object.values(v).some((x) => x.status === 'sending')) { swapped = true; set(KEYS.device, { [MEET]: { token: NEW_TOKEN, row: 'row-b' } }); } return out; };
+  await r.client.outbox.flush({ now: true }); await r.rest(); r.store.set = set;
+  assert.deepEqual([swapped, r.sent, r.ballot().status], [true, [], 'waiting']);
+});
+
+// Why: a revoked token in the new stored value must go, once, and take no other meet's with it.
+each('"ended" for a stored token with its judge row: only that token goes, and the list is asked for once', async (kind) => {
+  const r = await freeRig(kind);
+  const other = { token: NEW_TOKEN, row: 'row-b' };
+  r.store.set(KEYS.device, { [MEET]: { token: DEVICE, row: 'row-a' }, [OTHER]: other });
+  let n = 0; r.a.rounds = () => (++n > 5 ? { status: 200, body: ROUNDS } : DEAD);
+  await r.client.load(); await r.rest();
+  assert.deepEqual([n, r.store.get(KEYS.device, null), r.client.message()], [1, { [OTHER]: other }, A.TEXT.linkEnded]);
+});
+
+// Why: a device from before this change holds the token alone. It must keep its rounds, its judge and its ballots, and a
+// new value with no row must not take the old record's row.
+each('an old stored token reads its judge from the meet record; a new value never does', async (kind) => {
+  const r = await freeRig(kind);
+  r.client.outbox.setMeetRow(MEET, 'row-a');
+  assert.deepEqual([r.client.token(MEET), r.client.ownerFor(MEET)], [DEVICE, 'device:' + MEET + ':rrow-a']);
+  r.store.set(KEYS.device, { [MEET]: { token: DEVICE, row: null } });
+  assert.equal(r.client.ownerFor(MEET), DEV());
+  for (const bad of [{ token: 5, row: 'row-a' }, [], 7, null]) { r.store.set(KEYS.device, { [MEET]: bad }); assert.equal(r.client.token(MEET), ''); }
+  r.store.set(KEYS.device, 'damaged'); assert.equal(r.client.token(MEET), '');
 });

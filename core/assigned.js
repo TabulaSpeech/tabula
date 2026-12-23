@@ -97,6 +97,7 @@ export const TEXT = Object.freeze({
   codesCollide: 'Two codes in this round look the same here. Ask the organiser.', // a round this device cannot open
   codesUnusable: 'This round cannot be opened here. Ask the organiser.', // a code that is blank or not text, or too large a round
   listChanged: 'Your rounds changed on this device. Load the page again.', // another page here opened another link for the meet
+  otherWaits: 'A ballot from another judge or link still waits on this device. It is not sent. Its judge can sign in or open a new link here, or tell the organiser.',
   linkEnded: 'Your link for this meet has ended. Ask the organiser for a new link.', // 401 device_invalid: the token is dropped
   open: 'Open', openNow: 'Open now', round: 'Round', // a list row (where the round is held stays in each app's own words)
   notOpenHere: 'This round is not open on this device now. Open it again from My rounds.',
@@ -935,8 +936,8 @@ export function createOutbox(o) {
   const isListed = (meetId, panelId) => { const l = (meets()[meetId] || {}).listed; return !Array.isArray(l) || l.includes(panelId); };
   // The meet's list was loaded now: the start of the 30-day keep when the server sends no end.
   function setMeetSeen(meetId) { const m = meets(); m[meetId] = { ...(m[meetId] || {}), seen: o.now() }; putMeets(m); }
-  // The judge row of the device token now held for the meet (row_mark from the link exchange), or null when the server
-  // sent none. It is set at every exchange, so a new token never keeps the row of an old one.
+  // The judge row of an older stored token (the token alone), or null. A link exchange now keeps the row with the token,
+  // in one value (core/assigned-client.js linkOf), and writes nothing here.
   function setMeetRow(meetId, row) { const m = meets(); m[meetId] = { ...(m[meetId] || {}), row: row || null }; putMeets(m); }
   const meetRow = (meetId) => (meets()[meetId] || {}).row || null;
   // The meet's count: the next number, for a list call as it goes out and for a refusal as changed. It is kept with

@@ -25,7 +25,7 @@ const asgOn = flagOn('assignedRounds');
 const ASG_KEYS = Object.freeze({
   meet: 'tabula.assignedMeet.v1', // { meetId }: the meet whose rounds "My rounds" lists
   outbox: 'tabula.assignedOutbox.v1', // core/assigned.js createOutbox
-  device: 'tabula.assignedDevice.v1', // { [meetId]: device token } of a meet reached by a link
+  device: 'tabula.assignedDevice.v1', // { [meetId]: { token, row } } (older: the token alone) of a meet reached by a link
   accepted: 'tabula.assignedAccepted.v1', // { [meetId]: the statement version this judge accepted }
   meets: 'tabula.assignedMeets.v1', // core/assigned.js: each meet's end and the rounds already gone
   push: 'tabula.assignedPush.v1', // core/assigned.js createPushQueue: the registration queue (intents only)
@@ -316,9 +316,9 @@ function asgLinkHtml() {
 // The rounds of the other kind are in the other app: one line and one button (core/assigned.js otherApp). aria-disabled,
 // not disabled, while the link is asked for, so the keyboard focus stays on the button.
 function asgOtherHtml() {
-  const o = asgClient.other();
-  if (!o) return '';
-  return `<div class="asg-other" data-asg-other><p><strong>${escapeHtml(o.line)}</strong></p>${o.waiting ? `<p class="muted" data-asg-other-waiting>${escapeHtml(o.waiting)}</p>` : ''}
+  const o = asgClient.other(), stray = asgClient.strayBallot() ? `<p class="muted" data-asg-stray>${escapeHtml(ASG.TEXT.otherWaits)}</p>` : '';
+  if (!o) return stray;
+  return stray + `<div class="asg-other" data-asg-other><p><strong>${escapeHtml(o.line)}</strong></p>${o.waiting ? `<p class="muted" data-asg-other-waiting>${escapeHtml(o.waiting)}</p>` : ''}
     <button class="b primary" type="button" data-asg="other"${o.opening ? ' aria-disabled="true"' : ''}>${escapeHtml(o.opening ? ASG.handoffText.opening(o.app) : o.button)}</button>
     ${o.message ? `<p class="warn" role="alert" data-asg-other-msg>${escapeHtml(o.message)}</p>` : ''}</div>`;
 }

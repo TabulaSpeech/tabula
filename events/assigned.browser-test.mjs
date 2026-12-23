@@ -1060,3 +1060,19 @@ test('a pasted link, then a round, then Back: My rounds shows, with no news line
   assert.equal(await page.locator('.toast', { hasText: 'There is news' }).count(), 0);
   assert.deepEqual(errors, []);
 });
+
+// Why: another judge's ballot waits on this device. Nobody may think that it went, and nothing may say whose it is.
+test('a ballot of another judge that waits here: My rounds says so, in plain words, and names nothing', async (t) => {
+  const { page, calls, errors } = await fixture(t, { width: 390 });
+  await page.goto(ORIGIN + '/' + LINK);
+  await accept(page);
+  assert.equal(await page.locator('[data-asg-stray]').count(), 0);
+  await page.evaluate(([k, d]) => { localStorage.setItem(k, JSON.stringify({ ...JSON.parse(localStorage.getItem(k) || '{}'), 'other-1': { id: 'other-1', meetId: 'meet-0001', panelId: 'panel-0009', panelVersion: 1, schemaVersion: 2, rev: 1, payload: {}, status: 'waiting', tries: 0, nextAt: 0, receipt: null, error: '', owner: 'device:meet-0001:rrow-z', kind: d, codes: ['Z99'] } })); }, ['tabulaEvents.assignedOutbox.v1', 'speech']);
+  await page.evaluate(() => { const now = Date.now; Date.now = () => now() + 120000; document.dispatchEvent(new Event('visibilitychange')); });
+  const line = page.locator('[data-asg-stray]');
+  await line.waitFor();
+  assert.equal(await line.innerText(), 'A ballot from another judge or link still waits on this device. It is not sent. Its judge can sign in or open a new link here, or tell the organiser.');
+  assert.ok(!(await page.locator('#asg-body').innerText()).includes('Z99'));
+  assert.equal(calls.filter((c) => c.path.endsWith('/ballots')).length, 0);
+  assert.deepEqual(errors, []);
+});
