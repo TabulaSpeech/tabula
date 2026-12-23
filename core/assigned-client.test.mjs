@@ -2717,3 +2717,28 @@ each('six link ballots and a server that answers 503: all are tried in one flush
   await client.outbox.flush(); await rest();
   assert.deepEqual(held.map((x) => x.sends), [6]);
 });
+
+// Why: "free to go" and the standby times belong to one judge and one list. They must go with the list: at a sign-out, for
+// another account, when the meet is hidden, and "free to go" also when a newer answer could not be read.
+each('free to go and standby show only with the list they came with', async (kind) => {
+  const extra = { free_to_go: true, standby: [{ name: 'Round 3', starts_at: '2026-12-19T19:00:00Z', time_zone: 'UTC', note: '' }] };
+  let answer = () => ({ status: 200, body: { ...ROUNDS, ...extra } });
+  const { client, state, store, rest } = await anaRig(kind, { '/my-rounds': () => answer() });
+  const seen = () => [client.day().freeToGo, client.day().standby.length];
+  await client.load(); await rest();
+  assert.deepEqual(seen(), [true, 1]);
+  assert.equal([...store.m.values()].join('').includes('Round 3 '), false);
+  assert.ok(![...store.m.values()].some((v) => v.includes('19:00:00Z') || v.includes('free_to_go')), 'nothing of it is stored');
+  answer = () => ({ status: 503, body: {} }); await client.load(); await rest();
+  assert.deepEqual(seen(), [false, 1], 'no newer answer: the judge is not told to go');
+  answer = () => ({ status: 200, body: { ...ROUNDS, rounds: [], ...extra } }); await client.load(); await rest();
+  assert.deepEqual([...seen(), client.rounds().length], [true, 1, 0], 'also with no rounds');
+  as(state, client, null); await rest();
+  assert.deepEqual(seen(), [false, 0], 'signed out');
+  as(state, client, P('Ana')); answer = () => ({ status: 200, body: { ...ROUNDS, ...extra } }); await client.load(); await rest();
+  assert.deepEqual(seen(), [true, 1]);
+  as(state, client, P('Ben'));
+  assert.deepEqual(seen(), [false, 0], 'another account');
+  answer = () => ({ status: 200, body: ROUNDS }); await client.load(); await rest();
+  assert.deepEqual(seen(), [false, 0], 'an older server sends none');
+});

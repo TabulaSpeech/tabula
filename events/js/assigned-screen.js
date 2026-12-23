@@ -4,7 +4,7 @@
 import { escapeHtml as esc } from '../../core/sheets.js';
 import { icon } from './icons.js';
 import { statusPillHtml } from './status-pill.js';
-import { roundStatus, STATUS_LABEL, TEXT, handoffText } from '../../core/assigned.js';
+import { roundStatus, STATUS_LABEL, TEXT, handoffText, dayHtml, createDayLines } from '../../core/assigned.js';
 import { roomLabel } from './assigned.js';
 import { homeScreenNeeded } from '../../core/assigned-client.js';
 
@@ -54,9 +54,11 @@ export function createAssignedScreen(env) {
       : `<a class="b" href="#/">${TEXT.notNow}</a><button class="b primary" type="button" data-asg-continue${part.busy() ? ' disabled' : ''}>${TEXT.next}</button>`;
     return msg + `<p>${TEXT.linkIntro}</p><div class="row mt-3">${choose}</div>`;
   }
+  const drawDay = createDayLines(() => $('#asg-day'), () => (part.link() || part.linkMsg() || !part.meet() ? '' : dayHtml(part.day(), esc)));
   function draw() {
     const box = $('#asg-body');
     if (!box) return;
+    drawDay();
     const onOther = document.activeElement && document.activeElement.matches('[data-asg-open-other]');
     drawBody(box);
     if (onOther) { const b = $('[data-asg-open-other]'); if (b) b.focus(); } // a redraw keeps the focus on it
@@ -76,7 +78,7 @@ export function createAssignedScreen(env) {
     const other = part.other(), first = other && other.first;
     const list = rounds == null ? `<p class="muted" role="status">${part.busy() ? TEXT.loading : ''}</p>`
       : rounds.length ? `<ul class="asg-list">${rounds.map((r) => roundRowHtml(r, part.itemOf(part.meet(), r.panelId), env.now(), Boolean(env.data.events.get(r.event.id)), part.busy())).join('')}</ul>`
-        : first ? '' : `<p class="muted">${TEXT.none}</p>`;
+        : first || part.day().freeToGo ? '' : `<p class="muted">${TEXT.none}</p>`;
     const note = part.note();
     box.innerHTML = (msg ? `<p class="warn" role="alert" data-asg-msg>${esc(msg)}</p>` : '') + (note ? `<p class="muted" role="status" data-asg-note>${esc(note)}</p>` : '') + list + otherHtml()
       + `<div class="row mt-3"><button class="b" type="button" data-asg-checkin${part.busy() ? ' disabled' : ''}>${TEXT.checkIn}</button><button class="b" type="button" data-asg-reload${part.busy() ? ' disabled' : ''}>${TEXT.checkAgain}</button>`
@@ -107,7 +109,7 @@ export function createAssignedScreen(env) {
       // A meet not held yet (a judge with an account who comes from the other app): the account's meets are read first.
       if (meetId && !part.link() && !part.useMeet(meetId)) part.findMeet(meetId).then((held) => { if (held && stop) part.loadChecked(); });
       env.el.innerHTML = `<div class="screen-head"><a class="b quiet back" href="#/">${icon('chevron-left')}My day</a><h1 id="screen-title" tabindex="-1">${TEXT.myRounds}</h1></div>
-        <div id="asg-body"></div>`;
+        <div id="asg-day" class="asg-day" role="status"></div><div id="asg-body"></div>`;
       env.el.addEventListener('click', onClick);
       stop = part.onChange(draw);
       draw();

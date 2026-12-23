@@ -12,6 +12,8 @@
 //   GET  my-rounds                 -> { schema_version, statement: { version, text }, recording_allowed, meet_ends, kinds,
 //                                     rounds: [...] }   (kinds: the meet's ballot kinds; each round has its own kind)
 //                                     or 403 { error: 'statement_required', statement } until the judge accepts
+//                                     also, both optional: free_to_go (true: the judge may leave) and standby: [{ name,
+//                                     starts_at, time_zone, note }] (times when the judge waits as a spare)
 //   POST accept    { version }     -> 2xx when the judge accepts the statement (once per meet and statement version)
 //   POST push      { push_token }  -> 204 (sent again on every sign-in and sign-out, so the server can check the account)
 //   POST check-in  {}              -> 2xx when the judge checks in
@@ -74,6 +76,7 @@ export const TEXT = Object.freeze({
   linkIntro: 'This link opens your assigned rounds for this meet on this device.',
   useHere: 'Use here (no alerts)', copyLink: 'Copy the link, then paste it in the home-screen app', askNew: 'Ask for a new link',
   pasteLabel: 'Paste a link to a meet', pasteUse: 'Use this link', noMeet: 'Open the link the organiser sent you, or paste it here.',
+  freeToGo: 'You are free to go. Thank you for judging.', standby: 'On standby as a spare judge', // above the list (dayHtml)
   loading: 'Loading your rounds…', none: 'The organiser has not assigned you a round yet.',
   checkIn: 'Check in', checkAgain: 'Check again', alerts: 'Turn on alerts', accept: 'Accept', notNow: 'Not now', next: 'Continue', close: 'Close',
   // The shared client's own lines (core/assigned-client.js), the same in both apps.
@@ -482,6 +485,52 @@ export function roundsOutcome(status, body, { accepted = '', fallback, kind = nu
   if (!mine.length && unread > 0) return { state: 'error', reason: 'schema' };
   // othersOpen: those that may still need the judge (not a confirmed or a locked one: roundStatus).
   return { state: 'rounds', rounds: mine, others, othersOpen: theirs.filter((r) => r.state === 'open').length, kinds: kindsFrom(body.kinds), recordingAllowed: out.recordingAllowed, meetEnds: out.meetEnds };
+}
+
+// ---------- above the list: free to go, and standby ----------
+// Both come with the list and are kept only with it, in memory: they go when the list goes. An older server sends none.
+export const STANDBY_MAX = 20;
+export const NO_DAY = Object.freeze({ freeToGo: false, standby: Object.freeze([]) });
+// The time in the zone the server names, in the device's own clock style. The zone's name shows only when the device's
+// clock says another time. '' when the time or the zone is no good.
+export function zoneTime(ms, timeZone) {
+  try {
+    const d = new Date(ms), o = { hour: 'numeric', minute: '2-digit' };
+    if (!Number.isFinite(d.getTime()) || typeof timeZone !== 'string' || !timeZone) return '';
+    const there = d.toLocaleTimeString([], { ...o, timeZone });
+    return there === d.toLocaleTimeString([], o) ? there : d.toLocaleTimeString([], { ...o, timeZone, timeZoneName: 'short' });
+  } catch { return ''; } // an unknown zone
+}
+// body: a GET my-rounds answer. A standby row with a bad shape is left out; the note is optional.
+export function dayFrom(body) {
+  const rows = body && Array.isArray(body.standby) ? body.standby : [], standby = [];
+  for (const x of rows) {
+    if (standby.length === STANDBY_MAX) break;
+    if (!x || typeof x !== 'object' || typeof x.name !== 'string' || !x.name.trim() || !(x.note == null || typeof x.note === 'string')) continue;
+    const time = zoneTime(timeOf(x.starts_at) ?? NaN, x.time_zone);
+    if (time) standby.push({ name: str(x.name.trim()), time, note: str((x.note || '').trim()) });
+  }
+  return { freeToGo: Boolean(body) && body.free_to_go === true, standby };
+}
+// The lines above the list, the same in both apps ('' for none). esc: the app's HTML escape (every text is the server's).
+export const dayHtml = (day, esc) => (day.freeToGo ? `<p data-asg-free><strong>${TEXT.freeToGo}</strong></p>` : '')
+  + (day.standby.length ? `<p id="asg-standby">${TEXT.standby}</p><ul class="asg-list" aria-labelledby="asg-standby">${day.standby.map((x) => `<li class="asg-row" data-asg-standby><div class="asg-main"><strong>${esc(x.name)}</strong><span class="muted asg-meta">${[x.time, x.note].filter(Boolean).map(esc).join(' · ')}</span></div></li>`).join('')}</ul>` : '');
+// Keeps those lines in their own element, a polite live region that a redraw of the list does not touch: a screen
+// reader reads them when they change, not at each redraw. find() -> the element or null; html() -> its content now.
+// -> draw(). Two draws in one step (the list goes and comes back) count as one.
+export function createDayLines(find, html) {
+  let due = false, el = null, was = '';
+  return () => {
+    if (due) return;
+    due = true;
+    Promise.resolve().then(() => {
+      due = false;
+      const now = find(), next = now ? html() : '';
+      if (now === el && next === was) return;
+      el = now; was = next;
+      if (now) now.innerHTML = next;
+    });
+  };
 }
 
 const kindsOf = (body) => { const kinds = kindsFrom(body.kinds); return kinds ? { kinds } : {}; }; // left out when not said
@@ -1107,5 +1156,5 @@ export function itemLine(item, listSeq) {
 }
 
 (globalThis.TabulaCore = globalThis.TabulaCore || {}).assigned = Object.freeze({ SCHEMA_VERSION, schemaOk, KINDS, kindsFrom, meetKindsFrom, MARK_ACCOUNT, MARK_UNKNOWN, NO_END_KEEP_MS, API_BASE, DEVICE_HEADER, meetIdOk, tokenOk, TEXT,
-  STATUS_LABEL, receiptText, linkFromHash, hashHasLink, deviceRequest, roundsRequest, acceptRequest, pushRequest, checkInRequest, serverText, deviceOutcome, acceptOutcome, checkInOutcome, freePushRequest, shortHash, sessionChanged, cacheableProfile, MEETS_TOKENS_MAX, MEETS_HEADER_MAX, pushTokenFrom, pushEndpoint, pushKeyRequest, pushKeyFrom, subscribePush, accountMarkOk, sessionMarkOf, retireRequest, meetsRequest, meetIdsFrom, renewRequest, noticeRequest, meetHash, linkUrl, pastedLink, TRY_AGAIN, createLinkPage, createPushQueue, createHideState, writeWorkerState, clearWorker, workerKey, closeMeetNotifications, ballotRequest, deviceTokenFrom, pointsRule, statementFrom, roundsOutcome, parseRounds, KEEP_AFTER_MEET_MS,
+  STATUS_LABEL, receiptText, linkFromHash, hashHasLink, deviceRequest, roundsRequest, acceptRequest, pushRequest, checkInRequest, serverText, deviceOutcome, acceptOutcome, checkInOutcome, freePushRequest, shortHash, sessionChanged, cacheableProfile, MEETS_TOKENS_MAX, MEETS_HEADER_MAX, pushTokenFrom, pushEndpoint, pushKeyRequest, pushKeyFrom, subscribePush, accountMarkOk, sessionMarkOf, retireRequest, meetsRequest, meetIdsFrom, renewRequest, noticeRequest, meetHash, linkUrl, pastedLink, TRY_AGAIN, createLinkPage, createPushQueue, createHideState, writeWorkerState, clearWorker, workerKey, closeMeetNotifications, ballotRequest, deviceTokenFrom, pointsRule, statementFrom, roundsOutcome, parseRounds, STANDBY_MAX, NO_DAY, zoneTime, dayFrom, dayHtml, createDayLines, KEEP_AFTER_MEET_MS,
   roundStatus, RETRY_MS, retryDelay, createOutbox, APP_OF_KIND, otherApp, otherAppPlace, handoffLink, otherAppMeet, handoffOutcome, handoffText, handoffRequest, itemLine, sentForGood, stoppedBySignin, queued, changedLineShows, subscriptionKeyOk });

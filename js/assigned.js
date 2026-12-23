@@ -292,15 +292,15 @@ const asgPasteHtml = () => `<div class="asg-paste mt-3"><label for="asg-paste">$
   <input id="asg-paste" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="url">
   <button class="b" type="button" data-asg="paste">${ASG.TEXT.pasteUse}</button></div></div>`;
 
-function asgLinkHtml(head) {
+function asgLinkHtml() {
   const link = asgClient.link(), lm = asgClient.linkMsg(), busy = asgClient.busy();
   const msg = lm ? `<p class="warn" role="alert" data-asg-link-msg>${escapeHtml(lm)}</p>` : '';
-  if (!link) return head + msg + `<div class="ask-btns"><button class="b" type="button" data-asg="close">${ASG.TEXT.close}</button></div>`;
-  if (link.canRenew()) return head + msg + `<div class="ask-btns"><button class="b" type="button" data-asg="close">${ASG.TEXT.close}</button><button class="b primary" type="button" data-asg="renew"${busy ? ' disabled' : ''}>${ASG.TEXT.askNew}</button></div>`;
+  if (!link) return msg + `<div class="ask-btns"><button class="b" type="button" data-asg="close">${ASG.TEXT.close}</button></div>`;
+  if (link.canRenew()) return msg + `<div class="ask-btns"><button class="b" type="button" data-asg="close">${ASG.TEXT.close}</button><button class="b primary" type="button" data-asg="renew"${busy ? ' disabled' : ''}>${ASG.TEXT.askNew}</button></div>`;
   const choose = asgIphoneBrowser()
     ? `<button class="b" type="button" data-asg="continue"${busy ? ' disabled' : ''}>${ASG.TEXT.useHere}</button><button class="b primary" type="button" data-asg="copy">${ASG.TEXT.copyLink}</button>`
     : `<button class="b" type="button" data-asg="close">${ASG.TEXT.notNow}</button><button class="b primary" type="button" data-asg="continue"${busy ? ' disabled' : ''}>${ASG.TEXT.next}</button>`;
-  return head + msg + `<p>${ASG.TEXT.linkIntro}</p><div class="ask-btns">${choose}</div>`;
+  return msg + `<p>${ASG.TEXT.linkIntro}</p><div class="ask-btns">${choose}</div>`;
 }
 
 // The rounds of the other kind are in the other app: one line and one button (core/assigned.js otherApp). aria-disabled,
@@ -314,24 +314,28 @@ function asgOtherHtml() {
 }
 
 function asgSheetHtml() {
-  const head = `<h2 id="asg-title">${ASG.TEXT.myRounds}</h2><button class="iconbtn ask-x" type="button" data-asg="close" aria-label="Close">×</button>`;
-  if (asgClient.link() || asgClient.linkMsg()) return asgLinkHtml(head);
-  if (!asgMeet()) return head + `<p class="muted">${ASG.TEXT.noMeet}</p>` + asgPasteHtml()
+  if (asgClient.link() || asgClient.linkMsg()) return asgLinkHtml();
+  if (!asgMeet()) return `<p class="muted">${ASG.TEXT.noMeet}</p>` + asgPasteHtml()
     + `<div class="ask-btns"><button class="b" type="button" data-asg="close">${ASG.TEXT.close}</button></div>`;
   const m = asgClient.message(), n = asgClient.note(), busy = asgClient.busy(), st = asgClient.statement(), rounds = asgClient.rounds();
   const msg = (m ? `<p class="warn" role="alert" data-asg-msg>${escapeHtml(m)}</p>` : '') + (n ? `<p class="muted" role="status" data-asg-note>${escapeHtml(n)}</p>` : '');
   // The statement comes from the server as plain text; it is shown as text, never as HTML.
-  if (st) return head + msg + `<div class="asg-statement" data-asg-statement>${escapeHtml(st.text).replace(/\n/g, '<br>')}</div>`
+  if (st) return msg + `<div class="asg-statement" data-asg-statement>${escapeHtml(st.text).replace(/\n/g, '<br>')}</div>`
     + `<div class="ask-btns"><button class="b" type="button" data-asg="close">${ASG.TEXT.notNow}</button><button class="b primary" type="button" data-asg="accept"${busy ? ' disabled' : ''}>${ASG.TEXT.accept}</button></div>` + asgOtherHtml();
   const other = asgClient.other(), first = other && other.first;
   const list = rounds == null ? `<p class="muted" role="status">${busy ? ASG.TEXT.loading : ''}</p>`
-    : rounds.length ? `<ul class="asg-list">${rounds.map((r) => asgRowHtml(r, Date.now())).join('')}</ul>` : first ? '' : `<p class="muted">${ASG.TEXT.none}</p>`;
-  return head + msg + list + asgOtherHtml() + asgPasteHtml() + `<div class="ask-btns"><button class="b" type="button" data-asg="checkin"${busy ? ' disabled' : ''}>${ASG.TEXT.checkIn}</button><button class="b" type="button" data-asg="reload"${busy ? ' disabled' : ''}>${ASG.TEXT.checkAgain}</button>`
+    : rounds.length ? `<ul class="asg-list">${rounds.map((r) => asgRowHtml(r, Date.now())).join('')}</ul>` : first || asgClient.day().freeToGo ? '' : `<p class="muted">${ASG.TEXT.none}</p>`;
+  return msg + list + asgOtherHtml() + asgPasteHtml() + `<div class="ask-btns"><button class="b" type="button" data-asg="checkin"${busy ? ' disabled' : ''}>${ASG.TEXT.checkIn}</button><button class="b" type="button" data-asg="reload"${busy ? ' disabled' : ''}>${ASG.TEXT.checkAgain}</button>`
     + (asgClient.alertsOffer() ? `<button class="b" type="button" data-asg="alerts">${ASG.TEXT.alerts}</button>` : '') + `<button class="b" type="button" data-asg="close">${ASG.TEXT.close}</button></div>`;
 }
+const drawAsgDay = ASG.createDayLines(() => document.getElementById('asg-day'), () => {
+  const sheet = document.getElementById('asg-sheet');
+  return !sheet || sheet.hidden || asgClient.link() || asgClient.linkMsg() || !asgMeet() ? '' : ASG.dayHtml(asgClient.day(), escapeHtml);
+});
 function drawAssignedSheet() {
-  const card = document.getElementById('asg-card');
+  const card = document.getElementById('asg-body');
   if (!card) return;
+  drawAsgDay();
   const keep = document.getElementById('asg-paste');
   const typed = keep ? keep.value : '';
   const onOther = document.activeElement && document.activeElement.matches('#asg-card [data-asg="other"]');
@@ -347,15 +351,18 @@ function openAssignedSheet() {
   if (!wrap) {
     wrap = document.createElement('div');
     wrap.id = 'asg-sheet'; wrap.className = 'overlay ask'; wrap.hidden = true;
-    wrap.innerHTML = '<div class="overlay-card ask-card asg-card" id="asg-card" role="dialog" aria-modal="true" aria-labelledby="asg-title"></div>';
+    wrap.innerHTML = '<div class="overlay-card ask-card asg-card" id="asg-card" role="dialog" aria-modal="true" aria-labelledby="asg-title"><h2 id="asg-title"></h2>'
+      + '<button class="iconbtn ask-x" type="button" data-asg="close" aria-label="Close">×</button><div id="asg-day" class="asg-day" role="status"></div><div id="asg-body"></div></div>';
+    wrap.querySelector('#asg-title').textContent = ASG.TEXT.myRounds;
     document.body.append(wrap);
     // Any close (the buttons, Esc, the dim layer) drops a link token and leaves the meet address.
-    asgDlg = modalDialog(wrap, document.getElementById('asg-card'), { name: 'assigned', rank: 85, onClose: () => { asgClient.dropOther(); asgClient.dropLink(); asgClearMeetHash(); } });
+    asgDlg = modalDialog(wrap, document.getElementById('asg-card'), { name: 'assigned', rank: 85, onClose: () => { asgClient.dropOther(); asgClient.dropLink(); asgClearMeetHash(); drawAsgDay(); } });
   }
   drawAssignedSheet();
   // Already open: a tapped notice may have switched the meet (its list is not loaded yet).
   if (!wrap.hidden) { if (!asgClient.link()) asgClient.loadChecked(); return; } // a load already out runs once more after it
   asgDlg.open(document.querySelector('#asg-card [data-asg="close"]'));
+  drawAsgDay();
   if (!asgClient.link()) asgClient.loadChecked(); // a session check first
 }
 

@@ -1422,3 +1422,51 @@ test('outbox: online() during a flush sends the others now too', async () => {
     assert.ok(s.sent.length <= 4, s.sent.join());
   }
 });
+
+// Why: the two new fields are optional and come from the server. Only a true "free to go" may show (a judge leaves on
+// it), and a row the app cannot read must not break the list or show a wrong time.
+test('dayFrom: only true is free to go; standby rows with a bad shape are left out; the caps hold', () => {
+  for (const body of [null, undefined, {}, { free_to_go: 'true' }, { free_to_go: 1 }, { free_to_go: null, standby: 'x' }, { standby: { length: 1 } }, { standby: [] }]) assert.deepEqual(A.dayFrom(body), { freeToGo: false, standby: [] }, JSON.stringify(body));
+  assert.equal(A.dayFrom({ free_to_go: true }).freeToGo, true);
+  const good = { name: 'Round 3', starts_at: '2026-12-19T19:00:00Z', time_zone: 'America/Chicago', note: 'Wait in Room 12.' };
+  const bad = [null, 7, 'x', [], {}, { ...good, name: '' }, { ...good, name: '  ' }, { ...good, name: 3 }, { ...good, starts_at: 'soon' }, { ...good, starts_at: null }, { ...good, starts_at: 1e300 },
+    { ...good, time_zone: 'Mars/Base' }, { ...good, time_zone: null }, { ...good, time_zone: '' }, { ...good, note: 5 }];
+  const out = A.dayFrom({ standby: [...bad, good, { ...good, note: null }, { name: 'Round 4', starts_at: Date.parse(good.starts_at), time_zone: 'UTC' }] }).standby;
+  assert.deepEqual(out.map((x) => [x.name, x.note]), [['Round 3', 'Wait in Room 12.'], ['Round 3', ''], ['Round 4', '']]);
+  assert.match(out[0].time, /1:00|13:00/); assert.match(out[2].time, /7:00|19:00/);
+  const many = A.dayFrom({ standby: Array.from({ length: 50 }, () => ({ ...good, name: 'n'.repeat(500), note: 'o'.repeat(500) })) }).standby;
+  assert.deepEqual([many.length, many[0].name.length, many[0].note.length], [20, 200, 200]);
+});
+
+// Why: the judge may be in another zone than the meet (or the device's clock is). The time must be the meet's, and the
+// zone must be named when it is not the device's, or the judge comes at the wrong time.
+test('zoneTime: the time in the given zone, with its name only when the device shows another time', () => {
+  const at = Date.parse('2026-12-19T19:00:00Z'), here = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  const plain = (z) => new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', timeZone: z });
+  assert.equal(A.zoneTime(at, here), plain(here));
+  const far = plain('Asia/Tokyo') === plain(here) ? 'America/Chicago' : 'Asia/Tokyo';
+  assert.ok(A.zoneTime(at, far).length > plain(far).length, A.zoneTime(at, far));
+  assert.ok(A.zoneTime(at, far).includes(plain(far).replace(/\s?[AP]M$/, '')));
+});
+
+// Why: the names and notes are typed by people. They are text, never HTML.
+test('dayHtml: every text is escaped; nothing to say is an empty string', () => {
+  const esc = (t) => String(t).replace(/[&<>"]/g, (c) => '&#' + c.charCodeAt(0) + ';');
+  assert.equal(A.dayHtml(A.NO_DAY, esc), '');
+  const html = A.dayHtml({ freeToGo: true, standby: [{ name: '<img src=x>', time: '1:00 PM', note: '<b>a</b>' }] }, esc);
+  assert.ok(html.includes('You are free to go. Thank you for judging.'));
+  assert.ok(!/<img|<b>/.test(html), html);
+});
+
+// Why: a screen reader reads a live region again each time its content is set. The list is drawn many times with nothing
+// new, and it goes and comes back within one step when it is empty.
+test('createDayLines: writes only when the lines change, and one step counts once', async () => {
+  let writes = [], html = 'a', el = null;
+  const make = () => ({ set innerHTML(v) { writes.push(v); } });
+  const draw = A.createDayLines(() => el, () => html), step = () => new Promise((r) => setImmediate(r));
+  draw(); await step(); assert.deepEqual(writes, [], 'no element yet');
+  el = make(); draw(); await step(); draw(); await step(); assert.deepEqual(writes, ['a']);
+  html = ''; draw(); html = 'a'; draw(); await step(); assert.deepEqual(writes, ['a']);
+  html = 'b'; draw(); await step(); assert.deepEqual(writes, ['a', 'b']);
+  el = make(); draw(); await step(); assert.deepEqual(writes, ['a', 'b', 'b'], 'a new element is filled');
+});

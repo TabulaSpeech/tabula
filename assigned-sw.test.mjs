@@ -272,3 +272,20 @@ test('push: a link meet\'s notice with the session: gated signed-in device neutr
   const adult = await push(ok, { m: MEET, n: NOTICE });
   assert.deepEqual([adult.fetched[0].init.credentials, adult.shown.map((n) => n.body)], ['same-origin', ['Placeholder notice.']]);
 });
+
+// Why: "You are not needed" is about the day, not one round. A tap must open the list of rounds, in both apps, whatever
+// else the notice names.
+test('a no_assignment notice shows its text, and a tap opens the list of rounds', async () => {
+  for (const [file, scope] of [['sw.js', '/'], ['events/sw.js', '/events/']]) {
+    const body = { kind: 'no_assignment', title: 'Placeholder title', text: 'You are not needed in Round 3.', panel_id: 'panel-0001' };
+    const { shown } = await push(ok, { m: MEET, n: NOTICE }, () => ({ status: 200, body }), { file, scope, page: scope });
+    assert.deepEqual(bodies(shown), [{ title: 'Placeholder title', body: 'You are not needed in Round 3.', tag: 'meet-meet-0001' }]);
+    const listeners = {}, opened = [];
+    const ctx = { URL, setTimeout, clearTimeout, self: { addEventListener: (t, f) => { listeners[t] = f; }, registration: { scope: 'https://app.example' + scope }, clients: { matchAll: async () => [], openWindow: async (u) => { opened.push(u); } } } };
+    vm.createContext(ctx); vm.runInContext(block(file), ctx);
+    let until = null;
+    listeners.notificationclick({ notification: { data: shown[0].data, close: () => {} }, waitUntil: (p) => { until = p; } });
+    await until;
+    assert.deepEqual(opened, ['https://app.example' + scope + '#/meet/meet-0001'], 'My rounds of the meet, no round');
+  }
+});

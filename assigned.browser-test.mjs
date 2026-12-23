@@ -1205,3 +1205,35 @@ test('a ballot stopped by a 401 says that it is not sent yet, and the next press
   assert.equal(calls.filter((c) => c.path.endsWith('/ballots')).length, 2);
   assert.deepEqual(errors.filter((e) => !/401/.test(e)), []);
 });
+
+// Why: a judge reads "free to go" and the standby times on a phone, often with large text, and some with a screen reader.
+// The lines are above the list, fit the screen in both themes, are text only, and are read when they change, not at each
+// redraw.
+for (const colorScheme of ['light', 'dark']) test('free to go and standby: above the list, 200% text on a phone, read once (' + colorScheme + ')', async (t) => {
+  let more = { free_to_go: true, standby: [{ name: 'Round 5 <b>x</b>', starts_at: '2026-12-19T19:00:00Z', time_zone: 'Asia/Tokyo', note: 'Wait in the judges\' room. ' + 'w'.repeat(90) }, { name: 'Bad', starts_at: 'soon', time_zone: 'UTC' }] };
+  let taken = false;
+  const { page, calls, errors } = await open(t, { viewport: { width: 390, height: 844 }, over: { accept: () => { taken = true; return { status: 200, body: {} }; },
+    myrounds: () => (taken ? { status: 200, body: { ...ROUNDS, ...more } } : { status: 403, body: { error: 'statement_required', statement: STATEMENT } }) } });
+  await page.emulateMedia({ colorScheme });
+  await page.goto(server.url + '?flags=assignedRounds:on' + LINK);
+  await accept(page);
+  await page.locator('[data-asg-free]', { hasText: 'You are free to go. Thank you for judging.' }).waitFor();
+  assert.equal(await page.locator('[data-asg-standby]').count(), 1, 'the row with a bad time is left out');
+  assert.match(await page.locator('[data-asg-standby]').innerText(), /Round 5 <b>x<\/b>[\s\S]*4:00\sAM/);
+  assert.equal(await page.locator('#asg-day').getAttribute('role'), 'status');
+  assert.ok(await page.evaluate(() => document.getElementById('asg-day').getBoundingClientRect().bottom <= document.querySelector('[data-asg-row]').getBoundingClientRect().top + 1), 'above the list');
+  // Text twice as large, as a phone's text size setting makes it (the sizes are in px, so the root size changes nothing).
+  const grow = (by) => page.evaluate((k) => { const els = [...document.querySelectorAll('#asg-card, #asg-card *')], px = els.map((e) => parseFloat(getComputedStyle(e).fontSize)); els.forEach((e, i) => { e.style.fontSize = k ? px[i] * k + 'px' : ''; }); return parseFloat(getComputedStyle(document.querySelector('[data-asg-free]')).fontSize); }, by);
+  assert.ok(await grow(2) >= 28);
+  const over = await page.evaluate(() => { const edge = document.getElementById('asg-day').getBoundingClientRect().right; return [...[...document.querySelectorAll('#asg-day, #asg-day *')].flatMap((e) => [Math.ceil(e.getBoundingClientRect().right - edge), getComputedStyle(e).display === 'inline' ? 0 : e.scrollWidth - e.clientWidth]), edge - innerWidth]; });
+  assert.ok(Math.max(...over) <= 1, 'no text leaves the screen: ' + over);
+  await grow(0);
+  await page.evaluate(() => { window.__said = 0; new MutationObserver((l) => { window.__said += l.length; }).observe(document.getElementById('asg-day'), { childList: true, subtree: true, characterData: true }); });
+  const lists = () => calls.filter((c) => c.path.endsWith('/my-rounds')).length;
+  const again = async () => { const n = lists(); await page.locator('#asg-card [data-asg="reload"]').click(); while (lists() === n) await page.waitForTimeout(30); await page.locator('#asg-card [data-asg="reload"]:not([disabled])').waitFor(); };
+  await again();
+  assert.equal(await page.evaluate(() => window.__said), 0, 'the same lines: nothing is read again');
+  more = {}; await again();
+  await page.waitForFunction(() => document.getElementById('asg-day').textContent === '');
+  assert.deepEqual(errors, []);
+});

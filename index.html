@@ -353,7 +353,9 @@
   .asg-list { list-style: none; margin: 0; padding: 0; }
   .asg-row { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); padding: var(--s2) 0; border-top: 1px solid var(--border); }
   .asg-main { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s1) var(--s2); min-width: 0; }
-  .asg-meta, .asg-codes { overflow-wrap: anywhere; }
+  .asg-meta, .asg-codes, .asg-day { overflow-wrap: anywhere; }
+  .asg-day > p { margin: 0 0 var(--s2); }
+  .asg-day > ul { margin-bottom: var(--s4); }
   .asg-pill { font-size: var(--fs-1); padding: 0 var(--s2); border-radius: 999px; border: 1px solid var(--border); }
   .asg-pill[data-asg-status="now"], .asg-pill[data-asg-status="due"] { font-weight: 600; }
   .asg-row .b { flex: none; min-height: 44px; }
