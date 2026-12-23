@@ -192,6 +192,10 @@ test('roundStatus: Upcoming, Now, Ballot due, Submitted, Confirmed', () => {
   assert.equal(A.roundStatus(round, { status: 'sent', rev: 2, receipt: { rev: 1 } }, start), 'now', 'a receipt for an older rev is not "Submitted"');
   assert.equal(A.roundStatus(round, { status: 'sent', rev: 1, receipt: { rev: 1 } }, start), 'submitted');
   assert.equal(A.roundStatus({ ...round, state: 'locked' }, null, start), 'confirmed');
+  const sent = { status: 'sent', rev: 1, receipt: { rev: 1 }, panelVersion: 1 };
+  assert.equal(A.roundStatus({ ...round, panelVersion: 2 }, sent, start), 'now', 'the ballot was for the round before the change');
+  assert.equal(A.roundStatus({ ...round, panelVersion: 1 }, { ...sent, panelVersion: 2 }, start), 'submitted', 'an older list takes nothing back');
+  assert.equal(A.nextRound([{ ...round, panelVersion: 2 }], () => sent, start).next.panelVersion, 2, 'it is the next round again');
   assert.equal(A.STATUS_LABEL.due, 'Ballot due');
 });
 

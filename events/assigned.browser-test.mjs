@@ -1379,3 +1379,24 @@ test('a round name of 34 letters fits at 320 px: the card, the thin row and the 
   if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT + '-long-open.png' });
   assert.deepEqual(errors, []);
 });
+
+// Why: the organiser changed a round after its ballot went, and the app still said "Ballot sent" and led on to the next round.
+test('a round changed after the send: Review and My day say so, and it is first in My rounds with the new codes', async (t) => {
+  let body = null, yes = false;
+  const { page, errors } = await fixture(t, { width: 390, over: { accept: () => { yes = true; return { status: 200, body: {} }; }, myrounds: () => (yes ? { status: 200, body: body || ROUNDS } : { status: 403, body: { error: 'statement_required', statement: STATEMENT } }) } });
+  await openRanked(page);
+  const review = await page.evaluate(() => location.hash), foot = page.locator('#review-submit');
+  await foot.getByRole('button', { name: 'Submit to organiser' }).click(); await foot.getByText('Ballot sent', { exact: true }).waitFor();
+  body = { ...ROUNDS, rounds: [{ ...ROUNDS.rounds[0], panel_version: 2, speakers: [{ code: 'Z99', order: 1 }, { code: 'B07', order: 2 }] }, ROUNDS.rounds[1]] };
+  await foot.getByRole('link', { name: 'Next round' }).click();
+  const next = page.locator('.asg-next');
+  await next.getByText('Z99, B07').waitFor(); assert.equal(await next.locator('[data-asg-status="submitted"]').count(), 0);
+  await page.evaluate(() => { location.hash = '#/'; }); await page.locator('#screen').getByText('Round changed').first().waitFor();
+  await page.evaluate((h) => { location.hash = h; }, review);
+  await foot.getByText('The organiser changed this round after you sent. Open it again from My rounds.').waitFor();
+  assert.deepEqual(await foot.locator('a, button').allInnerTexts(), ['My rounds']);
+  await foot.getByRole('link', { name: 'My rounds' }).click();
+  await next.getByRole('button', { name: 'Open' }).click();
+  await page.waitForFunction(() => { const r = (JSON.parse(localStorage.getItem('tabulaEvents.rooms.v1')) || [])[0]; return r && r.entries.some((e) => e.code === 'Z99'); });
+  assert.deepEqual(errors, []);
+});

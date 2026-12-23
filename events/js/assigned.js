@@ -166,7 +166,8 @@ export function assignedPayload(room) {
 // Where the ballot of an assigned round is now, for the Review screen: { id, tone, icon, label, save }. label: the state in
 // a pill; save: the line in "Save a copy". item: its ballot in the outbox, or null. A change the judge makes after the
 // submit is not in that ballot, so the screen says so until it goes too.
-export function sendState(room, item) {
+// listed: this round in the newest list, or null: the organiser may have changed it after the send.
+export function sendState(room, item, listed = null) {
   const s = (id, tone, icon, label, save) => ({ id, tone, icon, label, save });
   if (!item) return s('none', 'caution', 'circle', 'Not sent', 'Your ballot is only on this device. It is not sent yet.');
   if (item.status === 'final') return s('closed', 'caution', 'circle-alert', 'Closed', 'The organiser has a ballot for this round and takes no more changes. This page may differ from it.');
@@ -176,6 +177,7 @@ export function sendState(room, item) {
   if (item.status === 'refused' && item.error === 'signin' && has && item.receipt.rev === item.rev) item = { ...item, status: 'sent' };
   if (item.status === 'refused' && item.error === 'signin') return s(has ? 'changed' : 'signin', 'caution', 'circle', has ? 'Changes not sent' : 'Not sent yet', (has ? 'The organiser has your earlier ballot. This one' : 'Your ballot') + ' is only on this device and is not sent yet. Sign in if the page asks, then press "' + (has ? TEXT.fix : TEXT.submit) + '".');
   if (item.status === 'refused') return s('refused', 'err', 'circle-alert', 'Refused', (has ? 'The organiser has your earlier ballot, but did not take this one.' : 'The organiser did not take your ballot.') + ' This one is only on this device.');
+  if (item.status === 'sent' && listed && listed.panelVersion > room.assigned.panelVersion) return s('reopen', 'caution', 'circle', 'Round changed', TEXT.changedAfter);
   const now = assignedPayload(room);
   const edited = Boolean(now.err) || JSON.stringify(now.payload) !== JSON.stringify(item.payload);
   if (item.status === 'moved') return s('sent', 'ok', 'circle-check', 'Sent', 'The organiser has your ballot.' + (edited ? ' It takes no more changes, so this page may differ from it.' : ''));
@@ -195,9 +197,10 @@ export function submitLineHtml(item, esc, changed = false, listSeq = null, state
   const label = item && item.receipt ? TEXT.fix : TEXT.submit;
   const done = sentForGood(item); // the server's last word: nothing more goes
   const sent = Boolean(state) && state.id === 'sent' && !changed;
-  const said = changed && changedLineShows(item, listSeq) ? TEXT.roundChanged : state && state.id === 'changed' && ['sent', 'waiting', 'sending'].includes(item.status) ? TEXT.notSentChanges : itemLine(item, listSeq);
+  const reopen = Boolean(state) && state.id === 'reopen'; // the judge opens the changed round again, from My rounds
+  const said = reopen ? TEXT.changedAfter : changed && changedLineShows(item, listSeq) ? TEXT.roundChanged : state && state.id === 'changed' && ['sent', 'waiting', 'sending'].includes(item.status) ? TEXT.notSentChanges : itemLine(item, listSeq);
   const line = `${sent ? `<p data-asg-sent><span class="asg-check" aria-hidden="true">✓</span><strong>${TEXT.ballotSent}</strong></p>` : ''}<p role="status" data-asg-line>${esc(said)}</p>`;
-  const act = sent ? `<a class="b primary" href="#/meet" data-key="asg-submit">${TEXT.nextRound}</a>${done ? '' : `<a class="b quiet" href="${esc(rank)}" data-asg-change>${TEXT.change}</a>`}`
+  const act = reopen ? `<a class="b primary" href="#/meet" data-key="asg-submit">${TEXT.myRounds}</a>` : sent ? `<a class="b primary" href="#/meet" data-key="asg-submit">${TEXT.nextRound}</a>${done ? '' : `<a class="b quiet" href="${esc(rank)}" data-asg-change>${TEXT.change}</a>`}`
     : `<button class="b primary" type="button" data-vact="asg-submit" data-key="asg-submit"${done ? ' disabled' : ''}>${label}</button>`;
   return `<div class="review-submit-line asg-submit-line">${sent ? line + act : act + line}</div>`;
 }
@@ -331,6 +334,7 @@ export function createAssigned(env) {
   }
   // Room-based names, so the client's own submit(meetId, round, payload) and itemOf(meetId, panelId) stay as they are.
   const itemOfRoom = (room) => (room && room.assigned ? client.itemOf(room.assigned.meetId, room.assigned.panelId) : null);
+  const listedRoom = (room) => (room && room.assigned && room.assigned.meetId === client.meet() ? client.listed(room.assigned.panelId) : null);
   // True while this room's ballot still needs the judge (a tapped notice does not leave it).
   const unsentRoom = (room) => Boolean(room && room.assigned) && !ballotDone(itemOfRoom(room), assignedPayload(room), room.assigned.panelVersion);
   // The room can change with no new version of the round: a room of this device takes it from the newest list.
@@ -339,14 +343,16 @@ export function createAssigned(env) {
     if (!meetId || !rounds || !rounds.length || !(env.live ? env.live() : true)) return;
     for (const r of store.get(ROOMS_KEY, []) || []) {
       const a = r && r.assigned, round = a && a.meetId === meetId && a.owner === client.ownerFor(meetId) ? client.listed(a.panelId) : null;
+      const seq = client.listSeq(); // never from a list older than the one the room came from
+      if (round && !(seq >= Math.max(a.listSeq || 0, a.roomSeq || 0))) continue;
       const place = round ? str(round.source && round.source.room, 40) : '';
-      if (place && place !== a.room && !assignedRoomChanged(r, round)) env.saveRoom({ ...r, assigned: { ...a, room: place } });
+      if (place && place !== a.room && !assignedRoomChanged(r, round)) env.saveRoom({ ...r, assigned: { ...a, room: place, roomSeq: seq } });
     }
   });
   client.start();
   return Object.freeze({
     setListOpen: (on) => { listOpen = on; },
-    ...client, open, submitRoom, itemOfRoom, unsentRoom, checkSession: client.liveCheck,
+    ...client, open, submitRoom, itemOfRoom, listedRoom, unsentRoom, checkSession: client.liveCheck,
     roomEvent: (room) => roomEvent(env.data.events, room),
   });
 }

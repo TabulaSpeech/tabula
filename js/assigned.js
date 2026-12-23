@@ -689,8 +689,11 @@ function asgSubmit() {
 function asgTakePlace() {
   const a = R.assigned, r = a && !resetting && a.meetId === asgMeet() ? asgClient.listed(a.panelId) : null;
   if (!r || a.owner !== asgClient.ownerFor(a.meetId) || L.assignedRoundChanged(R, r)) return;
+  // Only from a list as new as the one the room came from: another page may have loaded a newer one.
+  const seq = asgClient.listSeq(), had = Math.max(a.listSeq || 0, a.roomSeq || 0);
+  if (!Number.isFinite(seq) || seq < had) return;
   const { room } = L.assignedRoundFields(r, a.meetId, a.owner);
-  if (room && room !== R.room) { R.room = room; save(); }
+  if (room && room !== R.room) { R.room = room; R.assigned = { ...a, roomSeq: seq }; save(); }
 }
 // One line on the flow (round, room, codes) and one on the ballot (the room: the round and the codes stand there already).
 function asgDrawPlace() {
@@ -731,19 +734,22 @@ function asgDrawBar() {
   const item = asgClient.itemOf(R.assigned.meetId, R.assigned.panelId), out = L.assignedPayload(R, FMT());
   const edited = Boolean(item) && (Boolean(out.err) || JSON.stringify(out.payload) !== JSON.stringify(item.payload) || (Number.isInteger(item.panelVersion) && item.panelVersion !== R.assigned.panelVersion));
   const final = ASG.sentForGood(item); // the server's last word: nothing more goes
-  const sent = Boolean(item) && !R.assigned.changed && ((item.status === 'sent' && Boolean(item.receipt) && !edited) || item.status === 'moved');
+  // The list has another version of this round than the ballot that went: the judge opens it again, from My rounds.
+  const listedNow = R.assigned.meetId === asgMeet() ? asgClient.listed(R.assigned.panelId) : null;
+  const reopen = Boolean(item) && item.status === 'sent' && Boolean(listedNow) && listedNow.panelVersion > R.assigned.panelVersion;
+  const sent = Boolean(item) && !reopen && !R.assigned.changed && ((item.status === 'sent' && Boolean(item.receipt) && !edited) || item.status === 'moved');
   const needed = out.err ? L.ballotStillNeeded(R.ballot, { range: ptsRuleNow(), format: FMT() }).needed : [];
   const missing = needed.length ? 'Still needed: ' + needed.join(', ').replace('RFD', 'reason') + '.' : out.err || '';
   const said = ASG.itemLine(item, R.assigned.listSeq);
-  const text = R.assigned.changed && ASG.changedLineShows(item, R.assigned.listSeq) ? ASG.TEXT.roundChanged // never over the server's own text
+  const text = reopen ? ASG.TEXT.changedAfter : R.assigned.changed && ASG.changedLineShows(item, R.assigned.listSeq) ? ASG.TEXT.roundChanged // never over the server's own text
     : final || !edited ? said || missing : missing || (['sent', 'waiting', 'sending'].includes(item.status) ? ASG.TEXT.notSentChanges : said);
   if (line.textContent !== text) line.textContent = text;
   const focus = document.activeElement;
   btn.textContent = item && item.receipt ? ASG.TEXT.fix : ASG.TEXT.submit;
-  btn.disabled = final; btn.hidden = sent; after.hidden = head.hidden = !sent;
+  btn.disabled = final; btn.hidden = sent || reopen; head.hidden = !sent; after.hidden = !sent && !reopen;
   const go = document.getElementById('asg-go-next'), rounds = asgClient.rounds(), listed = rounds && R.assigned.meetId === asgMeet();
-  go.textContent = listed && !ASG.nextRound(rounds, (r) => asgClient.itemOf(asgMeet(), r.panelId), Date.now()).next ? ASG.TEXT.myRounds : ASG.TEXT.nextRound;
-  document.getElementById('asg-change').hidden = final;
+  go.textContent = reopen || listed && !ASG.nextRound(rounds, (r) => asgClient.itemOf(asgMeet(), r.panelId), Date.now()).next ? ASG.TEXT.myRounds : ASG.TEXT.nextRound;
+  document.getElementById('asg-change').hidden = final || reopen;
   if (sent && focus === btn) go.focus();
 }
 

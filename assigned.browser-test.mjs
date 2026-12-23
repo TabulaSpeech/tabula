@@ -2282,3 +2282,46 @@ test('a round name of 34 letters fits at 320 px: the card, the thin row and the 
   if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT + '-long-open.png' });
   assert.deepEqual(errors, []);
 });
+
+// Why: the organiser changed a round after its ballot went, and the app still said "Ballot sent" and led on to the next round.
+test('a round changed after the send: not "Ballot sent", first in My rounds, and it opens with the new teams', async (t) => {
+  let body = ROUNDS;
+  const { page, calls, errors } = await open(t, { over: { myrounds: () => ({ status: 200, body }) } });
+  await openAndFill(page, 'Kept words.'); await page.evaluate(() => showTab('ballot'));
+  await page.locator('#asg-submit').click(); await page.locator('#asg-line', { hasText: RECEIVED }).waitFor();
+  body = { ...ROUNDS, rounds: [{ ...ROUNDS.rounds[0], panel_version: 2, sides: { aff: { code: 'ZZ99' }, neg: { code: 'CD34' } } }, ROUNDS.rounds[1]] };
+  await page.locator('#asg-go-next').click();
+  const next = page.locator('#asg-card .asg-next');
+  await next.getByText('ZZ99 vs CD34').waitFor(); assert.equal(await next.locator('[data-asg-status="submitted"]').count(), 0);
+  await page.locator('#asg-card .ask-x').click();
+  await page.locator('#asg-line', { hasText: 'The organiser changed this round after you sent. Open it again from My rounds.' }).waitFor();
+  assert.deepEqual(await page.locator('.ballot-bar button:visible').allInnerTexts(), ['My rounds']);
+  assert.equal(await page.locator('#asg-sent').isVisible(), false);
+  await page.locator('#asg-go-next').click();
+  await Promise.all([page.waitForEvent('load'), next.locator('[data-asg-open="panel-0001"]').click()]);
+  await page.waitForFunction(() => typeof R !== 'undefined' && R.assigned && R.aff.team === 'ZZ99');
+  assert.equal(await page.evaluate(() => R.ballot.rfd), 'Kept words.');
+  await page.evaluate(() => { R.ballot = { ...R.ballot, winner: 'aff', pts: { Aff: 28, Neg: 27 } }; save(); showTab('ballot'); });
+  await page.locator('#asg-submit', { hasText: 'Send the fix' }).click(); await page.locator('#asg-sent').waitFor();
+  assert.equal(calls.filter((c) => c.path.endsWith('/ballots')).at(-1).body.panel_version, 2);
+  assert.deepEqual(errors, []);
+});
+
+// Why: a page with an older list wrote the old room over the new one, and the judge would go to the wrong room.
+test('two pages: the one with the older list never puts the old room back', async (t) => {
+  let body = ROUNDS;
+  const { page, errors } = await open(t, { over: { myrounds: () => ({ status: 200, body }) } });
+  await openAndFill(page, 'Kept words.');
+  await page.locator('#asg-pill').click(); await page.locator('#asg-card .asg-row').first().waitFor(); await page.locator('#asg-card .ask-x').click(); // this page's list: B-114
+  body = { ...ROUNDS, rounds: [{ ...ROUNDS.rounds[0], room: 'Library' }, ROUNDS.rounds[1]] };
+  const b = await page.context().newPage(); await b.goto(page.url());
+  await b.waitForFunction(() => typeof R !== 'undefined' && R.assigned);
+  await b.locator('#asg-pill').click(); await b.locator('#asg-card .asg-room', { hasText: 'Library' }).waitFor(); await b.locator('#asg-card .ask-x').click();
+  await b.waitForFunction(() => R.room === 'Library');
+  await b.evaluate(() => { R.ballot = { ...R.ballot, winner: 'aff', pts: { Aff: 28, Neg: 27 } }; save(); showTab('ballot'); });
+  await b.locator('#asg-submit').click(); await b.locator('#asg-line', { hasText: RECEIVED }).waitFor();
+  await page.waitForTimeout(800); // the other page hears of the send
+  await b.reload(); await b.waitForFunction(() => typeof R !== 'undefined' && R.assigned);
+  assert.deepEqual([await b.evaluate(() => R.room), await b.evaluate(() => JSON.parse(localStorage.getItem(STORE)).room)], ['Library', 'Library']);
+  assert.deepEqual(errors, []);
+});

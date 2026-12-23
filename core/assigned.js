@@ -106,6 +106,7 @@ export const TEXT = Object.freeze({
   linkEnded: 'Your link for this meet has ended. Ask the organiser for a new link.', // 401 device_invalid: the token is dropped
   another: 'Another link', statementTitle: 'Statement', // My rounds: the paste field behind one button, and the title over a statement
   ballotSent: 'Ballot sent', change: 'Change the ballot', nextRound: 'Next round', notSentChanges: 'Changes not sent.', // after a send
+  changedAfter: 'The organiser changed this round after you sent. Open it again from My rounds.',
   open: 'Open', round: 'Round', // a list row (where the round is held stays in each app's own words)
   notOpenHere: 'This round is not open on this device now. Open it again from My rounds.',
   linkFromApp: 'If you came here from the other Tabula app, go back to it and press the button again.', // a dead link page
@@ -621,7 +622,9 @@ export function nextRound(rounds, itemOf, now) {
 }
 export function roundStatus(round, item, now) {
   if (round.state === 'confirmed' || round.state === 'locked') return 'confirmed';
-  if (item && item.receipt && item.receipt.rev === item.rev && item.status === 'sent') return 'submitted';
+  // A ballot for an older version of the round is not this round's: the organiser changed it after the send.
+  const older = Boolean(item) && Number.isInteger(item.panelVersion) && item.panelVersion < round.panelVersion;
+  if (item && item.receipt && item.receipt.rev === item.rev && item.status === 'sent' && !older) return 'submitted';
   if (item && (item.status === 'waiting' || item.status === 'sending')) return 'due';
   const start = round.start, end = round.end ?? (start == null ? null : start + 2 * 60 * 60 * 1000);
   if (start != null && now < start) return 'upcoming';
