@@ -4,6 +4,7 @@
 // 'ranking' (the Rank screen may or may not write that state).
 import { routeHash } from './routes.js';
 import { present } from './room.js';
+import { ranksProblems } from './ballot.js';
 import { layerOf, rankStageLabel } from './profile-layer.js';
 
 // The one main step of a My day item ({ card, round, status }): { word, hash }.
@@ -20,7 +21,8 @@ export function goStep(it) {
   if (it.status === 'cancelled') return { word: 'Open', hash: open }; // a cancelled round is never "Continue"
   const here = present(r);
   if (!here.length || here.some((e) => e.status !== 'done')) return { word: 'Continue', hash: open };
-  if (layerOf(r.profile).critiqueOnly || r.ranksCopiedAt || r.state === 'review' || r.state === 'done') return { word: r.assigned ? 'Review' : 'Review and copy', hash: open + '/review' };
+  if (r.assigned) return ranksProblems(r).length ? { word: 'Rank', hash: open + '/rank' } : { word: 'Send', hash: open + '/review' }; // an assigned round: put them in order, then send
+  if (layerOf(r.profile).critiqueOnly || r.ranksCopiedAt || r.state === 'review' || r.state === 'done') return { word: 'Review and copy', hash: open + '/review' };
   return { word: rankStageLabel(r.profile) === 'Rate' ? 'Rate the room' : 'Rank the room', hash: open + '/rank' };
 }
 

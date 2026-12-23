@@ -189,10 +189,17 @@ export function sendState(room, item) {
 }
 
 // The Review screen's finish line for an assigned round (HTML). line: itemLine of its ballot on the device.
-export function submitLineHtml(item, esc, changed = false, listSeq = null) {
+// One full-width button and one line under it. state: sendState(...), or null. After a good send: "Ballot sent", the way to
+// the next round, and a quiet way back to the ranks (rank: that link); "Send the fix" comes only with a change.
+export function submitLineHtml(item, esc, changed = false, listSeq = null, state = null, rank = '') {
   const label = item && item.receipt ? TEXT.fix : TEXT.submit;
   const done = sentForGood(item); // the server's last word: nothing more goes
-  return `<div class="review-submit-line asg-submit-line"><p role="status" data-asg-line>${esc(changed && changedLineShows(item, listSeq) ? TEXT.roundChanged : itemLine(item, listSeq))}</p><button class="b primary" type="button" data-vact="asg-submit" data-key="asg-submit"${done ? ' disabled' : ''}>${label}</button></div>`;
+  const sent = Boolean(state) && state.id === 'sent' && !changed;
+  const said = changed && changedLineShows(item, listSeq) ? TEXT.roundChanged : state && state.id === 'changed' && ['sent', 'waiting', 'sending'].includes(item.status) ? TEXT.notSentChanges : itemLine(item, listSeq);
+  const line = `${sent ? `<p data-asg-sent><span class="asg-check" aria-hidden="true">✓</span><strong>${TEXT.ballotSent}</strong></p>` : ''}<p role="status" data-asg-line>${esc(said)}</p>`;
+  const act = sent ? `<a class="b primary" href="#/meet" data-key="asg-submit">${TEXT.nextRound}</a>${done ? '' : `<a class="b quiet" href="${esc(rank)}" data-asg-change>${TEXT.change}</a>`}`
+    : `<button class="b primary" type="button" data-vact="asg-submit" data-key="asg-submit"${done ? ' disabled' : ''}>${label}</button>`;
+  return `<div class="review-submit-line asg-submit-line">${sent ? line + act : act + line}</div>`;
 }
 
 
@@ -326,6 +333,16 @@ export function createAssigned(env) {
   const itemOfRoom = (room) => (room && room.assigned ? client.itemOf(room.assigned.meetId, room.assigned.panelId) : null);
   // True while this room's ballot still needs the judge (a tapped notice does not leave it).
   const unsentRoom = (room) => Boolean(room && room.assigned) && !ballotDone(itemOfRoom(room), assignedPayload(room), room.assigned.panelVersion);
+  // The room can change with no new version of the round: a room of this device takes it from the newest list.
+  client.onChange(() => {
+    const meetId = client.meet(), rounds = client.rounds();
+    if (!meetId || !rounds || !rounds.length || !(env.live ? env.live() : true)) return;
+    for (const r of store.get(ROOMS_KEY, []) || []) {
+      const a = r && r.assigned, round = a && a.meetId === meetId && a.owner === client.ownerFor(meetId) ? client.listed(a.panelId) : null;
+      const place = round ? str(round.source && round.source.room, 40) : '';
+      if (place && place !== a.room && !assignedRoomChanged(r, round)) env.saveRoom({ ...r, assigned: { ...a, room: place } });
+    }
+  });
   client.start();
   return Object.freeze({
     setListOpen: (on) => { listOpen = on; },

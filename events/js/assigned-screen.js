@@ -4,25 +4,26 @@
 import { escapeHtml as esc } from '../../core/sheets.js';
 import { icon } from './icons.js';
 import { statusPillHtml } from './status-pill.js';
-import { roundStatus, STATUS_LABEL, TEXT, handoffText, dayHtml, createDayLines, createFocusKeeper } from '../../core/assigned.js';
+import { nextRound, roundStatus, STATUS_LABEL, TEXT, handoffText, dayHtml, createDayLines, createFocusKeeper } from '../../core/assigned.js';
 import { roomLabel } from './assigned.js';
 import { homeScreenNeeded } from '../../core/assigned-client.js';
 
 const TONE = Object.freeze({ upcoming: 'outline', now: 'live', due: 'caution', submitted: 'ok', confirmed: 'ok' });
 
 // One round as a list row (HTML). item: its ballot on the device, or null. known: this copy has the event. busy: a
-// load is out (Open waits for the newer list).
-export function roundRowHtml(r, item, now, known, busy = false) {
+// load is out (Open waits for the newer list). big: the next round, as a card: the room first, then one full-width Open.
+export function roundRowHtml(r, item, now, known, busy = false, big = false) {
   const st = roundStatus(r, item, now);
   const src = r.source || {};
   const time = r.start == null ? '' : new Date(r.start).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   const codes = (Array.isArray(src.speakers) ? src.speakers : []).map((s) => s && s.code).filter((c) => typeof c === 'string');
-  const meta = [time, roomLabel(src.room), r.event.name].filter(Boolean).map(esc).join(' · ');
-  const btn = known ? `<button class="b${st === 'now' || st === 'due' ? ' primary' : ''}" type="button" data-asg-open="${esc(r.panelId)}"${busy ? ' disabled' : ''}>${TEXT.open}</button>`
+  const place = esc(roomLabel(src.room));
+  const meta = [time, big ? '' : roomLabel(src.room), big ? r.event.name : ''].filter(Boolean).map(esc).join(' · ');
+  const btn = known ? `<button class="b${big ? ' primary' : ''}" type="button" data-asg-open="${esc(r.panelId)}"${busy ? ' disabled' : ''}>${TEXT.open}</button>`
     : '<span class="muted">This copy of Tabula does not have this event.</span>';
-  return `<li class="asg-row" data-asg-row="${esc(r.panelId)}"><div class="asg-main"><strong>${esc(r.label || TEXT.round)}</strong>
+  return `<li class="asg-row${big ? ' asg-next' : ''}" data-asg-row="${esc(r.panelId)}">${big && place ? `<p class="asg-room">${place}</p>` : ''}<div class="asg-main"><strong>${esc(r.label || TEXT.round)}</strong>
     ${statusPillHtml(TONE[st], STATUS_LABEL[st], '', { attrs: `data-asg-status="${st}"` })}
-    <span class="muted asg-meta">${meta}</span><span class="asg-codes">${codes.map(esc).join(', ')}</span></div>${btn}</li>`;
+    <span class="muted asg-meta">${meta}</span>${big ? `<span class="asg-codes">${codes.map(esc).join(', ')}</span>` : ''}</div>${btn}</li>`;
 }
 
 // env: the app env with env.assigned (createAssigned).
@@ -33,6 +34,7 @@ export function createAssignedScreen(env) {
   // iPhone Safari outside the home-screen app: push needs the home-screen app, so the link page offers both ways.
   const iphoneBrowser = () => homeScreenNeeded(globalThis);
   // The paste-link field (autocomplete off; it never reads the clipboard; it submits only on the button).
+  let pasteOpen = false; // "Another link" was pressed on this screen
   const pasteHtml = () => `<div class="asg-paste mt-3"><label for="asg-paste">${TEXT.pasteLabel}</label><div class="row">
     <input id="asg-paste" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="url"><button class="b" type="button" data-asg-paste>${TEXT.pasteUse}</button></div></div>`;
   // The rounds of the other kind are in the other app: one line and one button (core/assigned.js otherApp).
@@ -47,12 +49,12 @@ export function createAssignedScreen(env) {
   function linkHtml() {
     const link = part.link(), lm = part.linkMsg();
     const msg = lm ? `<p class="warn" role="alert" data-asg-link-msg>${esc(lm)}</p>` : '';
-    if (!link) return msg + `<div class="row mt-3"><a class="b" href="#/meet" data-asg-done>${TEXT.close}</a></div>`;
-    if (link.canRenew()) return msg + `<div class="row mt-3"><a class="b" href="#/">${TEXT.close}</a><button class="b primary" type="button" data-asg-renew${part.busy() ? ' disabled' : ''}>${TEXT.askNew}</button></div>`;
+    if (!link) return msg + `<div class="row mt-3 asg-stack"><a class="b" href="#/meet" data-asg-done>${TEXT.close}</a></div>`;
+    if (link.canRenew()) return msg + `<div class="row mt-3 asg-stack"><a class="b" href="#/">${TEXT.close}</a><button class="b primary" type="button" data-asg-renew${part.busy() ? ' disabled' : ''}>${TEXT.askNew}</button></div>`;
     const choose = iphoneBrowser()
       ? `<button class="b" type="button" data-asg-continue${part.busy() ? ' disabled' : ''}>${TEXT.useHere}</button><button class="b primary" type="button" data-asg-copy>${TEXT.copyLink}</button>`
       : `<a class="b" href="#/">${TEXT.notNow}</a><button class="b primary" type="button" data-asg-continue${part.busy() ? ' disabled' : ''}>${TEXT.next}</button>`;
-    return msg + `<p>${TEXT.linkIntro}</p><div class="row mt-3">${choose}</div>`;
+    return msg + `<p>${TEXT.linkIntro}</p><div class="row mt-3 asg-stack">${choose}</div>`;
   }
   const drawDay = createDayLines(() => $('#asg-day'), () => (part.link() || part.linkMsg() || !part.meet() ? '' : dayHtml(part.day(), esc, env.now())));
   const keepFocus = createFocusKeeper(); // a redraw keeps the focus where it was
@@ -63,6 +65,8 @@ export function createAssignedScreen(env) {
     keepFocus(box, () => drawBody(box));
   }
   function drawBody(box) {
+    const title = $('#screen-title'), head = part.statement() && !part.link() && !part.linkMsg() && part.meet() ? TEXT.statementTitle : TEXT.myRounds;
+    if (title.textContent !== head) title.textContent = head;
     const typed = $('#asg-paste') ? $('#asg-paste').value : '';
     if (part.link() || part.linkMsg()) { box.innerHTML = linkHtml(); return; }
     const rounds = part.rounds(), msg = part.message(), st = part.statement();
@@ -71,24 +75,34 @@ export function createAssignedScreen(env) {
     if (st) {
       const said = part.note();
       box.innerHTML = (msg ? `<p class="warn" role="alert" data-asg-msg>${esc(msg)}</p>` : '') + (said ? `<p class="muted" role="status" data-asg-note>${esc(said)}</p>` : '') + `<div class="asg-statement" data-asg-statement>${esc(st.text).replace(/\n/g, '<br>')}</div>`
-        + `<div class="row mt-3"><a class="b" href="#/">${TEXT.notNow}</a><button class="b primary" type="button" data-asg-accept${part.busy() ? ' disabled' : ''}>${TEXT.accept}</button></div>` + otherHtml();
+        + `<div class="row mt-3 asg-stack"><a class="b quiet" href="#/">${TEXT.notNow}</a><button class="b primary" type="button" data-asg-accept${part.busy() ? ' disabled' : ''}>${TEXT.accept}</button></div>` + otherHtml();
       return;
     }
     const other = part.other(), first = other && other.first;
     const list = rounds == null ? `<p class="muted" role="status">${part.busy() ? TEXT.loading : ''}</p>`
-      : rounds.length ? `<ul class="asg-list">${rounds.map((r) => roundRowHtml(r, part.itemOf(part.meet(), r.panelId), env.now(), Boolean(env.data.events.get(r.event.id)), part.busy())).join('')}</ul>`
+      : rounds.length ? listHtml(rounds)
         : first || part.day().freeToGo ? '' : `<p class="muted">${TEXT.none}</p>`;
     const note = part.note();
-    box.innerHTML = (msg ? `<p class="warn" role="alert" data-asg-msg>${esc(msg)}</p>` : '') + (note ? `<p class="muted" role="status" data-asg-note>${esc(note)}</p>` : '') + list + otherHtml()
-      + `<div class="row mt-3"><button class="b" type="button" data-asg-checkin${part.busy() ? ' disabled' : ''}>${TEXT.checkIn}</button><button class="b" type="button" data-asg-reload${part.busy() ? ' disabled' : ''}>${TEXT.checkAgain}</button>`
-      + (part.alertsOffer() ? `<button class="b" type="button" data-asg-alerts>${TEXT.alerts}</button>` : '') + '</div>' + pasteHtml();
-    if (typed) $('#asg-paste').value = typed; // a redraw keeps what the judge pasted until they use it
+    const said = (msg ? `<p class="warn" role="alert" data-asg-msg>${esc(msg)}</p>` : '') + (note ? `<p class="muted" role="status" data-asg-note>${esc(note)}</p>` : '');
+    // Free to go, and no round left: that line is all there is (with a ballot or the other app's rounds, when there are).
+    if (part.day().freeToGo && rounds && !rounds.length) { box.innerHTML = said + otherHtml(); return; }
+    box.innerHTML = said + list + otherHtml()
+      + '<div class="asg-acts">' + (part.checkedIn() ? '' : `<button class="b" type="button" data-asg-checkin${part.busy() ? ' disabled' : ''}>${TEXT.checkIn}</button>`)
+      + (part.alertsOffer() ? `<button class="b" type="button" data-asg-alerts>${TEXT.alerts}</button>` : '')
+      + `<button class="b quiet" type="button" data-asg-reload${part.busy() ? ' disabled' : ''}>${TEXT.checkAgain}</button><button class="b quiet" type="button" data-asg-another aria-expanded="${pasteOpen}">${TEXT.another}</button></div>` + (pasteOpen ? pasteHtml() : '');
+    if (typed && $('#asg-paste')) $('#asg-paste').value = typed; // a redraw keeps what the judge pasted until they use it
+  }
+  function listHtml(rounds) {
+    const item = (r) => part.itemOf(part.meet(), r.panelId), { next, rest } = nextRound(rounds, item, env.now());
+    const row = (r, big) => roundRowHtml(r, item(r), env.now(), Boolean(env.data.events.get(r.event.id)), part.busy(), big);
+    return `<ul class="asg-list">${(next ? row(next, true) : '') + rest.map((r) => row(r, false)).join('')}</ul>`;
   }
   function onClick(ev) {
-    const b = ev.target.closest('[data-asg-open], [data-asg-reload], [data-asg-accept], [data-asg-checkin], [data-asg-continue], [data-asg-renew], [data-asg-copy], [data-asg-paste], [data-asg-done], [data-asg-alerts], [data-asg-open-other]');
+    const b = ev.target.closest('[data-asg-open], [data-asg-reload], [data-asg-accept], [data-asg-checkin], [data-asg-continue], [data-asg-renew], [data-asg-copy], [data-asg-paste], [data-asg-done], [data-asg-alerts], [data-asg-open-other], [data-asg-another]');
     if (!b) return;
     const d = b.dataset;
     if (d.asgReload !== undefined) { part.checkAgain(); return; }
+    if (d.asgAnother !== undefined) { pasteOpen = !pasteOpen; draw(); const f = $('#asg-paste'); if (f) f.focus(); return; }
     if (d.asgOpenOther !== undefined) { part.openOther(); return; }
     if (d.asgAccept !== undefined) { part.accept(); return; }
     if (d.asgCheckin !== undefined) { part.checkIn(); return; }
@@ -105,7 +119,7 @@ export function createAssignedScreen(env) {
     scope: 'meet',
     // #/meet/<meet id> (a tapped notification): that meet's rounds, when the device holds it.
     show(meetId) {
-      part.setListOpen(true); part.statementLine();
+      part.setListOpen(true); pasteOpen = false; part.statementLine();
       // A meet not held yet (a judge with an account who comes from the other app): the account's meets are read first.
       if (meetId && !part.link() && !part.useMeet(meetId)) part.findMeet(meetId).then((held) => { if (held && stop) part.loadChecked(); });
       env.el.innerHTML = `<div class="screen-head"><a class="b quiet back" href="#/">${icon('chevron-left')}My day</a><h1 id="screen-title" tabindex="-1">${TEXT.myRounds}</h1></div>

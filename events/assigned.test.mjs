@@ -149,7 +149,8 @@ test('makeBackup: the device token for assigned rounds is never in a backup file
 test('submitLineHtml: Submit to organiser, then the receipt, the moved words or the final words', () => {
   assert.match(submitLineHtml(null, escapeHtml), /data-vact="asg-submit"[^>]*>Submit to organiser</);
   // CHANGED: the time is in the device's own clock style (was 10:42. only).
-  assert.match(submitLineHtml({ status: 'sent', rev: 1, receipt: { at: new Date(2026, 11, 19, 10, 42).getTime(), rev: 1 } }, escapeHtml), /Received at 10:42(\s[AP]M)?\.[\s\S]*Send the fix/);
+  assert.match(submitLineHtml({ status: 'sent', rev: 1, receipt: { at: new Date(2026, 11, 19, 10, 42).getTime(), rev: 1 } }, escapeHtml, false, null, { id: 'sent' }, '#/x'), /Ballot sent[\s\S]*Received at 10:42(\s[AP]M)?\.[\s\S]*Next round[\s\S]*Change the ballot/); // CHANGED: after a good send the button is the way on; "Send the fix" comes only with a change
+  assert.match(submitLineHtml({ status: 'sent', rev: 1, receipt: { at: 1, rev: 1 } }, escapeHtml, false, null, { id: 'changed' }), /Send the fix[\s\S]*Changes not sent\./);
   assert.match(submitLineHtml({ status: 'moved' }, escapeHtml), /The organiser moved you\. They have your ballot and will place it\./);
   assert.match(submitLineHtml({ status: 'final' }, escapeHtml), /The organiser has this ballot\. Ask them to change it\./);
 });
@@ -384,7 +385,7 @@ test('switch off: clearAssignedWorker ends the push subscription where push was 
 // Why: the My rounds status of a round must come from this owner's ballot, not from another account's on the device.
 // And a ballot the server answered for good cannot be sent again from the Review screen.
 test('My rounds status uses the owner; a final ballot\'s button is off', async () => {
-  assert.match(read('js/assigned-screen.js'), /roundRowHtml\(r, part\.itemOf\(part\.meet\(\), r\.panelId\)/);
+  assert.match(read('js/assigned-screen.js'), /item = \(r\) => part\.itemOf\(part\.meet\(\), r\.panelId\)/); // CHANGED: the list asks once, for the card and the rows
   assert.doesNotMatch(read('js/assigned-screen.js'), /outbox\.find\(/);
   assert.match(submitLineHtml({ status: 'final', error: 'ballot_exists', receipt: null }, escapeHtml), /data-key="asg-submit" disabled>/);
   assert.doesNotMatch(submitLineHtml({ status: 'waiting', receipt: null }, escapeHtml), /disabled/);

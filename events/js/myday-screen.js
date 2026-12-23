@@ -16,7 +16,7 @@ import { eventPillHtml } from './event-pill.js';
 import { mydayModel, cardEvent, cardEventId, duePill, roomText, upNextItem, cancelCard, moveRoom, findById, ROOM_MAX } from './cards.js';
 import { CARD_TOAST_KEY, cardChange, markSubmitted } from './card-change.js';
 import { goStep } from './round-links.js';
-import { sendState } from './assigned.js';
+import { sendState, roomLabel } from './assigned.js';
 import { patchHtml } from './score-patch.js';
 import { roomEvent, present, CUSTOM_EVENT } from './room.js';
 import { dayOf } from './rooms.js';
@@ -58,7 +58,7 @@ export function itemView(it, events) {
   const eventId = custom ? CUSTOM_EVENT : c ? cardEventId(c) : r.eventId;
   const src = c || r;
   const title = [src.round, src.flight ? 'Flight ' + src.flight : ''].filter(Boolean).join(' · ') || 'Untitled round';
-  const room = roomText(c ? c.roomLabel : r.roomLabel); // bug 3: "Room 214" as typed, never "Room Room 214"
+  const room = r && r.assigned ? roomLabel(r.assigned.room) : roomText(c ? c.roomLabel : r.roomLabel); // bug 3: "Room 214" as typed, never "Room Room 214"
   const meta = [it.earlier ? 'From ' + dayOf(src.createdAt) : '', room, src.tournament, src.level === 'elim' ? 'Elim' : ''].filter(Boolean).join(' · ');
   const facts = [it.earlier ? 'From ' + dayOf(src.createdAt) : '', room, src.level === 'elim' ? 'Elim' : ''].filter(Boolean).join(' · ');
   const live = it.status !== 'cancelled' && it.status !== 'done';

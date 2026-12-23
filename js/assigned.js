@@ -87,7 +87,7 @@ function asgReown(from, to, meetId) {
   return n;
 }
 asgClient.onChange(() => {
-  renderAssigned(); if (asgDlg) drawAssignedSheet();
+  asgTakePlace(); renderAssigned(); if (asgDlg) drawAssignedSheet();
   // The sheet was closed while a call was out: the page behind it comes back when that call ends.
   if (asgAway) queueMicrotask(asgBack);
 });
@@ -364,7 +364,8 @@ function asgUsePasted() {
 
 // ---------- the sheet ----------
 const asgIsOpen = (r) => Boolean(R.assigned && R.assigned.meetId === asgMeet() && R.assigned.panelId === r.panelId && R.assigned.owner === asgClient.ownerFor(asgMeet()) && !L.assignedRoundChanged(R, r) && !asgClient.refusedChanged(asgMeet(), r.panelId));
-function asgRowHtml(r, now) {
+// big: the next round, as a card: the room first, then one full-width Open. The others are thin rows.
+function asgRowHtml(r, now, big = false) {
   const item = asgClient.itemOf(asgMeet(), r.panelId);
   const st = ASG.roundStatus(r, item, now);
   const src = r.source || {}, sides = src.sides || {};
@@ -376,14 +377,16 @@ function asgRowHtml(r, now) {
   const open = asgIsOpen(r);
   const btn = !fmt ? '<span class="muted">This copy of Tabula does not have this format.</span>'
     : !L.assignedCodesOk(r) ? `<span class="muted">${escapeHtml(ASG.TEXT.codesUnusable)}</span>`
-    : `<button class="b${st === 'now' || st === 'due' ? ' primary' : ''}" type="button" data-asg-open="${escapeHtml(r.panelId)}"${!open && asgClient.busy() ? ' disabled' : ''}>${open ? ASG.TEXT.openNow : ASG.TEXT.open}</button>`;
-  return `<li class="asg-row" data-asg-row="${escapeHtml(r.panelId)}"><div class="asg-main"><strong>${escapeHtml(r.label || ASG.TEXT.round)}</strong>
+    : `<button class="b${big ? ' primary' : ''}" type="button" data-asg-open="${escapeHtml(r.panelId)}"${!open && asgClient.busy() ? ' disabled' : ''}>${open ? ASG.TEXT.openNow : ASG.TEXT.open}</button>`;
+  const place = escapeHtml(L.assignedRoomLabel(src.room));
+  return `<li class="asg-row${big ? ' asg-next' : ''}" data-asg-row="${escapeHtml(r.panelId)}">${big && place ? `<p class="asg-room">${place}</p>` : ''}<div class="asg-main"><strong>${escapeHtml(r.label || ASG.TEXT.round)}</strong>
     <span class="asg-pill" data-asg-status="${st}">${ASG.STATUS_LABEL[st]}</span>
-    <span class="muted asg-meta">${[time, escapeHtml(L.assignedRoomLabel(src.room)), escapeHtml(r.event.name || '')].filter(Boolean).join(' · ')}</span>
-    <span class="asg-codes">${code('aff')} vs ${code('neg')}</span></div>${btn}</li>`;
+    <span class="muted asg-meta">${[time, big ? '' : place, big ? escapeHtml(r.event.name || '') : ''].filter(Boolean).join(' · ')}</span>
+    ${big ? `<span class="asg-codes">${code('aff')} vs ${code('neg')}</span>` : ''}</div>${btn}</li>`;
 }
 
 // The paste-link field (autocomplete off; it never reads the clipboard; it submits only on the button).
+let asgPasteOpen = false; // "Another link" was pressed in this list
 const asgPasteHtml = () => `<div class="asg-paste mt-3"><label for="asg-paste">${ASG.TEXT.pasteLabel}</label><div class="row">
   <input id="asg-paste" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="url">
   <button class="b" type="button" data-asg="paste">${ASG.TEXT.pasteUse}</button></div></div>`;
@@ -391,12 +394,12 @@ const asgPasteHtml = () => `<div class="asg-paste mt-3"><label for="asg-paste">$
 function asgLinkHtml() {
   const link = asgClient.link(), lm = asgClient.linkMsg(), busy = asgClient.busy();
   const msg = lm ? `<p class="warn" role="alert" data-asg-link-msg>${escapeHtml(lm)}</p>` : '';
-  if (!link) return msg + `<div class="ask-btns"><button class="b" type="button" data-asg="close">${ASG.TEXT.close}</button></div>`;
-  if (link.canRenew()) return msg + `<div class="ask-btns"><button class="b" type="button" data-asg="close">${ASG.TEXT.close}</button><button class="b primary" type="button" data-asg="renew"${busy ? ' disabled' : ''}>${ASG.TEXT.askNew}</button></div>`;
+  if (!link) return msg + `<div class="ask-btns asg-stack"><button class="b" type="button" data-asg="close">${ASG.TEXT.close}</button></div>`;
+  if (link.canRenew()) return msg + `<div class="ask-btns asg-stack"><button class="b" type="button" data-asg="close">${ASG.TEXT.close}</button><button class="b primary" type="button" data-asg="renew"${busy ? ' disabled' : ''}>${ASG.TEXT.askNew}</button></div>`;
   const choose = asgIphoneBrowser()
     ? `<button class="b" type="button" data-asg="continue"${busy ? ' disabled' : ''}>${ASG.TEXT.useHere}</button><button class="b primary" type="button" data-asg="copy">${ASG.TEXT.copyLink}</button>`
     : `<button class="b" type="button" data-asg="close">${ASG.TEXT.notNow}</button><button class="b primary" type="button" data-asg="continue"${busy ? ' disabled' : ''}>${ASG.TEXT.next}</button>`;
-  return msg + `<p>${ASG.TEXT.linkIntro}</p><div class="ask-btns">${choose}</div>`;
+  return msg + `<p>${ASG.TEXT.linkIntro}</p><div class="ask-btns asg-stack">${choose}</div>`;
 }
 
 // The rounds of the other kind are in the other app: one line and one button (core/assigned.js otherApp). aria-disabled,
@@ -417,12 +420,19 @@ function asgSheetHtml() {
   const msg = (m ? `<p class="warn" role="alert" data-asg-msg>${escapeHtml(m)}</p>` : '') + (n ? `<p class="muted" role="status" data-asg-note>${escapeHtml(n)}</p>` : '');
   // The statement comes from the server as plain text; it is shown as text, never as HTML.
   if (st) return msg + `<div class="asg-statement" data-asg-statement>${escapeHtml(st.text).replace(/\n/g, '<br>')}</div>`
-    + `<div class="ask-btns"><button class="b" type="button" data-asg="close">${ASG.TEXT.notNow}</button><button class="b primary" type="button" data-asg="accept"${busy ? ' disabled' : ''}>${ASG.TEXT.accept}</button></div>` + asgOtherHtml();
+    + `<div class="ask-btns asg-stack"><button class="b quiet" type="button" data-asg="close">${ASG.TEXT.notNow}</button><button class="b primary" type="button" data-asg="accept"${busy ? ' disabled' : ''}>${ASG.TEXT.accept}</button></div>` + asgOtherHtml();
   const other = asgClient.other(), first = other && other.first;
   const list = rounds == null ? `<p class="muted" role="status">${busy ? ASG.TEXT.loading : ''}</p>`
-    : rounds.length ? `<ul class="asg-list">${rounds.map((r) => asgRowHtml(r, Date.now())).join('')}</ul>` : first || asgClient.day().freeToGo ? '' : `<p class="muted">${ASG.TEXT.none}</p>`;
-  return msg + list + asgOtherHtml() + asgPasteHtml() + `<div class="ask-btns"><button class="b" type="button" data-asg="checkin"${busy ? ' disabled' : ''}>${ASG.TEXT.checkIn}</button><button class="b" type="button" data-asg="reload"${busy ? ' disabled' : ''}>${ASG.TEXT.checkAgain}</button>`
-    + (asgClient.alertsOffer() ? `<button class="b" type="button" data-asg="alerts">${ASG.TEXT.alerts}</button>` : '') + `<button class="b" type="button" data-asg="close">${ASG.TEXT.close}</button></div>`;
+    : rounds.length ? asgListHtml(rounds) : first || asgClient.day().freeToGo ? '' : `<p class="muted">${ASG.TEXT.none}</p>`;
+  // Free to go, and no round left: that line is all there is (with a ballot or the other app's rounds, when there are).
+  if (asgClient.day().freeToGo && rounds && !rounds.length) return msg + asgOtherHtml();
+  return msg + list + asgOtherHtml() + '<div class="asg-acts">' + (asgClient.checkedIn() ? '' : `<button class="b" type="button" data-asg="checkin"${busy ? ' disabled' : ''}>${ASG.TEXT.checkIn}</button>`)
+    + (asgClient.alertsOffer() ? `<button class="b" type="button" data-asg="alerts">${ASG.TEXT.alerts}</button>` : '')
+    + `<button class="b quiet" type="button" data-asg="reload"${busy ? ' disabled' : ''}>${ASG.TEXT.checkAgain}</button><button class="b quiet" type="button" data-asg="another" aria-expanded="${asgPasteOpen}">${ASG.TEXT.another}</button></div>` + (asgPasteOpen ? asgPasteHtml() : '');
+}
+function asgListHtml(rounds) {
+  const { next, rest } = ASG.nextRound(rounds, (r) => asgClient.itemOf(asgMeet(), r.panelId), Date.now());
+  return `<ul class="asg-list">${(next ? asgRowHtml(next, Date.now(), true) : '') + rest.map((r) => asgRowHtml(r, Date.now())).join('')}</ul>`;
 }
 const drawAsgDay = ASG.createDayLines(() => document.getElementById('asg-day'), () => {
   const sheet = document.getElementById('asg-sheet');
@@ -433,6 +443,8 @@ function drawAssignedSheet() {
   const card = document.getElementById('asg-body');
   if (!card) return;
   drawAsgDay();
+  const title = document.getElementById('asg-title'), head = asgClient.statement() && !asgClient.link() && !asgClient.linkMsg() && asgMeet() ? ASG.TEXT.statementTitle : ASG.TEXT.myRounds;
+  if (title.textContent !== head) title.textContent = head;
   const keep = document.getElementById('asg-paste');
   const typed = keep ? keep.value : '';
   asgKeepFocus(card, () => {
@@ -454,7 +466,7 @@ function openAssignedSheet() {
     wrap.querySelector('#asg-title').textContent = ASG.TEXT.myRounds;
     document.body.append(wrap);
     // Any close (the buttons, Esc, the dim layer) drops a link token and leaves the meet address.
-    asgDlg = modalDialog(wrap, document.getElementById('asg-card'), { name: 'assigned', rank: 85, onClose: () => { asgClient.dropOther(); asgClient.dropLink(); asgClearMeetHash(); drawAsgDay(); asgBack(); } });
+    asgDlg = modalDialog(wrap, document.getElementById('asg-card'), { name: 'assigned', rank: 85, onClose: () => { asgPasteOpen = false; asgClient.dropOther(); asgClient.dropLink(); asgClearMeetHash(); drawAsgDay(); asgBack(); } });
   }
   drawAssignedSheet();
   // Already open: a tapped notice may have switched the meet (its list is not loaded yet).
@@ -656,6 +668,8 @@ let asgMissing = '';
 function asgMissingDone() {
   if (asgMissing && (!R.assigned || L.assignedPayload(R, FMT()).err !== asgMissing)) { asgMissing = ''; dismissToast('assigned-missing'); }
 }
+// The ballot on screen changed.
+function asgBallotEdited() { asgMissingDone(); if (asgReady && asgOn) asgDrawBar(); }
 function asgSubmit() {
   if (!asgOn || !R.assigned) return;
   if (asgRoundGone(R) || !asgClient.visible(R.assigned.meetId, R.assigned.panelId, R.assigned.owner)) { asgSweep(); return; } // deleted or hidden since
@@ -670,6 +684,69 @@ function asgSubmit() {
 
 // The header pill and, on an assigned round, the Submit button and its status line. The rules of an assigned round
 // (the codes reminder, no Save to History) hold even if the switch is turned off later.
+// ---------- where the judge must be ----------
+// The room can change with no new version of the round: the open round takes it from the newest list.
+function asgTakePlace() {
+  const a = R.assigned, r = a && !resetting && a.meetId === asgMeet() ? asgClient.listed(a.panelId) : null;
+  if (!r || a.owner !== asgClient.ownerFor(a.meetId) || L.assignedRoundChanged(R, r)) return;
+  const { room } = L.assignedRoundFields(r, a.meetId, a.owner);
+  if (room && room !== R.room) { R.room = room; save(); }
+}
+// One line on the flow (round, room, codes) and one on the ballot (the room: the round and the codes stand there already).
+function asgDrawPlace() {
+  const place = R.assigned ? L.assignedRoomLabel(R.room) : '';
+  const codes = R.assigned ? [R.aff.team, R.neg.team].filter(Boolean).join(' vs ') : '';
+  for (const [id, before, parts] of [['asg-place-flow', '#flow-mobile-head', [R.roundName, place, codes]], ['asg-place-ballot', '.b-winner', [place]]]) {
+    let el = document.getElementById(id);
+    const show = R.assigned && parts.some(Boolean);
+    if (!show) { if (el) el.remove(); continue; }
+    if (!el) { el = document.createElement('p'); el.id = id; el.className = 'asg-place'; document.querySelector(before).before(el); }
+    const html = parts.filter(Boolean).map((x) => (x === place ? `<strong>${escapeHtml(x)}</strong>` : escapeHtml(x))).join(' · ');
+    if (el.innerHTML !== html) el.innerHTML = html;
+  }
+}
+
+// ---------- the bar under the ballot ----------
+// One full-width Submit and one line: what is missing, or where the ballot is. Print and Copy are in the "⋯" menu. After a
+// good send: "Ballot sent", the next round, and a quiet way back into the ballot; "Send the fix" comes only with a change.
+let asgMenu = null;
+function asgDrawBar() {
+  const at = document.getElementById('b-save'), bar = at && at.closest('.ballot-bar');
+  if (!bar) return;
+  let btn = document.getElementById('asg-submit'), line = document.getElementById('asg-line'), after = document.getElementById('asg-after'), head = document.getElementById('asg-sent'), more = document.getElementById('asg-more');
+  bar.classList.toggle('is-assigned', Boolean(R.assigned));
+  if (!R.assigned) { if (asgMenu) asgMenu.destroy(); asgMenu = null; for (const el of [btn, head, line, after, more]) if (el) el.remove(); return; }
+  if (!btn) {
+    btn = document.createElement('button'); btn.className = 'b primary'; btn.id = 'asg-submit'; btn.type = 'button';
+    head = document.createElement('p'); head.id = 'asg-sent'; head.innerHTML = `<span class="asg-check" aria-hidden="true">✓</span><strong>${ASG.TEXT.ballotSent}</strong>`;
+    line = document.createElement('p'); line.className = 'bar-status'; line.id = 'asg-line'; line.setAttribute('role', 'status');
+    after = document.createElement('div'); after.id = 'asg-after';
+    after.innerHTML = `<button class="b primary" type="button" id="asg-go-next"></button><button class="b quiet" type="button" id="asg-change">${ASG.TEXT.change}</button>`;
+    at.before(btn, head, line, after);
+    more = document.createElement('button'); more.className = 'iconbtn'; more.id = 'asg-more'; more.type = 'button'; more.textContent = '⋯'; more.setAttribute('aria-label', 'More ballot actions');
+    document.querySelector('.ballot-head').append(more);
+    asgMenu = window.TabulaCore.menu.createMenu(more, { label: 'More ballot actions', align: 'end', items: () => [{ label: 'Print / PDF', value: 'print' }, { label: 'Copy', value: 'copy' }],
+      onSelect: (v) => document.getElementById(v === 'print' ? 'print-btn' : 'copy-btn').click() });
+  }
+  const item = asgClient.itemOf(R.assigned.meetId, R.assigned.panelId), out = L.assignedPayload(R, FMT());
+  const edited = Boolean(item) && (Boolean(out.err) || JSON.stringify(out.payload) !== JSON.stringify(item.payload) || (Number.isInteger(item.panelVersion) && item.panelVersion !== R.assigned.panelVersion));
+  const final = ASG.sentForGood(item); // the server's last word: nothing more goes
+  const sent = Boolean(item) && !R.assigned.changed && ((item.status === 'sent' && Boolean(item.receipt) && !edited) || item.status === 'moved');
+  const needed = out.err ? L.ballotStillNeeded(R.ballot, { range: ptsRuleNow(), format: FMT() }).needed : [];
+  const missing = needed.length ? 'Still needed: ' + needed.join(', ') + '.' : out.err || '';
+  const said = ASG.itemLine(item, R.assigned.listSeq);
+  const text = R.assigned.changed && ASG.changedLineShows(item, R.assigned.listSeq) ? ASG.TEXT.roundChanged // never over the server's own text
+    : final || !edited ? said || missing : missing || (['sent', 'waiting', 'sending'].includes(item.status) ? ASG.TEXT.notSentChanges : said);
+  if (line.textContent !== text) line.textContent = text;
+  const focus = document.activeElement;
+  btn.textContent = item && item.receipt ? ASG.TEXT.fix : ASG.TEXT.submit;
+  btn.disabled = final; btn.hidden = sent; after.hidden = head.hidden = !sent;
+  const go = document.getElementById('asg-go-next'), rounds = asgClient.rounds(), listed = rounds && R.assigned.meetId === asgMeet();
+  go.textContent = listed && !ASG.nextRound(rounds, (r) => asgClient.itemOf(asgMeet(), r.panelId), Date.now()).next ? ASG.TEXT.myRounds : ASG.TEXT.nextRound;
+  document.getElementById('asg-change').hidden = final;
+  if (sent && focus === btn) go.focus();
+}
+
 function renderAssigned() {
   const rfd = document.getElementById('b-rfd'), field = rfd && rfd.closest('.b-field');
   let note = document.getElementById('asg-codes-note');
@@ -690,18 +767,7 @@ function renderAssigned() {
     const at = document.getElementById('signin-link');
     if (at) at.before(b);
   }
-  const bar = document.getElementById('b-save');
-  let btn = document.getElementById('asg-submit'), line = document.getElementById('asg-line');
-  if (!R.assigned || !bar) { if (btn) btn.remove(); if (line) line.remove(); return; }
-  if (!btn) {
-    btn = document.createElement('button'); btn.className = 'b primary'; btn.id = 'asg-submit'; btn.type = 'button'; btn.textContent = ASG.TEXT.submit;
-    line = document.createElement('span'); line.className = 'bar-status'; line.id = 'asg-line'; line.setAttribute('role', 'status');
-    bar.before(btn); btn.after(line);
-  }
-  const item = asgClient.itemOf(R.assigned.meetId, R.assigned.panelId);
-  line.textContent = R.assigned.changed && ASG.changedLineShows(item, R.assigned.listSeq) ? ASG.TEXT.roundChanged : ASG.itemLine(item, R.assigned.listSeq); // never over the server's own text
-  btn.textContent = item && item.receipt ? ASG.TEXT.fix : ASG.TEXT.submit;
-  btn.disabled = ASG.sentForGood(item); // the server's last word: nothing more goes
+  asgDrawPlace(); asgDrawBar();
 }
 
 asgReady = true; // every const above is set: the hooks may run now
@@ -711,6 +777,8 @@ if (asgOn) {
     if (!t) return;
     if (t.closest('#asg-pill')) { asgClient.dropOther(); return openAssignedSheet(); } // a meet still looked up does not replace this list
     if (t.closest('#asg-submit')) return asgSubmit();
+    if (t.closest('#asg-go-next')) { asgClient.dropOther(); return openAssignedSheet(); } // the list is asked for again: the next round may have moved
+    if (t.closest('#asg-change')) { document.querySelector('input[name="winner"]:checked, input[name="winner"]').focus(); document.getElementById('ballot-title').scrollIntoView({ block: 'center' }); return; }
     if (!t.closest('#asg-card')) return;
     const open = t.closest('[data-asg-open]'), act = t.closest('[data-asg]');
     const a = act && act.dataset.asg;
@@ -721,6 +789,7 @@ if (asgOn) {
     else if (a === 'continue') asgClient.continueLink();
     else if (a === 'renew') asgClient.renewLink();
     else if (a === 'copy') asgClient.copyLink();
+    else if (a === 'another') { asgPasteOpen = !asgPasteOpen; drawAssignedSheet(); const f = document.getElementById('asg-paste'); if (f) f.focus(); }
     else if (a === 'paste') asgUsePasted();
     else if (a === 'alerts') asgClient.turnOnAlerts();
     else if (a === 'other') asgClient.openOther();

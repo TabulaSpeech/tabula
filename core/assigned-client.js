@@ -590,7 +590,7 @@ export function createAssignedClient(env) {
       if (env.linked && !newer) env.linked(l.meetId);
       rounds = null; tell(); await load();
       // On the page itself, not in a toast: on a phone a toast covers the buttons under the statement.
-      if (!link && meet() === l.meetId && token(l.meetId)) { note = TEXT.linked; tell(); }
+      if (!link && !statement && meet() === l.meetId && token(l.meetId)) { note = TEXT.linked; tell(); } // not over a statement: that one is read alone
       return;
     }
     if (newer) { tell(); return; }
@@ -752,6 +752,9 @@ export function createAssignedClient(env) {
     tell();
   }
   // Self check-in for the meet. A refusal shows the server's own text (and is a gated answer for the meet).
+  // The server does not say who is checked in, so only this page knows, until it loads again.
+  let checkedAs = null;
+  const checkedIn = () => checkedAs !== null && checkedAs === meet() + '|' + ownerFor(meet());
   async function checkIn() {
     if (active()) await recentCheck();
     const meetId = meet();
@@ -765,6 +768,7 @@ export function createAssignedClient(env) {
     const out = checkInOutcome(r.status, r.body);
     if (out && out.gated) hideMeets([meetId]); // a gated answer for this meet
     if (out === 'device') { note = ''; message = dropToken(meetId, sentToken) || !token(meetId) ? TEXT.linkEnded : TEXT.checkInFailed; await listBack(); tell(); return; } // a new link is here: the judge tries again
+    if (out === 'ok') checkedAs = meetId + '|' + by;
     note = out === 'ok' ? TEXT.checkedIn : '';
     message = out === 'ok' ? '' : out.text || (out.gated ? TEXT.notAvailable : out === 'offline' ? TEXT.offline : out === 'signin' ? TEXT.signin : TEXT.checkInFailed);
     if (!(out && out.gated)) await listBack();
@@ -783,10 +787,10 @@ export function createAssignedClient(env) {
   // ---------- the other app ----------
   // The block on My rounds for the rounds of the other kind (core/assigned.js otherApp), or null: only for a list or a
   // statement on screen. ballotWaits: a ballot of this judge has not gone yet.
+  // Also a ballot of this meet's ended device key: its owner is not the one of now, but it is still here, not sent.
+  const endedKey = (x) => { const cur = meet(); return x.meetId === cur && !token(cur) && String(x.owner || '').startsWith('device:' + cur + ':'); };
   function ballotWaits() {
-    // Also a ballot of this meet's ended device key: its owner is not the one of now, but it is still here, not sent.
-    const cur = meet(), left = (x) => x.meetId === cur && !token(cur) && String(x.owner || '').startsWith('device:' + cur + ':');
-    return Object.values(outbox.items()).some((x) => (queued(x) || stoppedBySignin(x)) && (x.owner === ownerFor(x.meetId) || left(x)));
+    return Object.values(outbox.items()).some((x) => (queued(x) || stoppedBySignin(x)) && (x.owner === ownerFor(x.meetId) || endedKey(x)));
   }
   function other() {
     if (!meet() || (!statement && (!rounds || roundsMeet !== meet()))) return null;
@@ -798,7 +802,8 @@ export function createAssignedClient(env) {
   // (whose own ballot goes with the session, also while a link is open): it never goes with this link or account, and the list says that it waits (core/assigned.js TEXT.otherWaits), never whose or which.
   function strayBallot() {
     const cur = meet(), by = cur && ownerFor(cur);
-    return Boolean(by) && Object.values(outbox.items()).some((x) => x.meetId === cur && x.owner !== by && (x.owner !== account() || stoppedByStatement(x)) && (queued(x) || stoppedBySignin(x)));
+    const said = dayNow().unsent; // the line above the list already names a ballot of this meet's ended device key
+    return Boolean(by) && Object.values(outbox.items()).some((x) => x.meetId === cur && x.owner !== by && !(said && endedKey(x)) && (x.owner !== account() || stoppedByStatement(x)) && (queued(x) || stoppedBySignin(x)));
   }
   // A call out is left behind (the judge closed the list, or the page changed): its answer opens nothing.
   function dropOther() { otherCall++; opening = false; otherMsg = ''; }
@@ -967,7 +972,7 @@ export function createAssignedClient(env) {
 
   return Object.freeze({
     on: Boolean(env.on), meet, allMeets, token, outbox, hide, pushQ, start, worker, sessionSeen, liveCheck, meetsCall, hideMeets,
-    load, loadChecked, checkAgain, accept, checkIn, listed, useMeet, findMeet, other, openOther, dropOther: () => { findCall++; dropOther(); tell(); }, alertsOffer, turnOnAlerts, reset,
+    load, loadChecked, checkAgain, accept, checkIn, checkedIn, listed, useMeet, findMeet, other, openOther, dropOther: () => { findCall++; dropOther(); tell(); }, alertsOffer, turnOnAlerts, reset,
     startLink, dropLink, continueLink, linkCall: () => exchanging, statementLine: dueLine, renewLink, copyLink, usePasted, clearLinkMsg: () => { linkMsg = ''; tell(); },
     // A ballot to the outbox: round { panelId, panelVersion, schemaVersion, kind }, payload the app's own fields. It is
     // this account's (owner); another account's ballot for the same round is never shown or reused.

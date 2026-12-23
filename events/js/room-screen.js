@@ -21,6 +21,7 @@ import { statusPillHtml } from './status-pill.js';
 import { roomPrimary, goRankHtml } from './room-primary.js';
 import { STATUS_LABEL, entryOf, selectEntry, entryAtNumber, nextWaiting, addEntry, rosterAction, findRoom, present, roomEvent } from './room.js';
 import { roundLine } from './rooms.js';
+import { roomLabel } from './assigned.js';
 import { crossNote } from './cross-entry.js';
 import { createNumberPicker, crossEntryAction } from './room-actions.js';
 import { frameHtml } from './round-frame.js';
@@ -40,7 +41,7 @@ export const statusPill = (e) => {
 
 // The room's title line: event short name and round.
 export function roomTitle(room, event) {
-  return [event ? event.name : 'Custom event', roundLine(room, false)].filter(Boolean).join(' · ');
+  return [event ? event.name : 'Custom event', roundLine(room, false), room.assigned ? roomLabel(room.assigned.room) : ''].filter(Boolean).join(' · ');
 }
 
 // The items of a roster row's "⋯" menu (pure; Node tests call it). 2026-11-30: a core/menu.js menu, built the same

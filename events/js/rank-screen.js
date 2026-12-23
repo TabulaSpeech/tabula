@@ -337,7 +337,7 @@ export function createRankScreen(env) {
         <div class="board-tools"><button class="b" type="button" id="tap-toggle" aria-pressed="false">Tap in order</button>
           <button class="b quiet" type="button" id="restart">Start again</button></div>
         <p class="muted" id="tap-help" hidden>Tap best to last. Tap again to undo.</p>
-        <p class="muted board-help">Best first. Alt+Up and Alt+Down move a row.${layerOf(r.profile).ranks === 'topN' ? ' Only the top ' + layerOf(r.profile).topN + ' are ranked on the ballot.' : ''}</p>
+        <p class="muted board-help">${r.assigned ? 'Best first.<span class="alt-hint"> Alt+Up and Alt+Down move a row.</span>' : 'Best first. Alt+Up and Alt+Down move a row.'}${layerOf(r.profile).ranks === 'topN' ? ' Only the top ' + layerOf(r.profile).topN + ' are ranked on the ballot.' : ''}</p>
         ${optionalLine(ratingScale(r.profile))}
         <div id="board-box"></div>
         <div id="no-time"></div>

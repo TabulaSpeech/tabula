@@ -201,8 +201,9 @@ test('first visit by a meet link: the meet first and no Welcome; with no link th
   await byLink.page.waitForTimeout(1200); // the Welcome waits for the account check
   assert.equal(await welcome(byLink.page).count(), 0, 'not behind the meet');
   await byLink.page.locator('#asg-card [data-asg="continue"]').click();
-  // The line that says it is done stands in the dialog, and nothing covers its buttons.
-  await byLink.page.locator('#asg-card [data-asg-note]', { hasText: 'You are signed in to this meet on this device.' }).waitFor();
+  // CHANGED: the statement is read alone: no line above it says that the judge is signed in. Nothing covers its buttons.
+  await byLink.page.locator('#asg-title', { hasText: /^Statement$/ }).waitFor();
+  assert.equal(await byLink.page.locator('#asg-card [data-asg-note]').count(), 0);
   assert.equal(await byLink.page.locator('.toast').count(), 0);
   if (process.env.SHOT) await byLink.page.screenshot({ path: process.env.SHOT + '-linked.png' });
   await byLink.page.locator('#asg-card').getByText('Not now', { exact: true }).click();
@@ -1630,7 +1631,7 @@ test('free to go with an empty list while a round is open: the judge reads it af
     const day = page.locator('#asg-card #asg-day');
     await day.getByText('You are free to go. Thank you for judging.').waitFor();
     const lines = (await day.locator('p').allInnerTexts());
-    assert.deepEqual(lines, [...(waits ? ['A ballot still waits to be sent here. It is safe on this device.'] : []), 'You are free to go. Thank you for judging.']);
+    assert.deepEqual(lines, [...(waits ? ['A ballot still waits to be sent here. It is safe on this device.'] : []), '✓\nYou are free to go. Thank you for judging.']); // CHANGED: a check mark before it
     await page.waitForTimeout(500);
     assert.deepEqual([loads, await page.evaluate(() => Boolean(R.assigned))], [1, false], 'one load, not one after the other');
     assert.equal(await page.locator('.toast', { hasText: 'was put away' }).count(), 0, 'nothing else beside it');
@@ -2195,5 +2196,70 @@ test('a new link opened in the page: the statement message does not cover its pa
   await page.locator('#asg-card [data-asg="continue"]').waitFor();
   assert.equal(await toast.count(), 0);
   await page.locator('#asg-card .ask-x').click(); await toast.waitFor(); // it still waits
+  assert.deepEqual(errors, []);
+});
+
+// Why: the first dark button under the ballot was Print, Submit was small and second, and the bar covered the reason. After
+// a send the button said "Send the fix" though nothing had changed, and the way to the next round was not there.
+test('the bar under an assigned ballot: one Submit and one line, then "Ballot sent" and the next round; Print and Copy in the menu', async (t) => {
+  const { page, errors } = await open(t, { viewport: { width: 390, height: 844 } });
+  await openAndFill(page);
+  await page.evaluate(() => { R.ballot.winner = ''; save(); showTab('ballot'); });
+  const bar = page.locator('.ballot-bar'), buttons = () => bar.locator('button:visible').allInnerTexts(), line = page.locator('#asg-line');
+  assert.deepEqual(await buttons(), ['Submit to organiser']);
+  assert.equal(await line.innerText(), 'Still needed: winner.');
+  const wide = await bar.evaluate((b) => [b.querySelector('#asg-submit').getBoundingClientRect().width / b.clientWidth, b.getBoundingClientRect().height]);
+  assert.ok(wide[0] > 0.9 && wide[1] < 110, String(wide));
+  await page.locator('#asg-more').click();
+  assert.deepEqual(await page.getByRole('menuitem').allInnerTexts(), ['Print / PDF', 'Copy']);
+  await page.keyboard.press('Escape');
+  await page.locator('.win-card.aff').click();
+  await page.waitForFunction(() => document.getElementById('asg-line').textContent === '');
+  await page.locator('#asg-submit').click(); await line.getByText(RECEIVED).waitFor();
+  assert.deepEqual(await buttons(), ['Next round', 'Change the ballot']);
+  await page.locator('#asg-sent', { hasText: 'Ballot sent' }).waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'asg-go-next', 'the focus goes on');
+  await page.locator('#asg-change').click();
+  assert.equal(await page.evaluate(() => document.activeElement.name), 'winner');
+  assert.deepEqual(await buttons(), ['Next round', 'Change the ballot'], 'nothing changed yet');
+  await page.locator('#b-rfd').fill('Another reason.');
+  await line.getByText('Changes not sent.').waitFor();
+  assert.deepEqual(await buttons(), ['Send the fix']);
+  await page.locator('#b-rfd').fill('Kept on the device.'); // as it was sent
+  await line.getByText(RECEIVED).waitFor();
+  await page.locator('#asg-go-next').click();
+  await page.locator('#asg-card .asg-next', { hasText: 'Round 4' }).waitFor();
+  // An own round keeps its bar.
+  await page.locator('#asg-card .ask-x').click();
+  await page.evaluate(() => { R = { ...R, assigned: undefined }; renderAssigned(); renderBallotCheck(true); });
+  assert.deepEqual([await page.locator('#print-btn').isVisible(), await page.locator('#copy-btn').isVisible(), await page.locator('#b-save').isVisible(), await page.locator('#asg-more, #asg-line, #asg-sent, .asg-place').count()], [true, true, true, 0]);
+  assert.deepEqual(errors, []);
+});
+
+// Why: the room was small grey text in the list and stood nowhere on the flow or the ballot. A judge in a hurry needs it
+// first, and the right one when the organiser moved the round.
+test('My rounds: the next round is a card with its room; the room is on the flow and the ballot, also after a move', async (t) => {
+  let body = ROUNDS;
+  const { page, errors } = await open(t, { viewport: { width: 320, height: 700 }, over: { myrounds: () => ({ status: 200, body }) } });
+  await page.goto(server.url + '?flags=assignedRounds:on' + LINK); await accept(page);
+  const card = page.locator('#asg-card');
+  await card.locator('.asg-next').waitFor();
+  assert.deepEqual([await card.locator('.asg-next').count(), await card.locator('.asg-next .asg-room').innerText(), await card.locator('.asg-row:not(.asg-next)').count()], [1, 'Room B-114', 1]);
+  assert.ok(await card.locator('.asg-next').evaluate((el) => parseFloat(getComputedStyle(el.querySelector('.asg-room')).fontSize) >= 28 && el.querySelector('button').getBoundingClientRect().width > el.clientWidth * 0.8));
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  assert.equal(await page.locator('#asg-paste').count(), 0);
+  await card.getByRole('button', { name: 'Another link' }).click();
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'asg-paste');
+  await card.getByRole('button', { name: 'Check in' }).click();
+  await card.locator('[data-asg-note]', { hasText: 'You are checked in.' }).waitFor();
+  assert.equal(await card.getByRole('button', { name: 'Check in' }).count(), 0, 'done: the button goes');
+  await Promise.all([page.waitForEvent('load'), card.locator('[data-asg-open="panel-0001"]').click()]);
+  await page.locator('#asg-place-flow', { hasText: 'Round 3 · Room B-114 · AB12 vs CD34' }).waitFor();
+  body = { ...ROUNDS, rounds: [{ ...ROUNDS.rounds[0], room: 'Library' }, ROUNDS.rounds[1]] }; // the same version
+  await page.locator('#asg-pill').click(); await card.locator('.asg-room', { hasText: 'Library' }).waitFor(); await card.locator('.ask-x').click();
+  await page.locator('#asg-place-flow', { hasText: 'Room Library' }).waitFor();
+  await page.evaluate(() => showTab('ballot')); await page.locator('#asg-place-ballot', { hasText: 'Room Library' }).waitFor();
+  await page.reload(); await page.waitForFunction(() => typeof R !== 'undefined' && R.assigned);
+  assert.equal(await page.evaluate(() => R.room), 'Library');
   assert.deepEqual(errors, []);
 });

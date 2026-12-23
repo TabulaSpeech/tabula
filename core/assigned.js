@@ -104,6 +104,8 @@ export const TEXT = Object.freeze({
   listChanged: 'Your rounds changed on this device. Load the page again.', // another page here opened another link for the meet
   otherWaits: 'A ballot from another judge or link still waits on this device. It is not sent. Its judge can sign in or open a new link here, or tell the organiser.',
   linkEnded: 'Your link for this meet has ended. Ask the organiser for a new link.', // 401 device_invalid: the token is dropped
+  another: 'Another link', statementTitle: 'Statement', // My rounds: the paste field behind one button, and the title over a statement
+  ballotSent: 'Ballot sent', change: 'Change the ballot', nextRound: 'Next round', notSentChanges: 'Changes not sent.', // after a send
   open: 'Open', openNow: 'Open now', round: 'Round', // a list row (where the round is held stays in each app's own words)
   notOpenHere: 'This round is not open on this device now. Open it again from My rounds.',
   linkFromApp: 'If you came here from the other Tabula app, go back to it and press the button again.', // a dead link page
@@ -533,7 +535,7 @@ export function dayFrom(body) {
   return { freeToGo: Boolean(body) && body.free_to_go === true, standby };
 }
 // The lines above the list, the same in both apps ('' for none). now: the clock (today or not). esc: the app's HTML escape (every text is the server's).
-export const dayHtml = (day, esc, now) => (day.freeToGo && day.unsent ? `<p data-asg-unsent>${TEXT.stillWaits}</p>` : '') + (day.freeToGo ? `<p data-asg-free><strong>${TEXT.freeToGo}</strong></p>` : '')
+export const dayHtml = (day, esc, now) => (day.freeToGo && day.unsent ? `<p data-asg-unsent>${TEXT.stillWaits}</p>` : '') + (day.freeToGo ? `<p class="asg-free" data-asg-free><span class="asg-check" aria-hidden="true">✓</span><strong>${TEXT.freeToGo}</strong></p>` : '')
   + (day.standby.length ? `<p id="asg-standby">${TEXT.standby}</p><ul class="asg-list" aria-labelledby="asg-standby">${day.standby.map((x) => `<li class="asg-row" data-asg-standby><div class="asg-main"><strong>${esc(x.name)}</strong><span class="muted asg-meta">${[zoneTime(x.at, x.zone, now), x.note].filter(Boolean).map(esc).join(' · ')}</span></div></li>`).join('')}</ul>` : '');
 // Keeps those lines in their own element, a polite live region that a redraw of the list does not touch: a screen
 // reader reads them when they change, not at each redraw. find() -> the element or null; html() -> its content now.
@@ -609,6 +611,14 @@ export function parseRounds(body, { fallback } = {}) {
 
 // The status the judge sees for a round: 'confirmed' | 'submitted' | 'due' | 'now' | 'upcoming'.
 // item: this round's ballot on the device (the outbox), or null. A round with no end time is "Now" for two hours.
+// My rounds in two parts: next, the first round by time whose ballot this judge still owes (null when none), and the rest
+// in the list's own order. A ballot that waits to be sent needs nothing more.
+export function nextRound(rounds, itemOf, now) {
+  const todo = rounds.filter((r) => { const item = itemOf(r); return !queued(item) && ['upcoming', 'now', 'due'].includes(roundStatus(r, item, now)); });
+  const at = (r) => (r.start == null ? Infinity : r.start);
+  const next = todo.reduce((best, r) => (!best || at(r) < at(best) ? r : best), null);
+  return { next, rest: rounds.filter((r) => r !== next) };
+}
 export function roundStatus(round, item, now) {
   if (round.state === 'confirmed' || round.state === 'locked') return 'confirmed';
   if (item && item.receipt && item.receipt.rev === item.rev && item.status === 'sent') return 'submitted';
@@ -1230,5 +1240,5 @@ export function itemLine(item, listSeq) {
 }
 
 (globalThis.TabulaCore = globalThis.TabulaCore || {}).assigned = Object.freeze({ SCHEMA_VERSION, schemaOk, KINDS, kindsFrom, meetKindsFrom, MARK_ACCOUNT, MARK_UNKNOWN, NO_END_KEEP_MS, API_BASE, DEVICE_HEADER, meetIdOk, tokenOk, TEXT,
-  STATUS_LABEL, receiptText, linkFromHash, hashHasLink, deviceRequest, roundsRequest, acceptRequest, pushRequest, checkInRequest, serverText, deviceOutcome, acceptOutcome, checkInOutcome, freePushRequest, shortHash, sessionChanged, cacheableProfile, MEETS_TOKENS_MAX, MEETS_HEADER_MAX, pushTokenFrom, pushEndpoint, pushKeyRequest, pushKeyFrom, subscribePush, accountMarkOk, sessionMarkOf, retireRequest, meetsRequest, meetIdsFrom, renewRequest, noticeRequest, meetHash, linkUrl, pastedLink, TRY_AGAIN, createLinkPage, createPushQueue, createHideState, writeWorkerState, clearWorker, workerKey, closeMeetNotifications, ballotRequest, deviceTokenFrom, pointsRule, statementFrom, roundsOutcome, parseRounds, STANDBY_MAX, NO_DAY, zoneTime, dayFrom, dayHtml, ballotDone, createDayLines, createFocusKeeper, KEEP_AFTER_MEET_MS,
+  STATUS_LABEL, nextRound, receiptText, linkFromHash, hashHasLink, deviceRequest, roundsRequest, acceptRequest, pushRequest, checkInRequest, serverText, deviceOutcome, acceptOutcome, checkInOutcome, freePushRequest, shortHash, sessionChanged, cacheableProfile, MEETS_TOKENS_MAX, MEETS_HEADER_MAX, pushTokenFrom, pushEndpoint, pushKeyRequest, pushKeyFrom, subscribePush, accountMarkOk, sessionMarkOf, retireRequest, meetsRequest, meetIdsFrom, renewRequest, noticeRequest, meetHash, linkUrl, pastedLink, TRY_AGAIN, createLinkPage, createPushQueue, createHideState, writeWorkerState, clearWorker, workerKey, closeMeetNotifications, ballotRequest, deviceTokenFrom, pointsRule, statementFrom, roundsOutcome, parseRounds, STANDBY_MAX, NO_DAY, zoneTime, dayFrom, dayHtml, ballotDone, createDayLines, createFocusKeeper, KEEP_AFTER_MEET_MS,
   stoppedByStatement, roundStatus, RETRY_MS, retryDelay, createOutbox, APP_OF_KIND, otherApp, otherAppPlace, handoffLink, otherAppMeet, handoffOutcome, handoffText, handoffRequest, itemLine, sentForGood, stoppedBySignin, queued, changedLineShows, subscriptionKeyOk });

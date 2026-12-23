@@ -230,7 +230,8 @@ test('page code: the check line and the first My rounds load', () => {
   const js = read('js/assigned.js');
   // assert.match(js, /line\.textContent = R\.assigned\.changed && !ASG\.sentForGood\(item\) \? ASG\.TEXT\.roundChanged : ASG\.itemLine\(item\);/); // CHANGED: the line never covers the server's own text (core changedLineShows)
   // assert.match(js, /line\.textContent = R\.assigned\.changed && ASG\.changedLineShows\(item\) \? ASG\.TEXT\.roundChanged : ASG\.itemLine\(item\);/); // CHANGED: the line reads the round copy's list number
-  assert.match(js, /line\.textContent = R\.assigned\.changed && ASG\.changedLineShows\(item, R\.assigned\.listSeq\) \? ASG\.TEXT\.roundChanged : ASG\.itemLine\(item, R\.assigned\.listSeq\);/);
+  // assert.match(js, /line\.textContent = R\.assigned\.changed && ASG\.changedLineShows\(item, R\.assigned\.listSeq\) \? ASG\.TEXT\.roundChanged : ASG\.itemLine\(item, R\.assigned\.listSeq\);/); // CHANGED: the one line under Submit also says what is missing and that changes are not sent; the organiser's change still comes first
+  assert.match(js, /const said = ASG\.itemLine\(item, R\.assigned\.listSeq\);\n {2}const text = R\.assigned\.changed && ASG\.changedLineShows\(item, R\.assigned\.listSeq\) \? ASG\.TEXT\.roundChanged/);
   assert.match(js, /if \(R\.assigned\.changed && ASG\.queued\(item\)\) \{/);
   assert.match(js, /if \(!asgClient\.link\(\)\) asgClient\.loadChecked\(\);/);
   assert.match(read('events/js/assigned-screen.js'), /if \(part\.meet\(\) && !part\.link\(\)\) part\.loadChecked\(\);/);
@@ -286,7 +287,8 @@ test('page code: Open is off while a load is out', () => {
   // assert.match(read('js/assigned.js'), /\$\{open \|\| asgClient\.busy\(\) \? ' disabled' : ''\}/); // CHANGED: the open round's button loads nothing, it goes back to the ballot, so it is never off
   assert.match(read('js/assigned.js'), /\$\{!open && asgClient\.busy\(\) \? ' disabled' : ''\}/);
   assert.match(read('events/js/assigned-screen.js'), /data-asg-open="\$\{esc\(r\.panelId\)\}"\$\{busy \? ' disabled' : ''\}/);
-  assert.match(read('events/js/assigned-screen.js'), /Boolean\(env\.data\.events\.get\(r\.event\.id\)\), part\.busy\(\)\)/);
+  // assert.match(read('events/js/assigned-screen.js'), /Boolean\(env\.data\.events\.get\(r\.event\.id\)\), part\.busy\(\)\)/); // CHANGED: the row also says whether it is the big card
+  assert.match(read('events/js/assigned-screen.js'), /Boolean\(env\.data\.events\.get\(r\.event\.id\)\), part\.busy\(\), big\)/);
 });
 
 // Why: starting a new round must never throw away an assigned round that could not be kept (storage full): its unsent ballot would be lost.

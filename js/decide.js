@@ -581,12 +581,13 @@ function drawBallotCheck() {
   // One line for the missing fields ("Still needed: winner, 2 points, RFD") and one for any other problem. The Save
   // dialog still lists every problem in full.
   const c = L.ballotStillNeeded(R.ballot, { range: ptsRuleNow(), format: FMT() });
+  if (R.assigned) c.needed = []; // the line under Submit says it (js/assigned.js asgDrawBar)
   const html = c.needed.length || c.other.length
     ? '<div class="warn">' + (c.needed.length ? `<p><strong>Still needed:</strong> ${escapeHtml(c.needed.join(', '))}</p>` : '')
       + (c.other.length ? `<p><strong>Also check:</strong> ${escapeHtml(c.other.join(' '))}</p>` : '') + '</div>'
-    : '<p class="good">Ballot looks complete.</p>';
+    : R.assigned ? '' : '<p class="good">Ballot looks complete.</p>';
   if ($('#ballot-check').innerHTML !== html) $('#ballot-check').innerHTML = html;
-  if (typeof asgMissingDone === 'function') asgMissingDone(); // js/assigned.js
+  if (typeof asgBallotEdited === 'function') asgBallotEdited(); // js/assigned.js
 }
 
 // After Tab or Shift+Tab, the focused control must not be behind the sticky header or the bar at the bottom: the ballot
