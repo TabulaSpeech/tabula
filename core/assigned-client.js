@@ -577,9 +577,8 @@ export function createAssignedClient(env) {
       // The server echoes the session's account_mark with same_account: it must be this page's live account too.
       const echoed = out.accountMark ? MARK_ACCOUNT + shortHash(out.accountMark) : null;
       const from = out.sameAccount && same && !hadToken && echoed && echoed === sentAccount ? sentAccount : null;
-      // from: that account, noted with the token in one write (movedFrom below). A new link of the same judge row keeps the note; any other link ends it.
-      const was = links()[l.meetId], ownBy = from || (plain(was) && was.row && was.row === out.rowMark && was.from) || null;
-      store.set(K.device, { ...links(), [l.meetId]: { token: out.token, row: out.rowMark || null, ...(ownBy ? { from: ownBy } : {}) } }); // one write: this token's judge row (or none), never an old token's
+      // from: that account, noted with the token in one write (movedFrom below). Every link has its own note or none.
+      store.set(K.device, { ...links(), [l.meetId]: { token: out.token, row: out.rowMark || null, ...(from ? { from } : {}) } }); // one write: this token's judge row (or none), never an old token's
       outbox.setMeetSeen(l.meetId); // the 30-day keep starts now, also when no list ever loads
       // The meet is the device's now: what the account made for it (a draft, a ballot) moves with it, so the judge
       // keeps it and a fix goes with the same ballot id.
@@ -992,9 +991,10 @@ export function createAssignedClient(env) {
     listSeq: () => (rounds && roundsMeet === meet() ? roundsSeq : null),
     // True when this round's ballot was refused as changed by the organiser (the app then reopens it in full).
     refusedChanged: (meetId, panelId) => { const by = ownerFor(meetId), it = by ? outbox.find(meetId, panelId, by) : null; return Boolean(it && it.status === 'refused' && it.error === 'panel_changed'); },
-    // The account the server confirmed as the owner of this device's link for the meet (same_account), or null. A page that
-    // had a round open can put it away under the account just after the account's copies moved to the link.
-    movedFrom: (meetId) => { const l = linkOf(meetId) && links()[meetId]; return (plain(l) && typeof l.from === 'string' && l.from.startsWith(MARK_ACCOUNT) && l.from) || null; },
+    // The account the server confirmed as the owner of this device's link for the meet (same_account), while that account is
+    // the one signed in here; else null. A page that had a round open can put it away under the account just after the
+    // account's copies moved to the link.
+    movedFrom: (meetId) => { const l = linkOf(meetId) && links()[meetId], by = account(); return plain(l) && by && l.from === by ? by : null; },
     ownerFor, visible, strayBallot,
     isHidden: (meetId, panelId) => hide.isHidden(meetId, panelId),
     link: () => link, linkMsg: () => linkMsg, rounds: () => rounds, day: dayNow, statement: () => statement, message: () => message, note: () => note, busy: () => busy || waiting > 0,

@@ -79,7 +79,8 @@ function asgReown(from, to, meetId) {
   let n = 0;
   for (const [key, round] of Object.entries(drafts)) {
     if (!round || !ofIt(round.assigned)) continue;
-    const next = { ...round, assigned: { ...round.assigned, owner: to } };
+    const next = { ...round, assigned: { ...round.assigned, owner: to } }, there = drafts[asgDraftKey(next.assigned)];
+    if (there && (there.id !== round.id || asgAt(there) > asgAt(round))) continue; // the link has its own copy: both stay
     delete drafts[key]; drafts[asgDraftKey(next.assigned)] = next; n++;
   }
   if (n) store.set(ASG_DRAFTS, drafts);
@@ -536,7 +537,9 @@ function asgSee(raw, always = false) {
   const his = Boolean(d && d.id && d.assigned && d.assigned.meetId);
   if (his && d.id === R.id) { asgOther = null; if (!resetting || always) asgTake(d); } else asgOther = his ? d : null;
 }
-const asgKeptCopy = () => Object.values(store.get(ASG_DRAFTS, null) || {}).find((d) => d && d.id === R.id && d.assigned);
+// The newest kept copy of this page's round: its owner's own, or the account's when the link is that account's (asgOpenRound).
+const asgKeptCopy = () => { const by = [R.assigned.owner, asgClient.movedFrom(R.assigned.meetId)].filter(Boolean);
+  return Object.values(store.get(ASG_DRAFTS, null) || {}).filter((d) => d && d.id === R.id && d.assigned && by.includes(d.assigned.owner)).sort((a, b) => asgAt(b) - asgAt(a))[0]; };
 // Looks at both places: another page may have put this round with the kept ones since.
 // always: also when a restore has begun.
 function asgLook(always = false) {
@@ -650,9 +653,9 @@ async function asgOpenRound(panelId) {
   const drafts = store.get(ASG_DRAFTS, null) || {};
   const key = asgDraftKey({ meetId: asgMeet(), panelId: r.panelId, owner: asgClient.ownerFor(asgMeet()) }); // its owner's own copy only
   // The link is the account's own: a page that had the round open may have put it away under the account since. The newest
-  // words open; the account's copy stays until its last day.
+  // words of the same round open; the account's copy stays until its last day.
   const from = asgClient.movedFrom(asgMeet()), theirs = from && drafts[asgDraftKey({ meetId: asgMeet(), panelId: r.panelId, owner: from })];
-  if (theirs && theirs.assigned && (!drafts[key] || asgAt(theirs) > asgAt(drafts[key]))) drafts[key] = { ...theirs, assigned: { ...theirs.assigned, owner: asgClient.ownerFor(asgMeet()) } };
+  if (theirs && theirs.assigned && (!drafts[key] || (theirs.id === drafts[key].id && asgAt(theirs) > asgAt(drafts[key])))) drafts[key] = { ...theirs, assigned: { ...theirs.assigned, owner: asgClient.ownerFor(asgMeet()) } };
   const back = drafts[key];
   R = back && back.assigned ? Object.assign(freshRound(back, fmt), back, { programId: null, aiConsent: null, run: null, prepRun: null, openedAt: Date.now(), lastDay: undefined })
     : Object.assign(freshRound(R, fmt), L.assignedRoundFields(r, asgMeet(), asgClient.ownerFor(asgMeet())), { programId: null, aiConsent: null, started: true, openedAt: Date.now() });

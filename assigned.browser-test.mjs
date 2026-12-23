@@ -2655,3 +2655,36 @@ test('a phone keyboard: also after a turn, and in the last comment with a messag
   await page.setViewportSize({ width: 740, height: 390 }); await page.waitForFunction(() => getComputedStyle(document.querySelector('.ballot-bar')).position === 'sticky'); // it closed, the field still has the focus
   assert.deepEqual(errors, []);
 });
+
+// Why: both copies of one round stay on the device (the link's and the account's), with one round id. A page that found the
+// account's older copy missed newer words of another page and wrote over them; and after the link had ended, the account's
+// round took the link's copy with its owner, and went.
+test('two copies of one round: newer words of another page are taken, and after the link ends the account\'s round opens and stays', async (t) => {
+  const p = await linkPages(t); await p.openLink(); await p.press(p.b);
+  const c = await p.b.context().newPage(); await c.goto(server.url + '?flags=assignedRounds:on'); await c.waitForFunction(() => typeof R !== 'undefined' && asgReady && R.assigned);
+  await p.b.evaluate(() => { const own = { ...R, id: 'ordinary-1', assigned: undefined, ballot: { ...R.ballot, rfd: 'An ordinary round.' } }; localStorage.setItem(STORE, JSON.stringify(own)); }); // a third page has an ordinary round open
+  await p.b.evaluate(() => { R.ballot.rfd = 'B words'; save(); });
+  await c.evaluate(() => { R.ballot.winner = 'neg'; save(); });
+  assert.deepEqual((await p.kept()).map((x) => x.join(': ')), ['device: B words', 'in: Words of one.']);
+  await c.close(); await p.a.close();
+  await p.b.evaluate(() => { localStorage.removeItem(STORE); const d = store.get(ASG_KEYS.device, {}); delete d['meet-0001']; store.set(ASG_KEYS.device, d); }); // the link ended
+  await p.go(p.b); await p.b.evaluate(() => { store.set('tabula.assignedMeet.v1', { meetId: 'meet-0001' }); openAssignedSheet(); }); await p.yes(p.b); await p.press(p.b);
+  await p.b.evaluate(() => { asgWake(); save(); asgSweep(); }); await p.b.waitForTimeout(300);
+  assert.deepEqual(await p.b.evaluate(() => [R.assigned && R.assigned.owner.split(':')[0], R.ballot.rfd]), ['in', 'Words of one.']);
+  assert.ok((await p.all()).includes('B words')); assert.deepEqual(p.errors, []);
+});
+
+// Why: a move to a link wrote the account's older copy over the link's newer one, and a round of an earlier link was lost.
+test('a move to a link never writes over the link\'s own copy', async (t) => {
+  const { page, errors } = await open(t); await page.goto(server.url + '?flags=assignedRounds:on'); await page.waitForFunction(() => typeof R !== 'undefined' && asgReady);
+  const run = (theirs, ours) => page.evaluate(([x, y]) => {
+    const at = (owner, o) => ({ ...R, id: o.id, wordsAt: o.at, ballot: { ...R.ballot, rfd: o.rfd }, assigned: { meetId: 'meet-0001', panelId: 'panel-0001', owner } }), d = {};
+    for (const r of [at('in:a1:x', x), at('device:meet-0001:r1', y)]) d[asgDraftKey(r.assigned)] = r;
+    store.set(ASG_DRAFTS, d); asgReown('in:a1:x', 'device:meet-0001:r1', 'meet-0001');
+    return Object.values(store.get(ASG_DRAFTS, {})).map((r) => r.assigned.owner.split(':')[0] + ': ' + r.ballot.rfd).sort();
+  }, [theirs, ours]);
+  assert.deepEqual(await run({ id: 'r', at: 1, rfd: 'Old' }, { id: 'r', at: 2, rfd: 'New' }), ['device: New', 'in: Old']);
+  assert.deepEqual(await run({ id: 'r', at: 2, rfd: 'New' }, { id: 'r', at: 1, rfd: 'Old' }), ['device: New']);
+  assert.deepEqual(await run({ id: 'r', at: 2, rfd: 'Mine' }, { id: 'q', at: 1, rfd: 'Another round' }), ['device: Another round', 'in: Mine']);
+  assert.deepEqual(errors, []);
+});

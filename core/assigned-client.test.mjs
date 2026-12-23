@@ -3406,17 +3406,17 @@ each('panel_changed, and then the change is undone: the ballot goes again once b
   assert.deepEqual([sent(), client.itemOf(MEET, 'panel-0001').status], [3, 'sent']);
 });
 
-// Why: the note "this link is the account's own" lets a page open the account's copy of a round under the link. A new link of
-// the same judge must keep it; any other link, or one with no judge row, must end it, or another judge could see that copy.
-each('movedFrom: only from the server\'s own word; the same judge\'s next link keeps it, any other link ends it', async (kind) => {
+// Why: the note "this link is the account's own" lets a page open the account's copy of a round under the link. It must count
+// only while that same account is signed in, and only for the link the server spoke of, or another judge could see that copy.
+each('movedFrom: only from the server\'s own word, only while that account is signed in; every other link ends it', async (kind) => {
   let body;
   const { client, state } = rig(kind, { server: { '/device': () => ({ status: 200, body }) } });
-  state.profile = { state: 'in', profile: P('A') }; await client.liveCheck(); await settle();
   const link = async (b) => { body = b; client.startLink({ meetId: MEET, token: 'L'.repeat(40) }); await client.continueLink(); await settle(); return client.movedFrom(MEET); };
-  const own = { device_token: 'A'.repeat(40), row_mark: 'row-of-one-0001', same_account: true, account_mark: P('A').account_mark }, from = await link(own);
-  assert.match(String(from), /^in:/);
-  assert.equal(await link({ device_token: 'B'.repeat(40), row_mark: 'row-of-one-0001' }), from, 'the same judge');
-  assert.equal(await link({ device_token: 'C'.repeat(40), row_mark: 'row-of-two-0001' }), null, 'another judge');
-  assert.equal(await link({ device_token: 'D'.repeat(40), row_mark: 'row-of-one-0001' }), null, 'it does not come back by itself');
-  assert.equal(await link({ device_token: 'E'.repeat(40) }), null);
+  as(state, client, P('A'));
+  assert.match(String(await link({ device_token: 'A'.repeat(40), row_mark: 'row-of-one-0001', same_account: true, account_mark: P('A').account_mark })), /^in:/);
+  as(state, client, P('B')); assert.equal(client.movedFrom(MEET), null, 'another account');
+  as(state, client, null); assert.equal(client.movedFrom(MEET), null, 'signed out');
+  as(state, client, P('A')); assert.match(String(client.movedFrom(MEET)), /^in:/, 'that account again');
+  as(state, client, P('B')); assert.equal(await link({ device_token: 'B'.repeat(40), row_mark: 'row-of-one-0001', same_account: true, account_mark: P('B').account_mark }), null, 'the same judge row given to another account');
+  as(state, client, P('A')); assert.equal(client.movedFrom(MEET), null, 'the first note does not come back');
 });
