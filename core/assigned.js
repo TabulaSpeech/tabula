@@ -106,7 +106,7 @@ export const TEXT = Object.freeze({
   linkEnded: 'Your link for this meet has ended. Ask the organiser for a new link.', // 401 device_invalid: the token is dropped
   another: 'Another link', statementTitle: 'Statement', // My rounds: the paste field behind one button, and the title over a statement
   ballotSent: 'Ballot sent', change: 'Change the ballot', nextRound: 'Next round', notSentChanges: 'Changes not sent.', // after a send
-  open: 'Open', openNow: 'Open now', round: 'Round', // a list row (where the round is held stays in each app's own words)
+  open: 'Open', round: 'Round', // a list row (where the round is held stays in each app's own words)
   notOpenHere: 'This round is not open on this device now. Open it again from My rounds.',
   linkFromApp: 'If you came here from the other Tabula app, go back to it and press the button again.', // a dead link page
 });

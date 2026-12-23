@@ -77,7 +77,7 @@ export function ranksStageHtml(room, sent = null) {
   const fix = problems.length
     ? `<div class="problems caution" role="status"><h3>${statusPillHtml('caution', 'Not ready', 'circle-alert')} Fix these before you ${sends ? 'send' : 'copy the ' + word}</h3><ul>${problems.map((p) => `<li>${esc(p)}</li>`).join('')}</ul><a class="b primary" href="#/rank/${encodeURIComponent(room.id)}">${icon('chevron-left')}Back to ${back}</a></div>` : '';
   return `<section class="review-stage ballot-preview" aria-labelledby="stage1">
-    <div class="preview-head"><h2 id="stage1">${sent ? '' : '1. '}${ranked ? 'Ranks' : 'Ratings'} to submit</h2>
+    <div class="preview-head"><h2 id="stage1">${sent ? (ranked ? 'Ranks' : 'Ratings') : `1. ${ranked ? 'Ranks' : 'Ratings'} to submit`}</h2>
       ${team ? statusPillHtml(teamStatusTone(room), teamStatusText(room), teamStatusText(room) === 'Ballot sent' ? 'circle-check' : '', 'id="ranks-state"') : sent ? '' : copied ? statusPillHtml('ok', 'Copied', 'circle-check', 'id="ranks-state"') : statusPillHtml('caution', 'Not sent', 'circle', 'id="ranks-state"')}${copyBtn}</div>
     ${sent ? '' : `<p class="muted">${team ? esc(TEAM_RANKS_NOTE) : 'Enter ranks first. Ranks lock on submit. Comments stay open.'}</p>`}
     ${fix}${table}</section>`;
@@ -119,8 +119,8 @@ export function firstLine(text, max = 90) {
 // A row's status cue: one word per state. Copied (green: done), Empty (caution: nothing to copy yet), or Not copied.
 // optional: an empty comment is fine (a no-show), so there is no cue.
 export function rowCueHtml(text, copied, optional, sends = false) {
-  if (!String(text || '').trim()) return optional ? '' : statusPillHtml('caution', 'Empty', 'circle');
-  if (sends) return ''; // an assigned round: nothing is copied
+  if (!String(text || '').trim()) return optional || sends ? '' : statusPillHtml('caution', 'Empty', 'circle');
+  if (sends) return ''; // an assigned round: nothing is copied, and one line at the top says what is still open
   return copied ? statusPillHtml('ok', 'Copied', 'circle-check') : statusPillHtml('', 'Not copied');
 }
 
@@ -189,7 +189,7 @@ export function summaryHtml(room, sent = null) {
   if (room.teamRound) return `<div class="review-summary">${statusPillHtml(teamStatusTone(room), teamStatusText(room), teamStatusTone(room) === 'ok' ? 'circle-check' : '', 'id="review-status"')}
     <p class="review-checks${/All checks met/.test(checksLine(room)) ? ' is-ok' : ''}" id="review-checks">${checksLine(room)}</p></div>`;
   return `<div class="review-summary">${sent ? statusPillHtml(sent.tone, sent.label, sent.icon, 'id="review-status"') : room.state === 'done' ? statusPillHtml('ok', statusText(room), 'circle-check', 'id="review-status"') : statusPillHtml('live', statusText(room), '', 'id="review-status"')}
-    <p class="review-checks${ok ? ' is-ok' : ''}" id="review-checks">${checksLine(room)}</p></div>
+    ${sent && sent.id === 'sent' ? '' : `<p class="review-checks${ok ? ' is-ok' : ''}" id="review-checks">${checksLine(room)}</p>`}</div>
     ${hasRanksStage(room) ? '' : '<p class="muted review-note">Comments only. No ranks to submit.</p>'}`;
 }
 

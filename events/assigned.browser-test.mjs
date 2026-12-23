@@ -1308,7 +1308,9 @@ test('Review of an assigned round: one Submit at the bottom, then "Ballot sent" 
   await page.locator('#keep-order').click(); await page.locator('#go-review').click();
   const foot = page.locator('#review-submit'), words = () => foot.locator('a, button').allInnerTexts();
   await foot.getByRole('button', { name: 'Submit to organiser' }).waitFor();
-  assert.deepEqual(await page.locator('#screen h2').allInnerTexts(), ['Ranks to submit', 'Comments']);
+  assert.deepEqual(await page.locator('#screen h2').allInnerTexts(), ['Ranks', 'Comments']);
+  await page.locator('#review-checks', { hasText: 'Still open: ' }).waitFor();
+  assert.equal(await page.locator('#screen').getByText('Empty', { exact: true }).count(), 0, 'one line says what is open');
   assert.doesNotMatch(await page.locator('#screen').innerText(), /cop(y|ied)|PDF/i);
   const seen = await foot.evaluate((el) => { const b = el.querySelector('button').getBoundingClientRect(); return [b.bottom <= innerHeight, b.width > el.clientWidth * 0.85]; });
   assert.deepEqual(seen, [true, true], 'on the screen, and full width');
@@ -1319,6 +1321,7 @@ test('Review of an assigned round: one Submit at the bottom, then "Ballot sent" 
   await foot.getByRole('button', { name: 'Submit to organiser' }).click();
   await foot.getByText(RECEIVED).waitFor();
   assert.deepEqual(await words(), ['Next round', 'Change the ballot']);
+  assert.equal(await page.locator('#review-checks').count(), 0, 'sent: nothing is open');
   await foot.getByText('Ballot sent', { exact: true }).waitFor();
   await foot.getByRole('link', { name: 'Change the ballot' }).click();
   await page.waitForFunction((h) => location.hash === h + '/rank', roomHash);
@@ -1357,5 +1360,22 @@ test('the room is big on the next round and stands on the speaker screen and My 
   await page.evaluate(() => { location.hash = '#/'; });
   await card.getByRole('link', { name: /^Send/ }).click();
   await page.locator('[data-vact="asg-submit"]').waitFor();
+  assert.deepEqual(errors, []);
+});
+
+// Why: a round held in two parts has a long name. On a small phone it must not push the room or Open off the screen.
+test('a round name of 34 letters fits at 320 px: the card, the thin row and the open round', async (t) => {
+  const long = (r, i) => ({ ...r, round: 'Quarterfinal Round 2, flight ' + (i + 1) + ' (B)' });
+  let yes = false;
+  const { page, errors } = await fixture(t, { width: 320, over: { accept: () => { yes = true; return { status: 200, body: {} }; }, myrounds: () => (yes ? { status: 200, body: { ...ROUNDS, rounds: ROUNDS.rounds.map(long) } } : { status: 403, body: { error: 'statement_required', statement: STATEMENT } }) } });
+  await page.goto(ORIGIN + '/' + LINK); await ready(page); await accept(page);
+  await page.locator('.asg-next').waitFor();
+  const fits = async (sel) => { for (const b of await page.locator(sel).evaluateAll((els) => els.map((el) => { const r = el.getBoundingClientRect(); return [r.width > 0, r.left >= 0, r.right <= innerWidth, el.scrollWidth <= el.clientWidth + 1]; }))) assert.deepEqual(b, [true, true, true, true], sel); };
+  await fits('.asg-row'); await fits('.asg-row button');
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT + '-long-list.png' });
+  await page.locator('[data-asg-open="panel-0001"]').click();
+  await page.locator('#screen-title', { hasText: 'flight 1 (B) · Room D-12' }).waitFor(); await fits('#screen-title');
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT + '-long-open.png' });
   assert.deepEqual(errors, []);
 });

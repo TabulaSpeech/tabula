@@ -372,12 +372,12 @@ function asgRowHtml(r, now, big = false) {
   const code = (s) => escapeHtml(String((sides[s] && sides[s].code) || '?'));
   const time = r.start == null ? '' : new Date(r.start).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   const fmt = L.assignedFormat(r);
-  // The open round shows "Open now" (it closes this list and shows the ballot), unless the organiser changed it since (a new version, or other codes), or its
+  // Open on the open round closes this list and shows the ballot, unless the organiser changed it since (a new version, or other codes), or its
   // ballot was refused as changed: then Open takes the organiser's fields again.
   const open = asgIsOpen(r);
   const btn = !fmt ? '<span class="muted">This copy of Tabula does not have this format.</span>'
     : !L.assignedCodesOk(r) ? `<span class="muted">${escapeHtml(ASG.TEXT.codesUnusable)}</span>`
-    : `<button class="b${big ? ' primary' : ''}" type="button" data-asg-open="${escapeHtml(r.panelId)}"${!open && asgClient.busy() ? ' disabled' : ''}>${open ? ASG.TEXT.openNow : ASG.TEXT.open}</button>`;
+    : `<button class="b${big ? ' primary' : ''}" type="button" data-asg-open="${escapeHtml(r.panelId)}"${!open && asgClient.busy() ? ' disabled' : ''}>${ASG.TEXT.open}</button>`;
   const place = escapeHtml(L.assignedRoomLabel(src.room));
   return `<li class="asg-row${big ? ' asg-next' : ''}" data-asg-row="${escapeHtml(r.panelId)}">${big && place ? `<p class="asg-room">${place}</p>` : ''}<div class="asg-main"><strong>${escapeHtml(r.label || ASG.TEXT.round)}</strong>
     <span class="asg-pill" data-asg-status="${st}">${ASG.STATUS_LABEL[st]}</span>
@@ -733,7 +733,7 @@ function asgDrawBar() {
   const final = ASG.sentForGood(item); // the server's last word: nothing more goes
   const sent = Boolean(item) && !R.assigned.changed && ((item.status === 'sent' && Boolean(item.receipt) && !edited) || item.status === 'moved');
   const needed = out.err ? L.ballotStillNeeded(R.ballot, { range: ptsRuleNow(), format: FMT() }).needed : [];
-  const missing = needed.length ? 'Still needed: ' + needed.join(', ') + '.' : out.err || '';
+  const missing = needed.length ? 'Still needed: ' + needed.join(', ').replace('RFD', 'reason') + '.' : out.err || '';
   const said = ASG.itemLine(item, R.assigned.listSeq);
   const text = R.assigned.changed && ASG.changedLineShows(item, R.assigned.listSeq) ? ASG.TEXT.roundChanged // never over the server's own text
     : final || !edited ? said || missing : missing || (['sent', 'waiting', 'sending'].includes(item.status) ? ASG.TEXT.notSentChanges : said);

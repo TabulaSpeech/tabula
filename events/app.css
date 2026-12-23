@@ -1001,6 +1001,7 @@ body:has(.ballot-foot):has(.toast.stays) .toasts { bottom: calc(48px + 5 * var(-
 .asg-next > .b { width: 100%; min-height: 48px; margin-top: var(--s3); justify-content: center; }
 .asg-acts { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s3); }
 .asg-acts .b { min-height: 44px; }
+.asg-acts .b.quiet { padding-inline: 0; margin-inline-end: var(--s2); } /* in line with the text above */
 #asg-body .asg-stack { flex-direction: column-reverse; align-items: stretch; }
 #asg-body .asg-stack .b { width: 100%; min-height: 48px; justify-content: center; }
 .asg-free, [data-asg-sent] { display: flex; align-items: center; }

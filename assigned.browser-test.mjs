@@ -1649,7 +1649,7 @@ test('My rounds: the button of the open round closes the list and shows the ball
   await page.evaluate(() => showTab('flow'));
   let loads = 0; page.on('load', () => { loads++; });
   await page.locator('#asg-pill').click();
-  await page.locator('#asg-card [data-asg-open="panel-0001"]', { hasText: 'Open now' }).click();
+  await page.locator('#asg-card [data-asg-open="panel-0001"]', { hasText: /^Open$/ }).click(); // CHANGED: every row says Open
   await page.locator('#asg-sheet').waitFor({ state: 'hidden' });
   await page.locator('#asg-submit').waitFor();
   assert.deepEqual([await page.evaluate(() => [R.tab, R.ballot.rfd, document.querySelectorAll('[inert]').length]), loads, errors], [['ballot', 'Kept on the device.', 0], 0, []]);
@@ -2208,6 +2208,9 @@ test('the bar under an assigned ballot: one Submit and one line, then "Ballot se
   const bar = page.locator('.ballot-bar'), buttons = () => bar.locator('button:visible').allInnerTexts(), line = page.locator('#asg-line');
   assert.deepEqual(await buttons(), ['Submit to organiser']);
   assert.equal(await line.innerText(), 'Still needed: winner.');
+  const reason = await page.locator('#b-rfd').inputValue();
+  await page.locator('#b-rfd').fill(''); await line.getByText('Still needed: winner, reason.').waitFor();
+  await page.locator('#b-rfd').fill(reason);
   const wide = await bar.evaluate((b) => [b.querySelector('#asg-submit').getBoundingClientRect().width / b.clientWidth, b.getBoundingClientRect().height]);
   assert.ok(wide[0] > 0.9 && wide[1] < 110, String(wide));
   await page.locator('#asg-more').click();
@@ -2261,5 +2264,21 @@ test('My rounds: the next round is a card with its room; the room is on the flow
   await page.evaluate(() => showTab('ballot')); await page.locator('#asg-place-ballot', { hasText: 'Room Library' }).waitFor();
   await page.reload(); await page.waitForFunction(() => typeof R !== 'undefined' && R.assigned);
   assert.equal(await page.evaluate(() => R.room), 'Library');
+  assert.deepEqual(errors, []);
+});
+
+// Why: a round held in two parts has a long name. On a small phone it must not push the room or Open off the screen.
+test('a round name of 34 letters fits at 320 px: the card, the thin row and the open round', async (t) => {
+  const long = (r, i) => ({ ...r, round: 'Quarterfinal Round 2, flight ' + (i + 1) + ' (B)' });
+  const { page, errors } = await open(t, { viewport: { width: 320, height: 700 }, over: { myrounds: () => ({ status: 200, body: { ...ROUNDS, rounds: ROUNDS.rounds.map(long) } }) } });
+  await page.goto(server.url + '?flags=assignedRounds:on' + LINK); await accept(page);
+  await page.locator('.asg-next').waitFor();
+  const fits = async (sel) => { for (const b of await page.locator(sel).evaluateAll((els) => els.map((el) => { const r = el.getBoundingClientRect(); return [r.width > 0, r.left >= 0, r.right <= innerWidth, el.scrollWidth <= el.clientWidth + 1]; }))) assert.deepEqual(b, [true, true, true, true], sel); };
+  await fits('.asg-row'); await fits('.asg-row button');
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT + '-long-list.png' });
+  await Promise.all([page.waitForEvent('load'), page.locator('[data-asg-open="panel-0001"]').click()]);
+  await page.locator('#asg-place-flow', { hasText: 'flight 1 (B) · Room B-114' }).waitFor(); await fits('#asg-place-flow');
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT + '-long-open.png' });
   assert.deepEqual(errors, []);
 });
