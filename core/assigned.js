@@ -509,7 +509,8 @@ const standbyAt = (v) => { const t = typeof v === 'number' ? v : typeof v === 's
 export function zoneTime(at, timeZone, now) {
   if (at == null || typeof timeZone !== 'string' || !timeZone) return '';
   try {
-    const dayNo = (t) => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: 'numeric', day: 'numeric' }).formatToParts(t).map((x) => [x.type, Number(x.value)])); return Date.UTC(p.year, p.month - 1, p.day) / 86400000; };
+    const format = new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: 'numeric', day: 'numeric' });
+    const dayNo = (t) => { const parts = format.formatToParts(t), n = (type) => Number(parts.find((x) => x.type === type).value); return Date.UTC(n('year'), n('month') - 1, n('day')) / 86400000; };
     const days = dayNo(at) - dayNo(now), full = { year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' };
     const same = new Date(at).toLocaleString([], full) === new Date(at).toLocaleString([], { ...full, timeZone });
     return new Date(at).toLocaleString([], { hour: 'numeric', minute: '2-digit', timeZone, ...(days ? { weekday: 'short' } : {}), ...(days < 0 || days > 6 ? { month: 'short', day: 'numeric' } : {}), ...(same ? {} : { timeZoneName: 'short' }) });
