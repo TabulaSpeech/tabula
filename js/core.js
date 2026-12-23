@@ -152,6 +152,8 @@ R.id ??= String(Date.now());
 L.atomicFlow.migrate(R);
 // Save at once so the round id is fixed before any doc is tied to it.
 const bootSaved = store.set(STORE, R);
+// The fields of the saved round that are a page's own, not the judge's words (js/assigned.js asgTake).
+const PAGE_FIELDS = ['run', 'prepRun', 'timeLeft', 'prepLeft', 'savedAt', 'tab', 'lastDecide', 'aiConsent', 'cur', 'flowIdx', 'flowView', 'flowLevel', 'flowDetailLevels'];
 // While a backup is being restored, nothing may write the old in-memory data back.
 let restoring = false;
 // While this tab only follows another tab's "AI tools" choice (js/clock.js), it must not write its older round either.
@@ -160,7 +162,10 @@ let followingTab = false;
 let lastSave = bootSaved ? { at: Date.now(), err: '' } : { at: 0, err: storageWarned || 'blocked' };
 const save = () => {
   if (restoring || followingTab) return false;
+  // Another page's assigned round is kept first (js/assigned.js). If it cannot be (storage full), nothing goes over it.
+  if (typeof asgBeforeSave === 'function' && !asgBeforeSave()) { lastSave = { at: lastSave.at, err: storageWarned || 'blocked' }; if (R.tab === 'ballot') renderSaveStatus(); return false; }
   const ok = store.set(STORE, R);
+  if (ok && typeof asgSaved === 'function') asgSaved();
   lastSave = ok ? { at: Date.now(), err: '' } : { at: lastSave.at, err: storageWarned || 'blocked' };
   if (R.tab === 'ballot') renderSaveStatus();
   return ok;
@@ -215,6 +220,20 @@ function showTab(id) {
   renderChip();
 }
 $('#nav').innerHTML = PLACES.map(([id, t]) => `<button type="button" class="b quiet" data-tab="${id}">${t}</button>`).join('');
+// A tap before every script has run waits, and goes then: its handler may need a script that comes later (the page loads
+// again when an assigned round opens, so a quick judge taps in that moment). The last one counts.
+{
+  let tapped = null;
+  const hold = (e) => {
+    const b = e.target.closest && e.target.closest('button, [role="button"], .brand');
+    if (b) { e.preventDefault(); e.stopImmediatePropagation(); tapped = b; }
+  };
+  addEventListener('click', hold, true);
+  document.addEventListener('DOMContentLoaded', () => { // after the last deferred script and app.js
+    removeEventListener('click', hold, true);
+    if (tapped && tapped.isConnected) tapped.click();
+  });
+}
 document.querySelector('.brand').addEventListener('click', (e) => { e.preventDefault(); showTab('flow'); });
 $('#nav').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) showTab(b.dataset.tab); });
 $('#subnav').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) showTab(b.dataset.tab); });
@@ -435,6 +454,11 @@ $('#round-open').addEventListener('change', async (e) => {
     toast('The assigned round could not be kept, so nothing else was changed. Its clock is paused.');
     return;
   }
+  if (typeof asgKeepOther === 'function' && !asgKeepOther()) { // the assigned round another page has open
+    for (const d of opened.docs) await docStore.del(d.id).catch(() => {});
+    toast('The assigned round could not be kept, so nothing else was changed. Its clock is paused.');
+    return;
+  }
   // 3. Replace the round, then drop the old round's docs.
   resetting = true;
   CQ.clear(); await clipStore.clear().catch(() => {}); // the old round's waiting audio is deleted now
@@ -451,7 +475,7 @@ function startNewRound(fmt) {
   // changes: its unsent ballot is never thrown away.
   stopAll(); // the clocks stop first, so a kept round keeps its time
   const kept = asgKeepRound();
-  if (R.assigned && !kept) { toast('The assigned round could not be kept, so nothing else was changed. Its clock is paused.'); return; }
+  if ((R.assigned && !kept) || !asgKeepOther()) { toast('The assigned round could not be kept, so nothing else was changed. Its clock is paused.'); return; }
   resetting = true;
   CQ.clear(); clipStore.clear().catch(() => {}); // the old round's waiting audio is deleted now
   const oldId = R.id;

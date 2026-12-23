@@ -3301,7 +3301,8 @@ each('the message for a statement: there while a ballot waits for one and My rou
   await list(true); r.client.submit(OTHER, ROUND_1, { codes: ['A12'] }); await r.rest();
   assert.deepEqual([up, r.client.statement()], [[], null], 'My rounds is open on another meet: nothing covers it');
   await list(false); assert.deepEqual(up, [OTHER], 'and the message comes when it closes');
-  r.client.submit(MEET, ROUND_1, { codes: ['A12'] }); await r.rest(); assert.deepEqual(up, [OTHER], 'one message at a time');
+  // CHANGED: the newest one shows (was: the first one stayed, so a closed message kept back the next meet's).
+  r.client.submit(MEET, ROUND_1, { codes: ['A12'] }); await r.rest(); assert.deepEqual(up, [MEET], 'one message at a time, the newest');
   r.a.rounds = () => ({ status: 503 }); await list(true); await r.client.load(); assert.deepEqual(up, []);
   await list(false); assert.equal(up.length, 1, 'the list did not load: the message is back');
   r.a.rounds = () => (ok.has(MEET) ? { status: 200, body: { ...r.FREE, statement: ask.body.statement } } : ask); r.a.accept = () => { ok.add(MEET); return { status: 200 }; };
@@ -3321,9 +3322,10 @@ each('a statement never covers a new link\'s page, and another judge\'s ballot s
   const r = await freeRig(kind, { '/ballots': () => ({ status: 403, body: { error: 'statement_required', statement: { version: 'test-2', text: 'New.' } } }) });
   r.client.submit(MEET, ROUND_1, { codes: ['A12'] }); r.client.startLink({ meetId: MEET, token: 'L'.repeat(40) }); await r.rest();
   assert.deepEqual([r.client.itemOf(MEET, 'panel-0001').status, r.client.statement(), Boolean(r.client.link())], ['held', null, true]);
-  const two = await freeRig(kind, { '/ballots': () => ({ status: 403, body: { error: 'statement_required', statement: { version: 'test-2', text: 'New.' } } }) });
+  const said = [];
+  const two = await freeRig(kind, { '/ballots': () => ({ status: 403, body: { error: 'statement_required', statement: { version: 'test-2', text: 'New.' } } }) }, { statementDue: (id) => said.push(id) });
   two.store.set(KEYS.device, {}); two.client.submit(MEET, ROUND_1, { codes: ['A12'] }); two.store.set(KEYS.device, { [MEET]: { token: NEW_TOKEN, row: null } }); await two.rest();
-  assert.deepEqual([Object.values(two.client.outbox.items())[0].status, two.client.statement()], ['held', null]);
+  assert.deepEqual([Object.values(two.client.outbox.items())[0].status, two.client.statement(), said], ['held', null, []]);
 });
 
 // Why: on a shared device, another judge's link for the same meet was open. The first judge's own ballot, held for the
@@ -3338,4 +3340,18 @@ each('an account\'s ballot held for a statement goes at a start, also while anot
   assert.equal(r.client.strayBallot(), true, 'the list says that a ballot waits');
   yes = true; await r.client.start(); await r.rest();
   assert.deepEqual([mine().status, n, r.client.strayBallot()], ['sent', 2, false]);
+});
+
+// Why: the judge accepted, and then the list did not load (a bad connection). The ballot must go all the same. And a page
+// that may no longer write must not show the message: another page has the judge's work now.
+each('after Accept the ballot goes, also when the list then fails; a stale page shows no message', async (kind) => {
+  let ok = false, live = true; const said = [];
+  const r = await freeRig(kind, { '/ballots': () => (ok ? { status: 200, body: { state: 'submitted' } } : { status: 403, body: { error: 'statement_required', statement: { version: 'test-2', text: 'New.' } } }) },
+    { statementDue: (id) => said.push(id), dismissToast: () => { said.length = 0; }, live: () => live });
+  r.client.submit(MEET, ROUND_1, { codes: ['A12'] }); await r.rest();
+  assert.deepEqual(said, [MEET]);
+  live = false; r.client.statementLine(); assert.deepEqual(said, []); live = true;
+  r.a.accept = () => { ok = true; return { status: 200 }; }; r.a.rounds = () => ({ status: 503 });
+  await r.client.accept(); await r.rest();
+  assert.equal(r.client.itemOf(MEET, 'panel-0001').status, 'sent');
 });

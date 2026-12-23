@@ -100,6 +100,7 @@ export const TEXT = Object.freeze({
   roundChanged: 'The organiser changed this round. Check it before you send.', // reopened after a change, until the next submit
   codesCollide: 'Two codes in this round look the same here. Ask the organiser.', // a round this device cannot open
   codesUnusable: 'This round cannot be opened here. Ask the organiser.', // a code that is blank or not text, or too large a round
+  putAway: 'Your rounds changed on this device. The open round was put away. It is still saved here.', // after the page loaded again without it
   listChanged: 'Your rounds changed on this device. Load the page again.', // another page here opened another link for the meet
   otherWaits: 'A ballot from another judge or link still waits on this device. It is not sent. Its judge can sign in or open a new link here, or tell the organiser.',
   linkEnded: 'Your link for this meet has ended. Ask the organiser for a new link.', // 401 device_invalid: the token is dropped

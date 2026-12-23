@@ -116,7 +116,7 @@ export function createAssignedScreen(env) {
       if (part.meet() && !part.link()) part.loadChecked(); // a session check first
       $('#screen-title').focus();
     },
-    hide() { env.el.removeEventListener('click', onClick); if (stop) stop(); stop = null; part.setListOpen(false); part.dropOther(); if (!part.link()) part.clearLinkMsg(); },
+    hide() { env.el.removeEventListener('click', onClick); if (stop) stop(); stop = null; part.dropOther(); if (!part.link()) part.clearLinkMsg(); part.setListOpen(false); queueMicrotask(part.statementLine); }, // after the next screen shows: it may be My rounds again (another meet)
     run() { return false; },
   };
 }

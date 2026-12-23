@@ -38,6 +38,7 @@ const ASG_FREE = 'tabula.assignedFree'; // in sessionStorage: this window only
 const ASG_DRAFTS = 'tabula.assignedDrafts.v1'; // { [meet|panel|owner]: the whole round }: an assigned round while another is open
 // A kept round's key: its meet, its panel and its owner (the account it was opened under), so another account's copy of
 // the same panel is never the one that opens.
+const ASG_PUT = 'tabula.assignedPut.v1'; // in this window only: the sweep put the open round away, and the judge has not read it yet
 const asgDraftKey = (a) => [a.meetId, a.panelId, a.owner || ''].join('|');
 const ASG_STAYS = 'An assigned round stays on this device. It is not saved to a file.'; // js/core.js saveRoundFile
 const ASG_CODES = 'Use entry codes, not names.'; // the fixed reminder above the RFD and the comments
@@ -112,6 +113,7 @@ for (const [name, get] of [['asgLink', () => asgClient.link()], ['asgBusy', () =
 // A round that is gone for good is deleted at once, and only the new load waits (asgOwed): a link for the same meet starts
 // its keep time again, and nothing would say later that the round was gone.
 let asgAway = false, asgOwed = false;
+const asgGoneIds = new Map(); // the rounds this page saw go for good: id -> when
 function asgSetAway(on) {
   if (on && !asgAway) document.querySelectorAll('dialog[open]').forEach((d) => d.close()); // it may show the hidden round, and it would hold the link page
   asgAway = on; document.body.classList.toggle('asg-away', on);
@@ -125,6 +127,11 @@ function asgBack() {
 function asgSweep(free = false) { // free: the answer that hid the round said "free to go"
   asgOutbox.expire();
   const gone = (a) => Boolean(a && a.meetId && asgOutbox.isGone(a.meetId, a.panelId));
+  // Noted before the meet records go: an old copy in STORE (this page's or another's) is never kept again (asgKeepOther).
+  // The docs of another page's go here: nothing else names that round.
+  const there = store.get(STORE, null);
+  if (R.assigned && gone(R.assigned)) asgGoneIds.set(R.id, Date.now());
+  if (there && there.id !== R.id && gone(there.assigned)) { if (!asgGoneIds.has(there.id)) asgClearDocs(there.id, there.assigned.meetId); asgGoneIds.set(there.id, Date.now()); }
   const drafts = store.get(ASG_DRAFTS, null) || {};
   let changed = false;
   for (const [key, round] of Object.entries(drafts)) {
@@ -161,6 +168,7 @@ function asgSweep(free = false) { // free: the answer that hid the round said "f
   const kept = hidden ? asgKeepRound() : false; // hidden: kept for later, never shown now
   resetting = true;
   const oldId = R.id, oldMeet = R.assigned.meetId;
+  if (kept && free !== true) tabStore.set(ASG_PUT, 1); // said after the page loaded again (below)
   R = freshRound(R);
   save();
   // A hidden round always leaves the screen. Its docs stay when it was hidden; only a round that is gone for good loses
@@ -185,6 +193,16 @@ function asgClearDocs(id, meetId) {
     const cur = store.get(ASG_LOST, null);
     if (Array.isArray(cur)) store.set(ASG_LOST, cur.filter((x) => !(x && x.id === id)));
   });
+}
+
+// js/docs.js asks this before it deletes the docs of older rounds: the ids of every assigned round on the device, kept, open
+// in any page, or put away and not kept. Their docs go only with the round (above). null: it cannot tell, so none may go.
+function asgDocRounds() {
+  if (!asgReady || resetting) return null;
+  try {
+    const read = (k) => JSON.parse(localStorage.getItem(k) || 'null');
+    return new Set([read(STORE), asgOther, ...Object.values(read(ASG_DRAFTS) || {}), ...(read(ASG_LOST) || [])].map((r) => r && r.id).filter(Boolean));
+  } catch { return null; }
 }
 
 // A backup holds no assigned round: the open round's key is left out when it is assigned, and so are the docs of the
@@ -214,7 +232,9 @@ function asgBackupParts(storage, docs) {
 function asgRestoreParts(storage, docs, oldDocs) {
   if (!asgReady) return { storage, docs };
   // An open assigned round that cannot be kept (storage full): the restore stops, and the old data stays.
+  asgLook(true); // another page's open round is kept too
   if (R.assigned && !asgKeepRound()) throw new Error('The assigned round could not be kept, so nothing was changed.');
+  if (!asgKeepOther()) throw new Error('The assigned round could not be kept, so nothing was changed.');
   const out = { ...storage };
   try {
     const r = JSON.parse(out[STORE] || 'null');
@@ -408,10 +428,10 @@ function openAssignedSheet() {
     asgDlg = modalDialog(wrap, document.getElementById('asg-card'), { name: 'assigned', rank: 85, onClose: () => { asgClient.dropOther(); asgClient.dropLink(); asgClearMeetHash(); drawAsgDay(); asgBack(); } });
   }
   drawAssignedSheet();
-  asgClient.statementLine(); // its message goes: it must not cover this sheet
   // Already open: a tapped notice may have switched the meet (its list is not loaded yet).
   if (!wrap.hidden) { if (!asgClient.link()) asgClient.loadChecked(); return; } // a load already out runs once more after it
   asgDlg.open(document.querySelector('#asg-card [data-asg="close"]'));
+  asgClient.statementLine(); // its message goes: it must not cover this sheet
   drawAsgDay();
   if (!asgClient.link()) asgClient.loadChecked(); // a session check first
 }
@@ -420,9 +440,108 @@ function openAssignedSheet() {
 // round or starting a new one never loses it. Returns true when it kept one. js/core.js startNewRound calls this too.
 function asgKeepRound() {
   if (!asgReady || !R.assigned) return false;
-  const drafts = store.get(ASG_DRAFTS, null) || {};
-  drafts[asgDraftKey(R.assigned)] = { ...R, run: null, prepRun: null };
+  asgLook(); asgStamp(); // the newest words of every page
+  return asgPutDraft(R);
+}
+// Puts a round with the kept ones. A kept copy with newer words is never replaced. -> is the newest one kept?
+function asgPutDraft(round) {
+  const drafts = store.get(ASG_DRAFTS, null) || {}, key = asgDraftKey(round.assigned);
+  if (drafts[key] && asgAt(drafts[key]) > asgAt(round)) return true;
+  drafts[key] = { ...round, run: null, prepRun: null };
   return store.set(ASG_DRAFTS, drafts) !== false;
+}
+
+// ---------- two pages ----------
+// Every page of this app keeps its open round in one place (STORE), and the newest write wins. For an assigned round that is
+// not enough: a page left open would put its older words over the newer ones. So each copy says when its words last changed
+// (wordsAt), a page takes newer words of its round as soon as it can see them (another page's write, this page shown again,
+// before a save), and it keeps the other page's round (ASG_DRAFTS) before it writes a different one in that place.
+let asgOther = null; // the assigned round another page has open, when it is not this page's round
+let asgRaw = null; // what STORE held when this page last looked or wrote
+let asgShowTimer = 0;
+// Not the words: the clocks (js/clock.js follows them), the place on screen, and the school.
+const ASG_OWN = [...PAGE_FIELDS, ...SCHOOL_FIELDS, 'wordsAt'];
+const asgAt = (r) => Number(r && r.wordsAt) || 0;
+const asgParts = (r) => Object.fromEntries(Object.keys(r).filter((k) => !ASG_OWN.includes(k) && r[k] !== undefined).map((k) => [k, JSON.stringify(r[k])]));
+const asgDiffer = (a, b) => [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => a[k] !== b[k]);
+let asgBase = { id: R.id, parts: asgParts(R) }; // the words this page last saved or took
+const asgStored = () => { try { return localStorage.getItem(STORE); } catch { return null; } };
+// The words on this page changed since then: they are the newest now.
+function asgStamp() {
+  if (asgBase.id === R.id && asgDiffer(asgParts(R), asgBase.parts).length) R.wordsAt = Math.max(Date.now(), asgAt(R) + 1);
+}
+// d: another copy of this page's round. What this page changed and could not save yet stays (storage full).
+function asgTake(d) {
+  if (!R.assigned || asgAt(d) < asgAt(R)) return;
+  const his = asgParts(d), mine = asgParts(R);
+  const own = asgBase.id === R.id ? asgDiffer(mine, asgBase.parts) : [];
+  const take = asgDiffer(his, mine).filter((k) => !own.includes(k));
+  asgBase = { id: d.id, parts: his };
+  // A new object when the flow changed: an open box, a panel or an Undo that holds the older flow ends (js/flow-items.js).
+  if (take.some((k) => /flow/i.test(k))) R = { ...R };
+  for (const k of take) R[k] = d[k];
+  R.wordsAt = asgAt(d);
+  if (!take.length) return;
+  clearTimeout(asgShowTimer); asgShowTimer = setTimeout(asgShowWords, 150); // not at each key the judge presses there
+}
+function asgSee(raw, always = false) {
+  asgRaw = raw;
+  if (restoring && !always) return;
+  let d = null; try { d = JSON.parse(raw || 'null'); } catch {}
+  const his = Boolean(d && d.id && d.assigned && d.assigned.meetId);
+  if (his && d.id === R.id) { asgOther = null; if (!resetting || always) asgTake(d); } else asgOther = his ? d : null;
+}
+const asgKeptCopy = () => Object.values(store.get(ASG_DRAFTS, null) || {}).find((d) => d && d.id === R.id && d.assigned);
+// Looks at both places: another page may have put this round with the kept ones since.
+// always: also when a restore has begun.
+function asgLook(always = false) {
+  asgSee(asgStored(), always);
+  if (!R.assigned || ((resetting || restoring) && !always)) return;
+  const kept = asgKeptCopy();
+  if (kept && asgAt(kept) > asgAt(R)) asgTake(kept);
+}
+// Shows them. Nothing is saved: this page made no change.
+function asgShowWords() {
+  clearTimeout(asgShowTimer); asgShowTimer = 0;
+  if (resetting) return;
+  followingTab = true;
+  try { bindAll(); showTab(R.tab); renderAssigned(); } finally { followingTab = false; }
+}
+addEventListener('storage', (e) => { if (e.key === STORE && e.newValue) asgSee(e.newValue); });
+// A page that slept may have got no storage event. In the capture phase: before any other listener can save (js/clock.js).
+function asgWake() {
+  if (document.hidden) return;
+  asgLook();
+  // The clocks too, from both places.
+  if (R.assigned && !resetting && !restoring) for (const d of [store.get(STORE, null), asgKeptCopy()]) if (d && d.id === R.id && L.clockUnitIsNewer(R, d)) takeClock(d);
+  if (asgShowTimer) asgShowWords(); // before the judge can press a key
+}
+addEventListener('visibilitychange', asgWake, true);
+addEventListener('pageshow', (e) => { if (e.persisted) asgWake(); }, true);
+// Keeps the round another page has open, before this page writes in its place. -> false: it could not (storage full).
+function asgKeepOther() {
+  if (!asgReady) return true;
+  if (asgStored() !== asgRaw) asgLook(); // a page that got no word of the other one
+  const d = asgOther;
+  if (!d) return true;
+  // Gone for good, now or when this page saw it go (words from after that count when the device knows the meet again: it went on).
+  const isGone = asgOutbox.isGone(d.assigned.meetId, d.assigned.panelId) || (asgGoneIds.has(d.id) && (asgAt(d) <= asgGoneIds.get(d.id) || !asgOutbox.hasMeet(d.assigned.meetId)));
+  if (d.id !== R.id && !isGone && !asgPutDraft(d)) return false; // tried again at the next save
+  asgOther = null;
+  if (d.id !== R.id && isGone) asgClearDocs(d.id, d.assigned.meetId); // noted at once, so they are in no backup
+  return true;
+}
+// js/core.js save calls these before and after each write. asgBeforeSave -> may it write?
+function asgBeforeSave() {
+  if (!asgReady || restoring) return true;
+  if (asgStored() !== asgRaw) asgLook(); // before this page's own words count as the newest
+  if (R.assigned) asgStamp();
+  return asgKeepOther();
+}
+function asgSaved() {
+  if (!asgReady) return;
+  asgRaw = asgStored();
+  if (R.assigned) asgBase = { id: R.id, parts: asgParts(R) };
 }
 
 // Opens an assigned round into the normal judging screen: the kept round when there is one, else a new one. Only a
@@ -446,6 +565,9 @@ async function asgOpenRound(panelId) {
   const kept = asgKeepRound();
   // An open assigned round that cannot be kept (storage full) is never thrown away: nothing changes.
   if (R.assigned && !kept) { toast('The assigned round could not be kept, so nothing else was changed. Its clock is paused.'); return; }
+  // The round another page has open, with its newest words: it may be the one that opens now.
+  asgLook();
+  if (!asgKeepOther()) { toast('The assigned round could not be kept, so nothing else was changed. Its clock is paused.'); return; }
   resetting = true;
   CQ.clear(); clipStore.clear().catch(() => {});
   const oldId = R.id;
@@ -558,3 +680,7 @@ if (!asgBootLink) asgTakeLink(asgBoot);
 if (tabStore.get(ASG_FREE, null)) { tabStore.del(ASG_FREE); if (!asgBootLink && asgMeet()) openAssignedSheet(); }
 window.addEventListener('hashchange', () => asgTakeLink()); // a link opened while the page is open leaves the address too; leaving the link page drops the token
 renderAssigned();
+if (!resetting && tabStore.get(ASG_PUT, null)) { // resetting: the sweep above just put it away, and the page loads again
+  tabStore.del(ASG_PUT);
+  toast(ASG.TEXT.putAway, { key: 'assigned-put', stay: true });
+}

@@ -253,12 +253,14 @@ export function createAssignedClient(env) {
   // The message that a ballot waits for a statement, with a button to its meet. It follows from what is on the device and
   // on screen, at each change: there while such a ballot of this judge waits and My rounds is closed. My rounds shows
   // the statement itself, so the message never covers Accept; when it closes and a ballot still waits, it comes back.
-  // One meet at a time: the next one follows.
-  let dueUp = ''; // the meet of the message on screen
+  // One meet at a time, the newest first (the judge may have closed the message of an older one); the others follow.
+  let dueUp = '', dueHeld = []; // the meet of the message on screen; the meets that waited at the last look
   function dueLine() {
     if (!env.on || !env.statementDue) return;
     const held = live() && !(env.listShown && env.listShown()) ? Object.values(outbox.items()).filter((x) => stoppedByStatement(x) && x.owner === ownerFor(x.meetId)).map((x) => x.meetId) : [];
-    const next = held.includes(dueUp) ? dueUp : held[0] || '';
+    const fresh = held.find((m) => !dueHeld.includes(m));
+    dueHeld = held;
+    const next = fresh || (held.includes(dueUp) ? dueUp : held[0] || '');
     if (next === dueUp) return;
     if (dueUp && env.dismissToast) env.dismissToast('assigned-statement');
     dueUp = next;

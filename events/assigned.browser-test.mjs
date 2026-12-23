@@ -1278,5 +1278,19 @@ test('the red line goes after a good send, and the buttons of My rounds stand ap
     assert.ok(close.length >= 2 && close.every((x) => x >= 8), width + ' px: ' + close);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   }
+});
+
+// Why: from one meet's list to another's, a screen reader heard "accept the statement" with no message on screen.
+test('from one meet to another in My rounds: the statement message is not made and not read', async (t) => {
+  const { page, errors } = await fixture(t, { over: { ballots: () => ({ status: 403, body: { error: 'statement_required', statement: { version: 'test-2', text: 'New statement.' } } }) } });
+  await openRanked(page);
+  await page.locator('[data-vact="asg-submit"]').click();
+  const toast = page.locator('.toast', { hasText: 'accept the statement' }); await toast.waitFor();
+  await page.evaluate((d) => { const k = 'tabulaEvents.assignedDevice.v1'; localStorage.setItem(k, JSON.stringify({ ...JSON.parse(localStorage.getItem(k)), 'meet-0002': { token: d, row: null } })); }, 'E'.repeat(40));
+  await page.locator('#nav-meet').click(); await page.locator('#asg-body').waitFor(); await toast.waitFor({ state: 'detached' });
+  await page.evaluate(() => { window.__made = 0; new MutationObserver((l) => { for (const m of l) window.__made += [...m.addedNodes].filter((n) => /accept the statement/.test(n.textContent)).length; }).observe(document.getElementById('toasts'), { childList: true }); location.hash = '#/meet/meet-0002'; });
+  await page.waitForFunction(() => location.hash === '#/meet/meet-0002'); await page.waitForTimeout(300);
+  assert.equal(await page.evaluate(() => window.__made), 0);
+  await page.locator('a.back').click(); await toast.waitFor(); // it still waits
   assert.deepEqual(errors, []);
 });

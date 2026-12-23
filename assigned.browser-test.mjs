@@ -1633,6 +1633,7 @@ test('free to go with an empty list while a round is open: the judge reads it af
     assert.deepEqual(lines, [...(waits ? ['A ballot still waits to be sent here. It is safe on this device.'] : []), 'You are free to go. Thank you for judging.']);
     await page.waitForTimeout(500);
     assert.deepEqual([loads, await page.evaluate(() => Boolean(R.assigned))], [1, false], 'one load, not one after the other');
+    assert.equal(await page.locator('.toast', { hasText: 'was put away' }).count(), 0, 'nothing else beside it');
     await page.locator('#asg-card .ask-x').click();
     await page.reload(); await page.waitForFunction(() => typeof R !== 'undefined' && asgReady); await page.waitForTimeout(300);
     assert.equal(await page.locator('#asg-card:visible').count(), 0, 'said once: a later load does not open the list');
@@ -1651,4 +1652,310 @@ test('My rounds: the button of the open round closes the list and shows the ball
   await page.locator('#asg-sheet').waitFor({ state: 'hidden' });
   await page.locator('#asg-submit').waitFor();
   assert.deepEqual([await page.evaluate(() => [R.tab, R.ballot.rfd, document.querySelectorAll('[inert]').length]), loads, errors], [['ballot', 'Kept on the device.', 0], 0, []]);
+});
+
+// ---------- two pages on one device ----------
+const typeRfd = (page, text) => page.locator('#b-rfd').evaluate((el, x) => { el.value = x; el.dispatchEvent(new Event('input', { bubbles: true })); }, text);
+const rfdOf = (page) => page.evaluate(() => (R.assigned ? R.assigned.panelId + ': ' : 'none: ') + ((R.ballot && R.ballot.rfd) || ''));
+const roundReady = (page) => page.waitForFunction(() => typeof R !== 'undefined' && R.assigned && document.getElementById('asg-submit') && document.readyState === 'complete');
+async function openPanel(page, id) { await Promise.all([page.waitForEvent('load'), page.locator('#asg-card [data-asg-open="' + id + '"]').click()]); await roundReady(page); }
+const TWO = { status: 200, body: { ...ROUNDS, rounds: [ROUNDS.rounds[0], { ...ROUNDS.rounds[0], panel_id: 'panel-0002', round: 'Round 9' }] } };
+
+// Why: a judge had the same round open in two pages. The older page saved its older words over the newer ones, and the
+// newer words were gone for good.
+test('two pages on one round: the older page takes the newer words, and saves nothing over them', async (t) => {
+  const { page: one, errors } = await open(t);
+  await one.goto(server.url + '?flags=assignedRounds:on' + LINK); await accept(one); await openPanel(one, 'panel-0001');
+  await one.evaluate(() => showTab('ballot')); await typeRfd(one, 'Old words.');
+  const two = await one.context().newPage(); two.on('pageerror', (e) => errors.push(e.message)); await two.goto(server.url + '?flags=assignedRounds:on'); await roundReady(two);
+  await typeRfd(two, 'Newer words.');
+  await one.waitForFunction(() => document.getElementById('b-rfd').value === 'Newer words.'); // on screen too
+  await typeRfd(two, 'Newest words.'); await two.close();
+  await one.waitForFunction(() => R.ballot.rfd === 'Newest words.');
+  await one.evaluate(() => { R.ballot.winner = 'aff'; save(); }); await one.reload(); await roundReady(one);
+  assert.equal(await rfdOf(one), 'panel-0001: Newest words.');
+  // A phone may keep a page asleep: it gets no word of the other page's change, and looks when it shows again.
+  await one.evaluate(() => { const all = L.STORE_KEYS.round, d = JSON.parse(localStorage.getItem(all)); d.ballot.rfd = 'Words from the other page.'; localStorage.setItem(all, JSON.stringify(d)); document.dispatchEvent(new Event('visibilitychange')); });
+  await one.evaluate(() => save());
+  assert.equal(await rfdOf(one), 'panel-0001: Words from the other page.');
+  assert.deepEqual(errors, []);
+});
+
+// A page that sleeps: it gets no storage event (the listener of this test stops them first).
+const deaf = (page) => page.addInitScript(() => addEventListener('storage', (e) => { if (window.__deaf) e.stopImmediatePropagation(); }, true));
+const wake = (page, type = 'visibilitychange') => page.evaluate((x) => { window.__deaf = false; (x === 'pageshow' ? window : document).dispatchEvent(x === 'pageshow' ? new PageTransitionEvent(x, { persisted: true }) : new Event(x)); }, type);
+async function twoPages(t, over = {}) {
+  const { page: one, errors } = await open(t, { over: { myrounds: () => TWO, ...over } }); await deaf(one);
+  await one.goto(server.url + '?flags=assignedRounds:on' + LINK); await one.locator('#asg-card [data-asg="continue"]').click(); await one.locator('#asg-card [data-asg="accept"]').click(); await one.locator('#asg-card [data-asg-open="panel-0001"]').waitFor();
+  await openPanel(one, 'panel-0001'); await typeRfd(one, 'Old words.');
+  const two = await one.context().newPage(); two.setDefaultTimeout(10000); two.on('pageerror', (e) => errors.push(e.message)); await two.goto(server.url + '?flags=assignedRounds:on'); await roundReady(two);
+  return { one, two, errors };
+}
+async function openFromList(page, id) { await page.locator('#asg-pill').click(); await openPanel(page, id); }
+
+// Why: a page slept with older words. Page 2 typed newer ones and opened another round. Then page 1 kept its older words
+// over them, at the next round it opened.
+test('a page that slept while the round was put with the kept ones takes the newer words', async (t) => {
+  const { one, two, errors } = await twoPages(t);
+  await one.evaluate(() => { window.__deaf = true; });
+  await typeRfd(two, 'Newer words.'); await openFromList(two, 'panel-0002'); await two.close();
+  await wake(one); assert.equal(await one.locator('#b-rfd').inputValue(), 'Newer words.');
+  await openFromList(one, 'panel-0002'); await openFromList(one, 'panel-0001');
+  assert.equal(await rfdOf(one), 'panel-0001: Newer words.');
+  assert.deepEqual(errors, []);
+});
+
+// Why: prep ran out while a page slept. The page saved the clock at once when it showed again, and its older words with it.
+test('prep runs out while the page sleeps: the clock is saved, not the older words', async (t) => {
+  const { one, two, errors } = await twoPages(t);
+  await one.evaluate(() => { window.__deaf = true; R.prepRun = { side: L.prepClocks(FMT())[0].id, endAt: Date.now() - 1000 }; });
+  await typeRfd(two, 'Newer words.');
+  await wake(one);
+  await one.waitForFunction(() => !R.prepRun);
+  assert.deepEqual([await rfdOf(one), await rfdOf(two)], ['panel-0001: Newer words.', 'panel-0001: Newer words.']);
+  // The same with no sign that the page shows again: its next save looks first.
+  await one.evaluate(() => { window.__deaf = true; }); await typeRfd(two, 'Newest words.');
+  await one.evaluate(() => saveClocks());
+  assert.deepEqual([await rfdOf(one), await rfdOf(two)], ['panel-0001: Newest words.', 'panel-0001: Newest words.']);
+  assert.deepEqual(errors, []);
+});
+
+// Why: the same flow entry was open for editing in two pages. Enter in the second page put its older text back.
+test('a flow entry open in two pages: the older box does not go over the newer text', async (t) => {
+  const { one, two, errors } = await twoPages(t);
+  const title = (page) => page.evaluate(() => L.atomicFlow.live(L.atomicFlow.migrate(R)).map((x) => x.title));
+  const edit = async (page) => { await page.locator('[data-entry] .item-text').first().press('F2'); await page.locator('.item-editor [name="title"]').waitFor(); };
+  await two.evaluate(() => { const f = L.atomicFlow.migrate(R); L.atomicFlow.addItem(f, f.sheets[0].groups[0], FMT().flowSpeeches[0], { title: 'first' }); save(); showTab('flow'); });
+  await one.waitForFunction(() => L.atomicFlow.live(L.atomicFlow.migrate(R)).length === 1); await one.evaluate(() => showTab('flow'));
+  await edit(one); await edit(two);
+  await one.locator('.item-editor [name="title"]').fill('first, much newer'); await one.locator('.item-editor [name="title"]').press('Enter');
+  await two.locator('[data-entry] .item-text', { hasText: 'much newer' }).waitFor();
+  if (await two.locator('.item-editor').count()) await two.locator('.item-editor [name="title"]').press('Enter');
+  await two.evaluate(() => save()); await one.waitForTimeout(300);
+  assert.deepEqual([await title(one), await title(two), errors], [['first, much newer'], ['first, much newer'], []]);
+});
+
+// Why: with no free storage, one key in page 1 went over the round page 2 had typed, and no message showed.
+test('storage full: a page does not write over the round of the other page', async (t) => {
+  const { one, two, errors } = await twoPages(t);
+  await openFromList(two, 'panel-0002'); await typeRfd(two, 'Words of round 9.'); await two.close();
+  await one.evaluate(() => { window.__real = Storage.prototype.setItem; Storage.prototype.setItem = function (k, v) { if (k === ASG_DRAFTS) throw new DOMException('full', 'QuotaExceededError'); return window.__real.call(this, k, v); }; });
+  await typeRfd(one, 'More words.');
+  await one.locator('.toast', { hasText: 'new changes are not saved' }).waitFor();
+  assert.equal(await one.evaluate(() => store.get(STORE, {}).ballot.rfd), 'Words of round 9.');
+  await one.evaluate(() => { Storage.prototype.setItem = window.__real; }); await typeRfd(one, 'More words here.'); // storage is free again
+  assert.deepEqual(await one.evaluate(() => [store.get(STORE, {}).ballot.rfd, Object.values(store.get(ASG_DRAFTS, {})).find((r) => r.assigned.panelId === 'panel-0002').ballot.rfd]), ['More words here.', 'Words of round 9.']);
+  assert.deepEqual(errors, []);
+});
+
+// Why: with no free storage, a round file or a new round cleared the docs and loaded the other page's round, with no word.
+test('storage full: a round file or a new round changes nothing while the round of the other page cannot be kept', async (t) => {
+  const { one, two, errors } = await twoPages(t);
+  await Promise.all([one.waitForEvent('load'), one.evaluate(() => startNewRound())]); await one.waitForFunction(() => typeof R !== 'undefined' && !R.assigned && document.readyState === 'complete');
+  await one.evaluate(() => { window.__deaf = true; window.__same = true; const real = Storage.prototype.setItem; Storage.prototype.setItem = function (k, v) { if (k === ASG_DRAFTS) throw new DOMException('full', 'QuotaExceededError'); return real.call(this, k, v); }; });
+  await typeRfd(two, 'Words of the other page.'); await two.close();
+  const file = await one.evaluate(() => JSON.stringify(L.buildRoundFile({ ...R, id: 'file-round' }, [])));
+  const line = one.locator('.toast', { hasText: 'could not be kept' });
+  await one.evaluate(() => { startNewRound(); }); await line.waitFor(); await line.locator('.toast-x').click(); await line.waitFor({ state: 'detached' });
+  await one.locator('#round-open').setInputFiles({ name: 'round.tab', mimeType: 'application/json', buffer: Buffer.from(file) });
+  const yes = one.locator('button', { hasText: 'Open round' }).last();
+  await Promise.race([line.waitFor(), yes.waitFor().then(() => yes.click()).catch(() => {})]); await line.waitFor(); await one.waitForTimeout(300);
+  assert.deepEqual([await one.evaluate(() => [window.__same, store.get(STORE, {}).ballot.rfd]), errors], [[true, 'Words of the other page.'], []]);
+});
+
+// Why: a round that must be deleted from the device came back as a kept one, from the other page's old copy.
+test('a round of the other page that is gone for good is not kept', async (t) => {
+  const { one, two, errors } = await twoPages(t);
+  await Promise.all([one.waitForEvent('load'), one.evaluate(() => startNewRound())]); await one.waitForFunction(() => typeof R !== 'undefined' && !R.assigned && document.readyState === 'complete');
+  await typeRfd(two, 'Words of the other page.'); await two.close();
+  await one.waitForFunction(() => asgOther);
+  const left = await one.evaluate(() => { const now = Date.now; Date.now = () => now() + 40 * 86400000; asgSweep(); asgLook(); save(); return JSON.stringify({ ...localStorage }).includes('Words of the other page.'); });
+  assert.deepEqual([left, errors], [false, []]);
+});
+
+const putDoc = (page, id) => page.evaluate((x) => docStore.put({ id: x, roundId: R.id, name: x + '.txt', side: 'aff', kind: 'text', data: 'Words.', addedAt: 1 }), id);
+const docIds = (page) => page.evaluate(async () => (await docStore.tx('readonly', (st) => st.getAll())).map((d) => d.id).sort());
+const loadNew = async (page) => { await Promise.all([page.waitForEvent('load'), page.evaluate(() => startNewRound())]); await page.waitForFunction(() => typeof R !== 'undefined' && !R.assigned && document.readyState === 'complete'); await page.waitForTimeout(400); };
+
+// Why: a kept round came back with its words but without its speech docs: the next page load deleted them. A page that
+// loads must not delete the docs of a round open in another page either. The docs of an old round of the judge's own go, as before.
+test('the docs of an assigned round stay while it is kept or open in another page', async (t) => {
+  const { one, two, errors } = await twoPages(t);
+  await putDoc(one, 'doc-a'); await one.evaluate(() => docStore.put({ id: 'doc-old', roundId: 'an-old-round', name: 'old.txt', addedAt: 1 }));
+  await loadNew(two); assert.deepEqual(await docIds(two), ['doc-a'], 'open in page 1');
+  await typeRfd(one, 'More words.'); await two.reload(); await roundReady(two); await two.waitForTimeout(400);
+  assert.deepEqual(await docIds(two), ['doc-a']); await two.close();
+  await loadNew(one); await one.reload(); await one.waitForTimeout(500);
+  assert.deepEqual(await docIds(one), ['doc-a'], 'kept');
+  await openFromList(one, 'panel-0001'); await one.waitForFunction(() => DOCS.length === 1);
+  assert.deepEqual([await one.evaluate(() => DOCS.map((d) => d.id)), errors], [['doc-a'], []]);
+});
+
+// Why: a round of the other page that must be gone from the device left its docs, and they went into a backup file.
+test('the docs of a round of the other page that is gone for good go, and never into a backup', async (t) => {
+  for (const how of ['sweep', 'save']) {
+    const { one, two, errors } = await twoPages(t);
+    await loadNew(one); await loadNew(two); await openFromList(two, 'panel-0001'); // no kept copy now
+    await typeRfd(two, 'Words of the other page.'); await putDoc(two, 'doc-a'); await two.close();
+    await one.waitForFunction(() => asgOther);
+    const docs = await one.evaluate(async (x) => {
+      const all = await docStore.tx('readonly', (st) => st.getAll());
+      store.set('tabula.assignedMeets.v1', { 'meet-0001': { ...(store.get('tabula.assignedMeets.v1', {})['meet-0001']), gone: ['panel-0001'] } });
+      if (x === 'sweep') asgSweep(); else save();
+      const noted = (store.get('tabula.assignedLost.v1', null) || []).length; // at once: no backup takes them from here on
+      return [noted, asgBackupParts({ ...localStorage }, all).docs.map((d) => d.id)];
+    }, how);
+    await one.waitForFunction(async () => !(await docStore.tx('readonly', (st) => st.getAll())).length);
+    assert.deepEqual([docs, errors], [[1, []], []], how);
+    await one.context().close();
+  }
+});
+
+// Why: a meet was over and then went on. A page that slept through both had new words, and this page wrote over them.
+// With no meet record the meet did not go on: the round stays gone, also with new words.
+test('a round that was gone and is live again: new words of the other page are kept', async (t) => {
+ for (const again of [true, false]) {
+  const { one, two, errors } = await twoPages(t);
+  await loadNew(one); await typeRfd(two, 'Before.'); await one.waitForFunction(() => asgOther);
+  await two.evaluate(() => { asgSweep = () => {}; }); // it sleeps
+  await one.evaluate((live) => { const now = Date.now, was = { ...localStorage }; Date.now = () => now() + 40 * 86400000; asgSweep(); Date.now = now; if (live) for (const k of ['tabula.assignedMeets.v1', 'tabula.assignedDevice.v1']) localStorage.setItem(k, was[k]); }, again);
+  await two.evaluate(() => { const now = Date.now; Date.now = () => now() + 41 * 86400000; R.ballot.rfd = 'New words.'; save(); }); await two.close();
+  await one.waitForFunction(() => asgOther && asgOther.ballot.rfd === 'New words.');
+  const kept = await one.evaluate(() => { save(); return Object.values(store.get(ASG_DRAFTS, {})).map((r) => r.ballot.rfd); });
+  assert.deepEqual([kept, errors], [again ? ['New words.'] : [], []]);
+  await one.context().close();
+ }
+});
+
+// Why: when the page cannot tell which rounds are kept (damaged storage, a script that did not load), a doc that goes is lost for good.
+test('the docs of older rounds stay while the page cannot tell which rounds are kept', async (t) => {
+  const { page } = await open(t);
+  await page.goto(server.url); await page.waitForFunction(() => typeof R !== 'undefined' && document.readyState === 'complete');
+  await page.evaluate(() => docStore.put({ id: 'doc-a', roundId: 'some-round', name: 'a.txt', side: 'aff', kind: 'text', data: 'Words.', addedAt: 1 }));
+  const asked = await page.evaluate(() => { const out = [asgDocRounds() instanceof Set]; asgReady = false; out.push(asgDocRounds()); asgReady = true; resetting = true; out.push(asgDocRounds()); resetting = false; localStorage.setItem('tabula.assignedDrafts.v1', '{damaged'); out.push(asgDocRounds()); return out; });
+  assert.deepEqual(asked, [true, null, null, null]);
+  await page.route((u) => u.pathname.endsWith('/js/assigned.js'), (route) => route.abort());
+  await page.reload(); await page.waitForTimeout(500);
+  assert.deepEqual(await docIds(page), ['doc-a']);
+});
+
+// Why: page 2 used prep time while page 1 slept. Page 1 took the words but put its old clock back.
+test('a page that slept takes the clock of the other page too', async (t) => {
+  const { one, two, errors } = await twoPages(t);
+  await one.evaluate(() => { window.__deaf = true; });
+  const id = await two.evaluate(() => { const c = L.prepClocks(FMT())[0].id; R.prepLeft[c] = 30; saveClocks(); return c; });
+  await wake(one); await one.evaluate(() => save());
+  assert.deepEqual([await one.evaluate((c) => [R.prepLeft[c], store.get(STORE, {}).prepLeft[c]], id)], [[30, 30]]);
+  // The same when page 2 went on to another round meanwhile: the round is with the kept ones then.
+  await one.evaluate(() => { window.__deaf = true; });
+  await two.evaluate((c) => { R.prepLeft[c] = 20; saveClocks(); }, id); await openFromList(two, 'panel-0002');
+  await wake(one);
+  assert.deepEqual([await one.evaluate((c) => R.prepLeft[c], id), errors], [20, []]);
+});
+
+// Why: the session changed while the page was closed. The round was put away at the next start, and nothing said why.
+test('a round put away at the start of the page: the judge reads that too', async (t) => {
+  const { one, two, errors } = await twoPages(t); await two.close();
+  await one.evaluate(() => { const d = store.get(STORE, null); d.assigned.owner = 'd:someone-else'; store.set(STORE, d); });
+  await one.reload();
+  await one.locator('.toast', { hasText: 'The open round was put away' }).waitFor();
+  assert.deepEqual(errors, []);
+});
+
+// Why: a judge restored a backup in a page with an ordinary round. The assigned round of the other page was gone.
+test('a restore keeps the round another page has open', async (t) => {
+  const { one, two, errors } = await twoPages(t);
+  await Promise.all([one.waitForEvent('load'), one.evaluate(() => startNewRound())]); await one.waitForFunction(() => typeof R !== 'undefined' && !R.assigned && document.readyState === 'complete');
+  await typeRfd(two, 'Newer words.'); await two.close();
+  const kept = await one.evaluate(() => { resetting = restoring = true; asgRestoreParts({}, [], []); return Object.values(store.get(ASG_DRAFTS, {})).map((r) => r.ballot.rfd); });
+  assert.deepEqual([kept, errors], [['Newer words.'], []]);
+});
+
+// Why: with no free storage the round could not be kept, and the page said that it is still saved.
+test('a round put away that could not be kept: the page does not say that it is saved', async (t) => {
+  const { one, two, errors } = await twoPages(t); await two.close();
+  const said = await one.evaluate(() => { const real = Storage.prototype.setItem; Storage.prototype.setItem = function (k, v) { if (k === ASG_DRAFTS) throw new DOMException('full', 'QuotaExceededError'); return real.call(this, k, v); }; R.assigned = { ...R.assigned, owner: 'd:someone-else' }; asgSweep(); return tabStore.get(ASG_PUT, null); });
+  assert.deepEqual([said, errors], [null, []]);
+});
+
+// Why: the link of a round open in page 1 ended, and the judge went on in page 2 with the new link. Then they opened the
+// round in page 1 from My rounds: an older copy, or an empty round, took the place of the newer words.
+test('a round that is open in another page opens here with its newest words', async (t) => {
+  const s = newLinkServer(), { page: one, calls, errors } = await open(t, { over: s.over }); s.calls = calls;
+  await one.goto(server.url + '?flags=assignedRounds:on' + LINK); await accept(one); await openPanel(one, 'panel-0001'); await typeRfd(one, 'Old words.');
+  s.dead = true; s.over.myrounds = s.rounds;
+  const two = await one.context().newPage(); two.setDefaultTimeout(10000);
+  await two.goto(server.url + '?flags=assignedRounds:on#/meet/meet-0001/link/' + 'M'.repeat(40));
+  await two.locator('#asg-card [data-asg="continue"]').click(); await two.locator('#asg-card [data-asg-open="panel-0001"]').waitFor(); await two.locator('#asg-card .ask-x').click();
+  await typeRfd(two, 'Newer words.');
+  await one.waitForFunction(() => typeof R !== 'undefined' && !R.assigned && document.readyState === 'complete');
+  await one.locator('#asg-pill').click(); await openPanel(one, 'panel-0001');
+  assert.equal(await rfdOf(one), 'panel-0001: Newer words.');
+  await two.close(); await one.reload(); await roundReady(one);
+  assert.equal(await rfdOf(one), 'panel-0001: Newer words.');
+  assert.deepEqual(errors, []);
+});
+
+// Why: the two pages share one place for the open round. When page 1 opened or started another round, page 2's round lost
+// its only copy as soon as page 2 closed.
+test('another round opened or started in one page keeps the round of the other page', async (t) => {
+  for (const how of ['open', 'new round']) {
+    const { page: one, errors } = await open(t, { over: { myrounds: () => TWO } });
+    await one.goto(server.url + '?flags=assignedRounds:on' + LINK); await one.locator('#asg-card [data-asg="continue"]').click(); await one.locator('#asg-card [data-asg="accept"]').click(); await one.locator('#asg-card [data-asg-open="panel-0001"]').waitFor();
+    const two = await one.context().newPage(); two.setDefaultTimeout(10000); await two.goto(server.url + '?flags=assignedRounds:on'); await two.locator('#asg-pill').click(); await openPanel(two, 'panel-0002');
+    await typeRfd(two, 'Words of round 9.');
+    if (how === 'open') await openPanel(one, 'panel-0001'); else await Promise.all([one.waitForEvent('load'), one.evaluate(() => startNewRound())]);
+    await two.close();
+    await one.waitForFunction(() => typeof R !== 'undefined' && document.getElementById('asg-pill') && document.readyState === 'complete');
+    await one.locator('#asg-pill').click(); await openPanel(one, 'panel-0002');
+    assert.equal(await rfdOf(one), 'panel-0002: Words of round 9.', how);
+    assert.deepEqual(errors, []);
+    await one.context().close();
+  }
+});
+
+// Why: another judge's link in page 2 ended the round that was open in page 1. The page loaded itself again with a new
+// round, and nothing said why.
+test('a round put away by another page: the judge reads that it is put away, once', async (t) => {
+  let n = 0;
+  const { page: one, errors } = await open(t, { over: { device: () => ({ status: 200, body: { device_token: n++ ? NEW_DEVICE : DEVICE, row_mark: 'row-mark-000' + n } }) } });
+  await one.goto(server.url + '?flags=assignedRounds:on' + LINK); await accept(one); await openPanel(one, 'panel-0001'); await typeRfd(one, 'Old words.');
+  const two = await one.context().newPage(); two.setDefaultTimeout(10000);
+  await two.goto(server.url + '?flags=assignedRounds:on#/meet/meet-0001/link/' + 'M'.repeat(40));
+  await two.locator('#asg-card [data-asg="continue"]').click();
+  await one.waitForFunction(() => typeof R !== 'undefined' && !R.assigned && document.readyState === 'complete');
+  const line = one.locator('.toast', { hasText: 'The open round was put away' });
+  await line.waitFor(); await one.reload(); await one.waitForFunction(() => typeof R !== 'undefined' && document.readyState === 'complete'); await one.waitForTimeout(200);
+  assert.deepEqual([await line.count(), errors], [0, []]);
+});
+
+// Why: opening an assigned round loads the page. A tap in its first moment gave an error, and the tap was lost.
+test('a tap before the page is ready waits, and then works', async (t) => {
+  const { page, errors } = await open(t);
+  await page.goto(server.url + '?flags=assignedRounds:on');
+  await page.waitForFunction(() => document.readyState === 'complete');
+  for (const file of ['js/clock.js', 'js/assigned.js']) {
+    let free; const gate = new Promise((r) => { free = r; });
+    await page.route((u) => u.pathname.endsWith('/' + file), async (route) => { await gate; await route.fallback(); }, { times: 1 });
+    await page.goto(server.url + '?flags=assignedRounds:on&again=' + file, { waitUntil: 'commit' });
+    await page.locator('#nav [data-tab="decide"]').waitFor();
+    await page.evaluate(() => document.querySelector('#nav [data-tab="decide"]').click());
+    free();
+    await page.waitForFunction(() => document.readyState === 'complete' && document.body.dataset.place === 'decide');
+    assert.deepEqual(errors, [], file);
+  }
+});
+
+// Why: the message of a ballot that waits for a statement stayed over the page of a new link opened in the same page.
+test('a new link opened in the page: the statement message does not cover its page', async (t) => {
+  const { page, errors } = await open(t, { ballot: () => ({ status: 403, body: { error: 'statement_required', statement: { version: 'test-2', text: 'New statement.' } } }) });
+  await page.goto(server.url + '?flags=assignedRounds:on' + LINK); await accept(page); await openPanel(page, 'panel-0001');
+  await page.evaluate(() => { R.ballot = { ...R.ballot, winner: 'aff', pts: { Aff: 28.5, Neg: 28 }, rfd: 'Aff won the framework.' }; save(); showTab('ballot'); });
+  await page.locator('#asg-submit').click();
+  const toast = page.locator('.toast', { hasText: 'accept the statement' }); await toast.waitFor();
+  await page.evaluate(() => { location.hash = '#/meet/meet-0001/link/' + 'M'.repeat(40); });
+  await page.locator('#asg-card [data-asg="continue"]').waitFor();
+  assert.equal(await toast.count(), 0);
+  await page.locator('#asg-card .ask-x').click(); await toast.waitFor(); // it still waits
+  assert.deepEqual(errors, []);
 });

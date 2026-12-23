@@ -290,9 +290,10 @@ test('page code: Open is off while a load is out', () => {
 
 // Why: starting a new round must never throw away an assigned round that could not be kept (storage full): its unsent ballot would be lost.
 test('page code: a new round changes nothing when the assigned round cannot be kept', () => {
+  // CHANGED: also when the round another page has open cannot be kept (it was lost before).
   // assert.match(read('js/core.js'), /function startNewRound\(fmt\) \{\n(?: {2}\/\/.*\n)* {2}const kept = asgKeepRound\(\);\n {2}if \(R\.assigned && !kept\) \{ toast\('The assigned round could not be kept, so nothing was changed\.'\); return; \}\n {2}resetting = true; stopAll\(\);/); // CHANGED: the clocks stop before the keep (the kept round keeps its time)
   // assert.match(read('js/core.js'), /function startNewRound\(fmt\) \{\n(?: {2}\/\/.*\n)* {2}stopAll\(\);.*\n {2}const kept = asgKeepRound\(\);\n {2}if \(R\.assigned && !kept\) \{ toast\('The assigned round could not be kept, so nothing was changed\.'\); return; \}\n {2}resetting = true;/); // CHANGED: the line says the clock is paused (the clocks stop before the keep)
-  assert.match(read('js/core.js'), /function startNewRound\(fmt\) \{\n(?: {2}\/\/.*\n)* {2}stopAll\(\);.*\n {2}const kept = asgKeepRound\(\);\n {2}if \(R\.assigned && !kept\) \{ toast\('The assigned round could not be kept, so nothing else was changed\. Its clock is paused\.'\); return; \}\n {2}resetting = true;/);
+  assert.match(read('js/core.js'), /function startNewRound\(fmt\) \{\n(?: {2}\/\/.*\n)* {2}stopAll\(\);.*\n {2}const kept = asgKeepRound\(\);\n {2}if \(\(R\.assigned && !kept\) \|\| !asgKeepOther\(\)\) \{ toast\('The assigned round could not be kept, so nothing else was changed\. Its clock is paused\.'\); return; \}\n {2}resetting = true;/);
   assert.match(read('js/core.js'), /\n {2}stopAll\(\);\n {2}if \(keepAssigned && !\(typeof asgKeepRound === 'function' && asgKeepRound\(\)\)\) \{\n {4}for \(const d of opened\.docs\) await docStore\.del\(d\.id\)/, 'a round file stops the clocks before the keep too, and takes its new docs out again when the keep fails');
 });
 
