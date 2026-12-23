@@ -611,3 +611,14 @@ test('roomOf: of two rooms for one round the one changed last opens, and an unto
   assert.equal(pick(r('first', 3, 3), r('second', 2, 2)), 'first', 'neither has work: as before');
   assert.equal(pick(null, r('a', 1, 9, { owner: 'in:a1:x' }), r('b', 1, 9, { panelId: 'panel-0002' })), undefined, 'only this owner\'s, and this round\'s');
 });
+
+// Why: a ballot the organizer discarded still read "Sent". It is not sent now, and the judge is asked for a new one.
+test('sendState and the submit line: a discarded ballot is not sent, and other entries say "Round changed"', async () => {
+  const { submitLineHtml } = await import('./js/assigned.js');
+  const r = room([entry('A12', '1'), entry('B07', '2')]), it = { status: 'discarded', receipt: null, rev: 1, payload: assignedPayload(r).payload }, s = sendState(r, it);
+  assert.deepEqual([s.id, s.label], ['none', 'Not sent']);
+  const html = submitLineHtml(it, (x) => x, true, 1, s);
+  assert.ok(html.includes('The organizer changed this round. Check it before you send.') && html.includes('Submit to organizer') && !html.includes('disabled') && !html.includes('Ballot sent'), html);
+  assert.equal(sendState({ ...r, assigned: { ...r.assigned, codes: ['A12', 'B07'] } }, it, { source: { speakers: [{ code: 'C01', order: 1 }, { code: 'B07', order: 2 }] } }).label, 'Round changed');
+  assert.equal(unsentBallots({ get: () => ({ a: it }) }), 1, '"Clear this device" names it');
+});

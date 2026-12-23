@@ -2733,3 +2733,31 @@ test('keeping a round never drops another round of the same place, whichever has
   assert.deepEqual(await run([['a', 1, 'One'], ['a', 2, 'One, newer']]), ['One, newer', ['One, newer']]);
   assert.deepEqual(errors, []);
 });
+
+// Why: the organizer discarded a ballot that was sent. With the same teams the page still said "Ballot sent"; with other
+// teams the new ballot was refused each time. The page must ask for a new one, keep the work, and send it as a new ballot.
+test('a discarded ballot: the page asks for a new one, keeps the work with the same teams, and sends a new ballot', async (t) => {
+  for (const width of [1280, 390]) for (const code of ['AB12', 'ZZ99']) {
+    let version = 1, team = 'AB12', named = null;
+    const list = () => { const x = JSON.parse(JSON.stringify(ROUNDS)), r = x.rounds[0]; r.panel_version = version; r.sides.aff.code = team; if (named) r.discarded_ballots = [named]; return { status: 200, body: x }; };
+    const ballot = (b) => (b.client_ballot_id === named ? { status: 409, body: { error: 'ballot_discarded', state: 'discarded', rev: 1 } } : b.panel_version !== version ? { status: 409, body: { error: 'panel_changed' } } : { status: 200, body: { state: 'submitted', ballot_id: 'b-1' } });
+    const { page, calls, errors } = await open(t, { viewport: { width, height: 844 }, ballot, over: { myrounds: list, accept: () => ({ status: 200, body: {} }) } });
+    await openAndFill(page); await page.locator('#asg-submit').click(); await page.locator('#asg-sent').waitFor();
+    named = (await outbox(page))[0].id; version = 2; team = code;
+    await page.evaluate(() => openAssignedSheet()); await page.locator('.asg-next[data-asg-row="panel-0001"]').waitFor();
+    const bar = () => page.evaluate(() => document.querySelector('.ballot-bar').innerText);
+    if (code === 'ZZ99') assert.ok((await bar()).includes('The organizer changed this round after you sent. Open it again from My rounds.'));
+    await Promise.race([page.waitForEvent('load').catch(() => {}), page.locator('[data-asg-open="panel-0001"]').click().then(() => page.waitForTimeout(1500))]);
+    await page.waitForFunction(() => typeof R !== 'undefined' && asgReady && R.assigned); await page.evaluate(() => showTab('ballot'));
+    assert.ok((await bar()).includes('The organizer changed this round. Check it before you send.'), await bar());
+    assert.equal(await page.locator('#asg-submit').innerText(), 'Submit to organizer'); assert.equal(await page.locator('#asg-sent').isVisible(), false);
+    assert.deepEqual(await page.evaluate(() => [R.ballot.winner, R.ballot.rfd, R.aff.team]), [code === 'AB12' ? 'aff' : '', 'Kept on the device.', code]);
+    const sends = () => calls.filter((c) => c.path.endsWith('/ballots')).map((c) => c.body);
+    assert.equal(sends().length, 1, 'nothing goes by itself');
+    if (code === 'ZZ99') await page.evaluate(() => { R.ballot = { ...R.ballot, winner: 'neg', pts: { Aff: 27, Neg: 28 } }; save(); renderAssigned(); });
+    await page.locator('#asg-submit').click(); await page.locator('#asg-sent').waitFor();
+    assert.equal(sends().length, 2); assert.notEqual(sends()[1].client_ballot_id, named); assert.equal(sends()[1].rev, 1);
+    await page.reload(); await page.waitForFunction(() => typeof R !== 'undefined' && asgReady); await page.evaluate(() => { showTab('ballot'); return asgClient.load(); });
+    assert.equal(await page.locator('#asg-sent').isVisible(), true, 'the list still names the old one'); assert.deepEqual(errors, []);
+  }
+});

@@ -200,7 +200,8 @@ export function sendState(room, item, listed = null, last = false) {
   if (item.status === 'refused' && item.error === 'signin' && has && item.receipt.rev === item.rev) item = { ...item, status: 'sent' };
   if (item.status === 'refused' && item.error === 'signin') return s(has ? 'changed' : 'signin', 'caution', 'circle', has ? 'Changes not sent' : 'Not sent yet', (has ? 'The organizer has your earlier ballot. This one' : 'Your ballot') + ' is only on this device and is not sent yet. Sign in if the page asks, then press "' + (has ? TEXT.fix : TEXT.submit) + '".');
   if (item.status === 'refused') return s('refused', 'err', 'circle-alert', 'Refused', (has ? 'The organizer has your earlier ballot, but did not take this one.' : 'The organizer did not take your ballot.') + ' This one is only on this device.');
-  if (item.status === 'sent' && listed && !sameEntries(room, listed)) return s('reopen', 'caution', 'circle', 'Round changed', TEXT.changedAfter);
+  if (['sent', 'discarded'].includes(item.status) && listed && !sameEntries(room, listed)) return s('reopen', 'caution', 'circle', 'Round changed', TEXT.changedAfter);
+  if (item.status === 'discarded') return sendState(room, null, listed, last); // the organizer has none now
   const now = assignedPayload(room);
   const edited = Boolean(now.err) || !sameBallot(now.payload, item.payload);
   if (item.status === 'moved') return s('sent', 'ok', 'circle-check', 'Sent', 'The organizer has your ballot.' + (edited ? ' It takes no more changes, so this page may differ from it.' : ''));
@@ -265,7 +266,7 @@ export function clearAssignedWorker(store, nav = globalThis.navigator) {
 // told they will be lost); after, the worker's record holds no device token and push is turned off here, so nothing
 // of a meet can show on this device again. hadPush: push was used here (the queue key was in the cleared data).
 export function unsentBallots(store) {
-  return Object.values(store.get(ASSIGNED_OUTBOX_KEY, null) || {}).filter((x) => x && (['waiting', 'sending', 'held'].includes(x.status) || stoppedBySignin(x))).length;
+  return Object.values(store.get(ASSIGNED_OUTBOX_KEY, null) || {}).filter((x) => x && (['waiting', 'sending', 'held', 'discarded'].includes(x.status) || stoppedBySignin(x))).length;
 }
 // The record and the subscription are local and cheap to clear, so Clear this device always clears them.
 export async function clearAssignedDevice(nav = globalThis.navigator) {

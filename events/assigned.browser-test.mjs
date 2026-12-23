@@ -1531,3 +1531,26 @@ test('own link in a second page: it waits for the first page, then the room has 
     assert.deepEqual(errors, []);
   }
 });
+
+// Why: the organizer discarded a ballot that was sent, with the same entries, and Review still said "Ballot sent". It must ask
+// for a new one with the ranks kept, on every screen, and send it as a new ballot.
+test('a discarded ballot: Review asks for a new one, the ranks stay, and it goes as a new ballot', async (t) => {
+  let named = null, yes = false;
+  const list = () => ({ ...ROUNDS, rounds: [{ ...ROUNDS.rounds[0], panel_version: named ? 2 : 1, ...(named ? { discarded_ballots: [named] } : {}) }, ROUNDS.rounds[1]] });
+  const { page, calls, errors } = await fixture(t, { width: 390, over: { accept: () => { yes = true; return { status: 200, body: {} }; }, myrounds: () => (yes ? { status: 200, body: list() } : { status: 403, body: { error: 'statement_required', statement: STATEMENT } }),
+    ballots: () => (calls.at(-1).body.client_ballot_id === named ? { status: 409, body: { error: 'ballot_discarded', state: 'discarded', rev: 1 } } : { status: 200, body: { state: 'submitted', ballot_id: 'b-1' } }) } });
+  await openRanked(page);
+  const review = await page.evaluate(() => location.hash), foot = page.locator('#review-submit'), sends = () => calls.filter((c) => c.path.endsWith('/ballots')).map((c) => c.body);
+  await foot.getByRole('button', { name: 'Submit to organizer' }).click(); await foot.getByText('Ballot sent', { exact: true }).waitFor();
+  named = sends()[0].client_ballot_id;
+  await foot.getByRole('link', { name: 'Next round' }).click();
+  await page.locator('.asg-next[data-asg-row="panel-0001"], .asg-next', { has: page.locator('[data-asg-open="panel-0001"]') }).waitFor();
+  await page.locator('[data-asg-open="panel-0001"]').click(); await page.waitForFunction(() => /^#\/round\//.test(location.hash));
+  await page.evaluate((h) => { location.hash = h; }, review);
+  await foot.getByText('The organizer changed this round. Check it before you send.').waitFor();
+  assert.deepEqual([await foot.getByText('Ballot sent', { exact: true }).count(), sends().length], [0, 1], 'nothing goes by itself');
+  await foot.getByRole('button', { name: 'Submit to organizer' }).click(); await foot.getByText('Ballot sent', { exact: true }).waitFor();
+  assert.equal(sends().length, 2); assert.notEqual(sends()[1].client_ballot_id, named);
+  assert.deepEqual([sends()[1].rev, sends()[1].payload.ranks], [1, sends()[0].payload.ranks], 'the ranks stayed');
+  assert.deepEqual(errors, []);
+});

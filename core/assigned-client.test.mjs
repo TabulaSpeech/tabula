@@ -3466,3 +3466,135 @@ each('a new link of the same judge: of two ballots for one round the newest word
   // Somebody else's ballot is in: it stays, the judge is told, and nothing goes round and round.
   for (const second of ['ok', 'lost']) { const r = await run({ first: 'dead', second, theirs: true }); assert.deepEqual([r.stored, r.status, r.error, r.n, r.after.length <= 2, r.after.includes('old')], ['theirs', 'final', 'ballot_exists', 1, true, false]); }
 });
+
+// Why: the organiser can discard a ballot that was sent. The server refuses its id for ever, so the judge was stuck, or was
+// told "received" for a ballot that does not count. The app learns it from the list, from 409 ballot_discarded, or from a
+// 200 that says discarded; then the judge sends a new ballot, and nothing goes by itself.
+each('a discarded ballot: the round is to do again, nothing goes by itself, and the next submit is a new ballot', async (kind) => {
+  const setup = async () => {
+    const s = { version: 1, code: 'A1', state: 'open', named: [], dead: new Set(), stored: null, how: '', log: [] };
+    const mine = kind === 'debate' ? () => ({ sides: { aff: { code: s.code }, neg: { code: 'B2' } } }) : () => ({ speakers: [{ code: s.code, order: 1 }, { code: 'B2', order: 2 }] });
+    const list = () => ({ status: 200, body: { ...ROUNDS, rounds: [{ ...ROUND('panel-0001'), panel_version: s.version, state: s.state, ...mine(), ...(s.named.length ? { discarded_ballots: s.named } : {}) }] } });
+    const ballots = ({ body: b }) => {
+      if (s.how === 'off') return { status: 503 };
+      const id = b.client_ballot_id; let r;
+      if (s.dead.has(id)) r = b.rev > s.dead.rev ? { status: 409, body: { error: 'ballot_discarded', ballot_id: 'b-1', state: 'discarded', rev: s.dead.rev } } : { status: 200, body: { ballot_id: 'b-1', state: 'discarded', rev: s.dead.rev } };
+      else if (b.panel_version !== s.version) r = { status: 409, body: { error: 'panel_changed' } };
+      else if (s.stored && s.stored.id !== id) r = { status: 409, body: { error: 'ballot_exists' } };
+      else { s.stored = { id, rev: b.rev, w: b.payload.w }; r = { status: 200, body: { state: 'submitted', ballot_id: 'b-1' } }; }
+      s.log.push(b.payload.w); return s.how === 'lost' ? { status: 503 } : r;
+    };
+    const { client, state } = rig(kind, { server: { '/my-rounds': list, '/ballots': ballots } });
+    client.startLink({ meetId: MEET, token: TOKEN }); await client.continueLink(); await settle(6); await client.accept(); await settle(6);
+    s.client = client; s.item = () => client.itemOf(MEET, 'panel-0001'); s.round = () => client.listed('panel-0001');
+    s.load = async () => { await client.load(); await settle(6); };
+    s.press = async (w) => { const r = s.round(), c = A.roundCodes(r); client.submit(MEET, { panelId: 'panel-0001', panelVersion: r.panelVersion, schemaVersion: 2, kind: r.kind, codes: c, listSeq: client.listSeq() }, { w, codes: c }); await settle(6); };
+    s.again = async () => { for (let i = 0; i < 3; i++) { state.now += 60 * 60 * 1000; await client.outbox.flush({ now: true }); await settle(6); } };
+    s.discard = (name = true) => { const id = Object.keys(client.outbox.items())[0]; s.dead.add(id); s.dead.rev = s.stored ? s.stored.rev : 1; s.stored = null; s.version++; s.how = ''; if (name) s.named = [id]; return id; };
+    s.toDo = () => { const it = s.item(), r = s.round(); assert.deepEqual([it.status, it.receipt, A.itemLine(it), A.queued(it), A.sentForGood(it), A.ballotDone(it, { payload: it.payload })], ['discarded', null, A.TEXT.roundChanged, false, false, false]);
+      assert.equal(A.nextRound([r], s.item, state.now).next, r, 'on top of My rounds'); };
+    s.finish = async (old) => { const n = s.log.length; await s.again(); await s.load(); await s.again(); assert.equal(s.log.length, n, 'nothing goes by itself'); s.toDo();
+      await s.press('new'); assert.deepEqual([s.stored && s.stored.w, s.item().status, s.item().rev], ['new', 'sent', 1]); assert.notEqual(s.item().id, old);
+      await s.load(); await s.again(); assert.deepEqual([s.item().status, s.log.length], ['sent', n + 1], 'the list still names the old one: it does nothing');
+      await s.press('fix'); assert.deepEqual([s.stored.w, s.item().status, Object.keys(s.client.outbox.items()).length], ['fix', 'sent', 1]); };
+    return s;
+  };
+  for (const code of ['A1', 'Z9']) for (const state of ['open', 'confirmed']) { // a: the list names it; the same entries, or others
+    const s = await setup(); await s.press('old'); s.state = state; await s.load(); s.state = 'open'; const old = s.discard(); s.code = code; await s.load(); await s.finish(old);
+  }
+  { const s = await setup(); await s.press('old'); const old = s.discard(false); await s.press('newer'); await s.finish(old); } // b: a fix gets 409
+  { const s = await setup(); s.how = 'lost'; await s.press('old'); assert.equal(s.item().status, 'waiting'); const old = s.discard(false); await s.again(); await s.finish(old); } // c: the plain retry gets 200
+  { const s = await setup(); await s.press('old'); s.how = 'off'; await s.press('offline fix'); const old = s.discard(); await s.load(); await s.finish(old); } // a fix still waited here
+  { const s = await setup(); s.how = 'off'; await s.press('offline'); s.version++; s.named = ['an-id-of-another-device']; s.how = ''; await s.load(); await s.again(); // an id this device does not have
+    assert.deepEqual([s.stored.w, s.item().status], ['offline', 'sent']); }
+  { const s = await setup(); await s.press('old'); s.state = 'locked'; await s.load(); assert.equal(s.client.outbox.isGone(MEET, 'panel-0001'), true); // locked first: its copy went
+    s.state = 'open'; await s.load(); assert.equal(s.client.outbox.isGone(MEET, 'panel-0001'), true, 'only a discard brings it back');
+    s.named = [s.stored.id]; s.stored = null; s.version++; await s.load(); assert.equal(s.client.outbox.isGone(MEET, 'panel-0001'), false);
+    await s.press('new'); assert.equal(s.stored.w, 'new'); s.state = 'locked'; await s.load(); await s.load(); assert.equal(s.client.outbox.isGone(MEET, 'panel-0001'), true, 'locked again: it goes again'); }
+  for (const bad of [null, 'x', [5, null, {}, ''], {}]) { const s = await setup(); await s.press('old'); s.named = Array.isArray(bad) ? bad : []; await s.load(); assert.equal(s.item().status, 'sent', String(bad)); }
+});
+
+// Why: a list can say "discarded" while a fix is on its way; its late answer must not bring the old ballot back.
+each('a discarded ballot: an answer that comes after the list said so changes nothing', async (kind) => {
+  let open, named; const wait = new Promise((r) => { open = r; });
+  const { client } = rig(kind, { server: { '/ballots': () => wait, '/my-rounds': () => ({ status: 200, body: { ...ROUNDS, rounds: [{ ...ROUND('panel-0001'), ...(named ? { discarded_ballots: [named] } : {}) }] } }) } });
+  client.startLink({ meetId: MEET, token: TOKEN }); await client.continueLink(); await settle(6); await client.accept(); await settle(6);
+  named = client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { w: 1 }).id; await settle(); await client.load(); await settle();
+  open({ status: 200, body: { state: 'submitted' } }); await settle(6);
+  assert.deepEqual([client.itemOf(MEET, 'panel-0001').status, client.itemOf(MEET, 'panel-0001').receipt], ['discarded', null]);
+});
+
+// Why: a ballot can stand for an older one whose answer got lost (its id is noted). When the organiser discarded that older
+// one, newer words pressed offline before still went by themselves. The judge must look once more, and then nothing is lost.
+each('a discarded ballot that another one stands for: the newer words wait for the judge, then go', async (kind) => {
+  for (const listFirst of [true, false]) for (const kept of [false, true]) { // kept: the server also has the newer one, and its answer got lost
+    let version = 1, named = null, how = 'lost', stored = null; const log = [];
+    const list = () => ({ status: 200, body: { ...ROUNDS, rounds: [{ ...ROUND('panel-0001'), panel_version: version, ...(named ? { discarded_ballots: [named] } : {}) }] } });
+    const ballots = ({ body: b }) => {
+      if (how === 'off') return { status: 503 };
+      let r = { status: 200, body: { state: 'submitted' } };
+      if (b.client_ballot_id === named) r = { status: 409, body: { error: 'ballot_discarded' } }; else if (b.panel_version !== version) r = { status: 409, body: { error: 'panel_changed' } };
+      else if (stored && stored.id !== b.client_ballot_id) r = { status: 409, body: { error: 'ballot_exists' } }; else stored = { id: b.client_ballot_id, w: b.payload.w };
+      log.push(b.payload.w); return how === 'lost' ? { status: 503 } : r;
+    };
+    const { client, store, state } = rig(kind, { server: { '/my-rounds': list, '/ballots': ballots, '/device': () => ({ status: 200, body: { device_token: DEVICE, same_account: true, account_mark: P('A').account_mark } }) } });
+    const press = async (w) => { const r = client.listed('panel-0001'); client.submit(MEET, { panelId: 'panel-0001', panelVersion: r ? r.panelVersion : 1, schemaVersion: 2, codes: [], listSeq: client.listSeq() }, { w }); await settle(6); };
+    const again = async () => { for (let i = 0; i < 3; i++) { state.now += 60 * 60 * 1000; await client.outbox.flush({ now: true }); await settle(6); } };
+    // Two ballots become one at the link: the link has a newer one already (its own earlier press), the account the older one.
+    const link = async () => { client.startLink({ meetId: MEET, token: TOKEN }); await client.continueLink(); await settle(6); if (client.statement()) { await client.accept(); await settle(6); } };
+    as(state, client, P('A')); await settle(); store.set(KEYS.meet, { meetId: MEET }); await press('old'); assert.equal(stored.w, 'old'); const old = stored.id;
+    how = 'off'; const all = client.outbox.items(), first = Object.values(all)[0];
+    store.set(KEYS.outbox, { ...all, 'newer-id-0001': { ...first, id: 'newer-id-0001', owner: DEV(), payload: { w: 'offline' }, madeAt: first.madeAt + 5, tries: 0 } });
+    await link(); assert.deepEqual([client.itemOf(MEET, 'panel-0001').id, client.itemOf(MEET, 'panel-0001').alt.map((x) => x.id)], ['newer-id-0001', [old]]);
+    named = old; stored = kept ? { id: 'newer-id-0001', w: 'offline' } : null; version = 2; const n = log.length;
+    if (listFirst) { await client.load(); await settle(6); how = 'ok'; } else { how = 'ok'; await client.load(); await settle(6); }
+    await again(); await client.load(); await again();
+    assert.deepEqual([log.length, client.itemOf(MEET, 'panel-0001').status], [n, 'discarded'], 'nothing goes by itself');
+    await press('new'); await again(); await client.load(); await again();
+    assert.deepEqual([stored.w, client.itemOf(MEET, 'panel-0001').status], ['new', 'sent']);
+  }
+});
+
+// Why: a refusal that comes after the session changed put the ballot back to waiting, also one the list had said is discarded.
+test('a discarded ballot stays discarded when its refusal comes after a session change', async () => {
+  let answer, mark = 'a'; const store = memStore(), wait = new Promise((r) => { answer = r; });
+  const box = A.createOutbox({ store, key: 'o', meetsKey: 'm', kind: 'debate', now: () => 1000, fetch: () => wait, deviceToken: () => '', online: () => true, random: () => 0.5, setTimer: () => 0, clearTimer: () => {}, newId: () => 'ballot-id-0001', mark: () => mark });
+  box.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, codes: [] }, { w: 1 }, 'in:a'); await settle();
+  assert.equal(box.discard(MEET, [{ panelId: 'panel-0001', discarded: ['ballot-id-0001'] }]), 1);
+  mark = 'b'; answer({ status: 409, json: async () => ({ error: 'ballot_discarded' }) }); await settle();
+  assert.equal(box.items()['ballot-id-0001'].status, 'discarded');
+});
+
+// Why: a judge sent from the phone, then on a laptop read "A ballot for this round is already in. Ask the organizer." The
+// organiser discarded the phone's ballot, and the laptop stayed blocked for good.
+each('a discarded ballot of another device: the one that was refused because of it can be sent here', async (kind) => {
+  let version = 1, named = [], stored = { id: 'phone-id-0001', w: 'phone' }; const log = [];
+  const list = () => ({ status: 200, body: { ...ROUNDS, rounds: [{ ...ROUND('panel-0001'), panel_version: version, ...(named.length ? { discarded_ballots: named } : {}) }] } });
+  const ballots = ({ body: b }) => { log.push(b.payload.w); if (stored && stored.id !== b.client_ballot_id) return { status: 409, body: { error: 'ballot_exists' } }; stored = { id: b.client_ballot_id, w: b.payload.w }; return { status: 200, body: { state: 'submitted' } }; };
+  const { client, state } = rig(kind, { server: { '/my-rounds': list, '/ballots': ballots } });
+  client.startLink({ meetId: MEET, token: TOKEN }); await client.continueLink(); await settle(6); await client.accept(); await settle(6);
+  const press = async (w) => { const r = client.listed('panel-0001'); client.submit(MEET, { panelId: 'panel-0001', panelVersion: r.panelVersion, schemaVersion: 2, codes: [], listSeq: client.listSeq() }, { w }); await settle(6); };
+  const load = async () => { for (let i = 0; i < 2; i++) { await client.load(); state.now += 60 * 60 * 1000; await client.outbox.flush({ now: true }); await settle(6); } };
+  const is = () => { const x = client.itemOf(MEET, 'panel-0001'); return [x.status, x.error, log.length]; };
+  await press('laptop'); assert.deepEqual(is(), ['final', 'ballot_exists', 1]);
+  version = 2; await load(); assert.deepEqual(is(), ['final', 'ballot_exists', 1], 'another change of the round: still blocked');
+  version = 3; named = ['phone-id-0001']; stored = { id: 'phone-id-0002', w: 'phone again' }; // discarded, and the phone was faster
+  await load(); assert.deepEqual(is(), ['discarded', '', 1], 'nothing goes by itself');
+  await press('laptop'); assert.deepEqual(is(), ['final', 'ballot_exists', 2]); await load(); assert.deepEqual(is(), ['final', 'ballot_exists', 2], 'no loop'); assert.equal(stored.w, 'phone again');
+  version = 4; named = ['phone-id-0001', 'phone-id-0002']; stored = null; await load(); await press('laptop');
+  assert.deepEqual([stored.w, ...is()], ['laptop', 'sent', '', 3]); await load(); assert.deepEqual(is(), ['sent', '', 3]);
+});
+
+// Why: the list keeps naming a discarded ballot after the round is locked. A second device then asked for a new ballot in a
+// closed round, and kept its copy, which must go at the lock.
+each('a discarded ballot in a round that is locked now: the copy goes, and no new ballot is asked for', async (kind) => {
+  for (const how of ['ballot_exists', 'sent']) {
+    let version = 1, state = 'open', named = null;
+    const list = () => ({ status: 200, body: { ...ROUNDS, rounds: [{ ...ROUND('panel-0001'), panel_version: version, state, ...(named ? { discarded_ballots: [named] } : {}) }] } });
+    const { client } = rig(kind, { server: { '/my-rounds': list, '/ballots': () => (how === 'sent' ? { status: 200, body: { state: 'submitted' } } : { status: 409, body: { error: 'ballot_exists' } }) } });
+    client.startLink({ meetId: MEET, token: TOKEN }); await client.continueLink(); await settle(6); await client.accept(); await settle(6);
+    client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { w: 1 }); await settle(6);
+    named = how === 'sent' ? client.itemOf(MEET, 'panel-0001').id : 'phone-id-0001'; version = 2; state = 'locked'; await client.load(); await settle(6);
+    assert.deepEqual([client.itemOf(MEET, 'panel-0001'), client.outbox.isGone(MEET, 'panel-0001')], [null, true], how);
+  }
+});

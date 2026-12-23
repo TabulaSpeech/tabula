@@ -812,14 +812,14 @@ function asgDrawBar() {
   const final = ASG.sentForGood(item); // the server's last word: nothing more goes
   // The list has other teams for this round than the ballot that went and the page: the judge opens it again, from My rounds.
   const listedNow = asgListedNow();
-  const reopen = Boolean(item) && item.status === 'sent' && Boolean(listedNow) && L.assignedCodesChanged(R, listedNow);
+  const reopen = Boolean(item) && ['sent', 'discarded'].includes(item.status) && Boolean(listedNow) && L.assignedCodesChanged(R, listedNow);
   const check = R.assigned.changed && !ASG.ballotDone(item, out); // the ballot on the page went as it is: nothing to check
   const sent = Boolean(item) && !reopen && !check && ((item.status === 'sent' && Boolean(item.receipt) && !edited) || item.status === 'moved');
   const needed = out.err ? L.ballotStillNeeded(R.ballot, { range: ptsRuleNow(), format: FMT() }).needed : [];
   const missing = needed.length ? 'Still needed: ' + needed.join(', ').replace('RFD', 'reason') + '.' : out.err || '';
   const said = ASG.itemLine(item, R.assigned.listSeq);
   const text = reopen ? ASG.TEXT.changedAfter : check && ASG.changedLineShows(item, R.assigned.listSeq) ? ASG.TEXT.roundChanged // never over the server's own text
-    : final || !edited ? said || missing : missing || (['sent', 'waiting', 'sending'].includes(item.status) ? ASG.TEXT.notSentChanges : said);
+    : final || !edited || item.status === 'discarded' ? said || missing : missing || (['sent', 'waiting', 'sending'].includes(item.status) ? ASG.TEXT.notSentChanges : said);
   if (line.textContent !== text) line.textContent = text;
   const focus = document.activeElement;
   btn.textContent = item && item.receipt ? ASG.TEXT.fix : ASG.TEXT.submit;
