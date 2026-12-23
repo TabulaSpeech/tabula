@@ -289,14 +289,21 @@ function restoreClocksOnLoad() {
 // A second tab on the same round: the clock unit with the newer savedAt wins, so only one clock runs.
 // Flow text is not merged (the newest write wins).
 let otherTabWarned = false;
+// While this page loads, the scripts that take a save over are not all there: it is held, and app.js takes it before the
+// clocks start again (else this page's older clock would be saved as the newest).
+let heldRounds = [];
+function takeHeldRounds() { const held = heldRounds || []; heldRounds = null; held.forEach(followRound); }
 addEventListener('storage', (e) => {
   if (e.key !== STORE || !e.newValue) return;
+  if (heldRounds) heldRounds.push(e); else followRound(e);
+});
+function followRound(e) {
   let inc; try { inc = JSON.parse(e.newValue); } catch { return; }
   if (!inc || inc.id !== R.id) return;
   const newer = L.clockUnitIsNewer(R, inc);
   if (newer) takeClock(inc);
   takeSchool(inc, newer); // after the clock: a running speech sets "Judging for"
-});
+}
 function takeClock(inc) {
   R.run = inc.run || null; R.prepRun = inc.prepRun || null;
   R.timeLeft = inc.timeLeft || {}; R.prepLeft = inc.prepLeft || R.prepLeft; R.savedAt = inc.savedAt;

@@ -2035,6 +2035,29 @@ test('a round put away by another page: the judge reads that it is put away, onc
   assert.deepEqual([await line.count(), errors], [0, []]);
 });
 
+// Why: a page that was still loading heard that another page had saved the same round. The code that takes it over was not
+// all there yet: an error. Taken too late, it is no better: this page's old clock was saved as the newest, and a paused
+// clock ran again in both pages.
+test('another page saves the round while this page loads: this page takes it before its own clocks start', async (t) => {
+  for (const how of ['time left', 'pause']) {
+    const { page: one, errors } = await open(t);
+    await one.goto(server.url); await one.waitForFunction(() => typeof R !== 'undefined' && document.readyState === 'complete');
+    await one.evaluate((x) => { if (x === 'pause') R.run = { id: '1AC', endAt: Date.now() + 480000, beeped: false, rec: false }; saveClocks(); }, how);
+    const two = await one.context().newPage(); two.on('pageerror', (e) => errors.push(e.message));
+    let free; const gate = new Promise((r) => { free = r; });
+    await two.route((u) => u.pathname.endsWith('/js/judging.js'), async (route) => { await gate; await route.fallback(); }, { times: 1 });
+    await two.goto(server.url, { waitUntil: 'commit' });
+    await two.waitForFunction(() => typeof takeClock === 'function' && typeof R !== 'undefined');
+    await two.evaluate(() => { window.__heard = new Promise((r) => addEventListener('storage', () => setTimeout(r, 0))); });
+    await one.evaluate(() => { R.run = null; R.timeLeft = { '1AC': 77 }; saveClocks(); });
+    await two.evaluate(() => window.__heard); free();
+    await two.waitForFunction(() => document.readyState === 'complete'); await two.waitForTimeout(200);
+    const clock = (p) => p.evaluate(() => [R.run, R.timeLeft['1AC'], store.get(STORE, {}).run, store.get(STORE, {}).timeLeft['1AC']]);
+    assert.deepEqual([await clock(one), await clock(two), errors], [[null, 77, null, 77], [null, 77, null, 77], []], how);
+    await one.context().close();
+  }
+});
+
 // Why: opening an assigned round loads the page. A tap in its first moment gave an error, and the tap was lost.
 test('a tap before the page is ready waits, and then works', async (t) => {
   const { page, errors } = await open(t);
