@@ -64,8 +64,8 @@ const asgClient = ASG_CLIENT.createAssignedClient({
   listShown: () => { const s = document.getElementById('asg-sheet'); return Boolean(s && !s.hidden); },
   toast: (text, o) => toast(text, { key: 'assigned', ...o }),
   dismissToast: (key) => dismissToast(key),
-  // A ballot waits for a new statement that is not on screen: a line with a button to it, one for each meet.
-  statementDue: (meetId) => toast(ASG.TEXT.statementDue, { key: 'assigned-statement-' + meetId, stay: true, action: { label: ASG.TEXT.myRounds, run: () => asgOpenMeet(meetId) } }),
+  // A ballot waits for a new statement that is not on screen: a line with a button to it.
+  statementDue: (meetId) => toast(ASG.TEXT.statementDue, { key: 'assigned-statement', stay: true, action: { label: ASG.TEXT.myRounds, run: () => asgOpenMeet(meetId) } }),
   linked: () => { asgClearMeetHash(); renderAssigned(); }, // the link page is done
   reown: (from, to, meetId) => asgReown(from, to, meetId),
 });
@@ -402,6 +402,7 @@ function openAssignedSheet() {
     asgDlg = modalDialog(wrap, document.getElementById('asg-card'), { name: 'assigned', rank: 85, onClose: () => { asgClient.dropOther(); asgClient.dropLink(); asgClearMeetHash(); drawAsgDay(); asgBack(); } });
   }
   drawAssignedSheet();
+  asgClient.statementLine(); // its message goes: it must not cover this sheet
   // Already open: a tapped notice may have switched the meet (its list is not loaded yet).
   if (!wrap.hidden) { if (!asgClient.link()) asgClient.loadChecked(); return; } // a load already out runs once more after it
   asgDlg.open(document.querySelector('#asg-card [data-asg="close"]'));

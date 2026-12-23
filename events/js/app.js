@@ -346,8 +346,8 @@ function boot(data) {
     return true;
   }
   function openNews(wanted) { newsHash = wanted; if (location.hash === wanted) env.assigned.loadChecked(); else location.hash = wanted; }
-  // A ballot waits until the judge accepts the meet's new statement: a line with a button to it, one for each meet (js/assigned.js).
-  env.statementDue = (meetId) => ui.toast(ASSIGNED_TEXT.statementDue, { key: 'assigned-statement-' + meetId, stay: true, action: { label: ASSIGNED_TEXT.myRounds, run: () => openNews('#/meet/' + meetId) } });
+  // A ballot waits until the judge accepts the meet's new statement: a line with a button to it (js/assigned.js).
+  env.statementDue = (meetId) => ui.toast(ASSIGNED_TEXT.statementDue, { key: 'assigned-statement', stay: true, action: { label: ASSIGNED_TEXT.myRounds, run: () => openNews('#/meet/' + meetId) } });
   route = function () {
     const no = ++routeNo;
     // The same for an old link opened while the page is already open.

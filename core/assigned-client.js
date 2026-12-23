@@ -22,8 +22,8 @@
 //   dropped(): a ballot left the outbox for good (the app deletes the copies the device must no longer keep)
 //   resumed() (optional): the page came back from the back-forward cache
 //   toast(text, { kind, key }): a short message; dismissToast(key) (optional): that message goes
-//   statementDue(meetId) (optional): a ballot waits until the judge accepts the meet's statement, which is not on screen: a
-//     message with a button to that meet's My rounds. The client ends it (dismissToast 'assigned-statement-' + meetId)
+//   statementDue(meetId) (optional): a ballot waits until the judge accepts the meet's statement, and My rounds is
+//     closed: a message with a button to that meet's My rounds. The client ends it (dismissToast 'assigned-statement')
 //   linked(meetId) (optional): a link exchange gave this device a token for the meet
 //   reown(from, to, meetId) (optional): kept copies of that meet owned by from are owned by to now: a link for a meet
 //     the account reached first moves the account's copies to the device;
@@ -143,8 +143,7 @@ export function createAssignedClient(env) {
   };
   const signedIn = () => String(lastMark() || '').startsWith('in:');
   const listeners = new Set();
-  const due = new Set(); // the meets whose "accept the statement" message may be on screen (dueDone)
-  const tell = () => { listeners.forEach((fn) => { try { fn(); } catch {} }); if (due.size) dueDone(); };
+  const tell = () => { listeners.forEach((fn) => { try { fn(); } catch {} }); dueLine(); };
   const hide = createHideState({ store, key: K.hidden });
   const permission = () => (typeof w.Notification === 'undefined' ? 'denied' : w.Notification.permission);
   const swReg = () => (w.navigator && w.navigator.serviceWorker ? w.navigator.serviceWorker.getRegistration().catch(() => null) : Promise.resolve(null));
@@ -248,13 +247,20 @@ export function createAssignedClient(env) {
     const key = st ? [item.id, item.rev, st.version].join(' ') : '';
     if (st && (store.get(K.accepted, null) || {})[id] === st.version && !againFor.has(key)) { againFor.add(key); outbox.release((x) => x.id === item.id && stoppedByStatement(x)); return; }
     if (st && !link && meet() === id) { statement = st; listBy = by; listMeet = id; day = NO_DAY; tell(); }
-    due.add(id);
-    if (env.statementDue && !onScreen(id)) env.statementDue(id); else dueDone();
   }
-  // The message goes when the statement is on screen (it must not cover Accept), or no ballot of the meet waits for it.
-  const onScreen = (id) => Boolean(statement && !link && listMeet === id && meet() === id && env.listShown && env.listShown());
-  function dueDone() {
-    for (const id of [...due]) if (onScreen(id) || !Object.values(outbox.items()).some((x) => x.meetId === id && stoppedByStatement(x) && x.owner === ownerFor(id))) { due.delete(id); if (env.dismissToast) env.dismissToast('assigned-statement-' + id); }
+  // The message that a ballot waits for a statement, with a button to its meet. It follows from what is on the device and
+  // on screen, at each change: there while such a ballot of this judge waits and My rounds is closed. My rounds shows
+  // the statement itself, so the message never covers Accept; when it closes and a ballot still waits, it comes back.
+  // One meet at a time: the next one follows.
+  let dueUp = ''; // the meet of the message on screen
+  function dueLine() {
+    if (!env.on || !env.statementDue) return;
+    const held = live() && !(env.listShown && env.listShown()) ? Object.values(outbox.items()).filter((x) => stoppedByStatement(x) && x.owner === ownerFor(x.meetId)).map((x) => x.meetId) : [];
+    const next = held.includes(dueUp) ? dueUp : held[0] || '';
+    if (next === dueUp) return;
+    if (dueUp && env.dismissToast) env.dismissToast('assigned-statement');
+    dueUp = next;
+    if (next) env.statementDue(next);
   }
   // The judge accepted (here, on another page or in the other app): this judge's ballots of the meet go again.
   const statementDone = (meetId, by) => outbox.release((x) => stoppedByStatement(x) && x.meetId === meetId && x.owner === by);
@@ -955,11 +961,14 @@ export function createAssignedClient(env) {
   return Object.freeze({
     on: Boolean(env.on), meet, allMeets, token, outbox, hide, pushQ, start, worker, sessionSeen, liveCheck, meetsCall, hideMeets,
     load, loadChecked, checkAgain, accept, checkIn, listed, useMeet, findMeet, other, openOther, dropOther: () => { findCall++; dropOther(); tell(); }, alertsOffer, turnOnAlerts, reset,
-    startLink, dropLink, continueLink, linkCall: () => exchanging, renewLink, copyLink, usePasted, clearLinkMsg: () => { linkMsg = ''; tell(); },
+    startLink, dropLink, continueLink, linkCall: () => exchanging, statementLine: dueLine, renewLink, copyLink, usePasted, clearLinkMsg: () => { linkMsg = ''; tell(); },
     // A ballot to the outbox: round { panelId, panelVersion, schemaVersion, kind }, payload the app's own fields. It is
     // this account's (owner); another account's ballot for the same round is never shown or reused.
     // No owner (signed out or an unknown session, and no device token for the meet): nothing is made or found.
-    submit: (meetId, round, payload) => { const by = ownerFor(meetId); return active() && by ? outbox.submit(meetId, round, payload, by) : null; },
+    submit: (meetId, round, payload) => { const by = ownerFor(meetId); if (!active() || !by) return null;
+      const item = outbox.submit(meetId, round, payload, by);
+      if (stoppedByStatement(item)) { dueUp = ''; dueLine(); } // pressed again: the message is there again, also when the judge closed it
+      return item; },
     // unlisted: refused as changed, and the last list does not hold the round (itemLine then says so).
     itemOf: (meetId, panelId) => { const by = ownerFor(meetId), it = by ? outbox.find(meetId, panelId, by) : null; return it && it.status === 'refused' && it.error === 'panel_changed' && !outbox.isListed(meetId, panelId) ? { ...it, unlisted: true } : it; },
     // The number of the call for the list on screen (null with none, or another meet's): a round copy made or refreshed

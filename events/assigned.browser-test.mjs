@@ -1193,3 +1193,40 @@ test('a ballot that needs a new statement: a line with My rounds, Accept, and it
     await page.context().close();
   }
 });
+
+// Why: ballots of two meets waited for their statements. Only one message showed, and after Accept nothing said that the
+// other ballot still waited. On a small phone the other meet's message covered Accept.
+test('two ballots that need a new statement: Accept is free, and each one goes after its own Accept', async (t) => {
+  const taken = new Set(), stored = []; let next = false, calls = [];
+  const meetOf = () => calls.at(-1).path.split('/')[4], body = () => ({ version: next ? 'test-2' : 'test-1', text: next ? 'New statement. ' + 'Placeholder words. '.repeat(30) : 'Placeholder statement.' });
+  const ok = () => taken.has(meetOf() + body().version), ask = () => ({ status: 403, body: { error: 'statement_required', statement: body() } });
+  const ballots = () => (ok() ? (stored.push(meetOf()), { status: 200, body: { state: 'submitted', ballot_id: 'b-1' } }) : ask());
+  const over = { accept: () => { taken.add(meetOf() + calls.at(-1).body.version); return { status: 200, body: {} }; }, myrounds: () => (ok() ? { status: 200, body: { ...ROUNDS, statement: body() } } : ask()),
+    meets: () => ({ status: 200, body: { meets: [{ id: 'meet-0001' }, { id: 'meet-0002' }], signed_in: false } }), ballots };
+  const o = await fixture(t, { width: 390, over }); calls = o.calls; const { page, errors } = o;
+  await openRanked(page);
+  await page.setViewportSize({ width: 390, height: 664 });
+  next = true;
+  await page.locator('[data-vact="asg-submit"]').click();
+  const toast = page.locator('.toast', { hasText: 'accept the statement' });
+  await toast.waitFor();
+  // The same judge's ballot of a second meet, held for the same reason.
+  await page.evaluate(([dev, box, token]) => {
+    const d = JSON.parse(localStorage.getItem(dev)); d['meet-0002'] = { token, row: null }; localStorage.setItem(dev, JSON.stringify(d));
+    const all = JSON.parse(localStorage.getItem(box)), one = Object.values(all)[0];
+    all['second-ballot-0002'] = { ...one, id: 'second-ballot-0002', meetId: 'meet-0002', owner: 'device:meet-0002:t' + TabulaCore.assigned.shortHash(token) }; localStorage.setItem(box, JSON.stringify(all));
+  }, ['tabulaEvents.assignedDevice.v1', 'tabulaEvents.assignedOutbox.v1', 'E'.repeat(40)]);
+  for (const n of [1, 2]) {
+    await toast.getByRole('button', { name: 'My rounds' }).click();
+    await page.locator('[data-asg-statement]', { hasText: 'New statement.' }).waitFor();
+    assert.equal(await toast.count(), 0, 'nothing covers Accept');
+    await page.locator('[data-asg-accept]').click();
+    await page.locator('[data-asg-row]').first().waitFor();
+    for (let i = 0; i < 100 && stored.length < n; i++) await page.waitForTimeout(30);
+    assert.equal(stored.length, n);
+    await page.locator('a.back').click();
+    if (n === 1) await toast.waitFor(); // the other ballot still says that it waits
+  }
+  await page.waitForTimeout(300);
+  assert.deepEqual([stored.sort(), await toast.count(), errors], [['meet-0001', 'meet-0002'], 0, []]);
+});

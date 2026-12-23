@@ -105,6 +105,7 @@ export function createAssignedScreen(env) {
     scope: 'meet',
     // #/meet/<meet id> (a tapped notification): that meet's rounds, when the device holds it.
     show(meetId) {
+      part.setListOpen(true); part.statementLine();
       // A meet not held yet (a judge with an account who comes from the other app): the account's meets are read first.
       if (meetId && !part.link() && !part.useMeet(meetId)) part.findMeet(meetId).then((held) => { if (held && stop) part.loadChecked(); });
       env.el.innerHTML = `<div class="screen-head"><a class="b quiet back" href="#/">${icon('chevron-left')}My day</a><h1 id="screen-title" tabindex="-1">${TEXT.myRounds}</h1></div>
@@ -115,7 +116,7 @@ export function createAssignedScreen(env) {
       if (part.meet() && !part.link()) part.loadChecked(); // a session check first
       $('#screen-title').focus();
     },
-    hide() { env.el.removeEventListener('click', onClick); if (stop) stop(); stop = null; part.dropOther(); if (!part.link()) part.clearLinkMsg(); },
+    hide() { env.el.removeEventListener('click', onClick); if (stop) stop(); stop = null; part.setListOpen(false); part.dropOther(); if (!part.link()) part.clearLinkMsg(); },
     run() { return false; },
   };
 }

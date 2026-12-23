@@ -262,6 +262,7 @@ export function createAssigned(env) {
     if (out.state === 'out' || other) env.ai?.signedOut?.();
     return out;
   };
+  let listOpen = false; // My rounds is the screen now (assigned-screen.js)
   const client = createAssignedClient({
     readProfile: checkProfile,
     store, keys: KEYS, on: true, kind: 'speech', lockPrefix: 'tabula-events-assigned', now: env.now, workerScope: WORKER_SCOPE,
@@ -270,7 +271,7 @@ export function createAssigned(env) {
     hidden: () => (env.leaveHidden ? env.leaveHidden() : env.refresh()), // a hidden room on screen leaves it (app.js)
     dropped: () => { if (sweepAssigned(store, env.now, client.outbox)) env.refresh(); client.worker(); }, // its room goes; the worker's record follows
     resumed: () => (env.leaveHidden ? env.leaveHidden() : env.refresh()),
-    listShown: () => Boolean(document.getElementById('asg-body')),
+    listShown: () => listOpen,
     toast: (text, o) => env.ui.toast(text, { key: 'assigned', ...o }),
     dismissToast: (key) => env.ui.dismissToast(key),
     statementDue: (meetId) => { if (env.statementDue) env.statementDue(meetId); },
@@ -321,6 +322,7 @@ export function createAssigned(env) {
   const unsentRoom = (room) => Boolean(room && room.assigned) && !ballotDone(itemOfRoom(room), assignedPayload(room), room.assigned.panelVersion);
   client.start();
   return Object.freeze({
+    setListOpen: (on) => { listOpen = on; },
     ...client, open, submitRoom, itemOfRoom, unsentRoom, checkSession: client.liveCheck,
     roomEvent: (room) => roomEvent(env.data.events, room),
   });
