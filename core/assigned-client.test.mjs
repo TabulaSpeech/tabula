@@ -3238,3 +3238,52 @@ each('a link opened while Continue on another is out stays on screen, and works'
     assert.deepEqual([n, r.client.token(OTHER), r.client.link()], [2, DEVICE, null]);
   }
 });
+
+// ---------- a new statement while a ballot goes ----------
+// Why: the organiser changed the statement while the judge had a round open. The server kept nothing and asked for the
+// statement; the app said "The organiser did not take this ballot", and the ballot never went. It waits, and goes one
+// time after Accept: here, in another page, after a reload, and when the judge was offline at the send.
+each('a ballot that needs a new statement waits, and goes once after Accept', async (kind) => {
+  for (const how of ['here', 'offline first', 'reload', 'fixed meanwhile', 'accepted elsewhere']) {
+    const net = { version: STATEMENT.version, online: true, sent: [], stored: [] }, due = [];
+    const NEXT = { version: 'test-2', text: 'New.' }, ask = { status: 403, body: { error: 'statement_required', statement: NEXT } };
+    const server = { '/ballots': (c) => { if (!net.online) throw new Error('offline'); net.sent.push(c); if (net.version !== 'test-2') return ask; net.stored.push(c.body); return { status: 200, body: { state: 'submitted', ballot_id: 'b-1' } }; } };
+    let r = await freeRig(kind, server, { statementDue: (id) => due.push(id) });
+    const wire = () => { r.a.rounds = () => (net.version === 'test-2' ? { status: 200, body: { ...r.FREE, statement: NEXT } } : ask); r.a.accept = (c) => { net.version = c.body.version; return { status: 200 }; }; };
+    wire();
+    if (how === 'offline first') net.online = false;
+    r.client.submit(MEET, ROUND_1, { codes: ['A12'] }); await r.rest();
+    if (how === 'offline first') { assert.equal(r.client.itemOf(MEET, 'panel-0001').status, 'waiting'); net.online = true; await r.client.outbox.flush({ now: true }); await r.rest(); }
+    const it = () => r.client.itemOf(MEET, 'panel-0001');
+    assert.deepEqual([it().status, A.itemLine(it()), A.queued(it()), net.sent.length, due], ['held', A.TEXT.statementDue, true, 1, [MEET]], how);
+    assert.equal(r.client.statement().version, 'test-2', how + ': the judge gets the statement');
+    if (how === 'fixed meanwhile') { r.client.submit(MEET, ROUND_1, { codes: ['A12'], fix: true }); await r.rest(); assert.deepEqual([it().status, it().rev], ['held', 2]); }
+    if (how === 'reload') { const kept = r.store.get(KEYS.outbox); r = await freeRig(kind, server); wire(); r.store.set(KEYS.outbox, kept); await r.client.load(); await r.rest(); assert.equal(it().status, 'held'); }
+    if (how === 'accepted elsewhere') { net.version = 'test-2'; r.store.set(KEYS.accepted, { [MEET]: 'test-2' }); await r.client.load(); } else await r.client.accept();
+    await r.rest();
+    assert.deepEqual([it().status, net.stored.length, r.client.statement()], ['sent', 1, null], how);
+    assert.equal(new Set(net.sent.map((c) => c.body.ballot_id || c.body.id)).size, 1, how + ': the same ballot');
+    if (how === 'fixed meanwhile') assert.equal(net.stored[0].payload.fix, true);
+  }
+});
+
+// Why: Accept can end just before a ballot's "statement required" answer comes. Nothing would send that ballot again. And a
+// server that keeps asking must not get the ballot again and again.
+each('a late "statement required" after Accept: the ballot goes one more time, never in a loop', async (kind) => {
+  for (const stubborn of [false, true]) {
+    let n = 0, free; const gate = new Promise((x) => { free = x; }), ask = { status: 403, body: { error: 'statement_required', statement: { version: 'test-2', text: 'New.' } } };
+    const r = await freeRig(kind, { '/ballots': async () => { n++; if (n === 1) await gate; return n === 1 || stubborn ? ask : { status: 200, body: { state: 'submitted' } }; } });
+    r.client.submit(MEET, ROUND_1, { codes: ['A12'] }); await r.rest();
+    r.store.set(KEYS.accepted, { [MEET]: 'test-2' });
+    free(); await r.rest(); await r.rest();
+    assert.deepEqual([n, r.client.itemOf(MEET, 'panel-0001').status, Boolean(r.client.statement())], stubborn ? [2, 'held', true] : [2, 'sent', false]);
+  }
+});
+
+// Why: a ballot of another judge or meet must not bring its statement over this judge's list.
+each('the statement of another meet\'s ballot does not cover the list on screen', async (kind) => {
+  const r = await freeRig(kind, { '/ballots': () => ({ status: 403, body: { error: 'statement_required', statement: { version: 'test-2', text: 'New.' } } }) });
+  r.store.set(KEYS.device, { [MEET]: { token: DEVICE, row: null }, [OTHER]: { token: NEW_TOKEN, row: null } });
+  r.client.submit(OTHER, ROUND_1, { codes: ['A12'] }); await r.rest();
+  assert.deepEqual([r.client.itemOf(OTHER, 'panel-0001').status, r.client.statement()], ['held', null]);
+});

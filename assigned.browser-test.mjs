@@ -1509,3 +1509,44 @@ test('a new link: an open dialog of the round closes, and Continue can be tapped
   assert.equal(calls.filter((c) => c.path.endsWith('/device')).length, 2);
   assert.deepEqual(errors, []);
 });
+
+// Why: the organiser changed the statement while the judge had a round open. The app said that the organiser did not take
+// the ballot, and it never went. The judge gets the statement, and after Accept the ballot goes by itself, one time; also
+// after a reload, and when the phone was offline at the send.
+test('a ballot that needs a new statement: a line with My rounds, Accept, and it goes once', async (t) => {
+  for (const how of ['at once', 'offline, then a reload']) {
+    let version = STATEMENT.version, taken = '', stored = 0;
+    const ask = () => ({ status: 403, body: { error: 'statement_required', statement: { version, text: version === 'test-2' ? 'New statement.' : 'Placeholder statement.' } } });
+    let calls = [];
+    const o = await open(t, { viewport: { width: 390, height: 844 }, ballot: () => (taken === version ? (stored++, { status: 200, body: { state: 'submitted', ballot_id: 'b-1' } }) : ask()), over: { accept: () => { taken = calls.at(-1).body.version; return { status: 200, body: {} }; }, myrounds: () => (taken === version ? { status: 200, body: { ...ROUNDS, statement: ask().body.statement } } : ask()), } });
+    const { page, errors } = o; calls = o.calls;
+    await page.goto(server.url + '?flags=assignedRounds:on' + LINK);
+    await accept(page);
+    await Promise.all([page.waitForEvent('load'), page.locator('#asg-card [data-asg-open="panel-0001"]').click()]);
+    await page.waitForFunction(() => typeof R !== 'undefined' && R.assigned && document.getElementById('asg-submit'));
+    await page.evaluate(() => { R.ballot = { ...R.ballot, winner: 'aff', pts: { Aff: 28.5, Neg: 28 }, rfd: 'Aff won the framework.' }; save(); showTab('ballot'); });
+    const line = (text) => page.locator('#asg-line', { hasText: text });
+    await page.context().setOffline(how !== 'at once');
+    version = 'test-2';
+    await page.locator('#asg-submit').click();
+    if (how !== 'at once') { await line('It sends when you are online').waitFor(); await page.context().setOffline(false); }
+    await line('accept the statement').waitFor();
+    assert.equal(stored, 0);
+    assert.equal(await page.getByText('did not take').count(), 0, how);
+    const toast = page.locator('.toast', { hasText: 'accept the statement' });
+    if (how !== 'at once') { await page.reload(); await page.waitForFunction(() => typeof R !== 'undefined' && R.assigned); }
+    await toast.getByRole('button', { name: 'My rounds' }).click();
+    await page.locator('#asg-card [data-asg-statement]', { hasText: 'New statement.' }).waitFor();
+    await page.locator('#asg-card [data-asg="accept"]').click();
+    await page.locator('#asg-card [data-asg-row]').first().waitFor();
+    for (let i = 0; i < 100 && !stored; i++) await page.waitForTimeout(30);
+    await toast.waitFor({ state: 'detached' });
+    await page.waitForTimeout(200);
+    assert.equal(stored, 1, how);
+    assert.equal(new Set(calls.filter((c) => c.path.endsWith('/ballots')).map((c) => c.body.ballot_id || c.body.id)).size, 1, 'the same ballot');
+    await page.locator('#asg-card .ask-x').click(); await page.evaluate(() => showTab('ballot'));
+    await line(RECEIVED).waitFor();
+    assert.deepEqual(errors, []);
+    await page.context().close();
+  }
+});

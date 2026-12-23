@@ -64,6 +64,12 @@ const asgClient = ASG_CLIENT.createAssignedClient({
   listShown: () => { const s = document.getElementById('asg-sheet'); return Boolean(s && !s.hidden); },
   toast: (text, o) => toast(text, { key: 'assigned', ...o }),
   dismissToast: (key) => dismissToast(key),
+  // A ballot waits for a new statement: on the open sheet the statement is there; else a line with a button to it.
+  statementDue: (meetId) => {
+    const s = document.getElementById('asg-sheet');
+    if (s && !s.hidden) return;
+    toast(ASG.TEXT.statementDue, { key: 'assigned-statement', stay: true, action: { label: ASG.TEXT.myRounds, run: () => asgOpenMeet(meetId) } });
+  },
   linked: () => { asgClearMeetHash(); renderAssigned(); }, // the link page is done
   reown: (from, to, meetId) => asgReown(from, to, meetId),
 });

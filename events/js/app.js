@@ -342,9 +342,12 @@ function boot(data) {
     history.replaceState(null, '', location.pathname + location.search + shownHash);
     ui.dismissToast('assigned-news');
     newsMeet = r.id;
-    ui.toast(ASSIGNED_TEXT.news, { key: 'assigned-news', stay: true, action: { label: ASSIGNED_TEXT.myRounds, run: () => { newsHash = wanted; if (location.hash === wanted) env.assigned.loadChecked(); else location.hash = wanted; } } });
+    ui.toast(ASSIGNED_TEXT.news, { key: 'assigned-news', stay: true, action: { label: ASSIGNED_TEXT.myRounds, run: () => openNews(wanted) } });
     return true;
   }
+  function openNews(wanted) { newsHash = wanted; if (location.hash === wanted) env.assigned.loadChecked(); else location.hash = wanted; }
+  // A ballot waits until the judge accepts the meet's new statement: a line with a button to it (js/assigned.js).
+  env.statementDue = (meetId) => ui.toast(ASSIGNED_TEXT.statementDue, { key: 'assigned-statement', stay: true, action: { label: ASSIGNED_TEXT.myRounds, run: () => openNews('#/meet/' + meetId) } });
   route = function () {
     const no = ++routeNo;
     // The same for an old link opened while the page is already open.

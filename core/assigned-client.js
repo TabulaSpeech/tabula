@@ -22,6 +22,7 @@
 //   dropped(): a ballot left the outbox for good (the app deletes the copies the device must no longer keep)
 //   resumed() (optional): the page came back from the back-forward cache
 //   toast(text, { kind, key }): a short message; dismissToast(key) (optional): that message goes
+//   statementDue(meetId) (optional): a ballot waits until the judge accepts the meet's statement (the app offers My rounds)
 //   linked(meetId) (optional): a link exchange gave this device a token for the meet
 //   reown(from, to, meetId) (optional): kept copies of that meet owned by from are owned by to now: a link for a meet
 //     the account reached first moves the account's copies to the device;
@@ -31,7 +32,7 @@
 import { meetIdOk, tokenOk, TEXT, TRY_AGAIN, roundsRequest, acceptRequest, checkInRequest, acceptOutcome, checkInOutcome, roundsOutcome,
   createOutbox, createPushQueue, createHideState, createLinkPage, meetsRequest, meetIdsFrom, meetHash, pastedLink, writeWorkerState,
   closeMeetNotifications, subscribePush, subscriptionKeyOk, pushTokenFrom, pushEndpoint, sessionMarkOf, sessionChanged, clearWorker, DEVICE_HEADER, meetKindsFrom, MARK_ACCOUNT, shortHash,
-  otherApp, handoffLink, otherAppMeet, handoffOutcome, handoffText, handoffRequest, queued, stoppedBySignin, dayFrom, NO_DAY } from './assigned.js';
+  otherApp, handoffLink, otherAppMeet, handoffOutcome, handoffText, handoffRequest, queued, stoppedBySignin, stoppedByStatement, dayFrom, NO_DAY } from './assigned.js';
 
 // The one profile route both apps read (GET /api/v1/me/profile, same origin): only a 401 is signed out; any other
 // answer but a 200 with an object is unknown. -> { state, profile }
@@ -220,6 +221,7 @@ export function createAssignedClient(env) {
     changed: tell,
     dropped: () => env.dropped(), // lock + receipt, 2 days after the meet, or stopped for good: every copy goes
     stopped: (item) => env.toast(item.errorText || TEXT.refused, { kind: 'error' }), // the row is refused: the server's text
+    statementDue,
     gated: (meetId) => hideMeets([meetId]), // 403 not_available for a ballot is a gated answer for its meet
     lock: lock('outbox'), active,
     // Only this account's ballots and those of a device token go now; another account's wait until it signs in again.
@@ -235,6 +237,21 @@ export function createAssignedClient(env) {
     mark: () => lastMark(),
     tokenDead: dropToken,
   });
+  // A ballot came back because the judge must accept the statement (nothing was stored). An answer that comes after the
+  // Accept of that same version sends the ballot once more by itself, one time per ballot and version (never a loop).
+  const againFor = new Set();
+  function statementDue(item, st) {
+    const id = item.meetId, by = ownerFor(id);
+    if (!live() || item.owner !== by) return;
+    const key = st ? [item.id, item.rev, st.version].join(' ') : '';
+    if (st && (store.get(K.accepted, null) || {})[id] === st.version && !againFor.has(key)) { againFor.add(key); outbox.release((x) => x.id === item.id && stoppedByStatement(x)); return; }
+    if (st && !link && meet() === id) { statement = st; listBy = by; listMeet = id; day = NO_DAY; tell(); }
+    if (env.statementDue) env.statementDue(id);
+  }
+  // The judge accepted (here, on another page or in the other app): this judge's ballots of the meet go again.
+  function statementDone(meetId, by) {
+    if (outbox.release((x) => stoppedByStatement(x) && x.meetId === meetId && x.owner === by) && env.dismissToast) env.dismissToast('assigned-statement');
+  }
   // 401 device_invalid: the meet's device token is dead (revoked or replaced). It goes from the device, the worker's
   // record and GET /meets; the link's own work stays on the device (its owner names the old token) until the meet ends.
   // sent: the token the call went with. A late answer for an old one never takes the new link's away. -> dropped?
@@ -649,6 +666,7 @@ export function createAssignedClient(env) {
       outbox.setMeetEnd(meetId, out.meetEnds);
       outbox.prune(meetId, rounds.filter((x) => x.state === 'locked').map((x) => x.panelId));
       outbox.expire();
+      statementDone(meetId, sentBy);
     } else if (out.state === 'gated') { hideMeets([meetId]); rounds = null; message = out.text || TEXT.notAvailable; } // a gated answer
     else if (out.state === 'error' && out.reason === 'device') { if (dropToken(meetId, sentToken) || !token(meetId)) message = TEXT.linkEnded; else loadAgain = true; } // a new link of this judge is here: the list is asked for with it
     else if (out.state === 'error') message = out.reason === 'schema' ? TEXT.schema : out.reason === 'signin' ? TEXT.signin : TEXT.loadFailed;
@@ -707,7 +725,7 @@ export function createAssignedClient(env) {
     // The session or the meet changed while the call was out, or the page lost the right to write: not shown.
     if (sent !== gen || sentMark !== lastMark() || meet() !== meetId || by !== ownerFor(meetId) || !live()) { statement = null; tell(); return; }
     const out = acceptOutcome(r.status, r.body);
-    if (out === 'ok') { store.set(K.accepted, { ...(store.get(K.accepted, null) || {}), [meetId]: st.version }); statement = null; pushMeets([meetId]); await load(); return; }
+    if (out === 'ok') { store.set(K.accepted, { ...(store.get(K.accepted, null) || {}), [meetId]: st.version }); statement = null; pushMeets([meetId]); statementDone(meetId, by); await load(); return; }
     if (out === 'changed') { statement = null; await load(); return; } // the statement changed: load the new one
     if (out.gated) hideMeets([meetId]); // a gated answer for this meet
     if (out === 'device') {
@@ -857,6 +875,7 @@ export function createAssignedClient(env) {
     registerHeld();
     await liveCheck();
     await releaseSignin();
+    outbox.release((x) => stoppedByStatement(x) && x.owner === ownerFor(x.meetId)); // once at a start: it goes, or the judge gets the statement again
     // A meet the device holds that GET /meets leaves out is gated: hidden. Not twice: a first view signed in made one.
     if (allMeets().length && meetsCalls === calls) await meetsCall();
   }

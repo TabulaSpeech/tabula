@@ -72,6 +72,8 @@ export const TEXT = Object.freeze({
   // The words of the link page, the list and the submit button: the same in both apps (each app draws its own screens).
   // The line of a ballot that a 401 stopped (the account check may still say signed in).
   ballotSignin: 'Not sent yet. It is saved on this device. Press the button again. If that does not work, sign in again or ask the organiser for a new link.',
+  // The line of a ballot the server did not store because the judge must accept a new statement first (it goes by itself after that).
+  statementDue: 'Not sent yet. It is saved on this device. Open My rounds and accept the statement. Then it sends by itself.',
   myRounds: 'My rounds', submit: 'Submit to organiser', fix: 'Send the fix',
   linkIntro: 'This link opens your assigned rounds for this meet on this device.',
   useHere: 'Use here (no alerts)', copyLink: 'Copy the link, then paste it in the home-screen app', askNew: 'Ask for a new link',
@@ -824,6 +826,13 @@ export function createOutbox(o) {
         ? { ...cur, status: 'waiting', nextAt: 0 } : { ...cur, ...refused };
     } else if (status === 409 && body && body.error === 'ballot_exists') {
       all[snap.id] = { ...cur, status: 'final', error: 'ballot_exists' }; // another ballot for this panel and row is in
+    } else if (status === 403 && body && body.error === 'statement_required') {
+      // The statement changed since the judge accepted it: nothing was stored. The ballot (also a fix made meanwhile)
+      // stays queued, and goes again after Accept (release()). o.statementDue(item, statement) (optional): shows it.
+      all[snap.id] = { ...cur, status: 'held', error: 'statement_required' };
+      put(all);
+      if (o.statementDue) o.statementDue(all[snap.id], statementFrom(body.statement));
+      return;
     } else if (status === 403 && body && body.error === 'not_available' && body.scope !== 'row') {
       // The device's session is refused (scope "device"; also no scope, so a ballot is never lost by mistake): the
       // ballot stays queued and hidden, and goes again after a session change
@@ -1175,6 +1184,8 @@ export const changedLineShows = (item, listSeq) => !item || ['waiting', 'sending
 // True for a ballot that a 401 stopped and the organiser does not have: not when the receipt is for this very rev (the
 // same ballot pressed twice, the second one stopped).
 export const stoppedBySignin = (item) => Boolean(item && item.status === 'refused' && item.error === 'signin' && !(item.receipt && item.receipt.rev === item.rev));
+// True for a ballot that waits for the judge to accept the meet's statement.
+export const stoppedByStatement = (item) => Boolean(item && item.status === 'held' && item.error === 'statement_required');
 // True when the server answered this ballot for good: moved, final, or refused as the other app's kind (422
 // wrong_kind). Another tap sends nothing; the submit button is off.
 export const sentForGood = (item) => Boolean(item && (item.status === 'final' || item.status === 'moved' || (item.status === 'refused' && item.error === 'wrong_kind')));
@@ -1187,6 +1198,7 @@ export function itemLine(item, listSeq) {
   if (item.status === 'sending') return TEXT.sending;
   if (stoppedBySignin(item)) return TEXT.ballotSignin;
   if (item.status === 'refused') return item.error === 'signin' ? receiptText(item.receipt.at) : item.error === 'wrong_kind' ? TEXT.wrongKind : item.error === 'panel_changed' ? item.unlisted ? TEXT.notListed : (released(item, listSeq) ? TEXT.roundChanged : TEXT.panelChanged) : TEXT.refused;
+  if (stoppedByStatement(item)) return TEXT.statementDue;
   if (item.status === 'held') return item.errorText || TEXT.refused;
   if (item.status === 'waiting') return TEXT.waiting;
   return '';
@@ -1194,4 +1206,4 @@ export function itemLine(item, listSeq) {
 
 (globalThis.TabulaCore = globalThis.TabulaCore || {}).assigned = Object.freeze({ SCHEMA_VERSION, schemaOk, KINDS, kindsFrom, meetKindsFrom, MARK_ACCOUNT, MARK_UNKNOWN, NO_END_KEEP_MS, API_BASE, DEVICE_HEADER, meetIdOk, tokenOk, TEXT,
   STATUS_LABEL, receiptText, linkFromHash, hashHasLink, deviceRequest, roundsRequest, acceptRequest, pushRequest, checkInRequest, serverText, deviceOutcome, acceptOutcome, checkInOutcome, freePushRequest, shortHash, sessionChanged, cacheableProfile, MEETS_TOKENS_MAX, MEETS_HEADER_MAX, pushTokenFrom, pushEndpoint, pushKeyRequest, pushKeyFrom, subscribePush, accountMarkOk, sessionMarkOf, retireRequest, meetsRequest, meetIdsFrom, renewRequest, noticeRequest, meetHash, linkUrl, pastedLink, TRY_AGAIN, createLinkPage, createPushQueue, createHideState, writeWorkerState, clearWorker, workerKey, closeMeetNotifications, ballotRequest, deviceTokenFrom, pointsRule, statementFrom, roundsOutcome, parseRounds, STANDBY_MAX, NO_DAY, zoneTime, dayFrom, dayHtml, ballotDone, createDayLines, createFocusKeeper, KEEP_AFTER_MEET_MS,
-  roundStatus, RETRY_MS, retryDelay, createOutbox, APP_OF_KIND, otherApp, otherAppPlace, handoffLink, otherAppMeet, handoffOutcome, handoffText, handoffRequest, itemLine, sentForGood, stoppedBySignin, queued, changedLineShows, subscriptionKeyOk });
+  stoppedByStatement, roundStatus, RETRY_MS, retryDelay, createOutbox, APP_OF_KIND, otherApp, otherAppPlace, handoffLink, otherAppMeet, handoffOutcome, handoffText, handoffRequest, itemLine, sentForGood, stoppedBySignin, queued, changedLineShows, subscriptionKeyOk });
