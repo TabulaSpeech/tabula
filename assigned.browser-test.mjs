@@ -2833,3 +2833,22 @@ test('a flow that changed on another page in the middle of a word: later changes
   await add(one, 'third'); await one.evaluate(() => FlowItems.redraw());
   assert.equal(await one.locator('[data-entry] .item-text', { hasText: 'third' }).count(), 1); assert.deepEqual(errors, []);
 });
+
+// Why: the focus was on the remove button of one linked reference. Words came from another page, the focus went to the first
+// linked reference of the sheet, and the next key removed that one.
+test('words from another page leave the focus on the same linked reference', async (t) => {
+  const { one, two, errors } = await twoPages(t);
+  await two.evaluate(() => { const f = L.atomicFlow.migrate(R), [from, to] = f.sheets; for (const title of ['alpha', 'beta']) L.atomicFlow.crossApply(f, L.atomicFlow.addItem(f, from.groups[0], FMT().flowSpeeches[0], { title }), to.groups[0]); R.flowIdx = 1; save(); showTab('flow'); });
+  await one.evaluate(() => { R.flowIdx = 1; showTab('flow'); }); await one.locator('[data-reference]', { hasText: 'beta' }).waitFor(); await one.waitForFunction(() => !asgShowTimer);
+  const left = () => one.locator('[data-reference]').evaluateAll((all) => all.map((x) => (x.textContent.includes('alpha') ? 'alpha' : 'beta')));
+  assert.deepEqual(await left(), ['alpha', 'beta']);
+  const at = () => one.evaluate(() => [document.activeElement.dataset.itemAction, document.activeElement.closest('[data-reference]')?.textContent.includes('beta')]);
+  for (const action of ['open-reference', 'remove-reference']) {
+    await one.locator('[data-reference]', { hasText: 'beta' }).locator(`[data-item-action="${action}"]`).focus();
+    await two.evaluate((words) => { R.ballot.rfd = words; save(); }, 'Words before ' + action);
+    await one.waitForFunction((words) => R.ballot.rfd === words && !asgShowTimer, 'Words before ' + action);
+    assert.deepEqual(await at(), [action, true]);
+  }
+  await one.keyboard.press('Space');
+  assert.deepEqual([await left(), errors], [['alpha'], []]);
+});

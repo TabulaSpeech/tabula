@@ -491,12 +491,15 @@ const FlowItems = (() => {
   }
   // Another page wrote words of this round. The judge may be in the middle of a word, a choice or a drag here: redraw() waits
   // for the end of it. When the flow itself changed (a new R, js/assigned.js), what is open holds the older flow, and ends.
-  // The focus stays on the same + Entry or group menu, not on the first one of the sheet.
+  // The focus stays on the same + Entry, group menu or linked reference, not on the first one of the sheet.
   const follow = () => {
     if (lastRound !== R) return render();
     const el = document.activeElement;
+    const link = el?.matches('[data-item-action]') && el.closest('[data-reference]')?.dataset.reference;
     const menu = el?.matches('[data-group] [data-item-action="group-options"]') && el.closest('[data-group]').dataset.group;
-    redraw(el?.matches('.item-flow-grid [data-key-grid]') ? stopSelector(el) : menu ? `[data-group="${CSS.escape(menu)}"] [data-item-action="group-options"]` : undefined);
+    redraw(el?.matches('.item-flow-grid [data-key-grid]') ? stopSelector(el)
+      : link ? `[data-reference="${CSS.escape(link)}"] [data-item-action="${CSS.escape(el.dataset.itemAction)}"]`
+        : menu ? `[data-group="${CSS.escape(menu)}"] [data-item-action="group-options"]` : undefined);
   };
   function mark() {
     FlowMobile.clockLabel();
