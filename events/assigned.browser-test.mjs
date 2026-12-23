@@ -1462,3 +1462,23 @@ test('after the send: a new room, a taken-away room, a flight or another speakin
   assert.deepEqual(await show(1, {}), ['panel-0002', 1, 'D-12'], 'undone: the first version is back');
   assert.deepEqual(errors, []);
 });
+
+// Why: the organiser changed an entry, the judge opened the round (the old entry goes with its rank and comment), and the
+// change was undone. The first ballot counts, but the round asked for it again, and a new send would have dropped the comment.
+test('a change that is undone after the judge opened it: opening the round shows the ballot that went', async (t) => {
+  let body = null, yes = false, calls = 0;
+  const { page, errors } = await fixture(t, { width: 390, over: { accept: () => { yes = true; return { status: 200, body: {} }; }, myrounds: () => { calls++; return yes ? { status: 200, body: body || ROUNDS } : { status: 403, body: { error: 'statement_required', statement: STATEMENT } }; } } });
+  await openRanked(page);
+  const review = await page.evaluate(() => location.hash), foot = page.locator('#review-submit');
+  await page.evaluate(() => { const k = 'tabulaEvents.rooms.v1', l = JSON.parse(localStorage.getItem(k)); l[0].entries.find((e) => e.code === 'A12').comment = 'A clear voice.'; localStorage.setItem(k, JSON.stringify(l)); });
+  await page.reload(); await ready(page);
+  await foot.getByRole('button', { name: 'Submit to organizer' }).click(); await foot.getByText('Ballot sent', { exact: true }).waitFor();
+  const state = () => page.evaluate(() => JSON.parse(localStorage.getItem('tabulaEvents.rooms.v1'))[0].entries.map((e) => [e.code, Number(e.rank) || 0, e.comment || '']));
+  const was = await state();
+  const reopen = async (code) => { const n = calls; await page.evaluate(() => { location.hash = '#/meet'; }); while (calls === n) await page.waitForTimeout(20); await page.locator('[data-asg-open="panel-0001"]:enabled').click(); await page.waitForFunction((c) => JSON.parse(localStorage.getItem('tabulaEvents.rooms.v1'))[0].entries.some((e) => e.code === c), code); };
+  body = { ...ROUNDS, rounds: [{ ...ROUNDS.rounds[0], panel_version: 2, speakers: [{ code: 'Z99', order: 1 }, { code: 'B07', order: 2 }] }, ROUNDS.rounds[1]] };
+  await reopen('Z99'); body = ROUNDS; await reopen('A12');
+  assert.deepEqual(await state(), was);
+  await page.evaluate((h) => { location.hash = h; }, review); await foot.getByText('Ballot sent', { exact: true }).waitFor();
+  assert.deepEqual(errors, []);
+});

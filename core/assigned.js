@@ -743,7 +743,7 @@ export function createOutbox(o) {
       // (A new panel version is sent as the next rev too: the organiser changed the round. So is a ballot refused as
       // changed that may go again (see above), also when nothing in it differs.)
       // A fix: the next rev. Also while an earlier rev is still waiting, because the server may have it already.
-      const { refusedSeq, refusedCodes, refusedVersion, ...rest } = item;
+      const { refusedSeq, refusedCodes, refusedVersion, away, ...rest } = item;
       item = { ...rest, rev: item.rev + 1, payload, panelVersion: round.panelVersion, schemaVersion: SCHEMA_VERSION, codes: round.codes, status: 'waiting', tries: 0, nextAt: 0, error: '', madeAt: o.now() };
     } else {
       item = { ...item, status: 'waiting', tries: 0, nextAt: 0, error: '' }; // the same ballot again: same id, same rev
@@ -753,13 +753,19 @@ export function createOutbox(o) {
     return item;
   }
   // A ballot refused as changed, and the list asked for after that says that the judge judged this very round: only the
-  // place, the time or the panel changed. It goes again under the new version, and the judge is asked nothing. The same
-  // version again: no (the server refused just that). -> how many went.
+  // place, the time or the panel changed. It goes again under the new version, and the judge is asked nothing. The
+  // refused version again: only when a list since then named another one (away): the organiser undid the change. That goes at the
+  // next rev, so nothing goes round and round. -> how many went.
   function retake(meetId, rounds, listSeq, owner) {
-    let n = 0;
+    const all = items(); let n = 0, saw = false;
+    for (const x of Object.values(all)) {
+      const r = x.meetId === meetId && x.owner === owner && x.status === 'refused' && x.error === 'panel_changed' && released(x, listSeq) ? rounds.find((y) => y.panelId === x.panelId) : null;
+      if (r && r.panelVersion !== x.refusedVersion && !x.away) { all[x.id] = { ...x, away: true }; saw = true; }
+    }
+    if (saw) put(all);
     for (const x of Object.values(items())) {
       const r = x.meetId === meetId && x.owner === owner && x.status === 'refused' && x.error === 'panel_changed' && released(x, listSeq) ? rounds.find((y) => y.panelId === x.panelId) : null;
-      if (!r || r.panelVersion === x.refusedVersion || !Array.isArray(x.codes) || !sameJudged(x, r)) continue;
+      if (!r || (r.panelVersion === x.refusedVersion && !x.away) || !Array.isArray(x.codes) || !sameJudged(x, r)) continue;
       const codes = roundCodes(r);
       submit(meetId, { panelId: r.panelId, panelVersion: r.panelVersion, schemaVersion: r.schemaVersion, kind: x.kind, codes, listSeq }, x.payload && Array.isArray(x.payload.codes) ? { ...x.payload, codes } : x.payload, owner);
       n++;

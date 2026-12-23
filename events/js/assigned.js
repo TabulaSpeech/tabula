@@ -102,6 +102,15 @@ export function takeAssignedPlace(room, round, seq) {
   return { ...room, profile: rated(room.profile, round), round: str(round.label), ...(gone ? { entries: room.entries.map((e) => ({ ...e, rating: null })) } : {}), assigned: { ...a, panelVersion: round.panelVersion, schemaVersion: round.schemaVersion, label: str(round.label), room: place,
     rules: JSON.parse(JSON.stringify(round.rules)), recordingAllowed: round.recordingAllowed === true, listSeq: seq } };
 }
+// The room with the ballot that went: its ranks, ratings and no-shows. An entry that came back empty gets its comment again;
+// words the room still has stay.
+export function restoreSentRoom(room, payload) {
+  const of = (m, code) => { const k = Object.keys(m || {}).find((x) => normCode(str(x, CODE_MAX)) === code); return k === undefined ? null : m[k]; };
+  const away = (payload.no_show || []).map((c) => normCode(str(c, CODE_MAX)));
+  const entries = room.entries.map((e) => ({ ...e, rank: of(payload.ranks, e.code), rating: of(payload.ratings, e.code), status: away.includes(e.code) ? 'noShow' : e.status === 'waiting' || e.status === 'noShow' ? 'done' : e.status,
+    ...(ballotComment(e).trim() ? {} : { comment: of(payload.comments, e.code) || '' }) }));
+  return { ...room, entries, reasonForRank: room.reasonForRank || payload.reason || '', assigned: { ...room.assigned, changed: false } };
+}
 const seqOf = (a) => Math.max(a.listSeq || 0, a.roomSeq || 0); // the newest list this copy took something from
 
 // The room for an assigned round (createRoom options), or null when this copy lacks the event. data: the event data.
@@ -191,7 +200,7 @@ export function sendState(room, item, listed = null, last = false) {
   if (item.status === 'refused' && item.error === 'signin' && has && item.receipt.rev === item.rev) item = { ...item, status: 'sent' };
   if (item.status === 'refused' && item.error === 'signin') return s(has ? 'changed' : 'signin', 'caution', 'circle', has ? 'Changes not sent' : 'Not sent yet', (has ? 'The organizer has your earlier ballot. This one' : 'Your ballot') + ' is only on this device and is not sent yet. Sign in if the page asks, then press "' + (has ? TEXT.fix : TEXT.submit) + '".');
   if (item.status === 'refused') return s('refused', 'err', 'circle-alert', 'Refused', (has ? 'The organizer has your earlier ballot, but did not take this one.' : 'The organizer did not take your ballot.') + ' This one is only on this device.');
-  if (item.status === 'sent' && listed && !sameJudged(item, listed) && !sameEntries(room, listed)) return s('reopen', 'caution', 'circle', 'Round changed', TEXT.changedAfter);
+  if (item.status === 'sent' && listed && !sameEntries(room, listed)) return s('reopen', 'caution', 'circle', 'Round changed', TEXT.changedAfter);
   const now = assignedPayload(room);
   const edited = Boolean(now.err) || !sameBallot(now.payload, item.payload);
   if (item.status === 'moved') return s('sent', 'ok', 'circle-check', 'Sent', 'The organizer has your ballot.' + (edited ? ' It takes no more changes, so this page may differ from it.' : ''));
@@ -325,7 +334,9 @@ export function createAssigned(env) {
       if (refused || assignedRoomChanged(have, round)) {
         // The same entries, and their ballot went: another speaking order or room is nothing to check.
         const next = refreshAssignedRoom(have, round, listSeq), item = client.itemOf(meetId, panelId);
-        env.saveRoom(!refused && sameEntries(have, round) && (!orderChanged(have, round) || (item && ballotDone(item, assignedPayload(have)))) ? { ...next, assigned: { ...next.assigned, changed: have.assigned.changed } } : next);
+        // The entries are again those of the ballot that went (a change was undone): the room shows that ballot.
+        if (!refused && !sameEntries(have, round) && item && item.status === 'sent' && sameJudged(item, round)) env.saveRoom(restoreSentRoom(next, item.payload));
+        else env.saveRoom(!refused && sameEntries(have, round) && (!orderChanged(have, round) || (item && ballotDone(item, assignedPayload(have)))) ? { ...next, assigned: { ...next.assigned, changed: have.assigned.changed } } : next);
       }
       return have.id;
     }
@@ -348,6 +359,7 @@ export function createAssigned(env) {
   }
   // Room-based names, so the client's own submit(meetId, round, payload) and itemOf(meetId, panelId) stay as they are.
   const itemOfRoom = (room) => (room && room.assigned ? client.itemOf(room.assigned.meetId, room.assigned.panelId) : null);
+  const mustCheck = (room) => Boolean(room.assigned.changed) && !ballotDone(itemOfRoom(room), assignedPayload(room)); // not when the ballot went as it is
   const listedRoom = (room) => (room && room.assigned && room.assigned.meetId === client.meet() && client.listSeq() >= seqOf(room.assigned) ? client.listed(room.assigned.panelId) : null);
   const usable = (r) => Boolean(env.data.events.get(r.event.id)) && !roundProblem(r); // this copy can open it
   const noneLeft = (room) => { const rounds = client.rounds(), m = client.meet(); return Boolean(rounds && room.assigned.meetId === m) && !nextRound(rounds, (r) => client.itemOf(m, r.panelId), env.now(), usable).next; };
@@ -366,7 +378,7 @@ export function createAssigned(env) {
   client.start();
   return Object.freeze({
     setListOpen: (on) => { listOpen = on; },
-    ...client, open, submitRoom, itemOfRoom, listedRoom, usable, noneLeft, unsentRoom, checkSession: client.liveCheck,
+    ...client, open, submitRoom, itemOfRoom, mustCheck, listedRoom, usable, noneLeft, unsentRoom, checkSession: client.liveCheck,
     roomEvent: (room) => roomEvent(env.data.events, room),
   });
 }

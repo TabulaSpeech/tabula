@@ -658,6 +658,9 @@ async function asgOpenRound(panelId) {
   const newer = back && back.assigned && Number.isFinite(back.assigned.listSeq) && !(listSeq >= back.assigned.listSeq);
   // Only the room, the time or the panel changed: it takes that, and there is nothing to check.
   if (back && back.assigned && !newer) R = asgClient.refusedChanged(asgMeet(), r.panelId) || L.assignedCodesChanged(R, r) ? L.refreshAssignedRound(R, r, asgMeet()) : L.takeAssignedPlace(R, r, listSeq);
+  // The teams are again the ones of the ballot that went (a change was undone): the page shows that ballot.
+  const went = asgClient.itemOf(asgMeet(), r.panelId);
+  if (R.assigned && !newer && R.assigned.changed && went && went.status === 'sent' && ASG.sameJudged(went, r) && back && L.assignedCodesChanged(back, r)) R = L.restoreSentBallot(R, went.payload);
   if (R.assigned && !newer) R.assigned = { ...R.assigned, listSeq };
   // The kept copy goes only once the round on screen is saved (else it stays, and nothing is lost).
   if (save() && (store.get(STORE, null) || {}).id === R.id) { delete drafts[key]; store.set(ASG_DRAFTS, drafts); }
@@ -698,7 +701,7 @@ function asgListedNow() {
 function asgTakePlace() {
   const r = asgListedNow(), next = r ? L.takeAssignedPlace(R, r, asgClient.listSeq()) : R;
   if (next === R) return;
-  R = next; save();
+  Object.assign(R, next); save(); // the same object: an Undo, an open box or a file that loads holds it
   for (const el of document.querySelectorAll('[data-bind="room"], [data-bind="roundName"]')) el.value = getPath(R, el.dataset.bind) ?? '';
   const title = document.getElementById('ballot-title'); if (title) title.textContent = 'Ballot' + (R.roundName ? ' · ' + R.roundName : '');
 }
@@ -743,12 +746,13 @@ function asgDrawBar() {
   const final = ASG.sentForGood(item); // the server's last word: nothing more goes
   // The list has other teams for this round than the ballot that went and the page: the judge opens it again, from My rounds.
   const listedNow = asgListedNow();
-  const reopen = Boolean(item) && item.status === 'sent' && Boolean(listedNow) && !ASG.sameJudged(item, listedNow) && L.assignedCodesChanged(R, listedNow);
-  const sent = Boolean(item) && !reopen && !R.assigned.changed && ((item.status === 'sent' && Boolean(item.receipt) && !edited) || item.status === 'moved');
+  const reopen = Boolean(item) && item.status === 'sent' && Boolean(listedNow) && L.assignedCodesChanged(R, listedNow);
+  const check = R.assigned.changed && !ASG.ballotDone(item, out); // the ballot on the page went as it is: nothing to check
+  const sent = Boolean(item) && !reopen && !check && ((item.status === 'sent' && Boolean(item.receipt) && !edited) || item.status === 'moved');
   const needed = out.err ? L.ballotStillNeeded(R.ballot, { range: ptsRuleNow(), format: FMT() }).needed : [];
   const missing = needed.length ? 'Still needed: ' + needed.join(', ').replace('RFD', 'reason') + '.' : out.err || '';
   const said = ASG.itemLine(item, R.assigned.listSeq);
-  const text = reopen ? ASG.TEXT.changedAfter : R.assigned.changed && ASG.changedLineShows(item, R.assigned.listSeq) ? ASG.TEXT.roundChanged // never over the server's own text
+  const text = reopen ? ASG.TEXT.changedAfter : check && ASG.changedLineShows(item, R.assigned.listSeq) ? ASG.TEXT.roundChanged // never over the server's own text
     : final || !edited ? said || missing : missing || (['sent', 'waiting', 'sending'].includes(item.status) ? ASG.TEXT.notSentChanges : said);
   if (line.textContent !== text) line.textContent = text;
   const focus = document.activeElement;

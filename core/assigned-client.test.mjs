@@ -3388,3 +3388,20 @@ each('panel_changed at the version of the newest list: nothing goes again by its
   await client.load(); for (let i = 0; i < 4; i++) await settle();
   assert.equal(w.calls.filter((c) => c.path.endsWith('/ballots')).length, 1);
 });
+
+// Why: the organiser changed a round and undid it. The ballot stayed refused, and the judge was told to open the round again.
+each('panel_changed, and then the change is undone: the ballot goes again once by itself', async (kind) => {
+  let version = 2, codes = ['C33'], ok = false;
+  const { client, store, w, state } = rig(kind, { server: {
+    '/ballots': () => (ok ? { status: 200, body: { state: 'submitted' } } : { status: 409, body: { error: 'panel_changed' } }),
+    '/my-rounds': () => ({ status: 200, body: { ...ROUNDS, rounds: ROUNDS.rounds.map((r) => ({ ...r, panel_version: version, sides: undefined, speakers: codes.map((code, i) => ({ code, order: i + 1 })) })) } }) } });
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET }); store.set(KEYS.accepted, { [MEET]: STATEMENT.version }); state.accepted = true;
+  const sent = () => w.calls.filter((c) => c.path.endsWith('/ballots')).length, wait = async () => { for (let i = 0; i < 6; i++) await settle(); };
+  await client.load();
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2, codes: ['A12'], listSeq: null }, { codes: ['A12'] }); await wait();
+  assert.deepEqual([sent(), client.itemOf(MEET, 'panel-0001').status], [1, 'refused'], 'another entry: the judge must look');
+  version = 1; codes = ['A12']; await client.load(); await wait(); await client.load(); await wait();
+  assert.equal(sent(), 2, 'still refused: once, not at each list');
+  version = 2; codes = ['C33']; await client.load(); await wait(); ok = true; version = 1; codes = ['A12']; await client.load(); await wait();
+  assert.deepEqual([sent(), client.itemOf(MEET, 'panel-0001').status], [3, 'sent']);
+});

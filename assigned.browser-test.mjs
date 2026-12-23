@@ -2378,10 +2378,13 @@ test('before the send: a new room is taken with no question and the ballot goes;
   const { page, calls, errors } = await open(t, { over: { myrounds: () => ({ status: 200, body: { ...ROUNDS, rounds: [{ ...ROUNDS.rounds[0], panel_version: version, room }, ROUNDS.rounds[1]] } }) },
     ballot: () => (calls.filter((c) => c.path.endsWith('/ballots')).at(-1).body.panel_version === version ? { status: 200, body: { state: 'submitted', ballot_id: 'b-1' } } : { status: 409, body: { error: 'panel_changed' } }) });
   await openAndFill(page, 'Kept words.'); await page.evaluate(() => showTab('ballot'));
+  // An Undo, an open box or a file that loads holds the round object: a new room must not make another one.
+  await page.evaluate(() => { window.__r = R; R.aff.d1 = 'Typed name'; save(); });
   version = 2; room = 'Library'; // the page does not know it yet
   await page.locator('#asg-submit').click(); await page.locator('#asg-sent').waitFor();
   assert.deepEqual(calls.filter((c) => c.path.endsWith('/ballots')).map((c) => [c.body.rev, c.body.panel_version, c.body.payload.rfd]), [[1, 1, 'Kept words.'], [2, 2, 'Kept words.']]);
   await page.locator('#asg-place-ballot', { hasText: 'Room Library' }).waitFor();
+  assert.deepEqual(await page.evaluate(() => [R === window.__r, R.aff.d1]), [true, 'Typed name']);
   version = 3; room = '';
   await page.locator('#asg-pill').click(); await page.waitForFunction(() => asgClient.rounds() && !asgClient.busy() && R.room === ''); await page.locator('#asg-card .ask-x').click();
   assert.deepEqual([await page.locator('#asg-place-ballot').count(), await page.locator('#asg-sent').isVisible()], [0, true]);
@@ -2390,4 +2393,36 @@ test('before the send: a new room is taken with no question and the ballot goes;
   await page.reload(); await page.waitForFunction(() => typeof R !== 'undefined' && R.assigned);
   assert.equal(await page.evaluate(() => R.room), '');
   assert.deepEqual(errors, []);
+});
+
+// Why: the list could not be read after a refusal, the judge opened the round again, and then its ballot went by itself: the
+// page still asked to check it and to send a fix.
+test('a ballot that went again by itself after the judge opened the round says "Ballot sent"', async (t) => {
+  let version = 1;
+  const { page, calls, errors } = await open(t, { over: { myrounds: () => ({ status: 200, body: { ...ROUNDS, rounds: [{ ...ROUNDS.rounds[0], panel_version: version }, ROUNDS.rounds[1]] } }) },
+    ballot: () => (calls.filter((c) => c.path.endsWith('/ballots')).at(-1).body.panel_version === version ? { status: 200, body: { state: 'submitted', ballot_id: 'b-1' } } : { status: 409, body: { error: 'panel_changed' } }) });
+  await openAndFill(page, 'Kept words.'); await page.evaluate(() => showTab('ballot'));
+  await page.evaluate(() => { R.assigned = { ...R.assigned, changed: true }; save(); });
+  version = 2; await page.locator('#asg-submit').click();
+  await page.locator('#asg-sent').waitFor();
+  await page.evaluate(() => { R.assigned = { ...R.assigned, changed: true }; save(); renderAssigned(); }); // opened again from the old list while the refusal stood
+  assert.equal(await page.locator('#asg-sent').isVisible(), true); assert.equal(await page.locator('#asg-submit').isVisible(), false);
+  assert.deepEqual(errors, []);
+});
+
+// Why: the organiser changed a team, the judge opened the round (that clears the winner and the points), and the change was
+// undone. The first ballot counts, but the page was empty and asked for it again; a new send could have dropped a comment.
+test('a change that is undone after the judge opened it: opening the round shows the ballot that went', async (t) => {
+  let body = ROUNDS;
+  const { page, calls, errors } = await open(t, { over: { myrounds: () => ({ status: 200, body }) } });
+  await openAndFill(page, 'Kept words.'); await page.evaluate(() => { R.ballot = { ...R.ballot, affFb: 'For aff.', negFb: 'For neg.' }; save(); showTab('ballot'); });
+  const was = await page.evaluate(() => JSON.stringify(L.assignedPayload(R, FMT()).payload));
+  await page.locator('#asg-submit').click(); await page.locator('#asg-sent').waitFor();
+  const reopen = async () => { await page.locator('#asg-pill').click(); await page.waitForFunction(() => asgClient.rounds() && !asgClient.busy()); await Promise.all([page.waitForEvent('load'), page.locator('[data-asg-open="panel-0001"]').click()]); await page.waitForFunction(() => typeof R !== 'undefined' && R.assigned && document.getElementById('asg-line')); };
+  body = { ...ROUNDS, rounds: [{ ...ROUNDS.rounds[0], panel_version: 2, sides: { aff: { code: 'AB12' }, neg: { code: 'ZZ99' } } }, ROUNDS.rounds[1]] };
+  await reopen(); assert.deepEqual(await page.evaluate(() => [R.neg.team, R.ballot.winner, R.ballot.negFb]), ['ZZ99', '', '']);
+  body = ROUNDS;
+  await reopen(); await page.evaluate(() => showTab('ballot')); await page.locator('#asg-sent').waitFor();
+  assert.equal(await page.evaluate(() => JSON.stringify(L.assignedPayload(R, FMT()).payload)), was);
+  assert.deepEqual([calls.filter((c) => c.path.endsWith('/ballots')).length, errors], [1, []]);
 });
