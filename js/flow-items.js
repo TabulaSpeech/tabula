@@ -393,6 +393,7 @@ const FlowItems = (() => {
     if (lastRound !== R) {
       editor = move = reviewSpeech = itemMenu = drag = pending = null;
       touchDrag = null;
+      composing = false; // its box is gone, so no compositionend comes
       lastRound = R;
     }
     const fmt = FMT();
@@ -472,13 +473,12 @@ const FlowItems = (() => {
     mark();
     if (selector) (document.querySelector(selector) || tabs.querySelector('.on'))?.focus();
   }
-  function redraw() {
+  function redraw(selector) {
     renderStart();
     if (R.tab !== 'flow' || !flow()) return;
     const active = document.activeElement;
     if (composing || drag || touchDrag || contextMenu || active?.closest('.item-link-picker, .item-move-choice, .item-suggestion')) { pending = true; return; }
-    let selector;
-    if (active?.matches('[data-read-status], [data-item-action]')) {
+    if (!selector && active?.matches('[data-read-status], [data-item-action]')) {
       const article = active.closest('[data-entry]');
       const scope = article ? '[data-entry="' + CSS.escape(article.dataset.entry) + '"] ' : '';
       selector = scope + (active.dataset.itemAction ? '[data-item-action="' + CSS.escape(active.dataset.itemAction) + '"]' : '[data-read-status="' + CSS.escape(active.dataset.readStatus) + '"]');
@@ -489,6 +489,15 @@ const FlowItems = (() => {
     if (active?.matches('.flow-options > summary')) selector = '.flow-options > summary';
     render(selector, true);
   }
+  // Another page wrote words of this round. The judge may be in the middle of a word, a choice or a drag here: redraw() waits
+  // for the end of it. When the flow itself changed (a new R, js/assigned.js), what is open holds the older flow, and ends.
+  // The focus stays on the same + Entry or group menu, not on the first one of the sheet.
+  const follow = () => {
+    if (lastRound !== R) return render();
+    const el = document.activeElement;
+    const menu = el?.matches('[data-group] [data-item-action="group-options"]') && el.closest('[data-group]').dataset.group;
+    redraw(el?.matches('.item-flow-grid [data-key-grid]') ? stopSelector(el) : menu ? `[data-group="${CSS.escape(menu)}"] [data-item-action="group-options"]` : undefined);
+  };
   function mark() {
     FlowMobile.clockLabel();
     const fmt = FMT();
@@ -1138,5 +1147,5 @@ const FlowItems = (() => {
   function respond(entry, speech) {
     openEditor(entry.group, speech, null, [entry.id]);
   }
-  return { flow, sheet, render, redraw, mark, showPhoneNavigation, startEntry, review, undoMatch, respond, focusCursor, FIELDS: Object.keys(fieldNames) };
+  return { flow, sheet, render, redraw, follow, mark, showPhoneNavigation, startEntry, review, undoMatch, respond, focusCursor, FIELDS: Object.keys(fieldNames) };
 })();

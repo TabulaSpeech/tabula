@@ -565,8 +565,8 @@ function asgLook(always = false) {
 function asgShowWords() {
   clearTimeout(asgShowTimer); asgShowTimer = 0;
   if (resetting) return;
-  followingTab = true;
-  try { bindAll(); showTab(R.tab); renderAssigned(); } finally { followingTab = false; }
+  followingTab = followingWords = true; // the judge may be typing in a flow box: it stays, unless the flow itself changed (asgTake)
+  try { bindAll(); showTab(R.tab); renderAssigned(); } finally { followingTab = followingWords = false; }
 }
 addEventListener('storage', (e) => { if (e.key === STORE && e.newValue) asgSee(e.newValue); else if (e.key === ASG_DRAFTS && e.newValue) asgLook(); }); // the kept rounds too: a page can save there (asgBeforeSave)
 // A page that slept may have got no storage event. In the capture phase: before any other listener can save (js/clock.js).

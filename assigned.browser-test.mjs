@@ -2761,3 +2761,75 @@ test('a discarded ballot: the page asks for a new one, keeps the work with the s
     assert.equal(await page.locator('#asg-sent').isVisible(), true, 'the list still names the old one'); assert.deepEqual(errors, []);
   }
 });
+
+// Why: when another page wrote words of the round, this page drew the flow again and replaced the box the judge was typing in:
+// the box lost the focus, and the next keys and Enter went nowhere.
+test('words from another page do not take the flow box from the judge who is typing', async (t) => {
+  const { one, two, errors } = await twoPages(t);
+  await two.evaluate(() => { const f = L.atomicFlow.migrate(R); L.atomicFlow.addItem(f, f.sheets[0].groups[0], FMT().flowSpeeches[0], { title: 'first' }); save(); showTab('flow'); });
+  await one.evaluate(() => showTab('flow')); await one.locator('[data-entry] .item-text', { hasText: 'first' }).waitFor(); await one.waitForFunction(() => !asgShowTimer);
+  await one.locator('[data-entry] .item-text').first().press('F2'); const box = await one.locator('.item-editor [name="title"]').elementHandle();
+  await one.keyboard.type(', half');
+  await two.evaluate(() => { R.ballot.rfd = 'Words of the other page.'; save(); });
+  await one.waitForFunction(() => R.ballot.rfd === 'Words of the other page.' && !asgShowTimer);
+  assert.equal(await box.evaluate((el) => el.isConnected && document.activeElement === el), true, 'the same box, with the focus');
+  await one.keyboard.type(' and the rest'); await one.keyboard.press('Enter');
+  assert.deepEqual(await one.evaluate(() => [L.atomicFlow.live(L.atomicFlow.migrate(R)).map((x) => x.title), document.querySelector('[data-bind="ballot.rfd"]').value]), [['first, half and the rest'], 'Words of the other page.']);
+  assert.deepEqual(errors, []);
+});
+
+// Why: phone keyboards, and keyboards for many languages, build a word in steps. Words from another page came in the middle of
+// one, and the box kept the half word and the whole word.
+test('words from another page do not cut a word that the keyboard is still building in the flow box', async (t) => {
+  const { one, two, errors } = await twoPages(t);
+  await two.evaluate(() => { const f = L.atomicFlow.migrate(R); L.atomicFlow.addItem(f, f.sheets[0].groups[0], FMT().flowSpeeches[0], { title: 'first' }); save(); showTab('flow'); });
+  await one.evaluate(() => showTab('flow')); await one.locator('[data-entry] .item-text', { hasText: 'first' }).waitFor(); await one.waitForFunction(() => !asgShowTimer);
+  const keys = await one.context().newCDPSession(one);
+  await one.locator('[data-entry] .item-text').first().press('F2');
+  await keys.send('Input.imeSetComposition', { text: 'ni', selectionStart: 2, selectionEnd: 2 });
+  await two.evaluate(() => { R.ballot.rfd = 'Words of the other page.'; save(); });
+  await one.waitForFunction(() => R.ballot.rfd === 'Words of the other page.' && !asgShowTimer);
+  await keys.send('Input.imeSetComposition', { text: 'niha', selectionStart: 4, selectionEnd: 4 }); await keys.send('Input.insertText', { text: 'NIHAO' });
+  await one.waitForTimeout(50); await one.keyboard.type(' too'); await one.keyboard.press('Enter');
+  assert.deepEqual([await one.evaluate(() => L.atomicFlow.live(L.atomicFlow.migrate(R)).map((x) => x.title)), errors], [['firstNIHAO too'], []]);
+});
+
+// Why: the arrow keys stopped after words came from another page: the card that had the focus was drawn again without it.
+test('words from another page leave the focus on the flow card', async (t) => {
+  const { one, two, errors } = await twoPages(t);
+  await two.evaluate(() => { const f = L.atomicFlow.migrate(R); for (const title of ['first', 'second']) L.atomicFlow.addItem(f, f.sheets[0].groups[0], FMT().flowSpeeches[0], { title }); save(); showTab('flow'); });
+  await one.evaluate(() => showTab('flow')); await one.locator('[data-entry] .item-text', { hasText: 'second' }).waitFor(); await one.waitForFunction(() => !asgShowTimer);
+  await one.locator('[data-entry] .item-text', { hasText: 'first' }).focus();
+  await two.evaluate(() => { R.ballot.rfd = 'Words of the other page.'; save(); });
+  await one.waitForFunction(() => R.ballot.rfd === 'Words of the other page.' && !asgShowTimer);
+  await one.keyboard.press('ArrowDown');
+  assert.deepEqual([await one.evaluate(() => [document.activeElement.className, document.activeElement.closest('[data-entry]')?.textContent.includes('second')]), errors], [['item-text', true], []]);
+});
+
+// Why: the focus was on "+ Entry" of one speech. Words came from another page, the focus went to the first "+ Entry" of the
+// sheet, and the next entry was saved under the wrong speech.
+test('words from another page leave the focus on the + Entry of the same speech', async (t) => {
+  const { one, two, errors } = await twoPages(t);
+  await two.evaluate(() => { const f = L.atomicFlow.migrate(R); L.atomicFlow.addItem(f, f.sheets[0].groups[0], FMT().flowSpeeches[0], { title: 'first' }); save(); showTab('flow'); });
+  await one.evaluate(() => showTab('flow')); await one.locator('[data-entry] .item-text', { hasText: 'first' }).waitFor(); await one.waitForFunction(() => !asgShowTimer);
+  const add = one.locator('.item-flow-grid [data-item-action="new"]').nth(1); const speech = await add.getAttribute('data-speech'); await add.focus();
+  await two.evaluate(() => { R.ballot.rfd = 'Words of the other page.'; save(); });
+  await one.waitForFunction(() => R.ballot.rfd === 'Words of the other page.' && !asgShowTimer);
+  assert.equal(await one.evaluate(() => document.activeElement.dataset.speech), speech);
+  await one.keyboard.press('F2'); await one.keyboard.type('mine'); await one.keyboard.press('Enter');
+  assert.deepEqual([await one.evaluate(() => L.atomicFlow.live(L.atomicFlow.migrate(R)).find((x) => x.title === 'mine')?.speech), errors], [speech, []]);
+});
+
+// Why: the other page changed the flow in the middle of a word here. The box closed, the flow waited for the end of that word for
+// good, and new entries did not show.
+test('a flow that changed on another page in the middle of a word: later changes still show', async (t) => {
+  const { one, two, errors } = await twoPages(t);
+  const add = (page, title) => page.evaluate((title) => { const f = L.atomicFlow.migrate(R); L.atomicFlow.addItem(f, f.sheets[0].groups[0], FMT().flowSpeeches[0], { title }); save(); }, title);
+  await add(two, 'first'); await two.evaluate(() => showTab('flow'));
+  await one.evaluate(() => showTab('flow')); await one.locator('[data-entry] .item-text', { hasText: 'first' }).waitFor(); await one.waitForFunction(() => !asgShowTimer);
+  await one.locator('[data-entry] .item-text').first().press('F2');
+  await (await one.context().newCDPSession(one)).send('Input.imeSetComposition', { text: 'ni', selectionStart: 2, selectionEnd: 2 });
+  await add(two, 'second'); await one.locator('[data-entry] .item-text', { hasText: 'second' }).waitFor();
+  await add(one, 'third'); await one.evaluate(() => FlowItems.redraw());
+  assert.equal(await one.locator('[data-entry] .item-text', { hasText: 'third' }).count(), 1); assert.deepEqual(errors, []);
+});

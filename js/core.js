@@ -158,6 +158,7 @@ const PAGE_FIELDS = ['run', 'prepRun', 'timeLeft', 'prepLeft', 'savedAt', 'tab',
 let restoring = false;
 // While this tab only follows another tab's "AI tools" choice (js/clock.js), it must not write its older round either.
 let followingTab = false;
+let followingWords = false; // js/assigned.js shows words another page wrote: an open flow box stays
 // The ballot bar shows if the last save worked (spec 4.1): the time, or why it did not.
 let lastSave = bootSaved ? { at: Date.now(), err: '' } : { at: 0, err: storageWarned || 'blocked' };
 const save = () => {
