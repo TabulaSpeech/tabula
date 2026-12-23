@@ -1429,9 +1429,9 @@ test('dayFrom: only true is free to go; standby rows with a bad shape are left o
   for (const body of [null, undefined, {}, { free_to_go: 'true' }, { free_to_go: 1 }, { free_to_go: null, standby: 'x' }, { standby: { length: 1 } }, { standby: [] }]) assert.deepEqual(A.dayFrom(body), { freeToGo: false, standby: [] }, JSON.stringify(body));
   assert.equal(A.dayFrom({ free_to_go: true }).freeToGo, true);
   const at = Date.parse('2026-12-19T19:00:00Z'), good = { name: 'Round 3', starts_at: at, time_zone: 'America/Chicago', note: 'Wait in Room 12.' };
-  const bad = [null, 7, 'x', [], {}, { ...good, name: '' }, { ...good, name: '  ' }, { ...good, name: 3 }, { ...good, note: 5 }];
-  const out = A.dayFrom({ standby: [...bad, good, { ...good, note: null }, { name: 'Round 4', starts_at: '2026-12-19T13:00:00-06:00', time_zone: 'UTC' }] }).standby;
-  assert.deepEqual(out, [{ name: 'Round 3', at, zone: 'America/Chicago', note: 'Wait in Room 12.' }, { name: 'Round 3', at, zone: 'America/Chicago', note: '' }, { name: 'Round 4', at, zone: 'UTC', note: '' }]);
+  const bad = [null, 7, 'x', [], {}, { ...good, name: '' }, { ...good, name: '  ' }, { ...good, name: 3 }];
+  const out = A.dayFrom({ standby: [...bad, good, { ...good, note: null }, { ...good, note: 5 }, { name: 'Round 4', starts_at: '2026-12-19T13:00:00-06:00', time_zone: 'UTC' }] }).standby;
+  assert.deepEqual(out, [{ name: 'Round 3', at, zone: 'America/Chicago', note: 'Wait in Room 12.' }, { name: 'Round 3', at, zone: 'America/Chicago', note: '' }, { name: 'Round 3', at, zone: 'America/Chicago', note: '' }, { name: 'Round 4', at, zone: 'UTC', note: '' }]);
   // No set start, seconds, no offset, no date: the row stays, with no time.
   for (const starts_at of [null, undefined, at / 1000, 0, -at, 1e300, '2026-12-19T19:00:00', '2026-12-19', 'soon', '', {}, true]) assert.deepEqual(A.dayFrom({ standby: [{ ...good, starts_at }] }).standby.map((x) => [x.name, x.at]), [['Round 3', null]], String(starts_at));
   const many = A.dayFrom({ standby: Array.from({ length: 50 }, () => ({ ...good, name: 'n'.repeat(500), note: 'o'.repeat(500) })) }).standby;

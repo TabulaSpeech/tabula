@@ -2863,21 +2863,21 @@ each('another judge\'s link in another page clears the list here and says so', a
   const swap = (r) => { r.store.set(KEYS.device, { [MEET]: 'E'.repeat(40) }); r.w.fire('storage', { key: KEYS.device }); };
   const open = await freeRig(kind);
   swap(open);
-  assert.deepEqual([open.client.rounds(), open.client.message()], [null, "This device now opens another judge's rounds. Load the page again."]);
+  assert.deepEqual([open.client.rounds(), open.client.message()], [null, 'Your rounds changed on this device. Load the page again.']);
   const asked = await freeRig(kind);
   asked.a.rounds = () => NEW_STATEMENT; asked.w.fire('storage', { key: KEYS.meet }); await asked.client.load(); await asked.rest();
   assert.deepEqual([asked.client.rounds(), Boolean(asked.client.statement())], [null, true]); swap(asked);
-  assert.deepEqual([asked.client.statement(), asked.client.message()], [null, A.TEXT.otherJudge]);
+  assert.deepEqual([asked.client.statement(), asked.client.message()], [null, A.TEXT.listChanged]);
   const late = await freeRig(kind);
   let go = null; late.a.rounds = () => new Promise((res) => { go = res; });
   const p = late.client.load(); await late.rest();
   late.store.set(KEYS.device, { [MEET]: 'E'.repeat(40) }); go({ status: 200, body: ROUNDS }); await p;
-  assert.deepEqual([late.client.rounds(), late.client.message()], [null, A.TEXT.otherJudge]);
+  assert.deepEqual([late.client.rounds(), late.client.message()], [null, A.TEXT.listChanged]);
   const row = await freeRig(kind); // links with a judge row: the row comes with the meet record, after the token
   row.client.outbox.setMeetRow(MEET, 'row-a'); await row.client.load(); await row.rest();
   swap(row); assert.equal(row.client.rounds().length, 2, 'a new link of the same judge changes nothing');
   row.client.outbox.setMeetRow(MEET, 'row-b'); row.w.fire('storage', { key: KEYS.meets });
-  assert.deepEqual([row.client.rounds(), row.client.message()], [null, A.TEXT.otherJudge]);
+  assert.deepEqual([row.client.rounds(), row.client.message()], [null, A.TEXT.listChanged]);
   const gone = await freeRig(kind);
   gone.store.set(KEYS.device, {}); gone.w.fire('storage', { key: KEYS.device });
   assert.deepEqual([gone.client.rounds(), gone.client.message()], [null, A.TEXT.linkEnded]);
@@ -2954,7 +2954,7 @@ each('a check-in answered after another judge\'s link was opened does not say "c
   const p = r.client.checkIn(); await r.rest();
   r.store.set(KEYS.device, { [MEET]: 'E'.repeat(40) }); r.w.fire('storage', { key: KEYS.device });
   go({ status: 204 }); await p; await r.rest();
-  assert.deepEqual([r.client.note(), r.client.message()], ['', A.TEXT.otherJudge]);
+  assert.deepEqual([r.client.note(), r.client.message()], ['', A.TEXT.listChanged]);
 });
 
 // Why: the list goes with the session as it is, so the check comes first; and a judge who reads the statement is not
@@ -3000,4 +3000,57 @@ each('an Accept answered after another judge\'s link was opened is not stored fo
   const p = r.client.accept(); await r.rest();
   r.store.set(KEYS.device, { [MEET]: 'E'.repeat(40) }); go({ status: 200 }); await p; await r.rest();
   assert.equal(r.store.get(KEYS.accepted, null)[MEET], STATEMENT.version);
+});
+
+// Why: a judge got a new link while a call with the old one was still out. The late "ended" answer took the new link away,
+// and the judge needed a third one. Each kind of call: the old token's answer changes nothing, the same token's drops it.
+const NEW_TOKEN = 'E'.repeat(40), DEAD = { status: 401, body: { error: 'device_invalid' } };
+const TOKEN_CALLS = {
+  list: { path: '/my-rounds', go: (r) => r.client.load() },
+  statement: { path: '/accept', go: (r) => r.client.accept() },
+  'check-in': { path: '/check-in', go: (r) => r.client.checkIn() },
+  push: { path: '/push', go: (r) => { r.w.Notification.permission = 'granted'; r.a.rounds = () => ({ status: 200, body: { ...ROUNDS, kinds: ['debate', 'speech'] } }); return r.client.load(); } }, // the list says the meet is this app's: push is registered
+  ballot: { path: '/ballots', go: (r) => r.client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2, codes: ['A12'], listSeq: null }, { codes: ['A12'] }) },
+};
+for (const [name, call] of Object.entries(TOKEN_CALLS)) each('a late "ended" answer drops only the token it was asked with: ' + name, async (kind) => {
+  for (const same of [false, true]) {
+    let hold = null, armed = false;
+    const seen = [];
+    const answer = (ok) => (c) => {
+      const t = Object.entries(c.headers).find(([k]) => k.toLowerCase() === 'x-tabula-device');
+      if (!armed) return ok();
+      seen.push(t && t[1]);
+      return t && t[1] === NEW_TOKEN ? ok() : new Promise((res) => { hold = () => res(DEAD); });
+    };
+    const oks = { '/accept': () => ({ status: 200 }), '/check-in': () => ({ status: 204 }), '/push': () => ({ status: 204 }), '/ballots': () => ({ status: 200, body: { state: 'submitted' } }) };
+    const server = name === 'list' || name === 'statement' ? {} : { [call.path]: answer(oks[call.path]) };
+    const r = await freeRig(kind, server);
+    r.client.outbox.setMeetRow(MEET, 'row-a'); await r.client.load(); await r.rest();
+    if (name === 'list') r.a.rounds = answer(() => ({ status: 200, body: ROUNDS }));
+    if (name === 'statement') { r.a.accept = answer(oks['/accept']); r.a.rounds = () => NEW_STATEMENT; await r.client.load(); await r.rest(); }
+    armed = true;
+    const p = call.go(r); await r.rest();
+    assert.deepEqual([seen, typeof hold], [[DEVICE], 'function'], name + ': the call is out');
+    if (!same) r.store.set(KEYS.device, { [MEET]: NEW_TOKEN }); // the same judge row, in another page
+    hold(); await p; await r.rest();
+    for (const x of r.w.timers.filter((y) => !y.cleared && y.ms === 0)) { x.cleared = true; x.fn(); } await r.rest();
+    assert.equal(r.client.token(MEET), same ? '' : NEW_TOKEN, name + (same ? ': its own token goes' : ': the new token stays'));
+    const said = r.extra.toasts.includes(A.TEXT.linkEnded) || r.client.message() === A.TEXT.linkEnded;
+    assert.equal(said, same, name + ': the message');
+    if (same) continue;
+    if (name === 'list') assert.deepEqual([seen, r.client.rounds().length], [[DEVICE, NEW_TOKEN], 2], 'the list comes with the new link');
+    if (name === 'statement') assert.ok(r.client.statement(), 'the judge accepts again with the new link');
+    if (name === 'check-in') assert.equal(r.client.message(), A.TEXT.checkInFailed);
+    if (name === 'push') assert.deepEqual(seen, [DEVICE, NEW_TOKEN], 'registered with the new link');
+    if (name === 'ballot') assert.deepEqual([seen, r.client.itemOf(MEET, 'panel-0001').status], [[DEVICE, NEW_TOKEN], 'sent']);
+  }
+});
+
+// Why: "ended" for a call that went with no link must not ask for the list again and again.
+each('an "ended" answer with no link on the device asks once and says so', async (kind) => {
+  const r = await freeRig(kind);
+  let n = 0;
+  r.a.rounds = () => { r.store.set(KEYS.device, {}); return ++n > 5 ? { status: 200, body: ROUNDS } : DEAD; };
+  await r.client.load(); await r.rest();
+  assert.deepEqual([n, r.client.message()], [1, A.TEXT.linkEnded]);
 });

@@ -96,7 +96,7 @@ export const TEXT = Object.freeze({
   roundChanged: 'The organiser changed this round. Check it before you send.', // reopened after a change, until the next submit
   codesCollide: 'Two codes in this round look the same here. Ask the organiser.', // a round this device cannot open
   codesUnusable: 'This round cannot be opened here. Ask the organiser.', // a code that is blank or not text, or too large a round
-  otherJudge: 'This device now opens another judge\'s rounds. Load the page again.', // another page here opened another link for the meet
+  listChanged: 'Your rounds changed on this device. Load the page again.', // another page here opened another link for the meet
   linkEnded: 'Your link for this meet has ended. Ask the organiser for a new link.', // 401 device_invalid: the token is dropped
   open: 'Open', openNow: 'Open now', round: 'Round', // a list row (where the round is held stays in each app's own words)
   notOpenHere: 'This round is not open on this device now. Open it again from My rounds.',
@@ -516,13 +516,13 @@ export function zoneTime(at, timeZone, now) {
     return new Date(at).toLocaleString([], { hour: 'numeric', minute: '2-digit', timeZone, ...(days ? { weekday: 'short' } : {}), ...(days < 0 || days > 6 ? { month: 'short', day: 'numeric' } : {}), ...(same ? {} : { timeZoneName: 'short' }) });
   } catch { return ''; } // an unknown zone
 }
-// body: a GET my-rounds answer. A standby row with no name, or a note that is no text, is left out; the note is optional.
+// body: a GET my-rounds answer. A standby row with no name is left out; a note that is no text is no note.
 export function dayFrom(body) {
   const rows = body && Array.isArray(body.standby) ? body.standby : [], standby = [];
   for (const x of rows) {
     if (standby.length === STANDBY_MAX) break;
-    if (!x || typeof x !== 'object' || typeof x.name !== 'string' || !x.name.trim() || !(x.note == null || typeof x.note === 'string')) continue;
-    standby.push({ name: str(x.name.trim()), at: standbyAt(x.starts_at), zone: str(x.time_zone), note: str((x.note || '').trim()) });
+    if (!x || typeof x !== 'object' || typeof x.name !== 'string' || !x.name.trim()) continue;
+    standby.push({ name: str(x.name.trim()), at: standbyAt(x.starts_at), zone: str(x.time_zone), note: typeof x.note === 'string' ? str(x.note.trim()) : '' });
   }
   return { freeToGo: Boolean(body) && body.free_to_go === true, standby };
 }
@@ -778,12 +778,12 @@ export function createOutbox(o) {
   }
 
   async function sendOne(snap) {
-    let status = 0, body = null;
+    let status = 0, body = null, token = '';
     const markAt = o.mark ? o.mark() : null; // the session the send went with
     try {
       // o.deviceToken(meetId, item): the client gives the meet's token only to a ballot of the device (an account's goes
       // with the session alone, never with another judge's token for the same meet).
-      const token = o.deviceToken(snap.meetId, snap);
+      token = o.deviceToken(snap.meetId, snap);
       // A device ballot never goes without its token (it would go with the cookie): it waits.
       if (typeof snap.owner === 'string' && snap.owner.startsWith('device:') && !token) throw new Error('no token');
       const req = ballotRequest(snap, token, snap.kind || o.kind);
@@ -846,10 +846,12 @@ export function createOutbox(o) {
       // Any other answer is a refusal of this rev: kept on the device, not sent again as it is. 422 wrong_kind is final
       // for the ballot, also when the judge fixed it while this send was out (a fix cannot change its kind).
       // A 401 for the account, and a link made the ballot the device's meanwhile: it goes again with the link's token.
+      // A 401 for a token that is not this link's any more (the judge opened a new link meanwhile): the same, with the new one.
+      const link = status === 401 && token ? o.deviceToken(cur.meetId, cur) : '';
       const wrongKind = status === 422 && body && body.error === 'wrong_kind';
-      all[snap.id] = (newer || (status === 401 && cur.owner !== snap.owner)) && !wrongKind ? { ...cur, status: 'waiting', nextAt: 0 } : { ...cur, status: 'refused', error: status === 401 ? 'signin' : str(body && body.error, 60) || 'refused' };
-      // o.tokenDead(meetId) (optional): 401 device_invalid: the meet's device token is dead (the client drops it).
-      if (status === 401 && body && body.error === 'device_invalid' && o.tokenDead) { put(all); o.tokenDead(cur.meetId); return; }
+      all[snap.id] = (newer || (status === 401 && cur.owner !== snap.owner) || (link && link !== token)) && !wrongKind ? { ...cur, status: 'waiting', nextAt: 0 } : { ...cur, status: 'refused', error: status === 401 ? 'signin' : str(body && body.error, 60) || 'refused' };
+      // o.tokenDead(meetId, token) (optional): 401 device_invalid: the token this send went with is dead (the client drops it).
+      if (status === 401 && body && body.error === 'device_invalid' && o.tokenDead) { put(all); o.tokenDead(cur.meetId, token); return; }
     }
     put(all);
     return status === 0; // no answer: flush ends
@@ -971,7 +973,7 @@ export function createOutbox(o) {
 // stores a value; it is added first, one per endpoint, and no newer call replaces it). A newer meet-free call replaces every older item
 // except the retire item. o: { store, key, fetch, refresh(), pushToken(), deviceToken(meetId), sessionMark(),
 // changed(pending) (optional), lock(fn) (optional, one page at a time), active() (optional, false on a stale page),
-// canSend(item) (optional: a per-meet call may still go at send time), tokenDead(meetId) (optional: 401 device_invalid),
+// canSend(item) (optional: a per-meet call may still go at send time), tokenDead(meetId, token) (optional: 401 device_invalid),
 // holdMeets() (optional: true while per-meet calls must wait, e.g. a push token not yet key-checked), now() (optional,
 // the clock; Date.now by default), setTimer, clearTimer }
 const RETIRE_MAX = 4, RETIRE_DAYS = 30, DAY = 24 * 60 * 60 * 1000;
@@ -1016,12 +1018,12 @@ export function createPushQueue(o) {
   }
   // -> { status (0: no answer), mark (the session and push token the call went with) }
   async function send(e) {
-    const token = o.pushToken(), sent = mark();
-    const req = e.kind === 'retire' ? retireRequest(e.token) : e.kind === 'free' ? freePushRequest(token) : pushRequest(e.meetId, o.deviceToken(e.meetId), token);
+    const token = o.pushToken(), sent = mark(), device = e.kind === 'meet' ? o.deviceToken(e.meetId) : '';
+    const req = e.kind === 'retire' ? retireRequest(e.token) : e.kind === 'free' ? freePushRequest(token) : pushRequest(e.meetId, device, token);
     try {
       const res = await o.fetch(req.url, req.init);
       const body = res.status === 401 && typeof res.json === 'function' ? await res.json().catch(() => null) : null;
-      return { status: res.status, mark: sent, token, error: body && typeof body.error === 'string' ? body.error : '' };
+      return { status: res.status, mark: sent, token, device, error: body && typeof body.error === 'string' ? body.error : '' };
     } catch { return { status: 0, mark: sent, token }; }
   }
   // Any 4xx answer but 408 and 429 is final: the item goes, so it does not stop the items after it. 401 too: a call with
@@ -1066,9 +1068,14 @@ export function createPushQueue(o) {
         if (held(e)) break;
         inflight = e.id;
         const r = await send(e);
-        // 401 device_invalid on a per-meet call: the meet's device token is dead (o.tokenDead drops it).
-        if (e.kind === 'meet' && r.status === 401 && r.error === 'device_invalid' && o.tokenDead) o.tokenDead(e.meetId);
         inflight = 0;
+        // 401 device_invalid on a per-meet call: the device token it went with is dead (o.tokenDead drops it). When the
+        // device holds a new one by now, the call goes again with that.
+        if (e.kind === 'meet' && r.status === 401 && r.error === 'device_invalid') {
+          const held = o.deviceToken(e.meetId);
+          if (r.device && held && held !== r.device) continue;
+          if (o.tokenDead) o.tokenDead(e.meetId, r.device);
+        }
         const ok = r.status >= 200 && r.status < 300;
         if (e.kind === 'retire' && !ok && !RETIRE_GONE.includes(r.status)) {
           const v = st(), item = v.queue.find((x) => x.id === e.id); // an item cleared meanwhile is not written back

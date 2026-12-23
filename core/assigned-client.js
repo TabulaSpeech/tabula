@@ -163,7 +163,7 @@ export function createAssignedClient(env) {
   // meet, the link ended, or the account left. All of it goes, and the judge reads why.
   function loseList(by) {
     rounds = null; roundsMeet = null; statement = null; day = NO_DAY; listBy = null; listMeet = null; note = ''; others = othersDone = 0; kinds = null; dropOther();
-    message = token(meet()) ? TEXT.otherJudge : isDevice(by) ? TEXT.linkEnded : account() ? '' : TEXT.signin;
+    message = token(meet()) ? TEXT.listChanged : isDevice(by) ? TEXT.linkEnded : account() ? '' : TEXT.signin;
   }
   // What is on screen against the owner and the meet as they are now. A list of another meet goes with no message.
   function checkList() {
@@ -224,13 +224,14 @@ export function createAssignedClient(env) {
     // Before a refusal of an account's ballot is taken for good: a fresh check that the session is still its owner's.
     confirm: async (x) => { if (isDevice(x.owner)) return true; await freshCheck(); if (noAnswer) { if (retryTimer != null) { w.clearTimeout(retryTimer); retryTimer = null; } checkAfter(60000); } return sessionOk && x.owner === account(); }, // no answer: the ballot waits, and the check runs again in a minute (not in the 5 s of another waiting ballot)
     mark: () => lastMark(),
-    tokenDead: (meetId) => dropToken(meetId),
+    tokenDead: dropToken,
   });
   // 401 device_invalid: the meet's device token is dead (revoked or replaced). It goes from the device, the worker's
   // record and GET /meets; the link's own work stays on the device (its owner names the old token) until the meet ends.
-  function dropToken(meetId) {
+  // sent: the token the call went with. A late answer for an old one never takes the new link's away. -> dropped?
+  function dropToken(meetId, sent) {
     const all = devices();
-    if (!(meetId in all)) return;
+    if (!sent || all[meetId] !== sent) return false;
     delete all[meetId]; store.set(K.device, all);
     if (meetId === listMeet) day = NO_DAY; // gone for good, also when the same judge gets a new link
     // Its queued push calls and its registration mark go too: they would go with no token now.
@@ -243,6 +244,7 @@ export function createAssignedClient(env) {
     }
     env.toast(TEXT.linkEnded, { kind: 'error' });
     worker(); tell(); // its list stays until the next load (checkList), with the line of a ballot that still waits (other)
+    return true;
   }
   // What the service worker reads before it shows a push. With the switch off the record (if push was ever used
   // here) holds nothing, so no old device token stays in it; a device that never used the feature gets no record.
@@ -257,7 +259,7 @@ export function createAssignedClient(env) {
     store, key: K.push, fetch: net, pushToken: () => pushToken, deviceToken: token,
     refresh: () => recentCheck(), sessionMark: () => lastMark() || 'out', changed: () => worker(),
     canSend: (e) => outbox.isMine(e.meetId) && ownedNow(e.meetId), // the owner rule again at send time
-    tokenDead: (meetId) => dropToken(meetId),
+    tokenDead: dropToken,
     now: () => env.now(), // the clock for a refused retire's 30 days
     setTimer: (fn, ms) => w.setTimeout(fn, ms), clearTimer: (id) => w.clearTimeout(id), lock: lock('push'), active,
     holdMeets: () => adopted, // per-meet calls wait until an adopted token had its key check (ensurePush)
@@ -590,8 +592,8 @@ export function createAssignedClient(env) {
     busy = true; loading = true; message = ''; note = ''; tell();
     listAt = env.now();
     const cut = cuts;
-    const sent = gen, sentMark = lastMark(), askedSeq = outbox.nextSeq(meetId), sentBy = ownerFor(meetId);
-    const r = await getJson(roundsRequest(meetId, token(meetId)));
+    const sent = gen, sentMark = lastMark(), askedSeq = outbox.nextSeq(meetId), sentBy = ownerFor(meetId), sentToken = token(meetId);
+    const r = await getJson(roundsRequest(meetId, sentToken));
     busy = false; loading = false;
     // "Free to go" is only for the newest answer (a judge acts on it): an answer that is an error, a statement or not
     // shown ends the old one. The list itself may stay on screen.
@@ -627,7 +629,7 @@ export function createAssignedClient(env) {
       outbox.prune(meetId, rounds.filter((x) => x.state === 'locked').map((x) => x.panelId));
       outbox.expire();
     } else if (out.state === 'gated') { hideMeets([meetId]); rounds = null; message = out.text || TEXT.notAvailable; } // a gated answer
-    else if (out.state === 'error' && out.reason === 'device') { dropToken(meetId); message = TEXT.linkEnded; }
+    else if (out.state === 'error' && out.reason === 'device') { if (dropToken(meetId, sentToken) || !token(meetId)) message = TEXT.linkEnded; else loadAgain = true; } // a new link of this judge is here: the list is asked for with it
     else if (out.state === 'error') message = out.reason === 'schema' ? TEXT.schema : out.reason === 'signin' ? TEXT.signin : TEXT.loadFailed;
     tell();
   }
@@ -678,8 +680,8 @@ export function createAssignedClient(env) {
     const meetId = meet(), st = statement;
     if (!active() || !meetId || !st || busy || !ownerFor(meetId)) return; // no owner: nothing is sent
     busy = true; message = ''; tell();
-    const sent = gen, sentMark = lastMark(), by = ownerFor(meetId);
-    const r = await getJson(acceptRequest(meetId, st.version, token(meetId)));
+    const sent = gen, sentMark = lastMark(), by = ownerFor(meetId), sentToken = token(meetId);
+    const r = await getJson(acceptRequest(meetId, st.version, sentToken));
     idle();
     // The session or the meet changed while the call was out, or the page lost the right to write: not shown.
     if (sent !== gen || sentMark !== lastMark() || meet() !== meetId || by !== ownerFor(meetId) || !live()) { statement = null; tell(); return; }
@@ -687,7 +689,10 @@ export function createAssignedClient(env) {
     if (out === 'ok') { store.set(K.accepted, { ...(store.get(K.accepted, null) || {}), [meetId]: st.version }); statement = null; pushMeets([meetId]); await load(); return; }
     if (out === 'changed') { statement = null; await load(); return; } // the statement changed: load the new one
     if (out.gated) hideMeets([meetId]); // a gated answer for this meet
-    if (out === 'device') { dropToken(meetId); message = TEXT.linkEnded; tell(); return; }
+    if (out === 'device') {
+      if (dropToken(meetId, sentToken) || !token(meetId)) { message = TEXT.linkEnded; tell(); return; }
+      statement = null; await load(); return; // a new link of this judge is here: the judge accepts with that one
+    }
     message = out.text || (out.gated ? TEXT.notAvailable : out === 'offline' ? TEXT.offline : out === 'signin' ? TEXT.signin : TEXT.notAccepted);
     tell();
   }
@@ -697,14 +702,14 @@ export function createAssignedClient(env) {
     const meetId = meet();
     if (!active() || !meetId || busy || !ownerFor(meetId)) return; // no owner: nothing is sent
     busy = true; message = ''; tell();
-    const sent = gen, sentMark = lastMark(), by = ownerFor(meetId);
-    const r = await getJson(checkInRequest(meetId, token(meetId)));
+    const sent = gen, sentMark = lastMark(), by = ownerFor(meetId), sentToken = token(meetId);
+    const r = await getJson(checkInRequest(meetId, sentToken));
     idle();
     // The session or the meet changed while the call was out, or the page lost the right to write: not shown.
     if (sent !== gen || sentMark !== lastMark() || meet() !== meetId || by !== ownerFor(meetId) || !live()) { tell(); return; }
     const out = checkInOutcome(r.status, r.body);
     if (out && out.gated) hideMeets([meetId]); // a gated answer for this meet
-    if (out === 'device') { dropToken(meetId); note = ''; message = TEXT.linkEnded; tell(); return; }
+    if (out === 'device') { note = ''; message = dropToken(meetId, sentToken) || !token(meetId) ? TEXT.linkEnded : TEXT.checkInFailed; tell(); return; } // a new link is here: the judge tries again
     note = out === 'ok' ? TEXT.checkedIn : '';
     message = out === 'ok' ? '' : out.text || (out.gated ? TEXT.notAvailable : out === 'offline' ? TEXT.offline : out === 'signin' ? TEXT.signin : TEXT.checkInFailed);
     tell();
@@ -746,7 +751,7 @@ export function createAssignedClient(env) {
     // The meet or its token changed while the call was out, or the page may no longer write: not opened.
     if (meet() !== meetId || token(meetId) !== sentToken || !live()) { opening = false; tell(); return; }
     const out = handoffOutcome(r.status, r.body, app);
-    if (out.device) { dropToken(meetId); return fail(TEXT.linkEnded); }
+    if (out.device) { dropToken(meetId, sentToken); return fail(TEXT.linkEnded); }
     if (out.gated) { hideMeets([meetId]); message = out.text || TEXT.notAvailable; tell(); return; }
     if (out.text) return fail(out.text);
     const url = handoffLink(out.link, { kind: o.kind, meetId, hostname });
