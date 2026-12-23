@@ -341,7 +341,7 @@ function asgOpenMeetHash() {
   asgOpenMeet(m[1]);
 }
 let asgNews = ''; // the meet of the news line on screen: it goes when that meet's list opens
-const asgUnsent = () => Boolean(R.assigned && asgClient.visible(R.assigned.meetId, R.assigned.panelId, R.assigned.owner)) && !ASG.ballotDone(asgClient.itemOf(R.assigned.meetId, R.assigned.panelId), L.assignedPayload(R, FMT()), R.assigned.panelVersion);
+const asgUnsent = () => Boolean(R.assigned && asgClient.visible(R.assigned.meetId, R.assigned.panelId, R.assigned.owner)) && !ASG.ballotDone(asgClient.itemOf(R.assigned.meetId, R.assigned.panelId), L.assignedPayload(R, FMT()));
 function asgOpenMeet(meetId) {
   // A judge with an account who comes from the other app for the first time: the account's meets are read first.
   if (!asgClient.useMeet(meetId)) { asgClient.findMeet(meetId).then((held) => {
@@ -656,7 +656,8 @@ async function asgOpenRound(panelId) {
   // the server's fields again.
   const listSeq = asgClient.listSeq();
   const newer = back && back.assigned && Number.isFinite(back.assigned.listSeq) && !(listSeq >= back.assigned.listSeq);
-  if (back && back.assigned && !newer && (asgClient.refusedChanged(asgMeet(), r.panelId) || L.assignedRoundChanged(R, r))) R = L.refreshAssignedRound(R, r, asgMeet());
+  // Only the room, the time or the panel changed: it takes that, and there is nothing to check.
+  if (back && back.assigned && !newer) R = asgClient.refusedChanged(asgMeet(), r.panelId) || L.assignedCodesChanged(R, r) ? L.refreshAssignedRound(R, r, asgMeet()) : L.takeAssignedPlace(R, r, listSeq);
   if (R.assigned && !newer) R.assigned = { ...R.assigned, listSeq };
   // The kept copy goes only once the round on screen is saved (else it stays, and nothing is lost).
   if (save() && (store.get(STORE, null) || {}).id === R.id) { delete drafts[key]; store.set(ASG_DRAFTS, drafts); }
@@ -687,15 +688,19 @@ function asgSubmit() {
 // The header pill and, on an assigned round, the Submit button and its status line. The rules of an assigned round
 // (the codes reminder, no Save to History) hold even if the switch is turned off later.
 // ---------- where the judge must be ----------
-// The room can change with no new version of the round: the open round takes it from the newest list.
+// The room, the time or the panel can change while the round is open: it takes that from the newest list. Only from a list
+// as new as the one it came from: another page may have loaded a newer one.
+const asgSeqOf = (a) => Math.max(a.listSeq || 0, a.roomSeq || 0);
+function asgListedNow() {
+  const a = R.assigned, seq = asgClient.listSeq();
+  return a && !resetting && a.meetId === asgMeet() && a.owner === asgClient.ownerFor(a.meetId) && Number.isFinite(seq) && seq >= asgSeqOf(a) ? asgClient.listed(a.panelId) : null;
+}
 function asgTakePlace() {
-  const a = R.assigned, r = a && !resetting && a.meetId === asgMeet() ? asgClient.listed(a.panelId) : null;
-  if (!r || a.owner !== asgClient.ownerFor(a.meetId) || L.assignedRoundChanged(R, r)) return;
-  // Only from a list as new as the one the room came from: another page may have loaded a newer one.
-  const seq = asgClient.listSeq(), had = Math.max(a.listSeq || 0, a.roomSeq || 0);
-  if (!Number.isFinite(seq) || seq < had) return;
-  const { room } = L.assignedRoundFields(r, a.meetId, a.owner);
-  if (room && room !== R.room) { R.room = room; R.assigned = { ...a, roomSeq: seq }; save(); }
+  const r = asgListedNow(), next = r ? L.takeAssignedPlace(R, r, asgClient.listSeq()) : R;
+  if (next === R) return;
+  R = next; save();
+  for (const el of document.querySelectorAll('[data-bind="room"], [data-bind="roundName"]')) el.value = getPath(R, el.dataset.bind) ?? '';
+  const title = document.getElementById('ballot-title'); if (title) title.textContent = 'Ballot' + (R.roundName ? ' · ' + R.roundName : '');
 }
 // One line on the flow (round, room, codes) and one on the ballot (the room: the round and the codes stand there already).
 function asgDrawPlace() {
@@ -734,11 +739,11 @@ function asgDrawBar() {
       onSelect: (v) => document.getElementById(v === 'print' ? 'print-btn' : 'copy-btn').click() });
   }
   const item = asgClient.itemOf(R.assigned.meetId, R.assigned.panelId), out = L.assignedPayload(R, FMT());
-  const edited = Boolean(item) && (Boolean(out.err) || JSON.stringify(out.payload) !== JSON.stringify(item.payload) || (Number.isInteger(item.panelVersion) && item.panelVersion !== R.assigned.panelVersion));
+  const edited = Boolean(item) && (Boolean(out.err) || !ASG.sameBallot(out.payload, item.payload));
   const final = ASG.sentForGood(item); // the server's last word: nothing more goes
-  // The list has another version of this round than the ballot that went: the judge opens it again, from My rounds.
-  const listedNow = R.assigned.meetId === asgMeet() ? asgClient.listed(R.assigned.panelId) : null;
-  const reopen = Boolean(item) && item.status === 'sent' && Boolean(listedNow) && listedNow.panelVersion > R.assigned.panelVersion;
+  // The list has other teams for this round than the ballot that went and the page: the judge opens it again, from My rounds.
+  const listedNow = asgListedNow();
+  const reopen = Boolean(item) && item.status === 'sent' && Boolean(listedNow) && !ASG.sameJudged(item, listedNow) && L.assignedCodesChanged(R, listedNow);
   const sent = Boolean(item) && !reopen && !R.assigned.changed && ((item.status === 'sent' && Boolean(item.receipt) && !edited) || item.status === 'moved');
   const needed = out.err ? L.ballotStillNeeded(R.ballot, { range: ptsRuleNow(), format: FMT() }).needed : [];
   const missing = needed.length ? 'Still needed: ' + needed.join(', ').replace('RFD', 'reason') + '.' : out.err || '';

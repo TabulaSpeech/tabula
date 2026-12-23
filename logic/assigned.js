@@ -72,6 +72,19 @@
     });
   }
 
+  // The same teams on the same sides, and only the rest changed (the room, the time, another judge): the round takes it
+  // from the list and keeps all the judge's work, with nothing to check. seq: that list's number. -> kept itself when
+  // nothing changed. The room is taken also when the teams changed: it is where the judge must be.
+  function takeAssignedPlace(kept, round, seq) {
+    const a = kept.assigned, src = round.source || {};
+    const fresh = assignedRoundFields(round, a.meetId, a.owner), room = typeof src.room === 'string' ? fresh.room : kept.room; // '' : no room now
+    const one = !assignedCodesChanged(kept, round), rest = one && (a.panelVersion !== round.panelVersion || a.label !== fresh.assigned.label);
+    if (!rest) return room === kept.room ? kept : Object.assign({}, kept, { room, assigned: Object.assign({}, a, { roomSeq: seq }) });
+    const side = (s) => (fresh[s].d1 || fresh[s].d2 ? Object.assign({}, kept[s], fresh[s]) : kept[s]);
+    return Object.assign({}, kept, { room, roundName: fresh.roundName, ptsRange: fresh.ptsRange, aff: side('aff'), neg: side('neg'),
+      assigned: Object.assign({}, fresh.assigned, a.changed ? { changed: true } : {}, { listSeq: seq }) });
+  }
+
   // True when both sides of the round have a code the ballot can name (text, not blank).
   function assignedCodesOk(round) {
     const sides = (round && round.source && round.source.sides) || {};
@@ -129,7 +142,7 @@
     return { payload: { aff_code: String(codes.aff || ''), neg_code: String(codes.neg || ''), winner: b.winner, low_point_win: lowPointWin, points, ranks: out, rfd, comments: { aff: String(b.affFb || ''), neg: String(b.negFb || '') } } };
   }
 
-  const api = { assignedFormat, assignedRoomLabel, assignedRoundFields, refreshAssignedRound, assignedRoundChanged, assignedCodesOk, assignedOutboxRound, assignedPayload };
+  const api = { assignedFormat, assignedRoomLabel, assignedRoundFields, refreshAssignedRound, takeAssignedPlace, assignedCodesChanged, assignedRoundChanged, assignedCodesOk, assignedOutboxRound, assignedPayload };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else (root.PolicyLogicParts = root.PolicyLogicParts || {}).assigned = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -1736,7 +1736,10 @@ each('a list called before the refusal and answered after it does not release th
   const loading = client.load(); await settle(); // the list call is out
   client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2, codes: ['A12'], listSeq: null }, { codes: ['A12'] }); await settle(); await settle();
   assert.equal(client.refusedChanged(MEET, 'panel-0001'), true);
-  respond(); await loading; // its answer comes after the refusal
+  // respond(); await loading; // CHANGED: a refusal as changed asks for the list again by itself; that newer call gets no answer here
+  answer = () => {}; const older = client.listSeq();
+  respond(); await settle(); await settle(); // its answer comes after the refusal
+  assert.notEqual(client.listSeq(), older, 'the list whose call went out before the refusal is on screen');
   client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2, codes: ['A12'], listSeq: client.listSeq() }, { codes: ['A12'] }); await settle(); await settle();
   assert.equal(w.calls.filter((c) => c.path.endsWith('/ballots')).length, 1);
 });
@@ -3355,4 +3358,33 @@ each('after Accept the ballot goes, also when the list then fails; a stale page 
   r.a.accept = () => { ok = true; return { status: 200 }; }; r.a.rounds = () => ({ status: 503 });
   await r.client.accept(); await r.rest();
   assert.equal(r.client.itemOf(MEET, 'panel-0001').status, 'sent');
+});
+
+// Why: the organiser changed only the room (the version goes up), and the judge's ballot came back refused with "Open it
+// again". The judge must be asked nothing: the list says it is the same round, and the ballot goes again by itself.
+each('panel_changed when only the room changed: the ballot goes again under the new version by itself; with other codes it does not', async (kind) => {
+  for (const [codes, more, want] of [[['A12'], 1, [2, 'sent']], [['C33'], 0, [1, 'refused']]]) {
+    let version = 1;
+    const { client, store, w, state } = rig(kind, { server: {
+      '/ballots': (c) => (JSON.parse(typeof c.body === 'string' ? c.body : JSON.stringify(c.body)).panel_version !== version ? { status: 409, body: { error: 'panel_changed' } } : { status: 200, body: { state: 'submitted' } }),
+      '/my-rounds': () => ({ status: 200, body: { ...ROUNDS, rounds: ROUNDS.rounds.map((r) => ({ ...r, panel_version: version, ...(version === 2 ? { room: 'Library', sides: undefined, speakers: codes.map((code, i) => ({ code, order: i + 1 })) } : {}) })) } }) } });
+    store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET }); store.set(KEYS.accepted, { [MEET]: STATEMENT.version }); state.accepted = true;
+    await client.load(); version = 2;
+    client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2, codes: ['A12'], listSeq: client.listSeq() }, { codes: ['A12'], reason: 'Kept words.' });
+    for (let i = 0; i < 6; i++) await settle();
+    const sent = w.calls.filter((c) => c.path.endsWith('/ballots'));
+    assert.deepEqual([sent.length, client.itemOf(MEET, 'panel-0001').status], want);
+    if (more) assert.deepEqual([sent[1].body.client_ballot_id === sent[0].body.client_ballot_id, sent[1].body.rev, sent[1].body.panel_version, sent[1].body.payload.reason], [true, 2, 2, 'Kept words.']);
+  }
+});
+
+// Why: a server that refuses the very version its list names must not get the same ballot again and again.
+each('panel_changed at the version of the newest list: nothing goes again by itself', async (kind) => {
+  const { client, store, w, state } = rig(kind, { server: { '/ballots': () => ({ status: 409, body: { error: 'panel_changed' } }) } });
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET }); store.set(KEYS.accepted, { [MEET]: STATEMENT.version }); state.accepted = true;
+  await client.load();
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2, codes: ['A12'], listSeq: client.listSeq() }, { codes: ['A12'] });
+  for (let i = 0; i < 6; i++) await settle();
+  await client.load(); for (let i = 0; i < 4; i++) await settle();
+  assert.equal(w.calls.filter((c) => c.path.endsWith('/ballots')).length, 1);
 });

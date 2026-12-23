@@ -1431,3 +1431,33 @@ test('what is missing never covers Submit; after the last ballot the button says
   await foot.getByRole('link', { name: 'My rounds' }).waitFor();
   assert.deepEqual(errors, []);
 });
+
+// Why: the version of a round goes up at every change, also of the room, the time or another judge. A judge whose ballot is in
+// must not be asked again for nothing, must see where to be now, and must be asked when the entries are others.
+test('after the send: a new room, a taken-away room, a flight or another speaking order keeps "Ballot sent"; another entry does not; an undone change does', async (t) => {
+  let body = null, yes = false, calls = 0;
+  const { page, errors } = await fixture(t, { width: 390, over: { accept: () => { yes = true; return { status: 200, body: {} }; }, myrounds: () => { calls++; return yes ? { status: 200, body: body || ROUNDS } : { status: 403, body: { error: 'statement_required', statement: STATEMENT } }; } } });
+  await openRanked(page);
+  const review = await page.evaluate(() => location.hash), foot = page.locator('#review-submit'), sent = foot.getByText('Ballot sent', { exact: true });
+  await foot.getByRole('button', { name: 'Submit to organiser' }).click(); await sent.waitFor();
+  const show = async (version, more, open = false) => {
+    body = { ...ROUNDS, rounds: [{ ...ROUNDS.rounds[0], panel_version: version, ...more }, ROUNDS.rounds[1]] };
+    const n = calls; await page.evaluate(() => { location.hash = '#/meet'; }); while (calls === n) await page.waitForTimeout(20);
+    await page.locator('.asg-row').first().waitFor(); await page.waitForTimeout(150);
+    const next = await page.locator('.asg-next').getAttribute('data-asg-row');
+    if (open) { await page.locator('[data-asg-open="panel-0001"]').click(); await page.locator('#screen-title', { hasText: 'Round 2' }).waitFor(); }
+    const place = await page.evaluate(() => JSON.parse(localStorage.getItem('tabulaEvents.rooms.v1'))[0].assigned.room);
+    await page.evaluate((h) => { location.hash = h; }, review); await foot.locator('a').first().waitFor();
+    return [next, await sent.count(), place];
+  };
+  const order = (...codes) => ({ speakers: codes.map((code, i) => ({ code, order: i + 1 })) });
+  assert.deepEqual(await show(2, { room: 'Library' }), ['panel-0002', 1, 'Library']);
+  assert.deepEqual(await show(3, { room: '' }), ['panel-0002', 1, ''], 'the room was taken away');
+  assert.deepEqual(await show(4, { round: 'Round 2, flight 2' }), ['panel-0002', 1, 'D-12']);
+  assert.deepEqual(await show(5, order('B07', 'A12')), ['panel-0002', 1, 'D-12'], 'another speaking order');
+  assert.deepEqual(await show(5, order('B07', 'A12'), true), ['panel-0002', 1, 'D-12'], 'also when the judge opens it');
+  assert.deepEqual(await show(6, { ...order('Z99', 'B07'), room: 'Gym' }), ['panel-0001', 0, 'Gym'], 'another entry, and where it is now');
+  await foot.getByText('The organiser changed this round after you sent.').waitFor();
+  assert.deepEqual(await show(1, {}), ['panel-0002', 1, 'D-12'], 'undone: the first version is back');
+  assert.deepEqual(errors, []);
+});

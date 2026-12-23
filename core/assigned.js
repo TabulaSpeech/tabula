@@ -500,10 +500,9 @@ export function roundsOutcome(status, body, { accepted = '', fallback, kind = nu
 
 // True when the ballot on screen needs nothing more from the judge: it is with the organiser or on its way as it stands, or
 // nothing more goes. item: its ballot in the outbox, or null; out: the app's payload of the page now ({ payload } or
-// { err }); panelVersion: the round's version on the page (the organiser may have changed it since the ballot went). Else a
-// tapped notice does not leave it.
-export const ballotDone = (item, out, panelVersion) => Boolean(item) && (sentForGood(item)
-  || (['waiting', 'sending', 'sent'].includes(item.status) && item.panelVersion === panelVersion && !out.err && JSON.stringify(out.payload) === JSON.stringify(item.payload)));
+// { err }; the payload names the codes). Else a tapped notice does not leave it.
+export const ballotDone = (item, out) => Boolean(item) && (sentForGood(item)
+  || (['waiting', 'sending', 'sent'].includes(item.status) && !out.err && sameBallot(out.payload, item.payload)));
 
 // ---------- above the list: free to go, and standby ----------
 // Both come with the list and are kept only with it, in memory: they go when the list goes. An older server sends none.
@@ -623,11 +622,31 @@ export function nextRound(rounds, itemOf, now, usable = () => true) {
   const next = todo.reduce((best, r) => (!best || at(r) < at(best) ? r : best), null);
   return { next, rest: rounds.filter((r) => r !== next) };
 }
+// What the judge judges in a round of the list. The panel version goes up at every change (the place, the time, another judge
+// on the panel) and back when a change is undone, so it says nothing about that.
+// roundCodes: the codes the ballot names, as sent: one for each side (in the order of the sides' names), or in speaking order.
+export function roundCodes(round) {
+  const src = (round && round.source) || {}, code = (x) => (x && typeof x.code === 'string' ? x.code : '');
+  if (src.sides && typeof src.sides === 'object') return Object.keys(src.sides).sort().map((k) => code(src.sides[k]));
+  return (Array.isArray(src.speakers) ? src.speakers : []).filter((s) => code(s).trim())
+    .map((s, i) => ({ code: s.code, at: Number.isFinite(s.order) ? s.order : i + 1 })).sort((a, b) => a.at - b.at).map((s) => s.code);
+}
+// Is x (a ballot of the outbox, or { kind, codes }) for what this round is now: the same kind, and the same codes on the same
+// sides, or (a round with no sides) the same codes in any order? An older one with no codes: yes, nothing says otherwise.
+export function sameJudged(x, round) {
+  if (x.kind && round.kind && x.kind !== round.kind) return false;
+  if (!Array.isArray(x.codes)) return true;
+  const sides = Boolean(round.source && round.source.sides), list = (a) => JSON.stringify(sides ? a : [...a].sort());
+  return list(x.codes) === list(roundCodes(round));
+}
+// The same ballot, whatever the order of its codes.
+const ordered = (v) => (Array.isArray(v) ? v.map(ordered) : v && typeof v === 'object' ? Object.assign({}, ...Object.keys(v).sort().map((k) => ({ [k]: (k === 'codes' || k === 'no_show') && Array.isArray(v[k]) ? [...v[k]].sort() : ordered(v[k]) }))) : v);
+export const sameBallot = (a, b) => JSON.stringify(ordered(a)) === JSON.stringify(ordered(b));
+
 export function roundStatus(round, item, now) {
   if (round.state === 'confirmed' || round.state === 'locked') return 'confirmed';
-  // A ballot for an older version of the round is not this round's: the organiser changed it after the send.
-  const older = Boolean(item) && Number.isInteger(item.panelVersion) && item.panelVersion < round.panelVersion;
-  if (item && item.receipt && item.receipt.rev === item.rev && item.status === 'sent' && !older) return 'submitted';
+  // A ballot for other codes is not this round's: the organiser changed them after the send.
+  if (item && item.receipt && item.receipt.rev === item.rev && item.status === 'sent' && sameJudged(item, round)) return 'submitted';
   if (item && (item.status === 'waiting' || item.status === 'sending')) return 'due';
   const start = round.start, end = round.end ?? (start == null ? null : start + 2 * 60 * 60 * 1000);
   if (start != null && now < start) return 'upcoming';
@@ -732,6 +751,20 @@ export function createOutbox(o) {
     all[item.id] = item; put(all); changed();
     flush();
     return item;
+  }
+  // A ballot refused as changed, and the list asked for after that says that the judge judged this very round: only the
+  // place, the time or the panel changed. It goes again under the new version, and the judge is asked nothing. The same
+  // version again: no (the server refused just that). -> how many went.
+  function retake(meetId, rounds, listSeq, owner) {
+    let n = 0;
+    for (const x of Object.values(items())) {
+      const r = x.meetId === meetId && x.owner === owner && x.status === 'refused' && x.error === 'panel_changed' && released(x, listSeq) ? rounds.find((y) => y.panelId === x.panelId) : null;
+      if (!r || r.panelVersion === x.refusedVersion || !Array.isArray(x.codes) || !sameJudged(x, r)) continue;
+      const codes = roundCodes(r);
+      submit(meetId, { panelId: r.panelId, panelVersion: r.panelVersion, schemaVersion: r.schemaVersion, kind: x.kind, codes, listSeq }, x.payload && Array.isArray(x.payload.codes) ? { ...x.payload, codes } : x.payload, owner);
+      n++;
+    }
+    return n;
   }
   // The meet record, on the device only (o.meetsKey): { [meetId]: { ends, gone: [panelId], seen, mine, row, seq } }.
   // ends: when the meet ends (ms); gone: the rounds whose copies the device has deleted; seen: its last list; mine: the
@@ -865,6 +898,8 @@ export function createOutbox(o) {
       // the rest alone): that one is refused too.
       all[snap.id] = newer && !sameAsRefused({ refusedCodes: snap.codes, refusedVersion: snap.panelVersion }, { codes: cur.codes, panelVersion: cur.panelVersion })
         ? { ...cur, status: 'waiting', nextAt: 0 } : { ...cur, ...refused };
+      // o.askList(item) (optional): the list is asked for again, because maybe only the place or the time changed (retake).
+      if (all[snap.id].status === 'refused' && o.askList) { put(all); o.askList(all[snap.id]); return; }
     } else if (status === 409 && body && body.error === 'ballot_exists') {
       all[snap.id] = { ...cur, status: 'final', error: 'ballot_exists' }; // another ballot for this panel and row is in
     } else if (status === 403 && body && body.error === 'statement_required') {
@@ -1013,7 +1048,7 @@ export function createOutbox(o) {
     if (n) { put(all); changed(); flush(); }
     return n;
   }
-  return Object.freeze({ items, find, submit, nextSeq, prune, setMeetEnd, setMeetMine, setMeetSeen, setListed, isListed, setMeetRow, meetRow, reown, isMine, expire, pruneMeets, isGone, knows, withLastDay, pastLastDay, meetsOver, hasMeet: (id) => Object.prototype.hasOwnProperty.call(meets(), id), release, flush, online, schedule });
+  return Object.freeze({ items, find, submit, retake, nextSeq, prune, setMeetEnd, setMeetMine, setMeetSeen, setListed, isListed, setMeetRow, meetRow, reown, isMine, expire, pruneMeets, isGone, knows, withLastDay, pastLastDay, meetsOver, hasMeet: (id) => Object.prototype.hasOwnProperty.call(meets(), id), release, flush, online, schedule });
 }
 
 // ---------- push registration queue ----------
@@ -1247,4 +1282,4 @@ export function itemLine(item, listSeq) {
 
 (globalThis.TabulaCore = globalThis.TabulaCore || {}).assigned = Object.freeze({ SCHEMA_VERSION, schemaOk, KINDS, kindsFrom, meetKindsFrom, MARK_ACCOUNT, MARK_UNKNOWN, NO_END_KEEP_MS, API_BASE, DEVICE_HEADER, meetIdOk, tokenOk, TEXT,
   STATUS_LABEL, nextRound, receiptText, linkFromHash, hashHasLink, deviceRequest, roundsRequest, acceptRequest, pushRequest, checkInRequest, serverText, deviceOutcome, acceptOutcome, checkInOutcome, freePushRequest, shortHash, sessionChanged, cacheableProfile, MEETS_TOKENS_MAX, MEETS_HEADER_MAX, pushTokenFrom, pushEndpoint, pushKeyRequest, pushKeyFrom, subscribePush, accountMarkOk, sessionMarkOf, retireRequest, meetsRequest, meetIdsFrom, renewRequest, noticeRequest, meetHash, linkUrl, pastedLink, TRY_AGAIN, createLinkPage, createPushQueue, createHideState, writeWorkerState, clearWorker, workerKey, closeMeetNotifications, ballotRequest, deviceTokenFrom, pointsRule, statementFrom, roundsOutcome, parseRounds, STANDBY_MAX, NO_DAY, zoneTime, dayFrom, dayHtml, ballotDone, createDayLines, createFocusKeeper, KEEP_AFTER_MEET_MS,
-  stoppedByStatement, roundStatus, RETRY_MS, retryDelay, createOutbox, APP_OF_KIND, otherApp, otherAppPlace, handoffLink, otherAppMeet, handoffOutcome, handoffText, handoffRequest, itemLine, sentForGood, stoppedBySignin, queued, changedLineShows, subscriptionKeyOk });
+  stoppedByStatement, roundStatus, roundCodes, sameJudged, sameBallot, RETRY_MS, retryDelay, createOutbox, APP_OF_KIND, otherApp, otherAppPlace, handoffLink, otherAppMeet, handoffOutcome, handoffText, handoffRequest, itemLine, sentForGood, stoppedBySignin, queued, changedLineShows, subscriptionKeyOk });

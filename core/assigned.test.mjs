@@ -192,10 +192,14 @@ test('roundStatus: Upcoming, Now, Ballot due, Submitted, Confirmed', () => {
   assert.equal(A.roundStatus(round, { status: 'sent', rev: 2, receipt: { rev: 1 } }, start), 'now', 'a receipt for an older rev is not "Submitted"');
   assert.equal(A.roundStatus(round, { status: 'sent', rev: 1, receipt: { rev: 1 } }, start), 'submitted');
   assert.equal(A.roundStatus({ ...round, state: 'locked' }, null, start), 'confirmed');
-  const sent = { status: 'sent', rev: 1, receipt: { rev: 1 }, panelVersion: 1 };
-  assert.equal(A.roundStatus({ ...round, panelVersion: 2 }, sent, start), 'now', 'the ballot was for the round before the change');
-  assert.equal(A.roundStatus({ ...round, panelVersion: 1 }, { ...sent, panelVersion: 2 }, start), 'submitted', 'an older list takes nothing back');
-  assert.equal(A.nextRound([{ ...round, panelVersion: 2 }], () => sent, start).next.panelVersion, 2, 'it is the next round again');
+  const sent = { status: 'sent', rev: 1, receipt: { rev: 1 }, panelVersion: 1, kind: 'debate', codes: ['AB12', 'CD34'] };
+  const now = (aff, neg, more = {}) => ({ ...round, panelVersion: 2, kind: 'debate', source: { room: 'Library', sides: { neg: { code: neg }, aff: { code: aff } } }, ...more });
+  assert.equal(A.roundStatus(now('AB12', 'CD34'), sent, start), 'submitted', 'only the room, the time or the panel changed');
+  assert.equal(A.nextRound([now('AB12', 'CD34')], () => sent, start).next, null);
+  for (const r of [now('CD34', 'AB12'), now('ZZ99', 'CD34'), now('AB12', 'CD34', { kind: 'speech' })]) { assert.equal(A.roundStatus(r, sent, start), 'now', 'sides turned, another team, another kind'); assert.equal(A.nextRound([r], () => sent, start).next, r); }
+  assert.equal(A.roundStatus(now('AB12', 'CD34', { panelVersion: 1 }), { ...sent, panelVersion: 3 }, start), 'submitted', 'the change was undone: the older version is back');
+  const list = (...codes) => ({ ...round, panelVersion: 2, kind: 'speech', source: { speakers: codes.map((code, i) => ({ code, order: i + 1 })) } }), speech = { ...sent, kind: 'speech', codes: ['A12', 'B07'] };
+  assert.deepEqual([list('B07', 'A12'), list('A12', 'C33'), list('A12'), list('A12', 'B07', 'C33')].map((r) => A.roundStatus(r, speech, start)), ['submitted', 'now', 'now', 'now'], 'another order alone changes nothing');
   for (const item of [{ status: 'final' }, { status: 'moved' }, { status: 'refused', error: 'wrong_kind' }]) assert.equal(A.nextRound([round], () => item, start).next, null, 'the server closed it: ' + item.status);
   assert.equal(A.nextRound([round], () => null, start, () => false).next, null, 'a round this copy cannot open is never the big card');
   assert.equal(A.STATUS_LABEL.due, 'Ballot due');
@@ -1499,8 +1503,11 @@ test('outbox: a plain flush during a forced one does not send a failed ballot ag
 
 // Why: a tapped notice leaves the screen only when the ballot needs nothing more from the judge.
 test('ballotDone: sent or on its way as it stands, or for good; anything else is still open', () => {
-  const payload = { a: 1 }, out = { payload: { a: 1 } }, it = (status, more = {}) => ({ status, payload, panelVersion: 2, ...more }), done = (x, o) => A.ballotDone(x, o, 2);
-  for (const x of [it('sent'), it('waiting'), it('sending')]) { assert.equal(done(x, out), true, x.status); assert.equal(done(x, { payload: { a: 2 } }), false, 'changed since'); assert.equal(done(x, { err: 'x' }), false); assert.equal(A.ballotDone(x, out, 3), false, 'the organiser changed the round'); }
+  const payload = { a: 1 }, out = { payload: { a: 1 } }, it = (status, more = {}) => ({ status, payload, panelVersion: 2, ...more }), done = (x, o) => A.ballotDone(x, o);
+  for (const x of [it('sent'), it('waiting'), it('sending')]) { assert.equal(done(x, out), true, x.status); assert.equal(done(x, { payload: { a: 2 } }), false, 'changed since'); assert.equal(done(x, { err: 'x' }), false); }
+  // Old: ballotDone(x, out, 3) is false ('the organiser changed the round'). CHANGED: the version also goes up when only the room or the time changes; the codes in the payload say whether it is the same ballot
+  assert.equal(A.ballotDone(it('sent', { payload: { codes: ['A12', 'B07'], ranks: { A12: 1, B07: 2 } } }), { payload: { ranks: { B07: 2, A12: 1 }, codes: ['B07', 'A12'] } }), true, 'another order of the codes alone');
+  assert.equal(A.ballotDone(it('sent', { payload: { codes: ['A12'] } }), { payload: { codes: ['C33'] } }), false, 'other codes');
   for (const x of [it('moved'), it('final'), it('refused', { error: 'wrong_kind' })]) assert.equal(done(x, { err: 'x' }), true, x.status);
   for (const x of [null, undefined, it('held'), it('refused', { error: 'signin' }), it('refused', { error: 'panel_changed' })]) assert.equal(done(x, out), false);
 });

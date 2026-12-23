@@ -43,7 +43,8 @@ test('sendState: the Review screen says where the ballot of an assigned round is
   assert.deepEqual(said(item('moved')), ['sent', 'Sent', 'The organiser has your ballot.']);
   assert.match(said(item('moved'), { ...r, reasonForRank: 'Another reason.' })[2], /^The organiser has your ballot\. It takes no more changes/);
   assert.deepEqual(said(item('sent', { receipt, panelVersion: 1 }))[0], 'sent');
-  assert.deepEqual(said(item('sent', { receipt, panelVersion: 1 }), { ...r, assigned: { ...r.assigned, panelVersion: 2 } }), ['changed', 'Changes not sent', 'The organiser has the ballot you sent. The organiser changed the round after that. Check it, then press "Send the fix".'], 'the same codes in a changed round');
+  // Old: ['changed', 'Changes not sent', …] for the same codes in a new version. CHANGED: the version also goes up when only the room or the time changes, and then the ballot stands
+  assert.equal(said(item('sent', { receipt, panelVersion: 1 }), { ...r, assigned: { ...r.assigned, panelVersion: 2 } })[0], 'sent', 'the same codes in a changed round');
   assert.deepEqual(said(item('refused')), ['refused', 'Refused', 'The organiser did not take your ballot. This one is only on this device.']);
   assert.deepEqual(said(item('refused', { receipt })), ['refused', 'Refused', 'The organiser has your earlier ballot, but did not take this one. This one is only on this device.']);
   assert.equal(said(item('final', { receipt }))[1], 'Closed');

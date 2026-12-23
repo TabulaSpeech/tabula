@@ -222,6 +222,7 @@ export function createAssignedClient(env) {
     online: () => !w.navigator || w.navigator.onLine !== false, random: Math.random,
     setTimer: (fn, ms) => w.setTimeout(fn, ms), clearTimer: (id) => w.clearTimeout(id), newId,
     changed: tell,
+    askList: (item) => { if (item.meetId === meet() && item.owner === ownerFor(item.meetId)) load(); },
     dropped: () => env.dropped(), // lock + receipt, 2 days after the meet, or stopped for good: every copy goes
     stopped: (item) => env.toast(item.errorText || TEXT.refused, { kind: 'error' }), // the row is refused: the server's text
     statementDue,
@@ -683,6 +684,7 @@ export function createAssignedClient(env) {
       outbox.prune(meetId, rounds.filter((x) => x.state === 'locked').map((x) => x.panelId));
       outbox.expire();
       statementDone(meetId, sentBy);
+      outbox.retake(meetId, rounds.filter((x) => !hide.isHidden(meetId, x.panelId)), roundsSeq, sentBy);
     } else if (out.state === 'gated') { hideMeets([meetId]); rounds = null; message = out.text || TEXT.notAvailable; } // a gated answer
     else if (out.state === 'error' && out.reason === 'device') { if (dropToken(meetId, sentToken) || !token(meetId)) message = TEXT.linkEnded; else loadAgain = true; } // a new link of this judge is here: the list is asked for with it
     else if (out.state === 'error') message = out.reason === 'schema' ? TEXT.schema : out.reason === 'signin' ? TEXT.signin : TEXT.loadFailed;

@@ -2339,3 +2339,52 @@ test('free to go with an empty list still offers "Another link", and nothing els
   assert.equal(await page.evaluate(() => document.activeElement.id), 'asg-paste');
   assert.deepEqual(errors, []);
 });
+
+// Why: the version of a round goes up at every change, also of the room, the time or another judge. A judge whose ballot is in
+// must not be asked again for nothing, must see the new room, and must be asked when the teams are others.
+test('after the send: a new room, flight or judge keeps "Ballot sent"; turned sides and another team do not; an undone change does', async (t) => {
+  let body = ROUNDS;
+  const { page, calls, errors } = await open(t, { over: { myrounds: () => ({ status: 200, body }) } });
+  await openAndFill(page, 'Kept words.'); await page.evaluate(() => showTab('ballot'));
+  await page.locator('#asg-submit').click(); await page.locator('#asg-sent').waitFor();
+  const first = ROUNDS.rounds[0], sides = (aff, neg) => ({ aff: { code: aff }, neg: { code: neg } });
+  const show = async (version, more) => {
+    body = { ...ROUNDS, rounds: [{ ...first, panel_version: version, ...more }, ROUNDS.rounds[1]] };
+    const n = calls.filter((c) => c.path.endsWith('/my-rounds')).length;
+    await page.locator('#asg-pill').click(); await page.waitForFunction(() => asgClient.rounds() && !asgClient.busy());
+    assert.ok(calls.filter((c) => c.path.endsWith('/my-rounds')).length > n);
+    const next = await page.locator('#asg-card .asg-next').getAttribute('data-asg-row');
+    await page.locator('#asg-card .ask-x').click();
+    return [next, await page.locator('#asg-sent').isVisible(), await page.locator('#asg-place-ballot').count() ? await page.locator('#asg-place-ballot').innerText() : ''];
+  };
+  assert.deepEqual(await show(2, { room: 'Library' }), ['panel-0002', true, 'Room Library'], 'the room');
+  assert.deepEqual(await show(3, { round: 'Round 3, flight 2', start: first.start + 60000 }), ['panel-0002', true, 'Room B-114'], 'the flight');
+  assert.equal(await page.locator('#ballot-title').textContent(), 'Ballot · Round 3, flight 2');
+  assert.deepEqual(await show(4, { judges: 2 }), ['panel-0002', true, 'Room B-114'], 'a second judge');
+  assert.deepEqual(await show(5, { sides: sides('CD34', 'AB12') }), ['panel-0001', false, 'Room B-114'], 'the sides are turned');
+  await page.locator('#asg-line', { hasText: 'The organiser changed this round after you sent.' }).waitFor();
+  assert.deepEqual(await show(6, { sides: sides('AB12', 'ZZ99'), room: 'Gym' }), ['panel-0001', false, 'Room Gym'], 'another team, and where it is now');
+  assert.deepEqual(await show(1, {}), ['panel-0002', true, 'Room B-114'], 'undone: the first version is back');
+  assert.deepEqual([calls.filter((c) => c.path.endsWith('/ballots')).length, await page.evaluate(() => [R.ballot.rfd, R.ballot.winner !== '', Boolean(R.assigned.changed)]), errors], [1, ['Kept words.', true, false], []]);
+});
+
+// Why: only the room changed before the send, and the judge had to open the round again and check it. And a judge walked to
+// a room the organiser had taken away.
+test('before the send: a new room is taken with no question and the ballot goes; a room taken away goes from the screen', async (t) => {
+  let version = 1, room = 'B-114';
+  const { page, calls, errors } = await open(t, { over: { myrounds: () => ({ status: 200, body: { ...ROUNDS, rounds: [{ ...ROUNDS.rounds[0], panel_version: version, room }, ROUNDS.rounds[1]] } }) },
+    ballot: () => (calls.filter((c) => c.path.endsWith('/ballots')).at(-1).body.panel_version === version ? { status: 200, body: { state: 'submitted', ballot_id: 'b-1' } } : { status: 409, body: { error: 'panel_changed' } }) });
+  await openAndFill(page, 'Kept words.'); await page.evaluate(() => showTab('ballot'));
+  version = 2; room = 'Library'; // the page does not know it yet
+  await page.locator('#asg-submit').click(); await page.locator('#asg-sent').waitFor();
+  assert.deepEqual(calls.filter((c) => c.path.endsWith('/ballots')).map((c) => [c.body.rev, c.body.panel_version, c.body.payload.rfd]), [[1, 1, 'Kept words.'], [2, 2, 'Kept words.']]);
+  await page.locator('#asg-place-ballot', { hasText: 'Room Library' }).waitFor();
+  version = 3; room = '';
+  await page.locator('#asg-pill').click(); await page.waitForFunction(() => asgClient.rounds() && !asgClient.busy() && R.room === ''); await page.locator('#asg-card .ask-x').click();
+  assert.deepEqual([await page.locator('#asg-place-ballot').count(), await page.locator('#asg-sent').isVisible()], [0, true]);
+  await page.evaluate(() => showTab('flow'));
+  assert.equal(await page.locator('#asg-place-flow').innerText(), 'Round 3 · AB12 vs CD34');
+  await page.reload(); await page.waitForFunction(() => typeof R !== 'undefined' && R.assigned);
+  assert.equal(await page.evaluate(() => R.room), '');
+  assert.deepEqual(errors, []);
+});
