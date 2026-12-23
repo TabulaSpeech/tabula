@@ -598,3 +598,16 @@ test('an assigned round with no ranks says "Reason for the ratings", never "Room
   const ranked = words(base);
   assert.deepEqual([ranked[0], ranked[1]], [0, 0]); assert.ok(ranked[2] > 0);
 });
+
+// Why: after an earlier link's room and the account's room became one owner's, Open took the first in the list: it could show
+// the old words, and "Send the fix" would have put them over the newer ballot.
+test('roomOf: of two rooms for one round the one changed last opens, and an untouched one never hides the other', async () => {
+  const { roomOf } = await import('./js/assigned.js');
+  const r = (id, createdAt, updatedAt, o = {}) => ({ id, createdAt, updatedAt, assigned: { meetId: 'meet-0001', panelId: 'panel-0001', owner: 'device:x', ...o } });
+  const pick = (...l) => (roomOf(l, 'meet-0001', 'panel-0001', 'device:x') || {}).id;
+  assert.equal(pick(r('old', 1, 5), r('new', 2, 9)), 'new');
+  assert.equal(pick(r('new', 2, 9), r('old', 1, 5)), 'new');
+  assert.equal(pick(r('untouched', 20, 20), r('words', 1, 5)), 'words');
+  assert.equal(pick(r('first', 3, 3), r('second', 2, 2)), 'first', 'neither has work: as before');
+  assert.equal(pick(null, r('a', 1, 9, { owner: 'in:a1:x' }), r('b', 1, 9, { panelId: 'panel-0002' })), undefined, 'only this owner\'s, and this round\'s');
+});

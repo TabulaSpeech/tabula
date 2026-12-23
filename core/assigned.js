@@ -909,7 +909,9 @@ export function createOutbox(o) {
       // o.askList(item) (optional): the list is asked for again, because maybe only the place or the time changed (retake).
       if (all[snap.id].status === 'refused' && o.askList) { put(all); o.askList(all[snap.id]); return; }
     } else if (status === 409 && body && body.error === 'ballot_exists') {
-      all[snap.id] = { ...cur, status: 'final', error: 'ballot_exists' }; // another ballot for this panel and row is in
+      const next = nextId(cur); // it may be an older one of this judge (oneBallot)
+      if (next) { delete all[snap.id]; all[next.id] = next; }
+      else all[snap.id] = { ...cur, status: 'final', error: 'ballot_exists' }; // another ballot for this panel and row is in
     } else if (status === 403 && body && body.error === 'statement_required') {
       // The statement changed since the judge accepted it: nothing was stored. The ballot (also a fix made meanwhile)
       // stays queued, and goes again after Accept (release()). o.statementDue(item, statement) (optional): shows it.
@@ -1048,15 +1050,24 @@ export function createOutbox(o) {
     m[meetId] = { ...e, seq: n, seen: Number.isFinite(e.seen) ? e.seen : o.now() }; putMeets(m);
     return n;
   }
-  // Two ballots of one judge for one round -> the one that stays: the newest words, under the id that the server has or may
-  // have (it takes one ballot id for a round, and a higher rev of it). The older words stay in the kept round.
+  // Two ballots of one judge for one round -> the one that stays: the newest words. The server takes one ballot id for a round,
+  // and a higher rev of it. So they go under the id it is known to have; else under their own, and an older id that the
+  // server may have (its answer got lost) stays noted in alt: a 409 ballot_exists takes it (nextId). The older words stay in
+  // the kept round.
   function oneBallot(a, b) {
-    const [last, old] = madeAt(b) > madeAt(a) ? [b, a] : [a, b];
-    const has = (x) => Boolean(x.receipt), may = (x) => has(x) || x.status === 'sending' || (x.status === 'waiting' && x.tries > 0); // an answer that got lost
-    if (last.error === 'ballot_exists' && may(old)) return old; // refused because of the older one: a fix goes with that id
-    if (sentForGood(last) || has(last) || !may(old) || (may(last) && !has(old))) return last;
-    if (old.status === 'sent' && same(old.payload, last.payload) && old.panelVersion === last.panelVersion) return old; // the same ballot: it is in
-    return { ...last, id: old.id, rev: Math.max(old.rev, last.rev) + 1, receipt: old.receipt, ...(last.status === 'sending' ? { status: 'waiting', nextAt: 0 } : {}) };
+    const [last, old] = madeAt(b) > madeAt(a) ? [b, a] : [a, b], refused = last.error === 'ballot_exists';
+    if (last.receipt || (sentForGood(last) && !refused)) return last;
+    if (old.receipt) {
+      if (old.status === 'sent' && same(old.payload, last.payload) && old.panelVersion === last.panelVersion) return old; // the same ballot: it is in
+      return { ...last, id: old.id, rev: Math.max(old.rev, last.rev) + 1, receipt: old.receipt, alt: undefined, ...(refused || last.status === 'sending' ? { status: 'waiting', tries: 0, nextAt: 0, error: '' } : {}) };
+    }
+    const alt = [...(last.alt || []), ...(old.error === 'ballot_exists' ? [] : [{ id: old.id, rev: old.rev }]), ...(old.alt || [])];
+    return refused ? nextId({ ...last, alt }) || last : { ...last, alt };
+  }
+  // The server has another ballot for this round: the same words under the next id that may be that one, or null.
+  function nextId(x) {
+    const [to, ...alt] = Array.isArray(x.alt) ? x.alt : [];
+    return to ? { ...x, id: to.id, rev: Math.max(x.rev, to.rev) + 1, alt, status: 'waiting', tries: 0, nextAt: 0, error: '' } : null;
   }
   // The owner of items changes: a link for a meet the account reached first moves the account's items of that meet
   // to the device (that meet only). from -> to.

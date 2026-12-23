@@ -319,7 +319,7 @@ export function createAssigned(env) {
     if (problem) { env.ui.toast(problem, { kind: 'error', key: 'assigned' }); return null; }
     const meetId = client.meet();
     const by = client.ownerFor(meetId); // the device's for a meet reached by a link, else this account's
-    const kept = (store.get(ROOMS_KEY, []) || []).find((x) => x && x.assigned && x.assigned.meetId === meetId && x.assigned.panelId === panelId && x.assigned.owner === by);
+    const kept = roomOf(store.get(ROOMS_KEY, []) || [], meetId, panelId, by);
     const have = kept ? { ...kept, openedAt: env.now(), lastDay: undefined } : null; // opened again: its own last day counts from here (dated)
     const listSeq = client.listSeq(); // the call this list came from
     if (have) { // this owner's own room only
@@ -384,6 +384,13 @@ export function createAssigned(env) {
     ...client, open, submitRoom, itemOfRoom, mustCheck, listedRoom, usable, noneLeft, unsentRoom, checkSession: client.liveCheck,
     roomEvent: (room) => roomEvent(env.data.events, room),
   });
+}
+
+// The owner's room for a round. After a move there can be two (an earlier link's and the account's): the one the judge
+// changed last; one that was only opened comes after any other. The other one stays in the list of rooms.
+export function roomOf(rooms, meetId, panelId, owner) {
+  const at = (r) => (r.updatedAt > r.createdAt ? r.updatedAt : 0);
+  return rooms.filter((x) => x && x.assigned && x.assigned.meetId === meetId && x.assigned.panelId === panelId && x.assigned.owner === owner).sort((a, b) => at(b) - at(a))[0];
 }
 
 // Rooms owned by from are owned by to now: a link for a meet the account reached first moves the account's rooms of
