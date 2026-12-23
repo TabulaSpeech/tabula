@@ -154,7 +154,7 @@ export function createAssignedClient(env) {
   // Free to go and standby, as the list on screen said, and the owner (ownerFor) its call was made for. They show only with
   // that list and to that owner: another judge's link for the same meet, or a dead one, shows nothing of them.
   let day = NO_DAY, dayBy = null;
-  const dayNow = () => (rounds && !statement && dayBy && dayBy === ownerFor(meet()) ? day : NO_DAY);
+  const dayNow = () => (rounds && !statement && roundsMeet === meet() && dayBy && dayBy === ownerFor(meet()) ? day : NO_DAY);
   // The other app (otherApp): the rounds of the other kind in the list, the meet's kinds as the server last said, a call
   // out for a link (opening), its message, and its number (a call the judge left behind opens nothing).
   // seenKinds: the kinds of each meet from GET /meets, for a list answer that does not say.
@@ -805,9 +805,10 @@ export function createAssignedClient(env) {
     if (sw && typeof sw.addEventListener === 'function') sw.addEventListener('message', (e) => {
       const d = e && e.data;
       if (!d || d.type !== 'tabula-assigned-open' || !meetIdOk(d.meetId)) return;
-      // The address may name that meet already: setting it again fires no event, so the list is loaded here.
+      // The address may name that meet already: setting it again fires no event, so the list is loaded here (and
+      // the message of a link that did not work no longer covers it).
       if (w.location.hash !== meetHash(d.meetId)) w.location.hash = meetHash(d.meetId);
-      else if (useMeet(d.meetId)) loadChecked();
+      else if (useMeet(d.meetId)) { if (!link) linkMsg = ''; loadChecked(); }
     });
     // Back online: a fresh session check (the state may have changed while offline), then the queues go.
     w.addEventListener('online', () => { liveCheck(); outbox.online(); pushQ.flush(); });

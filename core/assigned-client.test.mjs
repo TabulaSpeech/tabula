@@ -2727,12 +2727,19 @@ each('free to go and standby show only with the list they came with', async (kin
   const seen = () => [client.day().freeToGo, client.day().standby.length];
   await client.load(); await rest();
   assert.deepEqual(seen(), [true, 1]);
-  assert.equal([...store.m.values()].join('').includes('Round 3 '), false);
-  assert.ok(![...store.m.values()].some((v) => v.includes('19:00:00Z') || v.includes('free_to_go')), 'nothing of it is stored');
+  assert.ok(![...store.m.values()].some((v) => /Round 3|freeToGo|free_to_go|standby/.test(v)), 'nothing of it is stored');
   answer = () => ({ status: 503, body: {} }); await client.load(); await rest();
   assert.deepEqual(seen(), [false, 1], 'no newer answer: the judge is not told to go');
   answer = () => ({ status: 200, body: { ...ROUNDS, rounds: [], ...extra } }); await client.load(); await rest();
   assert.deepEqual([...seen(), client.rounds().length], [true, 1, 0], 'also with no rounds');
+  store.set(KEYS.meet, { meetId: OTHER });
+  assert.deepEqual(seen(), [false, 0], 'another meet of the same account, set by another page');
+  store.set(KEYS.meet, { meetId: MEET });
+  assert.deepEqual(seen(), [true, 1]);
+  client.hideMeets([MEET]);
+  assert.deepEqual(seen(), [false, 0], 'a hidden meet');
+  await client.load(); await rest();
+  assert.deepEqual(seen(), [true, 1]);
   as(state, client, null); await rest();
   assert.deepEqual(seen(), [false, 0], 'signed out');
   as(state, client, P('Ana')); answer = () => ({ status: 200, body: { ...ROUNDS, ...extra } }); await client.load(); await rest();
@@ -2820,4 +2827,15 @@ each('a message from the worker for the meet already in the address loads its li
   a.rounds = () => ({ status: 200, body: { ...ROUNDS, rounds: [ROUND('panel-0002')] } });
   w.swListeners.message({ data: { type: 'tabula-assigned-open', meetId: MEET } }); await rest();
   assert.deepEqual([lists(), client.rounds().length, seen()], [before + 1, 1, [false, 0]]);
+});
+
+// Why: a link that no longer works leaves its message on the page. A notice tapped after it must show the list.
+each('a tapped notice shows the list, not the message of a link that did not work', async (kind) => {
+  const { client, w, rest } = await freeRig(kind);
+  client.usePasted('no link'); await rest();
+  assert.ok(client.linkMsg());
+  w.location.hash = '#/meet/' + MEET;
+  w.swListeners.message({ data: { type: 'tabula-assigned-open', meetId: MEET } }); await rest();
+  assert.equal(client.linkMsg(), '');
+  assert.equal(client.day().freeToGo, true);
 });
