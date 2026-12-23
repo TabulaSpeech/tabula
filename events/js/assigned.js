@@ -273,7 +273,7 @@ export function createAssigned(env) {
     listShown: () => Boolean(document.getElementById('asg-body')),
     toast: (text, o) => env.ui.toast(text, { key: 'assigned', ...o }),
     dismissToast: (key) => env.ui.dismissToast(key),
-    statementDue: (meetId) => { if (env.statementDue && !document.getElementById('asg-body')) env.statementDue(meetId); }, // on My rounds the statement is there
+    statementDue: (meetId) => { if (env.statementDue) env.statementDue(meetId); },
     reown: (from, to, meetId) => { if (reownRooms(store, from, to, meetId)) env.refresh(); },
     live: () => (env.live ? env.live() : true), // false once this page lost the writer
   });

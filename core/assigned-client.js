@@ -22,7 +22,8 @@
 //   dropped(): a ballot left the outbox for good (the app deletes the copies the device must no longer keep)
 //   resumed() (optional): the page came back from the back-forward cache
 //   toast(text, { kind, key }): a short message; dismissToast(key) (optional): that message goes
-//   statementDue(meetId) (optional): a ballot waits until the judge accepts the meet's statement (the app offers My rounds)
+//   statementDue(meetId) (optional): a ballot waits until the judge accepts the meet's statement, which is not on screen: a
+//     message with a button to that meet's My rounds. The client ends it (dismissToast 'assigned-statement-' + meetId)
 //   linked(meetId) (optional): a link exchange gave this device a token for the meet
 //   reown(from, to, meetId) (optional): kept copies of that meet owned by from are owned by to now: a link for a meet
 //     the account reached first moves the account's copies to the device;
@@ -142,7 +143,8 @@ export function createAssignedClient(env) {
   };
   const signedIn = () => String(lastMark() || '').startsWith('in:');
   const listeners = new Set();
-  const tell = () => listeners.forEach((fn) => { try { fn(); } catch {} });
+  const due = new Set(); // the meets whose "accept the statement" message may be on screen (dueDone)
+  const tell = () => { listeners.forEach((fn) => { try { fn(); } catch {} }); if (due.size) dueDone(); };
   const hide = createHideState({ store, key: K.hidden });
   const permission = () => (typeof w.Notification === 'undefined' ? 'denied' : w.Notification.permission);
   const swReg = () => (w.navigator && w.navigator.serviceWorker ? w.navigator.serviceWorker.getRegistration().catch(() => null) : Promise.resolve(null));
@@ -246,12 +248,16 @@ export function createAssignedClient(env) {
     const key = st ? [item.id, item.rev, st.version].join(' ') : '';
     if (st && (store.get(K.accepted, null) || {})[id] === st.version && !againFor.has(key)) { againFor.add(key); outbox.release((x) => x.id === item.id && stoppedByStatement(x)); return; }
     if (st && !link && meet() === id) { statement = st; listBy = by; listMeet = id; day = NO_DAY; tell(); }
-    if (env.statementDue) env.statementDue(id);
+    due.add(id);
+    if (env.statementDue && !onScreen(id)) env.statementDue(id); else dueDone();
+  }
+  // The message goes when the statement is on screen (it must not cover Accept), or no ballot of the meet waits for it.
+  const onScreen = (id) => Boolean(statement && !link && listMeet === id && meet() === id && env.listShown && env.listShown());
+  function dueDone() {
+    for (const id of [...due]) if (onScreen(id) || !Object.values(outbox.items()).some((x) => x.meetId === id && stoppedByStatement(x) && x.owner === ownerFor(id))) { due.delete(id); if (env.dismissToast) env.dismissToast('assigned-statement-' + id); }
   }
   // The judge accepted (here, on another page or in the other app): this judge's ballots of the meet go again.
-  function statementDone(meetId, by) {
-    if (outbox.release((x) => stoppedByStatement(x) && x.meetId === meetId && x.owner === by) && env.dismissToast) env.dismissToast('assigned-statement');
-  }
+  const statementDone = (meetId, by) => outbox.release((x) => stoppedByStatement(x) && x.meetId === meetId && x.owner === by);
   // 401 device_invalid: the meet's device token is dead (revoked or replaced). It goes from the device, the worker's
   // record and GET /meets; the link's own work stays on the device (its owner names the old token) until the meet ends.
   // sent: the token the call went with. A late answer for an old one never takes the new link's away. -> dropped?
@@ -779,7 +785,7 @@ export function createAssignedClient(env) {
   // (whose own ballot goes with the session, also while a link is open): it never goes with this link or account, and the list says that it waits (core/assigned.js TEXT.otherWaits), never whose or which.
   function strayBallot() {
     const cur = meet(), by = cur && ownerFor(cur);
-    return Boolean(by) && Object.values(outbox.items()).some((x) => x.meetId === cur && x.owner !== by && x.owner !== account() && (queued(x) || stoppedBySignin(x)));
+    return Boolean(by) && Object.values(outbox.items()).some((x) => x.meetId === cur && x.owner !== by && (x.owner !== account() || stoppedByStatement(x)) && (queued(x) || stoppedBySignin(x)));
   }
   // A call out is left behind (the judge closed the list, or the page changed): its answer opens nothing.
   function dropOther() { otherCall++; opening = false; otherMsg = ''; }
@@ -875,7 +881,7 @@ export function createAssignedClient(env) {
     registerHeld();
     await liveCheck();
     await releaseSignin();
-    outbox.release((x) => stoppedByStatement(x) && x.owner === ownerFor(x.meetId)); // once at a start: it goes, or the judge gets the statement again
+    outbox.release((x) => stoppedByStatement(x) && (x.owner === ownerFor(x.meetId) || x.owner === account())); // once at a start: it goes, or the judge gets the statement again. An account's own, also while another judge's link is here
     // A meet the device holds that GET /meets leaves out is gated: hidden. Not twice: a first view signed in made one.
     if (allMeets().length && meetsCalls === calls) await meetsCall();
   }

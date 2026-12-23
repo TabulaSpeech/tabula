@@ -3288,3 +3288,41 @@ each('the statement of another meet\'s ballot does not cover the list on screen'
   r.client.submit(OTHER, ROUND_1, { codes: ['A12'] }); await r.rest();
   assert.deepEqual([r.client.itemOf(OTHER, 'panel-0001').status, r.client.statement()], ['held', null]);
 });
+
+// Why: a judge's ballots of two meets waited, or My rounds was open on the other meet. Only one message showed, or none, and
+// after Accept for one meet nothing said that the other ballot still waited. And the message must not cover Accept.
+each('each meet whose ballot waits for its statement has its own message, until it is done or on screen', async (kind) => {
+  const up = new Set(), ok = new Set(); let shown = false;
+  const ask = { status: 403, body: { error: 'statement_required', statement: { version: 'test-2', text: 'New.' } } };
+  const r = await freeRig(kind, { ['/' + MEET + '/ballots']: () => (ok.has(MEET) ? { status: 200, body: { state: 'submitted' } } : ask), ['/' + OTHER + '/ballots']: () => (ok.has(OTHER) ? { status: 200, body: { state: 'submitted' } } : ask) },
+    { statementDue: (id) => up.add(id), dismissToast: (k) => up.delete(k.replace('assigned-statement-', '')), listShown: () => shown });
+  r.store.set(KEYS.device, { [MEET]: { token: DEVICE, row: null }, [OTHER]: { token: NEW_TOKEN, row: null } });
+  shown = true; // My rounds is open on MEET
+  r.client.submit(OTHER, ROUND_1, { codes: ['A12'] }); await r.rest();
+  assert.deepEqual([[...up], r.client.statement()], [[OTHER], null], 'the other meet: a message, and the list stays');
+  shown = false; r.client.submit(MEET, ROUND_1, { codes: ['A12'] }); await r.rest();
+  assert.deepEqual([...up].sort(), [MEET, OTHER].sort());
+  r.a.rounds = () => (ok.has(MEET) ? { status: 200, body: { ...r.FREE, statement: ask.body.statement } } : ask); r.a.accept = () => { ok.add(MEET); return { status: 200 }; };
+  shown = true; await r.client.load(); await r.rest();
+  assert.deepEqual([[...up], r.client.statement().version], [[OTHER], 'test-2'], 'on screen: its message goes');
+  await r.client.accept(); await r.rest();
+  assert.deepEqual([r.client.itemOf(MEET, 'panel-0001').status, r.client.itemOf(OTHER, 'panel-0001').status, [...up]], ['sent', 'held', [OTHER]], 'the other ballot still says that it waits');
+  // Accepted in another page, whose client sends it: the message goes here too.
+  const all = r.store.get(KEYS.outbox); for (const x of Object.values(all)) if (x.meetId === OTHER) { x.status = 'sent'; x.receipt = { at: 1, rev: x.rev, state: 'submitted', ballotId: 'b-2' }; }
+  r.store.set(KEYS.outbox, all); r.w.fire('storage', { key: KEYS.outbox }); await r.rest();
+  assert.deepEqual([...up], []);
+});
+
+// Why: on a shared device, another judge's link for the same meet was open. The first judge's own ballot, held for the
+// statement, never went again at a start, and nothing said that it waits.
+each('an account\'s ballot held for a statement goes at a start, also while another judge\'s link is here', async (kind) => {
+  let yes = false, n = 0;
+  const r = await freeRig(kind, { '/ballots': () => { n++; return yes ? { status: 200, body: { state: 'submitted' } } : { status: 403, body: { error: 'statement_required', statement: { version: 'test-2', text: 'New.' } } }; } });
+  r.store.set(KEYS.device, {}); r.client.submit(MEET, ROUND_1, { codes: ['A12'] }); await r.rest();
+  const mine = () => Object.values(r.client.outbox.items())[0];
+  assert.deepEqual([mine().status, mine().owner.startsWith('device:'), n], ['held', false, 1]);
+  r.store.set(KEYS.device, { [MEET]: { token: NEW_TOKEN, row: null } }); await r.client.load(); await r.rest();
+  assert.equal(r.client.strayBallot(), true, 'the list says that a ballot waits');
+  yes = true; await r.client.start(); await r.rest();
+  assert.deepEqual([mine().status, n, r.client.strayBallot()], ['sent', 2, false]);
+});

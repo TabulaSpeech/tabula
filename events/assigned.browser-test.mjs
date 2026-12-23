@@ -1160,24 +1160,25 @@ test('a new link: a notice for another meet waits for the pressed Continue, then
 // the ballot, and it never went. The judge gets the statement, and after Accept the ballot goes by itself, one time; also
 // after a reload, and when the phone was offline at the send.
 test('a ballot that needs a new statement: a line with My rounds, Accept, and it goes once', async (t) => {
-  for (const how of ['at once', 'offline, then a reload']) {
+  for (const how of ['at once', 'by the usual button', 'offline, then a reload']) {
     let version = STATEMENT.version, taken = '', stored = 0;
-    const ask = () => ({ status: 403, body: { error: 'statement_required', statement: { version, text: version === 'test-2' ? 'New statement.' : 'Placeholder statement.' } } });
+    const ask = () => ({ status: 403, body: { error: 'statement_required', statement: { version, text: version === 'test-2' ? 'New statement. ' + 'Placeholder words. '.repeat(how === 'by the usual button' ? 30 : 0) : 'Placeholder statement.' } } });
     let calls = [];
     const o = await fixture(t, { width: 390, over: { accept: () => { taken = calls.at(-1).body.version; return { status: 200, body: {} }; }, myrounds: () => (taken === version ? { status: 200, body: { ...ROUNDS, statement: ask().body.statement } } : ask()), ballots: () => (taken === version ? (stored++, { status: 200, body: { state: 'submitted', ballot_id: 'b-1' } }) : ask()) } });
     const { page, errors } = o; calls = o.calls;
     const id = await openRanked(page);
     const line = (text) => page.locator('[data-asg-line]', { hasText: text });
-    await page.context().setOffline(how !== 'at once');
+    await page.context().setOffline(how.startsWith('offline'));
     version = 'test-2';
     await page.locator('[data-vact="asg-submit"]').click();
-    if (how !== 'at once') { await line('It sends when you are online').waitFor(); await page.context().setOffline(false); }
+    if (how.startsWith('offline')) { await line('It sends when you are online').waitFor(); await page.context().setOffline(false); }
     await line('accept the statement').waitFor();
     assert.equal(stored, 0);
     assert.equal(await page.getByText('did not take').count(), 0, how);
     const toast = page.locator('.toast', { hasText: 'accept the statement' });
-    if (how !== 'at once') { await page.reload(); await ready(page); }
-    await toast.getByRole('button', { name: 'My rounds' }).click();
+    if (how.startsWith('offline')) { await page.reload(); await ready(page); }
+    // A small phone and a long statement, opened with the app's own button: the message must not cover Accept.
+    if (how === 'by the usual button') { await page.setViewportSize({ width: 390, height: 664 }); await page.locator('#nav-meet').click(); } else await toast.getByRole('button', { name: 'My rounds' }).click();
     await page.locator('[data-asg-statement]', { hasText: 'New statement.' }).waitFor();
     await page.locator('[data-asg-accept]').click();
     await page.locator('[data-asg-row]').first().waitFor();
