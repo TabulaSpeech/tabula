@@ -1592,3 +1592,63 @@ test('two ballots that need a new statement: Accept is free, and each one goes a
   await page.waitForTimeout(300);
   assert.deepEqual([stored.sort(), await toast.count(), errors], [['meet-0001', 'meet-0002'], 0, []]);
 });
+
+// Why: a judge pressed Submit too early. The red "Pick the winner first." stayed after the ballot was complete and sent, and
+// lay over "Received at": it read as a ballot that did not go.
+test('the red line of a Submit with something missing goes when it is not true any more, and after a good send', async (t) => {
+  const { page, errors } = await open(t, { viewport: { width: 390, height: 844 } });
+  await openAndFill(page, '');
+  await page.evaluate(() => { R.ballot.winner = ''; save(); showTab('ballot'); });
+  const red = page.locator('.toast.is-error');
+  await page.locator('#asg-submit').click(); await red.getByText('Pick the winner first.').waitFor();
+  await page.waitForTimeout(1300); assert.equal(await red.count(), 1, 'it stays while it is true');
+  await page.evaluate(() => { const w = document.querySelector('input[name="winner"][value="aff"]'); w.checked = true; w.dispatchEvent(new Event('change', { bubbles: true })); });
+  await red.waitFor({ state: 'detached' });
+  await page.locator('#asg-submit').click(); await red.getByText('Write a reason for decision first.').waitFor();
+  await page.evaluate(() => { R.ballot.rfd = 'Aff won the framework.'; save(); }); // no event of the field: the send itself ends the line
+  await page.locator('#asg-submit').click(); await page.locator('#asg-line', { hasText: RECEIVED }).waitFor();
+  assert.deepEqual([await red.count(), errors], [0, []]);
+});
+
+// Why: the judge was taken off the only panel and then let go. The list came empty with "free to go"; the open round went,
+// the page loaded again with My rounds closed, and the judge never read it. A ballot that still waits is named first.
+test('free to go with an empty list while a round is open: the judge reads it after the page loaded again', async (t) => {
+  // twice: the list is asked for again while the first call is out (a tapped notice).
+  for (const [waits, twice] of [[false, false], [true, false], [false, true]]) {
+    let body = null;
+    const { page, errors } = await open(t, { viewport: { width: 390, height: 844 }, ballot: () => ({ status: 503, body: {} }) });
+    await openAndFill(page);
+    if (waits) { await page.locator('#asg-submit').click(); await page.locator('#asg-line', { hasText: 'Saved on this device.' }).waitFor(); }
+    body = { ...ROUNDS, rounds: [], free_to_go: true };
+    let asked = 0;
+    await page.route(/\/my-rounds$/, async (route) => { if (!asked++ && twice) await new Promise((ok) => { setTimeout(ok, 600); }); await route.fulfill({ json: body }).catch(() => {}); });
+    let loads = 0; page.on('load', () => { loads++; });
+    await Promise.all([page.waitForEvent('load'), (async () => {
+      await page.locator('#asg-pill').click();
+      if (twice) { while (!asked) await page.waitForTimeout(20); await page.evaluate(() => { location.hash = '#/meet/meet-0001'; }); }
+    })()]);
+    const day = page.locator('#asg-card #asg-day');
+    await day.getByText('You are free to go. Thank you for judging.').waitFor();
+    const lines = (await day.locator('p').allInnerTexts());
+    assert.deepEqual(lines, [...(waits ? ['A ballot still waits to be sent here. It is safe on this device.'] : []), 'You are free to go. Thank you for judging.']);
+    await page.waitForTimeout(500);
+    assert.deepEqual([loads, await page.evaluate(() => Boolean(R.assigned))], [1, false], 'one load, not one after the other');
+    await page.locator('#asg-card .ask-x').click();
+    await page.reload(); await page.waitForFunction(() => typeof R !== 'undefined' && asgReady); await page.waitForTimeout(300);
+    assert.equal(await page.locator('#asg-card:visible').count(), 0, 'said once: a later load does not open the list');
+    assert.deepEqual(errors, []); await page.context().close();
+  }
+});
+
+// Why: the open round's button was off. A judge who wanted the ballot back pressed it and nothing happened.
+test('My rounds: the button of the open round closes the list and shows the ballot, with no load', async (t) => {
+  const { page, errors } = await open(t, { viewport: { width: 390, height: 844 } });
+  await openAndFill(page);
+  await page.evaluate(() => showTab('flow'));
+  let loads = 0; page.on('load', () => { loads++; });
+  await page.locator('#asg-pill').click();
+  await page.locator('#asg-card [data-asg-open="panel-0001"]', { hasText: 'Open now' }).click();
+  await page.locator('#asg-sheet').waitFor({ state: 'hidden' });
+  await page.locator('#asg-submit').waitFor();
+  assert.deepEqual([await page.evaluate(() => [R.tab, R.ballot.rfd, document.querySelectorAll('[inert]').length]), loads, errors], [['ballot', 'Kept on the device.', 0], 0, []]);
+});

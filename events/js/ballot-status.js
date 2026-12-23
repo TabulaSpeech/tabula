@@ -87,6 +87,9 @@ export function ballotProgress(room, stage) {
   return { word: problems.length + (problems.length === 1 ? ' thing' : ' things') + ' to fix', open };
 }
 
+// The way to the Review screen. An assigned round is sent, not copied.
+export const reviewWord = (room) => (room && room.assigned ? 'Review' : 'Review and copy');
+
 // The sticky ballot footer as HTML text (top 10 #6, owner D4 B): the progress word on the left and a full-height
 // "Review and copy" on the right, the screen's one primary. It is never disabled (§5.1 rule 1): while work is open, a
 // tap takes the judge to the first open row (data-open), and the word says what is left. Only the Rank and Rate screens
@@ -100,10 +103,10 @@ export function ballotFootHtml(room, stage) {
   const todo = stage === 'rate' ? firstUnrated(room) : null;
   if (todo) {
     return `<span class="bf-left"><span class="bf-progress" id="bf-progress" role="status">${icon('circle', 14)}${esc(p.word)}</span><button class="bf-go" type="button" data-rate="${esc(todo.id)}">${esc(todo.label)}${icon('arrow-right', 14)}</button></span>
-    <a class="b primary" id="go-review" href="#/review/${encodeURIComponent(room.id)}" data-open="${esc(todo.id)}">Review and copy${icon('arrow-right', 20)}</a>`;
+    <a class="b primary" id="go-review" href="#/review/${encodeURIComponent(room.id)}" data-open="${esc(todo.id)}">${reviewWord(room)}${icon('arrow-right', 20)}</a>`;
   }
   return `<span class="bf-progress" id="bf-progress" role="status">${p.open || p.todo ? icon('circle', 14) : icon('circle-check', 14)}${esc(p.word)}</span>
-    <a class="b primary" id="go-review" href="#/review/${encodeURIComponent(room.id)}"${p.open ? ` data-open="${esc(p.open)}"` : ''}>Review and copy${icon('arrow-right', 20)}</a>`;
+    <a class="b primary" id="go-review" href="#/review/${encodeURIComponent(room.id)}"${p.open ? ` data-open="${esc(p.open)}"` : ''}>${reviewWord(room)}${icon('arrow-right', 20)}</a>`;
 }
 
 // Does this speaker's Rate row still show open work? With a rating scale: no valid rating. With a rubric: a part not

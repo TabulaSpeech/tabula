@@ -1002,6 +1002,8 @@ body:has(.ballot-foot):has(.toast.stays) .toasts { bottom: calc(48px + 5 * var(-
 .asg-other .b { min-height: 44px; }
 .asg-other .warn { margin: var(--s2) 0 0; }
 .asg-statement { max-height: 50vh; overflow-y: auto; overflow-wrap: anywhere; margin: var(--s3) 0; }
+#asg-body .row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+#asg-body .mt-3 { margin-top: var(--s3); }
 
 /* Pair the ballot shortcut with its speaker. Leave clock actions in their own group. */
 .room-grid .stage-head:has(#room-comments) { row-gap: var(--s1); }

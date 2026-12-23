@@ -586,6 +586,7 @@ function drawBallotCheck() {
       + (c.other.length ? `<p><strong>Also check:</strong> ${escapeHtml(c.other.join(' '))}</p>` : '') + '</div>'
     : '<p class="good">Ballot looks complete.</p>';
   if ($('#ballot-check').innerHTML !== html) $('#ballot-check').innerHTML = html;
+  if (typeof asgMissingDone === 'function') asgMissingDone(); // js/assigned.js
 }
 
 // After Tab or Shift+Tab, the focused control must not be behind the sticky header or the bar at the bottom: the ballot

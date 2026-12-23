@@ -282,7 +282,8 @@ test('both apps pass the codes the ballot names to the outbox', () => {
 
 // Why: an Open tap while a load is out would open from the older list; both apps turn Open off until the newer list is in.
 test('page code: Open is off while a load is out', () => {
-  assert.match(read('js/assigned.js'), /\$\{open \|\| asgClient\.busy\(\) \? ' disabled' : ''\}/);
+  // assert.match(read('js/assigned.js'), /\$\{open \|\| asgClient\.busy\(\) \? ' disabled' : ''\}/); // CHANGED: the open round's button loads nothing, it goes back to the ballot, so it is never off
+  assert.match(read('js/assigned.js'), /\$\{!open && asgClient\.busy\(\) \? ' disabled' : ''\}/);
   assert.match(read('events/js/assigned-screen.js'), /data-asg-open="\$\{esc\(r\.panelId\)\}"\$\{busy \? ' disabled' : ''\}/);
   assert.match(read('events/js/assigned-screen.js'), /Boolean\(env\.data\.events\.get\(r\.event\.id\)\), part\.busy\(\)\)/);
 });

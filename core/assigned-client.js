@@ -162,7 +162,8 @@ export function createAssignedClient(env) {
   // listBy, listMeet: the owner (ownerFor) and the meet the list or the statement on screen was asked for; listAt: when. Free
   // to go and standby show only with that list, for that meet and to that owner.
   let day = NO_DAY, listBy = null, listMeet = null, listAt = -Infinity;
-  const dayNow = () => (rounds && !statement && listMeet === meet() && listBy && listBy === ownerFor(listMeet) ? day : NO_DAY);
+  // unsent: with "free to go", a ballot of this judge has not gone yet (the judge reads that first).
+  const dayNow = () => { const d = rounds && !statement && listMeet === meet() && listBy && listBy === ownerFor(listMeet) ? day : NO_DAY; return d.freeToGo && ballotWaits() ? { ...d, unsent: true } : d; };
   // cuts: how often the old "free to go" was ended with no answer yet (the list opens, the page shows again). An answer to a
   // call sent before the last cut is an old one too: its "free to go" does not count.
   let cuts = 0;
@@ -199,13 +200,14 @@ export function createAssignedClient(env) {
   // hides that meet's. Shown meet
   // notifications close too. Only a later call that returns content shows it again (load).
   let hides = 0; // how many times this page hid a meet (listBack)
-  function hideMeets(meetIds) {
+  // free: the answer that hides them said "free to go" (the page may have to load again: it asks once more then).
+  function hideMeets(meetIds, free = false) {
     if (!meetIds.length) return;
     hides++;
     hide.hideMeets(meetIds);
     if (meetIds.includes(meet())) { rounds = null; statement = null; message = ''; note = ''; others = othersDone = 0; kinds = null; dropOther(); } // nothing of it stays on screen
     closeNotices(meetIds);
-    env.hidden(meetIds);
+    env.hidden(meetIds, free);
     tell();
   }
 
@@ -666,7 +668,7 @@ export function createAssignedClient(env) {
     if (out.state === 'rounds') {
       // An empty list is a gated answer (or nothing yet): the cache stays hidden. A list of only the other app's rounds
       // is neither: nothing is hidden, and the meet is not this app's.
-      if (!out.rounds.length && !out.others) hideMeets([meetId]);
+      if (!out.rounds.length && !out.others) hideMeets([meetId], dayFrom(r.body).freeToGo);
       else if (out.rounds.length) { hide.show(meetId, out.rounds.map((x) => x.panelId)); env.hidden([]); } // only what this call returned comes back
       // Whether the meet is this app's: only from the meet's kinds (the server always sends them); no kinds: no change.
       outbox.setMeetSeen(meetId);
@@ -778,12 +780,15 @@ export function createAssignedClient(env) {
   }
   // ---------- the other app ----------
   // The block on My rounds for the rounds of the other kind (core/assigned.js otherApp), or null: only for a list or a
-  // statement on screen. waiting: a ballot of this judge has not gone yet.
-  function other() {
-    if (!meet() || (!statement && (!rounds || roundsMeet !== meet()))) return null;
+  // statement on screen. ballotWaits: a ballot of this judge has not gone yet.
+  function ballotWaits() {
     // Also a ballot of this meet's ended device key: its owner is not the one of now, but it is still here, not sent.
     const cur = meet(), left = (x) => x.meetId === cur && !token(cur) && String(x.owner || '').startsWith('device:' + cur + ':');
-    const waiting = Object.values(outbox.items()).some((x) => (queued(x) || stoppedBySignin(x)) && (x.owner === ownerFor(x.meetId) || left(x)));
+    return Object.values(outbox.items()).some((x) => (queued(x) || stoppedBySignin(x)) && (x.owner === ownerFor(x.meetId) || left(x)));
+  }
+  function other() {
+    if (!meet() || (!statement && (!rounds || roundsMeet !== meet()))) return null;
+    const waiting = ballotWaits() && !dayNow().unsent; // said once: above the list, or here
     const o = otherApp({ own: env.kind, kinds: kinds || seenKinds[meet()], mine: (rounds || []).length, others, done: othersDone, waiting });
     return o && { ...o, opening, message: otherMsg };
   }

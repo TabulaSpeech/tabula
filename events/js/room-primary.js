@@ -19,9 +19,10 @@ export function goRankHtml(room, primary) {
   const here = present(room);
   const done = here.filter((e) => e.status === 'done').length;
   const href = word ? `#/rank/${encodeURIComponent(room.id)}` : `#/review/${encodeURIComponent(room.id)}`;
-  const label = word ? word + ' the room' : 'Review and copy';
-  if (primary === 'rank') return `<a class="b primary" id="go-rank" href="${href}">${icon(word ? 'list-ordered' : 'copy', 20)}${esc(label)}</a>`;
-  return `<a class="b" id="go-rank" href="${href}">${icon(word ? 'list-ordered' : 'copy')}${esc(label)} <span class="muted">· ${done} of ${here.length}</span></a>`;
+  const label = word ? word + ' the room' : room.assigned ? 'Review' : 'Review and copy';
+  const glyph = word ? 'list-ordered' : room.assigned ? 'circle-check' : 'copy';
+  if (primary === 'rank') return `<a class="b primary" id="go-rank" href="${href}">${icon(glyph, 20)}${esc(label)}</a>`;
+  return `<a class="b" id="go-rank" href="${href}">${icon(glyph)}${esc(label)} <span class="muted">· ${done} of ${here.length}</span></a>`;
 }
 
 // "Next speaker: U2" next to the timer when it is the primary (the code of the next speaker who waits).

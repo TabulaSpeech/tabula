@@ -78,7 +78,7 @@ export function itemView(it, events) {
     goHash: go.hash, // round-links.js goStep: Start, Continue, Rank (or Rate) the room, Review and copy, or Open
     goWord: go.word,
     canEdit: live && it.status !== 'submitted',
-    canSubmit: !ballot && (it.status === 'judging' || it.status === 'ranksIn'),
+    canSubmit: !ballot && (it.status === 'judging' || it.status === 'ranksIn') && !(r && r.assigned), // an assigned round is sent on Review, never marked
   };
 }
 

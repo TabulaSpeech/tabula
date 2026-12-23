@@ -8,7 +8,7 @@
 import { roomEvent } from '../room.js';
 import { openSheet } from '../../../core/sheet.js';
 import { syncWalkStarters } from '../../comment-kit/kit-view.js';
-import { walkDue, markWalkSeen, resetWalk, walkHtml, WALK_STEPS, listenModel, listenBodyHtml, tipsPartHtml } from './help.js';
+import { walkDue, markWalkSeen, resetWalk, walkHtml, walkCount, listenModel, listenBodyHtml, tipsPartHtml } from './help.js';
 
 // The room's help, put above the roster and stage. env: the room screen's env ({ el, ui, data, store, rooms() });
 // room: the room being shown; el: the screen element (the help goes before its .room-grid). The room screen redraws
@@ -36,7 +36,7 @@ export function mountRoomHelp(env, room, el) {
   box.className = 'help-room';
   const showWalk = Boolean(env.store) && walkDue(env.store) && !walkShownHere;
   if (!showWalk) return null; // "What to listen for" lives in the "Room options" menu now (openListenSheet)
-  box.innerHTML = walkHtml(0, room.profile);
+  box.innerHTML = walkHtml(0, room.profile, Boolean(room.assigned));
   grid.parentNode.insertBefore(box, grid);
   // Shown once per device: marked as soon as it shows, so a judge who walks away mid-round never sees it twice.
   if (showWalk) { walkShownHere = true; markWalkSeen(env.store); }
@@ -47,16 +47,19 @@ export function mountRoomHelp(env, room, el) {
     if (!walk) return;
     const at = Number(walk.dataset.step) || 0;
     const act = b.dataset.hact;
-    if (act === 'next' || act === 'back') {
-      const to = Math.min(Math.max(at + (act === 'next' ? 1 : -1), 0), WALK_STEPS.length - 1);
-      walk.outerHTML = walkHtml(to, room.profile);
-      syncWalkStarters(el); // step 2 opens the sentence starters once to show them
+    const step = act === 'next' || act === 'back';
+    if (step) {
+      const to = Math.min(Math.max(at + (act === 'next' ? 1 : -1), 0), walkCount(Boolean(room.assigned)) - 1);
+      walk.outerHTML = walkHtml(to, room.profile, Boolean(room.assigned));
+    } else walk.remove();
+    // Step 2 opens the sentence starters once to show them. It is an assigned round's last step: they close with the card.
+    if (step || room.assigned) syncWalkStarters(el);
+    if (step) {
       const h = box.querySelector('#help-walk-h');
       if (h) h.focus();
       return;
     }
-    // Skip tips or Got it: the card goes; the focus lands on the next real step, the room's title.
-    walk.remove();
+    // Skip tips or Got it: the card went; the focus lands on the next real step, the room's title.
     if (env.ui && env.ui.announce) env.ui.announce('Tips closed. Settings can show them again.');
     const t = el.querySelector('#screen-title');
     if (t) t.focus();

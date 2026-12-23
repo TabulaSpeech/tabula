@@ -48,8 +48,10 @@ export function walkSteps(profile) {
   return [...WALK_STEPS.slice(0, 2), last];
 }
 
-export function walkHtml(i, profile) {
-  const n = WALK_STEPS.length;
+// assigned: an assigned round has no last step (nothing is copied: the ballot goes with a button).
+export const walkCount = (assigned) => WALK_STEPS.length - (assigned ? 1 : 0);
+export function walkHtml(i, profile, assigned = false) {
+  const n = walkCount(assigned);
   const at = Math.min(Math.max(Number(i) || 0, 0), n - 1);
   const s = walkSteps(profile)[at];
   const last = at === n - 1;

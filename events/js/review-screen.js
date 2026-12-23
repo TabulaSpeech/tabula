@@ -68,12 +68,13 @@ export function ranksStageHtml(room, sent = null) {
   const overCell = (r) => (r.overTime ? statusPillHtml('err', OVER_GRACE_PILL) : '<span class="sr-only">No</span>');
   const table = `<table class="ranks-table"><thead><tr><th>Code</th>${ranked ? '<th>Rank</th>' : ''}${rated ? '<th>Rating</th>' : ''}${rubric ? '<th>Rubric</th>' : ''}<th>Over time</th></tr></thead><tbody>${rows.map((r) => `<tr><td class="code">${esc(r.code)}</td>${ranked ? `<td class="preview-rank">${r.rank ? esc(r.rank) : notRanked ? `<span class="muted preview-out">${esc(notRanked)}</span>` : '–'}</td>` : ''}${rated ? `<td>${r.rating ? esc(r.rating) : statusPillHtml('caution', 'No rating')}</td>` : ''}${rubric ? `<td>${esc(rubricLine(r.rubric))}</td>` : ''}<td>${overCell(r)}</td></tr>`).join('')}${noShowRows(noShows, [ranked, rated, rubric].filter(Boolean).length)}</tbody></table>`;
   const team = Boolean(room.teamRound); // a team round (round-code.js): the ranks go with the ballot, nothing to copy
-  const copyBtn = problems.length || team ? ''
+  const sends = team || Boolean(room.assigned); // an assigned round is sent to the organiser: nothing to copy either
+  const copyBtn = problems.length || sends ? ''
     : `<button class="${copied || sent ? 'b quiet' : 'b primary'}" type="button" data-vact="copy" data-what="ranks" data-key="copy-ranks">${copyLabel(false, copied ? 'Copy ' + word + ' again' : 'Copy ' + word)}</button>`;
   // Top 10 #7: a blocked copy says "Not ready" in a caution box above the table, and "Back to Rank" (or Rate) is the
   // screen's one primary.
   const fix = problems.length
-    ? `<div class="problems caution" role="status"><h3>${statusPillHtml('caution', 'Not ready', 'circle-alert')} Fix these before you ${team ? 'send' : 'copy the ' + word}</h3><ul>${problems.map((p) => `<li>${esc(p)}</li>`).join('')}</ul><a class="b primary" href="#/rank/${encodeURIComponent(room.id)}">${icon('chevron-left')}Back to ${back}</a></div>` : '';
+    ? `<div class="problems caution" role="status"><h3>${statusPillHtml('caution', 'Not ready', 'circle-alert')} Fix these before you ${sends ? 'send' : 'copy the ' + word}</h3><ul>${problems.map((p) => `<li>${esc(p)}</li>`).join('')}</ul><a class="b primary" href="#/rank/${encodeURIComponent(room.id)}">${icon('chevron-left')}Back to ${back}</a></div>` : '';
   return `<section class="review-stage ballot-preview" aria-labelledby="stage1">
     <div class="preview-head"><h2 id="stage1">1. ${ranked ? 'Ranks' : 'Ratings'} to submit</h2>
       ${team ? statusPillHtml(teamStatusTone(room), teamStatusText(room), teamStatusText(room) === 'Ballot sent' ? 'circle-check' : '', 'id="ranks-state"') : sent ? statusPillHtml(sent.tone, sent.label, sent.icon, 'id="ranks-state"') : copied ? statusPillHtml('ok', 'Copied', 'circle-check', 'id="ranks-state"') : statusPillHtml('caution', 'Not sent', 'circle', 'id="ranks-state"')}${copyBtn}</div>
@@ -523,6 +524,7 @@ export function createReviewScreen(env) {
     hide() {
       if (stopAi) stopAi(); stopAi = null;
       if (stopAssigned) stopAssigned(); stopAssigned = null;
+      if (env.assigned) env.ui.dismissToast('assigned-missing'); // what is missing is put right on another screen, and says it there: the line must not cover its buttons
       if (sheetOpen()) sheet.close(false);
       sheet = null;
       if (menu) menu.destroy(); menu = null;

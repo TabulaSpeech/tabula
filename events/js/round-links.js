@@ -20,7 +20,7 @@ export function goStep(it) {
   if (it.status === 'cancelled') return { word: 'Open', hash: open }; // a cancelled round is never "Continue"
   const here = present(r);
   if (!here.length || here.some((e) => e.status !== 'done')) return { word: 'Continue', hash: open };
-  if (layerOf(r.profile).critiqueOnly || r.ranksCopiedAt || r.state === 'review' || r.state === 'done') return { word: 'Review and copy', hash: open + '/review' };
+  if (layerOf(r.profile).critiqueOnly || r.ranksCopiedAt || r.state === 'review' || r.state === 'done') return { word: r.assigned ? 'Review' : 'Review and copy', hash: open + '/review' };
   return { word: rankStageLabel(r.profile) === 'Rate' ? 'Rate the room' : 'Rank the room', hash: open + '/rank' };
 }
 

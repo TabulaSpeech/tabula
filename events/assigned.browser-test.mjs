@@ -1230,3 +1230,53 @@ test('two ballots that need a new statement: Accept is free, and each one goes a
   await page.waitForTimeout(300);
   assert.deepEqual([stored.sort(), await toast.count(), errors], [['meet-0001', 'meet-0002'], 0, []]);
 });
+
+// Why: an assigned round is sent with a button. The tips, "Review and copy", "Copy ranks" and "Mark submitted" told the
+// judge to copy the ballot somewhere else, or to mark it as sent when it was not. The judge's own rounds keep them.
+test('an assigned round has no step that asks to copy; an own round keeps them', async (t) => {
+  const { page, roomHash, errors } = await openPoints(t, { width: 390 });
+  await page.locator('#go-review', { hasText: /^Review$/ }).waitFor();
+  await page.locator('#keep-order').click(); await page.locator('#go-review').click();
+  await page.locator('[data-vact="asg-submit"]').waitFor();
+  assert.doesNotMatch(await page.locator('#screen').innerText(), /Copy ranks|Mark submitted|before you copy/);
+  await page.evaluate(() => { location.hash = '#/'; });
+  const card = page.locator('.md-next-card'); await card.waitFor();
+  assert.doesNotMatch(await card.innerText(), /Mark submitted|copy/i);
+  // The first-room tips: two steps, the last one ends them.
+  const again = async () => { await page.evaluate(() => localStorage.removeItem('tabulaEvents.help.v1')); await page.goto(ORIGIN + '/' + roomHash); await page.reload(); await ready(page); };
+  await again();
+  const walk = page.locator('#help-walk');
+  await walk.getByText('Step 1 of 2').waitFor(); await walk.getByRole('button', { name: 'Next' }).click();
+  await walk.getByText('Step 2 of 2').waitFor(); await walk.getByRole('button', { name: 'Got it' }).click();
+  assert.deepEqual([await walk.count(), await page.locator('details[open]').count()], [0, 0], 'the starters that step 2 opened are closed');
+  // The same room as the judge's own round: as before.
+  await page.evaluate(() => { const k = 'tabulaEvents.rooms.v1', l = JSON.parse(localStorage.getItem(k)); for (const r of l) { delete r.assigned; delete r.meet_id; delete r.panel_id; } localStorage.setItem(k, JSON.stringify(l)); });
+  await again();
+  await walk.getByText('Step 1 of 3').waitFor();
+  await page.goto(ORIGIN + '/' + roomHash + '/rank'); await page.locator('#go-review', { hasText: 'Review and copy' }).waitFor();
+  await page.goto(ORIGIN + '/' + roomHash + '/review'); await page.getByRole('button', { name: 'Copy ranks' }).waitFor();
+  await page.goto(ORIGIN + '/#/'); await card.getByText('Mark submitted').waitFor();
+  assert.deepEqual(errors, []);
+});
+
+// Why: the red line of a Submit with something missing stayed on the Rank screen, over the Review button, and after the ballot
+// was sent. And the buttons of My rounds
+// touched each other on a phone.
+test('the red line goes after a good send, and the buttons of My rounds stand apart', async (t) => {
+  const { page, roomHash, errors } = await openPoints(t, { width: 390 });
+  const red = page.locator('.toast.is-error');
+  await page.locator('#keep-order').click(); const boxes = page.locator('.rate-num');
+  await boxes.first().fill('95'); await boxes.first().blur(); // points for one speaker only: all or none
+  await page.evaluate((h) => { location.hash = h + '/review'; }, roomHash); await page.locator('[data-vact="asg-submit"]').click(); await red.waitFor();
+  await page.evaluate((h) => { location.hash = h + '/rank'; }, roomHash); await red.waitFor({ state: 'detached' }); await boxes.first().fill(''); await boxes.first().blur();
+  await page.locator('#go-review').click(); await page.locator('[data-vact="asg-submit"]').click();
+  await page.locator('[data-asg-line]', { hasText: RECEIVED }).waitFor(); assert.equal(await red.count(), 0);
+  await page.evaluate(() => { location.hash = '#/meet'; }); await page.locator('.asg-row').first().waitFor();
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    const close = await page.locator('#asg-body .row').evaluateAll((rows) => rows.flatMap((row) => { const b = [...row.children].map((x) => x.getBoundingClientRect()); return b.slice(1).map((x, i) => Math.max(x.left - b[i].right, x.top - b[i].bottom)); }));
+    assert.ok(close.length >= 2 && close.every((x) => x >= 8), width + ' px: ' + close);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  }
+  assert.deepEqual(errors, []);
+});

@@ -34,6 +34,7 @@ const ASG_KEYS = Object.freeze({
   listed: 'tabula.assignedListed.v1', // the meets GET /meets lists for the signed-in account
 });
 const ASG_LOST = 'tabula.assignedLost.v1'; // [{ id, meetId }]: hidden assigned rounds that could not be kept (docs out of backups, gone with the meet)
+const ASG_FREE = 'tabula.assignedFree'; // in sessionStorage: this window only
 const ASG_DRAFTS = 'tabula.assignedDrafts.v1'; // { [meet|panel|owner]: the whole round }: an assigned round while another is open
 // A kept round's key: its meet, its panel and its owner (the account it was opened under), so another account's copy of
 // the same panel is never the one that opens.
@@ -58,7 +59,7 @@ const asgClient = ASG_CLIENT.createAssignedClient({
   // A new signed-in state goes through js/account.js applyProfile, as any fresh answer does (it calls asgAccountChanged).
   applyProfile: (profile) => (typeof applyProfile === 'function' ? applyProfile(profile) : asgClient.sessionSeen(profile)),
   keptMeets: () => [...Object.values(store.get(ASG_DRAFTS, null) || {}).map((r) => r && r.assigned && r.assigned.meetId), R.assigned && R.assigned.meetId],
-  hidden: () => asgSweep(), // a hidden open round is put away (kept, unreadable)
+  hidden: (ids, free) => asgSweep(free), // a hidden open round is put away (kept, unreadable)
   dropped: () => asgSweep(),
   resumed: () => asgSweep(),
   listShown: () => { const s = document.getElementById('asg-sheet'); return Boolean(s && !s.hidden); },
@@ -121,7 +122,7 @@ function asgBack() {
   if (!asgAway || asgClient.link() || asgClient.busy() || (s && !s.hidden)) return;
   if (asgOwed) { asgOwed = false; location.reload(); } else if (!resetting) asgSweep();
 }
-function asgSweep() {
+function asgSweep(free = false) { // free: the answer that hid the round said "free to go"
   asgOutbox.expire();
   const gone = (a) => Boolean(a && a.meetId && asgOutbox.isGone(a.meetId, a.panelId));
   const drafts = store.get(ASG_DRAFTS, null) || {};
@@ -167,7 +168,11 @@ function asgSweep() {
   // If even that note cannot be written, its docs go at once (they must never go into a backup).
   let noted = true;
   if (hidden && !kept) { const lost = store.get(ASG_LOST, null); noted = store.set(ASG_LOST, [...(Array.isArray(lost) ? lost : []), { id: oldId, meetId: oldMeet }]) !== false; }
-  (hidden && noted ? Promise.resolve() : asgClearDocs(oldId, oldMeet)).finally(() => { if (asgAway) { asgOwed = true; asgBack(); } else location.reload(); });
+  (hidden && noted ? Promise.resolve() : asgClearDocs(oldId, oldMeet)).finally(() => {
+    if (asgAway) { asgOwed = true; asgBack(); return; }
+    if (free === true) tabStore.set(ASG_FREE, 1); // the next load asks again, and says it (below)
+    location.reload();
+  });
 }
 // Deletes a round's docs. The round is noted as lost (ASG_LOST) first, and the note goes only once the delete worked:
 // a delete that fails, or that a reload cuts short, leaves the note, so the docs stay out of backups. A sweep deletes
@@ -309,6 +314,7 @@ function asgUsePasted() {
 }
 
 // ---------- the sheet ----------
+const asgIsOpen = (r) => Boolean(R.assigned && R.assigned.meetId === asgMeet() && R.assigned.panelId === r.panelId && R.assigned.owner === asgClient.ownerFor(asgMeet()) && !L.assignedRoundChanged(R, r) && !asgClient.refusedChanged(asgMeet(), r.panelId));
 function asgRowHtml(r, now) {
   const item = asgClient.itemOf(asgMeet(), r.panelId);
   const st = ASG.roundStatus(r, item, now);
@@ -316,12 +322,12 @@ function asgRowHtml(r, now) {
   const code = (s) => escapeHtml(String((sides[s] && sides[s].code) || '?'));
   const time = r.start == null ? '' : new Date(r.start).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   const fmt = L.assignedFormat(r);
-  // The open round shows "Open now" (off), unless the organiser changed it since (a new version, or other codes), or its
+  // The open round shows "Open now" (it closes this list and shows the ballot), unless the organiser changed it since (a new version, or other codes), or its
   // ballot was refused as changed: then Open takes the organiser's fields again.
-  const open = R.assigned && R.assigned.meetId === asgMeet() && R.assigned.panelId === r.panelId && R.assigned.owner === asgClient.ownerFor(asgMeet()) && !L.assignedRoundChanged(R, r) && !asgClient.refusedChanged(asgMeet(), r.panelId);
+  const open = asgIsOpen(r);
   const btn = !fmt ? '<span class="muted">This copy of Tabula does not have this format.</span>'
     : !L.assignedCodesOk(r) ? `<span class="muted">${escapeHtml(ASG.TEXT.codesUnusable)}</span>`
-    : `<button class="b${st === 'now' || st === 'due' ? ' primary' : ''}" type="button" data-asg-open="${escapeHtml(r.panelId)}"${open || asgClient.busy() ? ' disabled' : ''}>${open ? ASG.TEXT.openNow : ASG.TEXT.open}</button>`;
+    : `<button class="b${st === 'now' || st === 'due' ? ' primary' : ''}" type="button" data-asg-open="${escapeHtml(r.panelId)}"${!open && asgClient.busy() ? ' disabled' : ''}>${open ? ASG.TEXT.openNow : ASG.TEXT.open}</button>`;
   return `<li class="asg-row" data-asg-row="${escapeHtml(r.panelId)}"><div class="asg-main"><strong>${escapeHtml(r.label || ASG.TEXT.round)}</strong>
     <span class="asg-pill" data-asg-status="${st}">${ASG.STATUS_LABEL[st]}</span>
     <span class="muted asg-meta">${[time, escapeHtml(L.assignedRoomLabel(src.room)), escapeHtml(r.event.name || '')].filter(Boolean).join(' · ')}</span>
@@ -425,6 +431,7 @@ async function asgOpenRound(panelId) {
   let r = asgClient.listed(panelId);
   let fmt = r && L.assignedFormat(r);
   if (!r || !fmt || !L.assignedCodesOk(r)) return; // a code the ballot could not name: the row says so
+  if (asgIsOpen(r)) { asgDlg.close(); showTab('ballot'); return; }
   if (!R.assigned && L.roundHasContent(R)) {
     const res = await ask({ title: 'Open this round?', body: 'This clears the round on screen. Saved ballots stay in History.',
       buttons: [{ label: 'Not now', value: false, kind: 'plain' }, { label: 'Open the round', value: true, kind: 'primary' }], cancelValue: false });
@@ -462,11 +469,17 @@ async function asgOpenRound(panelId) {
 }
 
 // ---------- Submit to organiser ----------
+// The red line of a Submit with something missing stays until it is no longer true (js/decide.js drawBallotCheck).
+let asgMissing = '';
+function asgMissingDone() {
+  if (asgMissing && (!R.assigned || L.assignedPayload(R, FMT()).err !== asgMissing)) { asgMissing = ''; dismissToast('assigned-missing'); }
+}
 function asgSubmit() {
   if (!asgOn || !R.assigned) return;
   if (asgOutbox.isGone(R.assigned.meetId, R.assigned.panelId) || !asgClient.visible(R.assigned.meetId, R.assigned.panelId, R.assigned.owner)) { asgSweep(); return; } // deleted or hidden since
   const out = L.assignedPayload(R, FMT());
-  if (out.err) { toast(out.err, { kind: 'error', key: 'assigned' }); return; }
+  if (out.err) { asgMissing = out.err; toast(out.err, { kind: 'error', key: 'assigned-missing' }); return; }
+  dismissToast('assigned-missing');
   const item = asgClient.submit(R.assigned.meetId, L.assignedOutboxRound(R.assigned), out.payload);
   // The judge checked it and it goes: the line "Check it before you send." ends (not when nothing was queued).
   if (R.assigned.changed && ASG.queued(item)) { R.assigned = { ...R.assigned, changed: false }; save(); }
@@ -541,5 +554,7 @@ if (asgBootLink) asgTakeLink(asgBoot);
 try { asgSweep(); } catch {}
 if (asgOn) asgClient.start(); // each page start: meets not yet registered with this session and push token (every held meet once a day)
 if (!asgBootLink) asgTakeLink(asgBoot);
+// The page loaded again because the round went while the server said "free to go": My rounds opens and asks again.
+if (tabStore.get(ASG_FREE, null)) { tabStore.del(ASG_FREE); if (!asgBootLink && asgMeet()) openAssignedSheet(); }
 window.addEventListener('hashchange', () => asgTakeLink()); // a link opened while the page is open leaves the address too; leaving the link page drops the token
 renderAssigned();

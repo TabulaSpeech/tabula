@@ -80,6 +80,7 @@ export const TEXT = Object.freeze({
   pasteLabel: 'Paste a link to a meet', pasteUse: 'Use this link', noMeet: 'Open the link the organiser sent you, or paste it here.',
   studentsRead: 'Write for the students: they may read this.', // at the reason field: the organiser may give it to them
   news: 'There is news about your rounds.', // a notice tapped while an unsent ballot is open (its button: myRounds)
+  stillWaits: 'A ballot still waits to be sent here. It is safe on this device.', // at the other app's button, and before freeToGo
   freeToGo: 'You are free to go. Thank you for judging.', standby: 'On standby as a spare judge', // above the list (dayHtml)
   loading: 'Loading your rounds…', none: 'The organiser has not assigned you a round yet.',
   checkIn: 'Check in', checkAgain: 'Check again', alerts: 'Turn on alerts', accept: 'Accept', notNow: 'Not now', next: 'Continue', close: 'Close',
@@ -194,7 +195,7 @@ export function otherApp({ own, kinds, mine = 0, others = 0, done = 0, waiting =
   const app = APP_OF_KIND[kind], also = mine > 0 ? 'also ' : '';
   const line = others > 0 ? 'You ' + also + 'have ' + (others === 1 ? 'a round' : others + ' rounds') + ' in ' + app + '.'
     : 'The ' + kind + ' rounds of this meet show in ' + app + '.';
-  return { kind, app, first: others + done > 0 && !mine, line, button: 'Open ' + app, waiting: waiting ? 'A ballot still waits to be sent here. It is safe on this device.' : '' };
+  return { kind, app, first: others + done > 0 && !mine, line, button: 'Open ' + app, waiting: waiting ? TEXT.stillWaits : '' };
 }
 // Where the other app lives, from the address of this page: the other app of the same site (live or test), the same
 // computer for a copy that runs on this computer, and null for any other site. -> { site } or { hostname } or null.
@@ -531,7 +532,7 @@ export function dayFrom(body) {
   return { freeToGo: Boolean(body) && body.free_to_go === true, standby };
 }
 // The lines above the list, the same in both apps ('' for none). now: the clock (today or not). esc: the app's HTML escape (every text is the server's).
-export const dayHtml = (day, esc, now) => (day.freeToGo ? `<p data-asg-free><strong>${TEXT.freeToGo}</strong></p>` : '')
+export const dayHtml = (day, esc, now) => (day.freeToGo && day.unsent ? `<p data-asg-unsent>${TEXT.stillWaits}</p>` : '') + (day.freeToGo ? `<p data-asg-free><strong>${TEXT.freeToGo}</strong></p>` : '')
   + (day.standby.length ? `<p id="asg-standby">${TEXT.standby}</p><ul class="asg-list" aria-labelledby="asg-standby">${day.standby.map((x) => `<li class="asg-row" data-asg-standby><div class="asg-main"><strong>${esc(x.name)}</strong><span class="muted asg-meta">${[zoneTime(x.at, x.zone, now), x.note].filter(Boolean).map(esc).join(' · ')}</span></div></li>`).join('')}</ul>` : '');
 // Keeps those lines in their own element, a polite live region that a redraw of the list does not touch: a screen
 // reader reads them when they change, not at each redraw. find() -> the element or null; html() -> its content now.

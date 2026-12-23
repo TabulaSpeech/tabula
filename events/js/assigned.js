@@ -308,7 +308,8 @@ export function createAssigned(env) {
   }
   function submitRoom(room) {
     const out = assignedPayload(room);
-    if (out.err) { env.ui.toast(out.err, { kind: 'error', key: 'assigned' }); return false; }
+    if (out.err) { env.ui.toast(out.err, { kind: 'error', key: 'assigned-missing' }); return false; }
+    env.ui.dismissToast('assigned-missing'); // nothing is missing any more
     const a = room.assigned;
     if (!client.visible(a.meetId, a.panelId, a.owner)) { env.ui.toast(TEXT.notOpenHere, { kind: 'error', key: 'assigned' }); return false; } // hidden, or another account's
     const item = client.submit(a.meetId, { panelId: a.panelId, panelVersion: a.panelVersion, schemaVersion: a.schemaVersion, kind: a.kind, codes: out.payload.codes, listSeq: a.listSeq }, out.payload);
