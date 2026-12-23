@@ -1364,3 +1364,61 @@ test('the owner mark: fixed values, the same on the server', () => {
   assert.equal(A.sessionMarkOf({ account_mark: 'acct-mark-example-0001' }), 'in:a1:44ce3829dcb7bc05');
   assert.equal(A.sessionMarkOf({ account_mark: 'Zz-_09azAZ' }), A.MARK_UNKNOWN, 'under 16 characters: not a mark the app takes');
 });
+
+// An outbox with stored ballots, one per [panel, fields]. answer(panel id) -> a status, or 0 for no answer. sent: the
+// panels in the order they went. timers: { ms, fn } as they were set.
+function storedRig(list, answer = () => 200) {
+  const s = { now: 1_000_000, sent: [], timers: [], after: null };
+  const saved = new Map([['k.outbox', JSON.stringify(Object.fromEntries(list.map(([panelId, more]) => ['cb-' + panelId, { id: 'cb-' + panelId, meetId: MEET, ...ROUND, panelId, rev: 1, payload: BALLOT, status: 'waiting', tries: 0, nextAt: 0, receipt: null, error: '', ...more }])))]]);
+  s.saved = saved;
+  s.outbox = A.createOutbox({ store: { get: (k, d) => (saved.has(k) ? JSON.parse(saved.get(k)) : d), set: (k, v) => saved.set(k, JSON.stringify(v)) }, key: 'k.outbox', now: () => s.now, deviceToken: () => 'tok', online: () => true,
+    random: () => 0.5, setTimer: (fn, ms) => { s.timers.push({ ms, fn }); return s.timers.length; }, clearTimer: () => {}, newId: () => 'x',
+    fetch: async (url, init) => { const id = JSON.parse(init.body).panel_id; s.sent.push(id); if (s.during) await s.during(id); const st = answer(id); if (!st) throw new Error('timeout'); return { status: st, json: async () => ({}) }; } });
+  s.of = (panelId) => s.outbox.items()['cb-' + panelId];
+  return s;
+}
+const HANGING = ['h-1', 'h-2', 'h-3', 'h-4', 'h-5'];
+
+// Why: the order is by the longest wait, not by the fewest failures. By failures, a good ballot that failed often while
+// the server was away came after every ballot that hangs, again and again.
+test('outbox: the ballot due longest goes first, also with more failed tries than the others', async () => {
+  const s = storedRig([...HANGING.map((id) => [id, { tries: 1, nextAt: 900_000 }]), ['good', { tries: 9, nextAt: 800_000 }]], (id) => (id === 'good' ? 200 : 0));
+  await s.outbox.flush();
+  assert.equal(s.sent[0], 'good');
+});
+
+// Why: a ballot that hangs is often the one on its way when the judge reloads. It must not go first after each reload.
+test('outbox: a ballot left "sending" goes after the others that are due', async () => {
+  const s = storedRig([['left', { status: 'sending', tries: 3 }], ['good', { nextAt: 900_000 }]], (id) => (id === 'good' ? 200 : 0));
+  await s.outbox.flush();
+  assert.deepEqual(s.sent, ['good', 'left']);
+});
+
+// Why: damaged storage. A time that is no number set a timer of 0 ms again and again; a time far away (a clock set back)
+// kept the ballot for that long.
+test('outbox: a next time or a count of tries that is no usable number: the ballot is due, with a normal wait after', async () => {
+  for (const bad of [{ nextAt: null }, { nextAt: 'soon' }, { nextAt: {} }, { nextAt: undefined }, { nextAt: 1e15 }, { tries: null }, { tries: 'x' }, { tries: -5 }, { tries: 1.5 }]) {
+    const s = storedRig([['p-1', bad]], () => 503);
+    await s.outbox.flush();
+    assert.deepEqual([s.sent.length, s.of('p-1').tries, s.of('p-1').nextAt], [1, 1, s.now + A.retryDelay(1, () => 0.5)], JSON.stringify(bad));
+    assert.ok(s.timers.every((x) => x.ms >= 1000), JSON.stringify(s.timers.map((x) => x.ms)));
+  }
+  const s = storedRig([['p-1', { tries: 5, nextAt: 1_300_000 }]]);
+  await s.outbox.flush();
+  assert.deepEqual([s.sent.length, s.of('p-1').nextAt], [0, 1_300_000], 'a good time stays');
+});
+
+// Why: the network comes back while a send is out. The ballots that wait for their next try must go now, not minutes later,
+// whether that send gets an answer or not.
+test('outbox: online() during a flush sends the others now too', async () => {
+  for (const status of [200, 0]) {
+    const s = storedRig([['p-1', {}], ['p-2', { tries: 7, nextAt: 1_250_000 }], ['p-3', { tries: 7, nextAt: 1_290_000 }]], (id) => (id === 'p-1' ? status : 200));
+    s.during = async (id) => { if (id === 'p-1' && s.sent.length === 1) s.outbox.online(); };
+    await s.outbox.flush();
+    const turns = async () => { for (let i = 0; i < 100; i++) await new Promise((r) => setImmediate(r)); };
+    await turns();
+    const next = s.timers.at(-1); if (next && next.ms === 0) { next.fn(); await turns(); } // the rest of a flush that ended goes at once
+    assert.deepEqual([s.of('p-2').status, s.of('p-3').status], ['sent', 'sent'], 'status ' + status);
+    assert.ok(s.sent.length <= 4, s.sent.join());
+  }
+});

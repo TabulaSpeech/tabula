@@ -563,6 +563,7 @@ export function retryDelay(tries, random = Math.random) {
   const d = Math.min(RETRY_MS.max, RETRY_MS.first * 2 ** Math.max(0, tries - 1));
   return Math.round(d * (0.75 + random() * 0.5)); // spread, so many devices that come online together do not send at once
 }
+const RETRY_LONGEST = RETRY_MS.max * 1.25; // the longest wait, with its spread
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 // A ballot refused as changed (409 panel_changed): released for a round copy whose list's call went out after the
 // refusal (listSeq: that call's number in the meet's count, which every page of the device shares, with no clock);
@@ -575,7 +576,13 @@ const sameAsRefused = (item, round) => round.panelVersion === item.refusedVersio
 export function createOutbox(o) {
   // Only plain ballot records (damaged storage may hold anything): one bad record never stops a sweep or a send.
   // The same ballot pressed twice, the second one stopped by a 401: the organiser has this very rev, so it is sent.
-  const asRead = (x) => (x.status === 'refused' && x.error === 'signin' && x.receipt && x.receipt.rev === x.rev ? { ...x, status: 'sent', tries: 0, error: '' } : x);
+  // A next time or a count that is no number, or a time further away than the longest wait (a clock set back since), would
+  // send in a loop or never: due now.
+  const asRead = (x) => {
+    if (x.status === 'refused' && x.error === 'signin' && x.receipt && x.receipt.rev === x.rev) return { ...x, status: 'sent', tries: 0, error: '' };
+    const nextAt = Number.isFinite(x.nextAt) && x.nextAt <= o.now() + RETRY_LONGEST ? x.nextAt : 0, tries = Number.isInteger(x.tries) && x.tries >= 0 ? x.tries : 0;
+    return nextAt === x.nextAt && tries === x.tries ? x : { ...x, nextAt, tries };
+  };
   const items = () => {
     const v = o.store.get(o.key, null);
     if (!v || typeof v !== 'object' || Array.isArray(v)) return {};
@@ -584,7 +591,7 @@ export function createOutbox(o) {
     return out;
   };
   const put = (all) => o.store.set(o.key, all);
-  let busy = false, again = false, timer = null;
+  let busy = false, again = false, againForced = false, timer = null;
   const changed = () => { if (o.changed) o.changed(); };
 
   // owner: the owner the ballot was made under (the client's ownerFor: a link's device owner, or the account's session
@@ -772,18 +779,18 @@ export function createOutbox(o) {
   }
 
   // A ballot left 'sending' by a page that closed mid-send is waiting again. Runs only inside the lock, where no other
-  // page is sending.
+  // page is sending. Due now, but after those that wait longer: it may be one that hangs each time.
   function recover() {
     const all = items(); let n = 0;
-    for (const x of Object.values(all)) if (x.status === 'sending') { all[x.id] = { ...x, status: 'waiting', nextAt: 0 }; n++; }
+    for (const x of Object.values(all)) if (x.status === 'sending') { all[x.id] = { ...x, status: 'waiting', nextAt: o.now() }; n++; }
     if (n) put(all);
   }
   const lock = o.lock || ((fn) => fn());
 
   // Send every waiting ballot that is due. One flush at a time; a call during a flush runs once more after it.
-  // force: send now, not at the backoff time (the first pass only).
-  async function flush({ now: force = false } = {}) {
-    if (busy) { again = true; return; }
+  // force: send now, not at the backoff time (one pass; also when it comes during a flush).
+  async function flush({ now = false } = {}) {
+    if (busy) { again = true; againForced ||= now; return; }
     if (o.active && !o.active()) return; // a stale page (it lost the right to write) sends nothing
     busy = true;
     try {
@@ -791,11 +798,12 @@ export function createOutbox(o) {
         recover();
         let pass = 0;
         do {
-          again = false;
+          const force = againForced || (now && pass === 0);
+          again = againForced = false;
           if (!o.online()) break;
           const all = items();
           // o.canSend(item): only this account's ballots and those of a device token go (another account's wait for it).
-          const ready = (x) => x.status === 'waiting' && ((force && pass === 0) || x.nextAt <= o.now());
+          const ready = (x) => x.status === 'waiting' && (force || x.nextAt <= o.now());
           const ok = (x) => !o.canSend || o.canSend(x);
           // o.refresh(items) (optional): a live session check before a send that needs the session (the first pass only).
           if (pass === 0 && o.refresh) { const want = Object.values(all).filter(ready); if (want.length) { try { await o.refresh(want); } catch {} } }
@@ -813,7 +821,7 @@ export function createOutbox(o) {
             const silent = await sendOne(fresh[x.id]);
             changed();
             if (silent) { // each silent send may take 15 s: the lock is let go, and the others go in the next flush
-              if (force && pass === 1) { const now = items(); for (const y of due.slice(i + 1)) if (now[y.id] && now[y.id].status === 'waiting') now[y.id] = { ...now[y.id], nextAt: 0 }; put(now); } // still forced
+              if (force) { const left = items(); for (const y of due.slice(i + 1)) if (left[y.id] && left[y.id].status === 'waiting') left[y.id] = { ...left[y.id], nextAt: 0 }; put(left); } // still forced
               return;
             }
           }
@@ -824,7 +832,7 @@ export function createOutbox(o) {
     } finally {
       busy = false;
       // A submit that came after the last pass looked (while the lock was let go) goes now, not at the next timer.
-      if (again) { again = false; flush(); } else schedule();
+      if (again) { again = false; flush({ now: againForced }); } else schedule();
     }
   }
   // Coming back online: send now, not at the next backoff time.
