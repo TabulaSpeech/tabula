@@ -1009,8 +1009,8 @@ test('a tapped notice while a link page is open opens that meet', async (t) => {
   assert.deepEqual(errors, []);
 });
 
-// Why: when the organiser changed the open round, My rounds offers Open again and that takes the new panel version.
-test('the open round, changed by the organizer, opens again with the new panel version', async (t) => {
+// Why: when the organiser changed the open round, it must take the new panel version, or its ballot is refused.
+test('the open round, changed by the organizer, takes the new panel version', async (t) => {
   const { page, errors } = await open(t);
   await openAndFill(page, 'Kept words.');
   assert.equal(await page.evaluate(() => R.assigned.panelVersion), 1);
@@ -1020,9 +1020,11 @@ test('the open round, changed by the organizer, opens again with the new panel v
   const btn = page.locator('#asg-card [data-asg-open="panel-0001"]');
   await btn.waitFor();
   assert.equal(await btn.isDisabled(), false, 'Open, not "Open now"');
-  await Promise.all([page.waitForEvent('load'), btn.click()]);
-  await page.waitForFunction(() => typeof R !== 'undefined' && R.assigned);
-  assert.deepEqual(await page.evaluate(() => [R.assigned.panelVersion, R.ballot.rfd]), [2, 'Kept words.']);
+  // Old: await Promise.all([page.waitForEvent('load'), btn.click()]);
+  // CHANGED: with the same teams the open round takes the new version from the list; Open only shows the ballot again.
+  await btn.click();
+  await page.waitForFunction(() => R.assigned.panelVersion === 2);
+  assert.deepEqual(await page.evaluate(() => [R.assigned.panelVersion, R.ballot.rfd, Boolean(R.assigned.changed), JSON.parse(localStorage.getItem(STORE)).assigned.panelVersion]), [2, 'Kept words.', false, 2]);
   assert.deepEqual(errors, []);
 });
 
