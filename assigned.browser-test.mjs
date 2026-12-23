@@ -1827,6 +1827,24 @@ test('a round that was gone and is live again: new words of the other page are k
  }
 });
 
+// Why: a round went for good, and a page that slept wrote its old copy again. The other page kept that copy: a round that
+// must leave the device came back. It is so for a round that was open, also with its meet known again, and for a kept one.
+test('a round that is gone for good does not come back from the old copy of a page that slept', async (t) => {
+  for (const [how, live] of [['open', true], ['kept', false]]) {
+    const { one, two, errors } = await twoPages(t);
+    await loadNew(one); // it puts the round with the kept ones
+    if (how === 'open') { await typeRfd(two, 'Before.'); await one.waitForFunction(() => asgOther); }
+    await two.evaluate(() => { asgSweep = () => {}; }); // it sleeps
+    const gone = await one.evaluate((again) => { const now = Date.now, was = { ...localStorage }; Date.now = () => now() + 40 * 86400000; asgSweep(); Date.now = now; if (again) for (const k of ['tabula.assignedMeets.v1', 'tabula.assignedDevice.v1']) localStorage.setItem(k, was[k]); return Object.keys(store.get(ASG_DRAFTS, {})).length; }, live);
+    assert.equal(gone, 0, how);
+    await two.evaluate(() => save()); await two.close(); // no new words
+    await one.waitForFunction(() => asgOther);
+    const kept = await one.evaluate(() => { save(); return Object.values(store.get(ASG_DRAFTS, {})).map((r) => r.ballot.rfd); });
+    assert.deepEqual([kept, errors], [[], []], how);
+    await one.context().close();
+  }
+});
+
 // Why: when the page cannot tell which rounds are kept (damaged storage, a script that did not load), a doc that goes is lost for good.
 test('the docs of older rounds stay while the page cannot tell which rounds are kept', async (t) => {
   const { page } = await open(t);

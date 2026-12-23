@@ -137,6 +137,7 @@ function asgSweep(free = false) { // free: the answer that hid the round said "f
   for (const [key, round] of Object.entries(drafts)) {
     if (!gone(round && round.assigned)) continue;
     delete drafts[key]; changed = true;
+    if (round.id) asgGoneIds.set(round.id, Date.now()); // a page that slept may still write its copy
     if (round && round.id) asgClearDocs(round.id, round.assigned.meetId);
   }
   if (changed) store.set(ASG_DRAFTS, drafts);
