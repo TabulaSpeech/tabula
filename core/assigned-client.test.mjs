@@ -3207,3 +3207,34 @@ each('a check-in keeps its answer when the list does not come', async (kind) => 
   await r.client.checkIn(); await r.rest();
   assert.deepEqual([r.client.rounds(), r.client.message(), r.client.note()], [null, '', A.TEXT.checkedIn]);
 });
+
+// Why: the judge checked in to one meet and tapped a notice for another while the list was on its way. The other meet then
+// said "You are checked in", with no check-in sent for it. And a meet that is not shown any more lost the line that says so.
+each('the answer of a check-in shows only for its own meet, and never over a gated answer', async (kind) => {
+  for (const how of ['another meet', 'gated']) {
+    let hold = null, r = null;
+    r = await freeRig(kind);
+    r.store.set(KEYS.device, { [MEET]: { token: DEVICE, row: 'row-a' }, [OTHER]: { token: NEW_TOKEN, row: 'row-b' } });
+    r.store.set(KEYS.accepted, { [MEET]: STATEMENT.version, [OTHER]: STATEMENT.version });
+    r.w.fire('storage', { key: KEYS.hidden });
+    r.a.rounds = async () => { if (!hold) { hold = true; if (how === 'gated') return { status: 403, body: { error: 'not_available' } }; r.client.useMeet(OTHER); r.client.load(); } return { status: 200, body: r.FREE }; };
+    await r.client.checkIn(); await r.rest();
+    if (how === 'gated') assert.deepEqual([r.client.rounds(), r.client.message()], [null, A.TEXT.notAvailable]);
+    else assert.deepEqual([r.client.meet(), r.client.rounds().length, r.client.note()], [OTHER, 2, '']);
+  }
+});
+
+// Why: the judge opened a second link while Continue on the first was out. The first answer took the second link's page away.
+each('a link opened while Continue on another is out stays on screen, and works', async (kind) => {
+  for (const first of [200, 401]) {
+    let free; const gate = new Promise((x) => { free = x; }); let n = 0;
+    const r = await freeRig(kind, { '/device': async () => { if (!n++) { await gate; return first === 200 ? { status: 200, body: { device_token: NEW_TOKEN } } : { status: 401, body: { error: 'link_invalid' } }; } return { status: 200, body: { device_token: DEVICE } }; } });
+    r.client.startLink({ meetId: MEET, token: 'L'.repeat(40) });
+    const p = r.client.continueLink(); await r.rest(); assert.equal(n, 1);
+    r.client.startLink({ meetId: OTHER, token: 'K'.repeat(40) });
+    free(); await p; await r.rest();
+    assert.deepEqual([r.client.link() && r.client.link().meetId, r.client.linkMsg()], [OTHER, ''], String(first));
+    await r.client.continueLink(); await r.rest();
+    assert.deepEqual([n, r.client.token(OTHER), r.client.link()], [2, DEVICE, null]);
+  }
+});

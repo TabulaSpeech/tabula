@@ -1464,23 +1464,48 @@ test('a new link: a notice for another meet waits for the pressed Continue, then
   assert.deepEqual(x.errors, []);
 });
 
-// Why: a round that must leave the device (its meet ended long ago) was open when a new link came. A reload in that moment
-// lost the record that says so, and the round was kept for good.
-test('a new link over a round that is gone for good: a reload still deletes the round', async (t) => {
-  const { page } = await open(t);
+// Why: a round that must leave the device (its meet ended long ago) was open when a new link came. A reload in that moment,
+// or Continue for the same meet, lost what says so, and the round was kept for good.
+test('a new link over a round that is gone for good: the round is deleted, also after a reload or Continue', async (t) => {
+  for (const [meet, how] of [['meet-0002', 'reload'], ['meet-0001', 'continue'], ['meet-0001', 'close']]) {
+    const { page, errors } = await open(t);
+    await page.goto(server.url + '?flags=assignedRounds:on' + LINK);
+    await accept(page);
+    await Promise.all([page.waitForEvent('load'), page.locator('#asg-card [data-asg-open="panel-0001"]').click()]);
+    await page.waitForFunction(() => typeof R !== 'undefined' && R.assigned);
+    await page.locator('#b-rfd').evaluate((el) => { el.value = 'Old words.'; el.dispatchEvent(new Event('input', { bubbles: true })); });
+    await page.waitForFunction(() => JSON.stringify({ ...localStorage }).includes('Old words.'));
+    await page.context().addInitScript(() => { const now = Date.now; Date.now = () => now() + 40 * 86400000; });
+    await page.goto('about:blank');
+    errors.length = 0; // the empty page has no storage: the test's own start script says so
+    let loads = 0; page.on('load', () => { loads++; });
+    await page.goto(server.url + '?flags=assignedRounds:on#/meet/' + meet + '/link/' + 'M'.repeat(40));
+    await page.locator('#asg-card [data-asg="continue"]').waitFor();
+    await page.waitForTimeout(300);
+    assert.deepEqual([await page.evaluate(() => document.body.classList.contains('asg-away')), loads], [true, 1], how);
+    if (how === 'continue') { await accept(page); await page.locator('#asg-card [data-asg-open="panel-0001"]').waitFor(); assert.equal(loads, 1, 'the list stays'); }
+    if (how === 'reload') await page.goto(server.url + '?flags=assignedRounds:on&again');
+    else await Promise.all([page.waitForEvent('load'), page.locator('#asg-card .ask-x').click()]);
+    await page.waitForFunction(() => typeof R !== 'undefined' && !R.assigned && document.readyState === 'complete');
+    await page.waitForTimeout(300);
+    assert.deepEqual([await page.evaluate(() => JSON.stringify({ ...localStorage }).includes('Old words.')), await page.locator('header').first().isVisible(), loads, errors], [false, true, 2, []], how);
+    await page.context().close();
+  }
+});
+
+// Why: a dialog of the hidden round was still open when the new link came. It held the page, so Continue could not be tapped.
+test('a new link: an open dialog of the round closes, and Continue can be tapped', async (t) => {
+  const { page, calls, errors } = await open(t);
   await page.goto(server.url + '?flags=assignedRounds:on' + LINK);
   await accept(page);
   await Promise.all([page.waitForEvent('load'), page.locator('#asg-card [data-asg-open="panel-0001"]').click()]);
   await page.waitForFunction(() => typeof R !== 'undefined' && R.assigned);
-  await page.locator('#b-rfd').evaluate((el) => { el.value = 'Old words.'; el.dispatchEvent(new Event('input', { bubbles: true })); });
-  await page.context().addInitScript(() => { const now = Date.now; Date.now = () => now() + 40 * 86400000; });
-  await page.goto('about:blank');
-  await page.goto(server.url + '?flags=assignedRounds:on#/meet/meet-0002/link/' + 'M'.repeat(40));
-  await page.locator('#asg-card [data-asg="continue"]').waitFor();
-  assert.equal(await page.evaluate(() => document.body.classList.contains('asg-away')), true);
-  await page.goto('about:blank');
-  await page.goto(server.url + '?flags=assignedRounds:on');
-  await page.waitForFunction(() => typeof R !== 'undefined' && !R.assigned && document.readyState === 'complete');
-  await page.waitForTimeout(300);
-  assert.equal(await page.evaluate(() => JSON.stringify({ ...localStorage }).includes('Old words.')), false);
+  await page.evaluate(() => { const d = document.createElement('dialog'); d.textContent = 'Old words.'; document.body.append(d); d.showModal(); asgHide.hideMeets(['meet-0001']); location.hash = '#/meet/meet-0001/link/' + 'M'.repeat(40); });
+  await page.waitForFunction(() => asgClient.link());
+  await page.evaluate(() => asgSweep());
+  assert.equal(await page.locator('dialog[open]').count(), 0);
+  await page.locator('#asg-card [data-asg="continue"]').click();
+  await page.locator('#asg-card [data-asg-open="panel-0001"]').waitFor();
+  assert.equal(calls.filter((c) => c.path.endsWith('/device')).length, 2);
+  assert.deepEqual(errors, []);
 });

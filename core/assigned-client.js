@@ -196,8 +196,10 @@ export function createAssignedClient(env) {
   // A session change hides the cached content of every meet with no device token here; a gated answer for one meet
   // hides that meet's. Shown meet
   // notifications close too. Only a later call that returns content shows it again (load).
+  let hides = 0; // how many times this page hid a meet (listBack)
   function hideMeets(meetIds) {
     if (!meetIds.length) return;
+    hides++;
     hide.hideMeets(meetIds);
     if (meetIds.includes(meet())) { rounds = null; statement = null; message = ''; note = ''; others = othersDone = 0; kinds = null; dropOther(); } // nothing of it stays on screen
     closeNotices(meetIds);
@@ -530,6 +532,8 @@ export function createAssignedClient(env) {
     const out = await l.exchange();
     idle();
     if (!out) { tell(); return; }
+    // Another link may have been opened while this call was out: it stays on screen.
+    const newer = Boolean(link && link !== l);
     if (!live()) { link = null; tell(); return; } // a page that lost the right to write stores nothing
     if (out.token) {
       // The account's work for the meet moves to the device only when the server says the link is that account's own
@@ -545,16 +549,18 @@ export function createAssignedClient(env) {
       // keeps it and a fix goes with the same ballot id.
       if (from) { const to = ownerFor(l.meetId); outbox.reown(from, to, l.meetId); if (env.reown) env.reown(from, to, l.meetId); }
       store.set(K.meet, { meetId: l.meetId });
-      link = null; linkWorks();
+      if (!newer) link = null;
+      linkWorks();
       worker();
       outbox.release(); // a new device token: held ballots go again
       pushMeets([l.meetId]); // once a list showed a round of this app's kind (load registers it then)
-      if (env.linked) env.linked(l.meetId);
+      if (env.linked && !newer) env.linked(l.meetId);
       rounds = null; tell(); await load();
       // On the page itself, not in a toast: on a phone a toast covers the buttons under the statement.
-      if (meet() === l.meetId && token(l.meetId)) { note = TEXT.linked; tell(); }
+      if (!link && meet() === l.meetId && token(l.meetId)) { note = TEXT.linked; tell(); }
       return;
     }
+    if (newer) { tell(); return; }
     if (out.text) { linkMsg = out.text + ' ' + TRY_AGAIN; link = null; }
     else if (out.renewable) linkMsg = TEXT.linkDead + ' ' + TEXT.linkFromApp;
     else { linkMsg = (out.offline ? TEXT.noServer : TEXT.linkDead) + ' ' + TRY_AGAIN; link = null; }
@@ -734,9 +740,11 @@ export function createAssignedClient(env) {
   // check-in's own words stay.
   async function listBack() {
     if (rounds || statement || !token(meet())) return;
-    const n = note, m = message;
+    const n = note, m = message, id = meet(), by = ownerFor(id), g = gen, h = hides;
     await load();
-    if (!statement && token(meet())) { note = n; message = m; } // a list that did not come does not hide the check-in's answer
+    // Only for the same meet and judge (a tapped notice may have opened another meet), and never over a gated answer.
+    if (statement || link || !token(id) || meet() !== id || ownerFor(id) !== by || gen !== g || (hides !== h && !rounds)) return;
+    note = n; message = m; // a list that did not come does not hide the check-in's answer
   }
   // ---------- the other app ----------
   // The block on My rounds for the rounds of the other kind (core/assigned.js otherApp), or null: only for a list or a

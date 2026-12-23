@@ -225,7 +225,7 @@
   .chip.drop { background: var(--caution-tint); color: var(--caution); border: 1px solid var(--caution); }
   .chip.ext { background: var(--ok-tint); color: var(--ok); }
   .chip.con { background: var(--sunk); color: var(--text-2); border: 1px solid var(--border-ctl); }
-  body.asg-away > :not(.overlay, .toasts, .sr-only) { visibility: hidden; } /* a hidden assigned round behind a new link's page */
+  body.asg-away > :not(#asg-sheet, #ask, .toasts, .sr-only) { visibility: hidden; } /* a hidden assigned round behind a new link's page */
   .overlay { position: fixed; inset: 0; background: var(--scrim); display: grid; place-items: center; z-index: var(--z-dialog); padding: var(--s4); }
   .overlay[hidden] { display: none; }
   .overlay-card { background: var(--panel); border: 1px solid var(--border-ctl); border-radius: var(--r-xl); padding: var(--s5); width: min(620px, 100%); max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px); overflow: auto; box-shadow: var(--shadow-3); }
