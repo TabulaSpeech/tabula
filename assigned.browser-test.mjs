@@ -1211,9 +1211,9 @@ test('a ballot stopped by a 401 says that it is not sent yet, and the next press
 // redraw.
 for (const colorScheme of ['light', 'dark']) test('free to go and standby: above the list, 200% text on a phone, read once (' + colorScheme + ')', async (t) => {
   let more = { free_to_go: true, standby: [{ name: 'Round 5 <b>x</b>', starts_at: '2026-12-19T19:00:00Z', time_zone: 'Asia/Tokyo', note: 'Wait in the judges\' room. ' + 'w'.repeat(90) }, { name: 'Bad', starts_at: 'soon', time_zone: 'UTC' }] };
-  let taken = false;
+  let taken = false, statement = STATEMENT;
   const { page, calls, errors } = await open(t, { viewport: { width: 390, height: 844 }, over: { accept: () => { taken = true; return { status: 200, body: {} }; },
-    myrounds: () => (taken ? { status: 200, body: { ...ROUNDS, ...more } } : { status: 403, body: { error: 'statement_required', statement: STATEMENT } }) } });
+    myrounds: () => (taken ? { status: 200, body: { ...ROUNDS, statement, ...more } } : { status: 403, body: { error: 'statement_required', statement } }) } });
   await page.emulateMedia({ colorScheme });
   await page.goto(server.url + '?flags=assignedRounds:on' + LINK);
   await accept(page);
@@ -1225,15 +1225,25 @@ for (const colorScheme of ['light', 'dark']) test('free to go and standby: above
   // Text twice as large, as a phone's text size setting makes it (the sizes are in px, so the root size changes nothing).
   const grow = (by) => page.evaluate((k) => { const els = [...document.querySelectorAll('#asg-card, #asg-card *')], px = els.map((e) => parseFloat(getComputedStyle(e).fontSize)); els.forEach((e, i) => { e.style.fontSize = k ? px[i] * k + 'px' : ''; }); return parseFloat(getComputedStyle(document.querySelector('[data-asg-free]')).fontSize); }, by);
   assert.ok(await grow(2) >= 28);
-  const over = await page.evaluate(() => { const edge = document.getElementById('asg-day').getBoundingClientRect().right; return [...[...document.querySelectorAll('#asg-day, #asg-day *')].flatMap((e) => [Math.ceil(e.getBoundingClientRect().right - edge), getComputedStyle(e).display === 'inline' ? 0 : e.scrollWidth - e.clientWidth]), edge - innerWidth]; });
+  const over = await page.evaluate(() => { const edge = document.getElementById('asg-day').getBoundingClientRect().right; return [...[...document.querySelectorAll('#asg-day, #asg-day *')].flatMap((e) => [Math.ceil(e.getBoundingClientRect().right - edge), getComputedStyle(e).display === 'inline' ? 0 : e.scrollWidth - e.clientWidth]), edge - 390]; });
   assert.ok(Math.max(...over) <= 1, 'no text leaves the screen: ' + over);
   await grow(0);
-  await page.evaluate(() => { window.__said = 0; new MutationObserver((l) => { window.__said += l.length; }).observe(document.getElementById('asg-day'), { childList: true, subtree: true, characterData: true }); });
+  await page.evaluate(() => { window.__said = 0; window.__day = document.getElementById('asg-day'); new MutationObserver((l) => { window.__said += l.length; }).observe(document.getElementById('asg-day'), { childList: true, subtree: true, characterData: true }); });
   const lists = () => calls.filter((c) => c.path.endsWith('/my-rounds')).length;
   const again = async () => { const n = lists(); await page.locator('#asg-card [data-asg="reload"]').click(); while (lists() === n) await page.waitForTimeout(30); await page.locator('#asg-card [data-asg="reload"]:not([disabled])').waitFor(); };
   await again();
-  assert.equal(await page.evaluate(() => window.__said), 0, 'the same lines: nothing is read again');
+  assert.deepEqual(await page.evaluate(() => [window.__said, window.__day === document.getElementById('asg-day')]), [0, true], 'the same lines in the same element: nothing is read again');
+  taken = false; statement = { version: 'test-2', text: 'New statement.' }; await page.locator('#asg-card [data-asg="reload"]').click();
+  await page.locator('[data-asg-statement]', { hasText: 'New statement.' }).waitFor();
+  assert.equal(await page.locator('#asg-day').textContent(), '', 'nothing beside a statement');
+  await page.locator('#asg-card [data-asg="accept"]').click(); await page.locator('[data-asg-free]').waitFor();
   more = {}; await again();
   await page.waitForFunction(() => document.getElementById('asg-day').textContent === '');
+  assert.equal(await page.evaluate(() => { const x = document.querySelector('#asg-card .ask-x'); x.focus(); window.__x = x; return document.activeElement === x; }), true);
+  more = { free_to_go: true }; await page.evaluate(() => { location.hash = '#/meet/meet-0001'; });
+  await page.locator('[data-asg-free]').waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement === window.__x), true, 'a redraw leaves the focus on Close');
+  await page.locator('#asg-card .ask-x').click();
+  await page.waitForFunction(() => document.getElementById('asg-day').textContent === ''); // closed: nothing left to read
   assert.deepEqual(errors, []);
 });

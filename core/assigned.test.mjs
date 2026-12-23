@@ -1470,3 +1470,13 @@ test('createDayLines: writes only when the lines change, and one step counts onc
   html = 'b'; draw(); await step(); assert.deepEqual(writes, ['a', 'b']);
   el = make(); draw(); await step(); assert.deepEqual(writes, ['a', 'b', 'b'], 'a new element is filled');
 });
+
+// Why: "send now" is for one pass. Asked for a plain flush during a forced one, the outbox must not send a ballot that just
+// failed again before its wait.
+test('outbox: a plain flush during a forced one does not send a failed ballot again', async () => {
+  const s = storedRig([['p-1', { tries: 2, nextAt: 1_250_000 }]], () => 503);
+  s.during = async () => { if (s.sent.length < 3) s.outbox.flush(); };
+  await s.outbox.online();
+  for (let i = 0; i < 50; i++) await new Promise((r) => setImmediate(r));
+  assert.deepEqual(s.sent, ['p-1']);
+});

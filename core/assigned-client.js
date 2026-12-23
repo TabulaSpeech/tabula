@@ -151,7 +151,10 @@ export function createAssignedClient(env) {
   // list runs (busy() is true for both, so Open waits for the newer list).
   let roundsSeq = null, loadAgain = false, loading = false, waiting = 0;
   let rounds = null, roundsMeet = null, statement = null, message = '', note = '', busy = false; // roundsMeet: whose list
-  let day = NO_DAY; // free to go and standby, as the list on screen said; shown only with that list
+  // Free to go and standby, as the list on screen said, and the owner (ownerFor) its call was made for. They show only with
+  // that list and to that owner: another judge's link for the same meet, or a dead one, shows nothing of them.
+  let day = NO_DAY, dayBy = null;
+  const dayNow = () => (rounds && !statement && dayBy && dayBy === ownerFor(meet()) ? day : NO_DAY);
   // The other app (otherApp): the rounds of the other kind in the list, the meet's kinds as the server last said, a call
   // out for a link (opening), its message, and its number (a call the judge left behind opens nothing).
   // seenKinds: the kinds of each meet from GET /meets, for a list answer that does not say.
@@ -568,9 +571,12 @@ export function createAssignedClient(env) {
     // No owner for this meet now (signed out or an unknown session, and no device token): no call, nothing to open.
     if (!ownerFor(meetId)) { rounds = null; roundsMeet = null; message = TEXT.signin; tell(); return; }
     busy = true; loading = true; message = ''; note = ''; tell();
-    const sent = gen, sentMark = lastMark(), askedSeq = outbox.nextSeq(meetId);
+    const sent = gen, sentMark = lastMark(), askedSeq = outbox.nextSeq(meetId), sentBy = ownerFor(meetId);
     const r = await getJson(roundsRequest(meetId, token(meetId)));
     busy = false; loading = false;
+    // "Free to go" is only for the newest answer (a judge acts on it): an answer that is an error, a statement or not
+    // shown ends the old one. The list itself may stay on screen.
+    day = { ...day, freeToGo: false };
     if (!live()) { tell(); return; } // the page lost the right to write while the call was out
     // The session changed while the call was out (here, or in another open page), or the current meet changed: its
     // answer is not shown.
@@ -583,7 +589,7 @@ export function createAssignedClient(env) {
     const ids = r.status === 200 && r.body && Array.isArray(r.body.rounds) ? r.body.rounds.map((x) => x && x.panel_id) : null;
     if (ids && (ids.length || out.state === 'rounds') && outbox.hasMeet(meetId)) outbox.setListed(meetId, ids.every((x) => typeof x === 'string') ? ids : null);
     statement = out.state === 'accept' ? out.statement : null;
-    if (out.state === 'accept') { others = othersDone = 0; kinds = out.kinds || null; }
+    if (out.state === 'accept') { day = NO_DAY; others = othersDone = 0; kinds = out.kinds || null; }
     if (out.state === 'rounds') {
       // An empty list is a gated answer (or nothing yet): the cache stays hidden. A list of only the other app's rounds
       // is neither: nothing is hidden, and the meet is not this app's.
@@ -593,7 +599,7 @@ export function createAssignedClient(env) {
       outbox.setMeetSeen(meetId);
       if (out.kinds) outbox.setMeetMine(meetId, out.kinds.includes(env.kind));
       if (outbox.isMine(meetId) && pushQ.unregistered([meetId]).length) pushMeets([meetId]);
-      day = dayFrom(r.body);
+      day = dayFrom(r.body); dayBy = sentBy;
       rounds = out.rounds; roundsMeet = meetId; roundsSeq = askedSeq; others = out.othersOpen || 0; othersDone = (out.others || 0) - others; kinds = out.kinds;
       outbox.setMeetEnd(meetId, out.meetEnds);
       outbox.prune(meetId, rounds.filter((x) => x.state === 'locked').map((x) => x.panelId));
@@ -601,14 +607,14 @@ export function createAssignedClient(env) {
     } else if (out.state === 'gated') { hideMeets([meetId]); rounds = null; message = out.text || TEXT.notAvailable; } // a gated answer
     else if (out.state === 'error' && out.reason === 'device') { dropToken(meetId); message = TEXT.linkEnded; }
     else if (out.state === 'error') message = out.reason === 'schema' ? TEXT.schema : out.reason === 'signin' ? TEXT.signin : TEXT.loadFailed;
-    // The list may stay on screen after an error, but "free to go" is only for the newest answer: a judge acts on it.
-    if (out.state === 'error') day = { ...day, freeToGo: false };
     tell();
   }
   // The list when the judge opens My rounds: a session check first (another site page may have changed the session;
   // a check of the last 5 seconds is used again). A meet reached by a link needs none: its device token decides
   // the row and its owner is the device (the session the call carries is only for the server's gate).
+  // An old "free to go" does not show again when the list opens: it waits for the new answer.
   async function loadChecked() {
+    if (day.freeToGo) { day = { ...day, freeToGo: false }; tell(); }
     if (!active()) return;
     if (!token(meet())) await checkFirst();
     await load();
@@ -798,7 +804,10 @@ export function createAssignedClient(env) {
     const sw = w.navigator && w.navigator.serviceWorker;
     if (sw && typeof sw.addEventListener === 'function') sw.addEventListener('message', (e) => {
       const d = e && e.data;
-      if (d && d.type === 'tabula-assigned-open' && meetIdOk(d.meetId)) w.location.hash = '#/meet/' + d.meetId;
+      if (!d || d.type !== 'tabula-assigned-open' || !meetIdOk(d.meetId)) return;
+      // The address may name that meet already: setting it again fires no event, so the list is loaded here.
+      if (w.location.hash !== meetHash(d.meetId)) w.location.hash = meetHash(d.meetId);
+      else if (useMeet(d.meetId)) loadChecked();
     });
     // Back online: a fresh session check (the state may have changed while offline), then the queues go.
     w.addEventListener('online', () => { liveCheck(); outbox.online(); pushQ.flush(); });
@@ -857,7 +866,7 @@ export function createAssignedClient(env) {
     refusedChanged: (meetId, panelId) => { const by = ownerFor(meetId), it = by ? outbox.find(meetId, panelId, by) : null; return Boolean(it && it.status === 'refused' && it.error === 'panel_changed'); },
     ownerFor, visible,
     isHidden: (meetId, panelId) => hide.isHidden(meetId, panelId),
-    link: () => link, linkMsg: () => linkMsg, rounds: () => rounds, day: () => (rounds && !statement ? day : NO_DAY), statement: () => statement, message: () => message, note: () => note, busy: () => busy || waiting > 0,
+    link: () => link, linkMsg: () => linkMsg, rounds: () => rounds, day: dayNow, statement: () => statement, message: () => message, note: () => note, busy: () => busy || waiting > 0,
     sessionOk: () => sessionOk,
     onChange: (fn) => { listeners.add(fn); return () => listeners.delete(fn); },
   });

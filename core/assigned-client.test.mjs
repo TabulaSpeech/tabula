@@ -2742,3 +2742,82 @@ each('free to go and standby show only with the list they came with', async (kin
   answer = () => ({ status: 200, body: ROUNDS }); await client.load(); await rest();
   assert.deepEqual(seen(), [false, 0], 'an older server sends none');
 });
+
+// A meet reached by a link, with a list that says free to go and one standby time. a.rounds / a.accept: the answers now.
+async function freeRig(kind, server = {}) {
+  const FREE = { ...ROUNDS, free_to_go: true, standby: [{ name: 'Round 3', starts_at: '2026-12-19T19:00:00Z', time_zone: 'UTC' }] };
+  const a = { rounds: () => ({ status: 200, body: FREE }), accept: () => ({ status: 200 }) };
+  const r = rig(kind, { profile: { state: 'in', profile: P('Ana') }, server: { '/my-rounds': (c) => a.rounds(c), '/accept': (c) => a.accept(c), ...server } });
+  r.store.set(KEYS.meet, { meetId: MEET }); r.store.set(KEYS.device, { [MEET]: DEVICE }); r.store.set(KEYS.accepted, { [MEET]: STATEMENT.version });
+  await r.client.start(); await r.client.load(); await turns(48);
+  const seen = () => [r.client.day().freeToGo, r.client.day().standby.length];
+  assert.deepEqual(seen(), [true, 1]);
+  return { ...r, a, seen, FREE, rest: () => turns(48) };
+}
+const NEW_STATEMENT = { status: 403, body: { error: 'statement_required', statement: { version: 'test-2', text: 'New.' } } };
+
+// Why: a new statement covers the old list. After Accept the old "free to go" came back until the new list arrived, and a
+// judge could leave on it.
+each('a new statement ends the old "free to go", also after Accept', async (kind) => {
+  for (const change of [false, true]) {
+    const { client, state, a, seen, rest } = await freeRig(kind);
+    a.rounds = () => NEW_STATEMENT; await client.load(); await rest();
+    assert.deepEqual([...seen(), Boolean(client.statement())], [false, 0, true]);
+    let go = null; const hold = () => new Promise((res) => { go = res; });
+    if (change) a.accept = hold; else a.rounds = hold; // the session changes while the accept is out, or the new list is out
+    const p = client.accept(); await rest();
+    if (change) { as(state, client, P('Ben')); go({ status: 200 }); await p; await rest(); }
+    assert.equal(client.statement(), null);
+    assert.deepEqual(seen(), [false, 0]);
+    if (!change) { go({ status: 200, body: ROUNDS }); await p; }
+  }
+});
+
+// Why: Check again on a link meet asks for the list and the session at once. When the session changed, the list's answer is
+// not used; the old "free to go" stayed with no message.
+each('an answer that is not shown ends the old "free to go"', async (kind) => {
+  const { client, state, a, seen, rest } = await freeRig(kind);
+  state.now += 60_000; state.profile = { state: 'out' };
+  let go = null; a.rounds = () => new Promise((res) => { go = res; });
+  const p = client.checkAgain(); await rest(); go({ status: 200, body: ROUNDS }); await p; await rest();
+  assert.equal(seen()[0], false);
+});
+
+// Why: a link that ended has no judge any more, and another judge's link for the same meet is another judge. Neither may
+// show the lines of the first one, also when the answer comes late.
+each('free to go and standby show only to the link they were asked for', async (kind) => {
+  const dead = await freeRig(kind, { '/check-in': () => ({ status: 401, body: { error: 'device_invalid' } }) });
+  await dead.client.checkIn(); await dead.rest();
+  assert.deepEqual(dead.seen(), [false, 0], 'a dead link');
+  const swap = await freeRig(kind);
+  swap.store.set(KEYS.device, { [MEET]: 'E'.repeat(40) }); swap.w.fire('storage', { key: KEYS.device });
+  assert.deepEqual(swap.seen(), [false, 0], 'another link in another page');
+  const late = await freeRig(kind);
+  let go = null; late.a.rounds = () => new Promise((res) => { go = res; });
+  const p = late.client.load(); await late.rest();
+  late.store.set(KEYS.device, { [MEET]: 'E'.repeat(40) });
+  go({ status: 200, body: late.FREE }); await p; await late.rest();
+  assert.deepEqual(late.seen(), [false, 0], 'a late answer for the first link');
+});
+
+// Why: a judge opens the list again, often from a notice that says something changed. The old "free to go" must not show
+// (or be read aloud) while the new list is out.
+each('the list opened again does not show the old "free to go" before the new answer', async (kind) => {
+  const { client, a, seen, rest, FREE } = await freeRig(kind);
+  let go = null; a.rounds = () => new Promise((res) => { go = res; });
+  const p = client.loadChecked();
+  assert.deepEqual(seen(), [false, 1]);
+  await rest(); go({ status: 200, body: FREE }); await p;
+  assert.deepEqual(seen(), [true, 1]);
+});
+
+// Why: in Speech Events the address keeps the meet while its list is on screen. A notice tapped then set the same address,
+// which fires no event: the judge kept the old list.
+each('a message from the worker for the meet already in the address loads its list', async (kind) => {
+  const { client, w, a, seen, rest } = await freeRig(kind);
+  w.location.hash = '#/meet/' + MEET;
+  const lists = () => w.calls.filter((c) => c.path.endsWith('/my-rounds')).length, before = lists();
+  a.rounds = () => ({ status: 200, body: { ...ROUNDS, rounds: [ROUND('panel-0002')] } });
+  w.swListeners.message({ data: { type: 'tabula-assigned-open', meetId: MEET } }); await rest();
+  assert.deepEqual([lists(), client.rounds().length, seen()], [before + 1, 1, [false, 0]]);
+});
