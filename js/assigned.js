@@ -82,7 +82,11 @@ function asgReown(from, to, meetId) {
   if (ofIt(R.assigned)) { R.assigned = { ...R.assigned, owner: to }; save(); n++; }
   return n;
 }
-asgClient.onChange(() => { renderAssigned(); if (asgDlg) drawAssignedSheet(); });
+asgClient.onChange(() => {
+  renderAssigned(); if (asgDlg) drawAssignedSheet();
+  // The sheet was closed while a call was out: the page behind it comes back when that call ends.
+  if (asgAway) queueMicrotask(() => { if (asgAway && !resetting && !asgClient.link() && !asgClient.busy() && document.getElementById('asg-sheet').hidden) asgSweep(); });
+});
 // The names the other parts and the tests use.
 const asgHide = asgClient.hide;
 const asgOutbox = asgClient.outbox;
@@ -102,7 +106,7 @@ for (const [name, get] of [['asgLink', () => asgClient.link()], ['asgBusy', () =
 // While a new link waits for Continue, or its call is out, the page does not load again: the link lives only in memory and
 // would be lost. The round only leaves the screen (asg-away), and the sweep runs again after the link (its list, or the
 // closed sheet).
-let asgAway = false, asgAwayGone = false; // asgAwayGone: the round behind the link page is gone for good
+let asgAway = false;
 function asgSetAway(on) { asgAway = on; document.body.classList.toggle('asg-away', on); }
 function asgSweep() {
   asgOutbox.expire();
@@ -130,13 +134,14 @@ function asgSweep() {
   }
   // The open round's state is read before the ended meets' keys and records go (core: dropEndedMeets prunes the meet
   // record last, and with it what says the round is gone; the device token, which decides the owner, goes too).
-  const openGone = Boolean(R.assigned) && (asgAwayGone || gone(R.assigned));
+  const openGone = Boolean(R.assigned) && gone(R.assigned);
   const hidden = Boolean(R.assigned) && !openGone && !asgClient.visible(R.assigned.meetId, R.assigned.panelId, R.assigned.owner); // hidden, or another account's
+  // Before the ended meets' records go: a round that is gone for good is still known as gone when the sweep runs again.
+  if (!resetting && (openGone || hidden) && (asgClient.link() || (asgAway && asgClient.busy()))) { asgSetAway(true); return; }
   const tokensGone = ASG_CLIENT.dropEndedMeets(store, ASG_KEYS, asgOutbox);
   if (tokensGone || !asgOn) asgClient.worker(); // the worker's record drops old device tokens too
   if (resetting || !R.assigned) return;
   if (!openGone && !hidden) { if (asgAway) asgSetAway(false); return; }
-  if (asgClient.link() || (asgAway && asgClient.busy())) { asgAwayGone = openGone; asgSetAway(true); return; }
   stopAll(); // the clocks stop first, so a kept round keeps its time
   const kept = hidden ? asgKeepRound() : false; // hidden: kept for later, never shown now
   resetting = true;
@@ -237,7 +242,12 @@ function asgTakeLink(early) {
   if (!ASG.hashHasLink(location.hash)) {
     const link = asgClient.link();
     // Leaving the link page drops the token; a new meet address (a tapped notice) then opens as it would with no link.
-    if (link && location.hash !== ASG.meetHash(link.meetId)) { asgClient.dropLink(); asgOpenMeetHash(); }
+    if (link && location.hash !== ASG.meetHash(link.meetId)) {
+      const call = asgClient.linkCall(), to = location.hash;
+      // Continue was pressed: its call goes first, then the notice opens.
+      if (call) { if (ASG_MEET_HASH.test(to)) { asgClearMeetHash(); call.then(() => { location.hash = to; }); } return; }
+      asgClient.dropLink(); asgOpenMeetHash();
+    }
     else if (!link) asgOpenMeetHash();
     return;
   }

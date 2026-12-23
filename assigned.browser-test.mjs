@@ -1405,3 +1405,82 @@ test('a new link that is not used: closing its page puts the hidden round away',
   await page.waitForFunction(() => typeof R !== 'undefined' && !R.assigned);
   assert.equal(await page.locator('header').first().isVisible(), true);
 });
+
+// A phone with an open round of an ended link, and the page of the new link on screen. hold(end): the next call to that
+// path (or the profile) waits for the function it returns.
+async function newLinkOver(t) {
+  const s = newLinkServer(), { page, calls, errors } = await open(t, { viewport: { width: 390, height: 844 }, over: s.over });
+  s.calls = calls;
+  await page.goto(server.url + '?flags=assignedRounds:on' + LINK);
+  await accept(page);
+  await Promise.all([page.waitForEvent('load'), page.locator('#asg-card [data-asg-open="panel-0001"]').click()]);
+  await page.waitForFunction(() => typeof R !== 'undefined' && R.assigned);
+  await page.locator('#b-rfd').evaluate((el) => { el.value = 'Kept words.'; el.dispatchEvent(new Event('input', { bubbles: true })); });
+  s.dead = true; s.over.myrounds = s.rounds;
+  await page.goto('about:blank');
+  errors.length = 0; // the empty page has no storage: the test's own start script says so
+  await page.goto(server.url + '?flags=assignedRounds:on#/meet/meet-0001/link/' + 'M'.repeat(40));
+  const away = () => page.evaluate(() => document.body.classList.contains('asg-away'));
+  await page.waitForFunction(() => document.body.classList.contains('asg-away'));
+  await page.waitForTimeout(150);
+  const hold = async (end) => {
+    await page.evaluate((end) => {
+    const real = window.fetch; let held = false;
+    window.__came = new Promise((came) => { const gate = new Promise((r) => { window.__free = r; });
+      window.fetch = async (u, o) => { if (!held && String(u).split('?')[0].endsWith(end)) { held = true; came(); await gate; } return real(u, o); }; });
+  }, end);
+    return { here: () => page.evaluate(() => window.__came), free: () => page.evaluate(() => window.__free()) };
+  };
+  const go = () => page.locator('#asg-card [data-asg="continue"]').click();
+  return { page, calls, errors, s, away, hold, go };
+}
+
+// Why: the judge pressed Continue and closed the sheet while the call was out. The page behind stayed blank, with no button.
+test('a new link: the page comes back when the sheet is closed during any call', async (t) => {
+  for (const [path, answer] of [['/profile', null], ['/device', null], ['/my-rounds', null], ['/my-rounds', { status: 500, body: {} }], ['/my-rounds', { status: 403, body: { error: 'statement_required', statement: { version: 'test-2', text: 'New.' } } }]]) {
+    const x = await newLinkOver(t), name = path + ' ' + (answer ? answer.status : 'as usual');
+    if (answer) x.s.over.myrounds = () => answer;
+    const h = await x.hold(path);
+    await x.go(); await h.here();
+    await x.page.locator('#asg-card .ask-x').click();
+    await h.free();
+    await x.page.waitForFunction(() => !document.body.classList.contains('asg-away') && document.querySelector('header').checkVisibility({ visibilityProperty: true }), null, { timeout: 8000 }).catch(() => assert.fail(name + ': the page stayed blank'));
+    assert.deepEqual(x.errors, [], name);
+    await x.page.context().close();
+  }
+});
+
+// Why: a notice for another meet, tapped just after Continue, dropped the link: no call, and an empty sheet.
+test('a new link: a notice for another meet waits for the pressed Continue, then opens', async (t) => {
+  const x = await newLinkOver(t);
+  await x.page.evaluate((d) => { const k = 'tabula.assignedDevice.v1'; localStorage.setItem(k, JSON.stringify({ ...JSON.parse(localStorage.getItem(k)), 'meet-0002': { token: d, row: null } })); }, 'E'.repeat(40));
+  const h = await x.hold('/profile');
+  await x.go(); await h.here();
+  await x.page.evaluate(() => { location.hash = '#/meet/meet-0002'; });
+  await x.page.waitForTimeout(100); await h.free();
+  await x.page.waitForFunction(() => JSON.parse(localStorage.getItem('tabula.assignedMeet.v1')).meetId === 'meet-0002');
+  assert.equal(await x.page.evaluate(() => JSON.parse(localStorage.getItem('tabula.assignedDevice.v1'))['meet-0001'].token), NEW_DEVICE);
+  assert.equal(x.calls.filter((c) => c.path === '/api/v1/meets/meet-0001/device').length, 2, 'both links were exchanged');
+  assert.deepEqual(x.errors, []);
+});
+
+// Why: a round that must leave the device (its meet ended long ago) was open when a new link came. A reload in that moment
+// lost the record that says so, and the round was kept for good.
+test('a new link over a round that is gone for good: a reload still deletes the round', async (t) => {
+  const { page } = await open(t);
+  await page.goto(server.url + '?flags=assignedRounds:on' + LINK);
+  await accept(page);
+  await Promise.all([page.waitForEvent('load'), page.locator('#asg-card [data-asg-open="panel-0001"]').click()]);
+  await page.waitForFunction(() => typeof R !== 'undefined' && R.assigned);
+  await page.locator('#b-rfd').evaluate((el) => { el.value = 'Old words.'; el.dispatchEvent(new Event('input', { bubbles: true })); });
+  await page.context().addInitScript(() => { const now = Date.now; Date.now = () => now() + 40 * 86400000; });
+  await page.goto('about:blank');
+  await page.goto(server.url + '?flags=assignedRounds:on#/meet/meet-0002/link/' + 'M'.repeat(40));
+  await page.locator('#asg-card [data-asg="continue"]').waitFor();
+  assert.equal(await page.evaluate(() => document.body.classList.contains('asg-away')), true);
+  await page.goto('about:blank');
+  await page.goto(server.url + '?flags=assignedRounds:on');
+  await page.waitForFunction(() => typeof R !== 'undefined' && !R.assigned && document.readyState === 'complete');
+  await page.waitForTimeout(300);
+  assert.equal(await page.evaluate(() => JSON.stringify({ ...localStorage }).includes('Old words.')), false);
+});

@@ -352,7 +352,11 @@ function boot(data) {
     // And for a link to assigned rounds: out of the address, then exchanged once (switch on only).
     { const link = takeLink(ASSIGNED_ROUNDS_ON); if (link && env.assigned) env.assigned.startLink(link); }
     // Leaving the link page (any other address) drops the token.
-    if (env.assigned && env.assigned.link() && location.hash !== '#/meet/' + env.assigned.link().meetId) env.assigned.dropLink();
+    if (env.assigned && env.assigned.link() && location.hash !== '#/meet/' + env.assigned.link().meetId) {
+      const call = env.assigned.linkCall(), to = location.hash;
+      // Continue was pressed: its call goes first, then a notice for another meet opens.
+      if (call) call.then(() => { if (location.hash === to && parseRoute(to).screen === 'meet') route(); }); else env.assigned.dropLink();
+    }
     const r = parseRoute(location.hash);
     if (keepBallot(r)) return;
     shownHash = location.hash;

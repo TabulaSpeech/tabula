@@ -510,9 +510,15 @@ export function createAssignedClient(env) {
   // The app has already moved the address to #/meet/<meet id>. Nothing is sent until the judge taps Continue.
   function startLink(l) { if (!env.on) return; findCall++; dropOther(); if (link) link.drop(); link = createLinkPage({ meetId: l.meetId, token: l.token, fetch: net }); linkMsg = ''; tell(); }
   function dropLink() { if (link) link.drop(); link = null; linkMsg = ''; tell(); }
-  async function continueLink() {
-    if (!link || busy) return;
-    if (!active()) return; // a page that may no longer write does not use up the one-time link
+  // exchanging: Continue was pressed, until its list is here. A notice tapped meanwhile waits for it (linkCall), so the
+  // pressed Continue always makes its call; only the judge's own close drops the link.
+  let exchanging = null;
+  function continueLink() {
+    if (!link || busy || !active()) return Promise.resolve(); // a page that may no longer write does not use up the one-time link
+    const p = exchangeLink().finally(() => { if (exchanging === p) exchanging = null; });
+    return (exchanging = p);
+  }
+  async function exchangeLink() {
     busy = true; linkMsg = ''; tell();
     const l = link;
     // A fresh check first: same_account speaks of the cookie that goes with the exchange, and the stored mark may lag
@@ -730,7 +736,7 @@ export function createAssignedClient(env) {
     if (rounds || statement || !token(meet())) return;
     const n = note, m = message;
     await load();
-    if (rounds) { note = n; message = m; }
+    if (!statement && token(meet())) { note = n; message = m; } // a list that did not come does not hide the check-in's answer
   }
   // ---------- the other app ----------
   // The block on My rounds for the rounds of the other kind (core/assigned.js otherApp), or null: only for a list or a
@@ -868,7 +874,7 @@ export function createAssignedClient(env) {
       // The address may name that meet already: setting it again fires no event, so the list is loaded here (and
       // the link page, or the message of a link that did not work, no longer covers it).
       if (w.location.hash !== meetHash(d.meetId)) w.location.hash = meetHash(d.meetId);
-      else if (link && busy) return; // Continue was pressed: its call goes, and then the list
+      else if (exchanging) return; // Continue was pressed: its call goes, and then the list
       else if (useMeet(d.meetId)) { if (link) dropLink(); linkMsg = ''; loadChecked(); }
     });
     // Back online: a fresh session check (the state may have changed while offline), then the queues go.
@@ -916,7 +922,7 @@ export function createAssignedClient(env) {
   return Object.freeze({
     on: Boolean(env.on), meet, allMeets, token, outbox, hide, pushQ, start, worker, sessionSeen, liveCheck, meetsCall, hideMeets,
     load, loadChecked, checkAgain, accept, checkIn, listed, useMeet, findMeet, other, openOther, dropOther: () => { findCall++; dropOther(); tell(); }, alertsOffer, turnOnAlerts, reset,
-    startLink, dropLink, continueLink, renewLink, copyLink, usePasted, clearLinkMsg: () => { linkMsg = ''; tell(); },
+    startLink, dropLink, continueLink, linkCall: () => exchanging, renewLink, copyLink, usePasted, clearLinkMsg: () => { linkMsg = ''; tell(); },
     // A ballot to the outbox: round { panelId, panelVersion, schemaVersion, kind }, payload the app's own fields. It is
     // this account's (owner); another account's ballot for the same round is never shown or reused.
     // No owner (signed out or an unknown session, and no device token for the meet): nothing is made or found.

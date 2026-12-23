@@ -1136,3 +1136,22 @@ test('a new link after the old one ended: the ballot goes, and the red line goes
   assert.deepEqual(calls.filter((c) => c.path.endsWith('/ballots')).at(-1).headers['x-tabula-device'], fresh);
   assert.deepEqual(errors, []);
 });
+
+// Why: a notice for another meet, tapped just after Continue, dropped the link, and its call was never made.
+test('a new link: a notice for another meet waits for the pressed Continue, then opens', async (t) => {
+  const { page, calls, errors } = await fixture(t, { width: 390 });
+  await page.goto(ORIGIN + '/' + LINK); await ready(page);
+  await page.evaluate((d) => localStorage.setItem('tabulaEvents.assignedDevice.v1', JSON.stringify({ 'meet-0002': { token: d, row: null } })), 'E'.repeat(40));
+  await page.evaluate((end) => {
+    const real = window.fetch; let held = false;
+    window.__came = new Promise((came) => { const gate = new Promise((r) => { window.__free = r; });
+      window.fetch = async (u, o) => { if (!held && String(u).split('?')[0].endsWith(end)) { held = true; came(); await gate; } return real(u, o); }; });
+  }, '/profile');
+  await page.locator('[data-asg-continue]').click(); await page.evaluate(() => window.__came);
+  await page.evaluate(() => { location.hash = '#/meet/meet-0002'; });
+  await page.waitForTimeout(100); await page.evaluate(() => window.__free());
+  await page.waitForFunction(() => (JSON.parse(localStorage.getItem('tabulaEvents.assignedMeet.v1')) || {}).meetId === 'meet-0002');
+  assert.equal(calls.filter((c) => c.path === '/api/v1/meets/meet-0001/device').length, 1);
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('tabulaEvents.assignedDevice.v1'))['meet-0001'].token), DEVICE);
+  assert.deepEqual(errors, []);
+});

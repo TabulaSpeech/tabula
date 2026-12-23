@@ -3199,3 +3199,11 @@ each('a tapped notice after Continue was pressed does not take the link away', a
   await p; await r.rest();
   assert.deepEqual([n, r.client.token(MEET)], [1, NEW_TOKEN]);
 });
+
+// Why: the check-in was taken, but the list that came with it failed, and "Could not load your rounds" covered the answer.
+each('a check-in keeps its answer when the list does not come', async (kind) => {
+  const r = await freeRig(kind);
+  r.w.fire('storage', { key: KEYS.hidden }); r.a.rounds = () => ({ status: 500 });
+  await r.client.checkIn(); await r.rest();
+  assert.deepEqual([r.client.rounds(), r.client.message(), r.client.note()], [null, '', A.TEXT.checkedIn]);
+});
