@@ -734,7 +734,35 @@ function asgLiftToasts() {
   // With room for the message below the bar (a tall window) it stays in its usual place there.
   const under = r ? innerHeight - r.bottom - (parseFloat(getComputedStyle(bar).bottom) || 0) : 0, need = document.getElementById('toasts').offsetHeight + 24;
   const up = (r && r.height && under < need ? Math.max(0, Math.ceil(under + r.height)) : 0) + 'px';
+  const over = document.body.classList.contains('asg-typing') ? need + 'px' : ''; // a message is over the page: the line being typed stays above it
+  if (root.style.getPropertyValue('--asg-toast-h') !== over) root.style.setProperty('--asg-toast-h', over);
   if ((root.style.getPropertyValue('--asg-bar-h') || '0px') !== up) root.style.setProperty('--asg-bar-h', up);
+}
+// While the judge types and the keyboard of a phone is open, the bar at the bottom must not lie over the line being typed:
+// the page gets the class "asg-typing", and the styles let the bar stand at the end of the page. The keyboard is open when
+// the window (or the part of it that shows) is much lower than the tallest one seen at this width; an address bar that
+// folds in or out is less.
+const ASG_NO_KEYBOARD = ['button', 'checkbox', 'color', 'file', 'image', 'radio', 'range', 'reset', 'submit'];
+function asgFreeBarWhileTyping() {
+  const vv = window.visualViewport, KEYBOARD = 120;
+  let width = 0, tall = 0, timer = 0;
+  const set = (on) => { if (document.body.classList.contains('asg-typing') !== on) { document.body.classList.toggle('asg-typing', on); asgLiftToasts(); } };
+  const typing = () => { const el = document.activeElement; return Boolean(el && (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && !ASG_NO_KEYBOARD.includes(el.type))) && R.assigned && el.closest('#tab-ballot')); };
+  const open = () => {
+    const now = Math.min(innerHeight, vv ? vv.height * vv.scale : Infinity);
+    if (innerWidth !== width) { width = innerWidth; tall = now; if (document.body.classList.contains('asg-typing')) return typing(); } // turned while typing: still open
+    tall = Math.max(tall, now);
+    return tall - now > KEYBOARD;
+  };
+  const look = () => {
+    const on = open() && typing() && matchMedia('(pointer: coarse)').matches;
+    clearTimeout(timer);
+    if (on) set(true); else timer = setTimeout(() => set(false), 300); // after the tap that ended the typing: the button under the finger must not move
+  };
+  for (const type of ['focusin', 'focusout']) document.addEventListener(type, () => setTimeout(look, 0));
+  addEventListener('resize', look);
+  if (vv) vv.addEventListener('resize', look);
+  look();
 }
 function asgDrawBar() {
   const at = document.getElementById('b-save'), bar = at && at.closest('.ballot-bar');
@@ -802,6 +830,7 @@ function renderAssigned() {
   asgDrawPlace(); asgDrawBar();
 }
 
+if (asgOn) asgFreeBarWhileTyping();
 asgReady = true; // every const above is set: the hooks may run now
 if (asgOn) {
   document.addEventListener('click', (e) => {

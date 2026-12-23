@@ -2493,3 +2493,47 @@ test('a message stays clear of Submit when the ballot gets shorter, in a tall wi
   const [[top, bottom]] = await boxes(page);
   assert.ok(bottom <= 508 && bottom >= 480, `just above the keyboard: ${top} to ${bottom}`);
 });
+
+// Why: with a phone keyboard open, the bar with Submit lay over the line a judge was typing in a long reason. Two kinds of
+// phone: the window gets lower (the page is laid out again), or only the part of it that shows does (visualViewport).
+test('a phone keyboard: the line being typed in a long reason is never behind the bar or a message, and Submit works after it', async (t) => {
+  for (const [width, height] of [[390, 844], [375, 667]]) for (const red of [false, true]) {
+    const { page, calls, errors } = await open(t, { viewport: { width, height } });
+    await openAndFill(page, Array.from({ length: 60 }, (_, i) => 'Line ' + (i + 1) + ' of the reason.').join('\n'));
+    await page.evaluate((r) => { if (r) R.ballot.winner = ''; save(); showTab('ballot'); }, red);
+    if (red) { await page.locator('#asg-submit').click(); await page.locator('.toast.is-error').waitFor(); }
+    const bar = () => page.evaluate(() => getComputedStyle(document.querySelector('.ballot-bar')).position);
+    assert.equal(await bar(), 'sticky');
+    const box = page.locator('#b-rfd'); await box.tap(); assert.equal(await bar(), 'sticky', 'no keyboard, no change');
+    await page.setViewportSize({ width, height: height - 300 }); await page.waitForFunction(() => document.body.classList.contains('asg-typing'));
+    assert.equal(await bar(), 'static');
+    for (const at of ['end', 'middle']) {
+      await box.evaluate((el, a) => { const n = a === 'end' ? el.value.length : el.value.indexOf('Line 30'); el.setSelectionRange(n, n); }, at);
+      await page.keyboard.type(at === 'end' ? ' More words at the end of it.' : 'New words. '); await page.keyboard.press('Enter'); await page.keyboard.type('x'); await page.waitForTimeout(150);
+      const seen = await box.evaluate((el) => {
+        // the caret line, from a copy of the field with a mark at the caret
+        const c = getComputedStyle(el), m = document.createElement('div'); for (const k of ['font', 'letterSpacing', 'padding', 'border', 'boxSizing', 'lineHeight']) m.style[k] = c[k];
+        Object.assign(m.style, { position: 'absolute', visibility: 'hidden', whiteSpace: 'pre-wrap', overflowWrap: 'break-word', width: el.clientWidth + 2 * parseFloat(c.borderLeftWidth) + 'px', top: 0 });
+        m.textContent = el.value.slice(0, el.selectionStart); const s = document.createElement('span'); s.textContent = '|'; m.append(s); document.body.append(m);
+        const top = el.getBoundingClientRect().top + s.getBoundingClientRect().top - m.getBoundingClientRect().top - el.scrollTop, bottom = top + s.getBoundingClientRect().height; m.remove();
+        const r = (q) => { const x = document.querySelector(q); if (!x) return null; const b = x.getBoundingClientRect(); return [b.top, b.bottom]; };
+        return { top, bottom, header: r('header')[1], bar: r('.ballot-bar'), toast: r('.toast'), field: r('#b-rfd'), h: innerHeight };
+      });
+      const clear = (x) => !x || seen.bottom <= x[0] + 1 || seen.top >= x[1] - 1;
+      assert.ok(seen.top >= seen.header - 1 && seen.bottom <= seen.h + 1 && seen.top >= seen.field[0] && seen.bottom <= seen.field[1] && clear(seen.bar) && clear(seen.toast), `${width} ${red} ${at}: ${JSON.stringify(seen)}`);
+    }
+    await page.setViewportSize({ width, height }); await page.waitForFunction(() => !document.body.classList.contains('asg-typing')); assert.equal(await bar(), 'sticky');
+    if (!red) {
+      // The tap on Submit that ends the typing must press it, also when only a part of the bar shows.
+      await box.tap(); await page.setViewportSize({ width, height: height - 300 }); await page.waitForFunction(() => document.body.classList.contains('asg-typing'));
+      const y = await page.evaluate(() => { const b = document.getElementById('asg-submit').getBoundingClientRect(); scrollBy(0, b.top - innerHeight + 20); const n = document.getElementById('asg-submit').getBoundingClientRect(); return n.top + 10; });
+      await page.touchscreen.tap(width / 2, y); await page.locator('#asg-sent').waitFor();
+      assert.equal(calls.filter((c) => c.path.endsWith('/ballots')).length, 1);
+    }
+    assert.deepEqual(errors, []);
+  }
+  const { page } = await open(t, { viewport: { width: 390, height: 844 } });
+  await openAndFill(page, 'Words.'); await page.evaluate(() => showTab('ballot')); await page.locator('#b-rfd').tap();
+  await page.evaluate(() => { Object.defineProperty(visualViewport, 'height', { value: 508, configurable: true }); visualViewport.dispatchEvent(new Event('resize')); });
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('.ballot-bar')).position === 'static');
+});

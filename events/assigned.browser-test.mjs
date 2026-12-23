@@ -1482,3 +1482,22 @@ test('a change that is undone after the judge opened it: opening the round shows
   await page.evaluate((h) => { location.hash = h; }, review); await foot.getByText('Ballot sent', { exact: true }).waitFor();
   assert.deepEqual(errors, []);
 });
+
+// Why: with a phone keyboard open, the bar with Submit must never lie over the line a judge types in a long reason. Here the
+// reason is written in a sheet over the page, so the bar cannot reach it; this test keeps it so.
+test('a phone keyboard: a long reason is written clear of the bar with Submit', async (t) => {
+  const { page, errors } = await fixture(t, { width: 390 });
+  await openRanked(page);
+  await page.locator('#review-comments [data-id="reason"]').tap();
+  const box = page.locator('#edit-reason-box'); if (!(await box.count())) await page.locator('[data-key="edit-reason"]').tap();
+  await box.fill(Array.from({ length: 60 }, (_, i) => 'Line ' + (i + 1)).join('\n')); await box.tap();
+  for (const height of [544, 367]) {
+    await page.setViewportSize({ width: height === 367 ? 375 : 390, height });
+    for (const at of [Infinity, 200]) {
+      await box.evaluate((el, n) => el.setSelectionRange(Math.min(n, el.value.length), Math.min(n, el.value.length)), at === Infinity ? 1e6 : at); await page.keyboard.type('More words.'); await page.waitForTimeout(150);
+      const seen = await box.evaluate((el) => { const r = el.getBoundingClientRect(), hit = [r.top + 12, r.bottom - 12].map((y) => y > 0 && y < innerHeight && document.elementFromPoint(r.left + 40, y) === el); return { hit, top: r.top, bottom: r.bottom, h: innerHeight }; });
+      assert.ok(seen.hit.every(Boolean), JSON.stringify(seen)); // the whole field shows, so every line in it does
+    }
+  }
+  assert.deepEqual(errors, []);
+});
