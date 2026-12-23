@@ -2467,3 +2467,29 @@ test('a message never covers Submit or the line below it, at any width, at the t
     assert.deepEqual(errors, []);
   }
 });
+
+// Why: a box that closed above the bar moved the bar with no scroll, and the message lay over Submit again; in a tall window
+// the message jumped to the middle; and with a phone keyboard over the page it stood far above the keyboard.
+test('a message stays clear of Submit when the ballot gets shorter, in a tall window, and with a keyboard over the page', async (t) => {
+  const boxes = (page) => page.evaluate(() => ['.toast', '.ballot-bar'].map((q) => { const r = document.querySelector(q).getBoundingClientRect(); return [r.top, r.bottom]; }));
+  for (const [width, height] of [[820, 1180], [820, 1100], [1280, 1600]]) {
+    const { page, errors } = await open(t, { viewport: { width, height } });
+    await openAndFill(page, '');
+    await page.evaluate(() => { R.ballot.winner = ''; save(); showTab('ballot'); });
+    await page.locator('#asg-submit').click(); await page.locator('.toast.is-error').waitFor();
+    const more = page.getByText('Deciding? Questions to ask yourself');
+    await more.click(); await page.evaluate(() => scrollTo(0, 60)); await page.waitForTimeout(100); await page.evaluate(() => scrollTo(0, 0)); await page.waitForTimeout(100);
+    await more.click(); await page.waitForTimeout(150);
+    const [toast, bar] = await boxes(page);
+    assert.ok(toast[1] <= bar[0] || toast[0] >= bar[1], `${width}x${height}: ${JSON.stringify([toast, bar])}`);
+    if (height === 1600) assert.ok(toast[0] >= bar[1], 'below the bar, where there is room');
+    assert.deepEqual(errors, []);
+  }
+  const { page } = await open(t, { viewport: { width: 390, height: 844 } });
+  await openAndFill(page, ''); await page.evaluate(() => { R.ballot.winner = ''; save(); showTab('ballot'); });
+  await page.locator('#asg-submit').click(); await page.locator('.toast.is-error').waitFor();
+  await page.evaluate(() => { Object.defineProperty(visualViewport, 'height', { value: 508, configurable: true }); visualViewport.dispatchEvent(new Event('resize')); });
+  await page.waitForFunction(() => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--mobile-keyboard')) > 0 || parseFloat(getComputedStyle(document.body).getPropertyValue('--mobile-keyboard')) > 0);
+  const [[top, bottom]] = await boxes(page);
+  assert.ok(bottom <= 508 && bottom >= 480, `just above the keyboard: ${top} to ${bottom}`);
+});

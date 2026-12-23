@@ -731,7 +731,9 @@ let asgMenu = null;
 let asgBarSize = null;
 function asgLiftToasts() {
   const bar = document.querySelector('.ballot-bar.is-assigned'), r = bar && bar.getBoundingClientRect(), root = document.documentElement;
-  const up = (r && r.height ? Math.max(0, Math.ceil(innerHeight - r.top - (parseFloat(getComputedStyle(bar).bottom) || 0))) : 0) + 'px';
+  // With room for the message below the bar (a tall window) it stays in its usual place there.
+  const under = r ? innerHeight - r.bottom - (parseFloat(getComputedStyle(bar).bottom) || 0) : 0, need = document.getElementById('toasts').offsetHeight + 24;
+  const up = (r && r.height && under < need ? Math.max(0, Math.ceil(under + r.height)) : 0) + 'px';
   if ((root.style.getPropertyValue('--asg-bar-h') || '0px') !== up) root.style.setProperty('--asg-bar-h', up);
 }
 function asgDrawBar() {
@@ -748,7 +750,7 @@ function asgDrawBar() {
     after.innerHTML = `<button class="b primary" type="button" id="asg-go-next"></button><button class="b quiet" type="button" id="asg-change">${ASG.TEXT.change}</button>`;
     at.before(btn, head, line, after);
     if (!asgBarSize) { asgBarSize = new ResizeObserver(asgLiftToasts); addEventListener('scroll', asgLiftToasts, { passive: true }); addEventListener('resize', asgLiftToasts); }
-    asgBarSize.observe(bar);
+    for (const el of [bar, document.getElementById('tab-ballot'), document.getElementById('toasts')]) asgBarSize.observe(el); // a box that opens or closes above the bar moves it too
     more = document.createElement('button'); more.className = 'iconbtn'; more.id = 'asg-more'; more.type = 'button'; more.textContent = '⋯'; more.setAttribute('aria-label', 'More ballot actions');
     document.querySelector('.ballot-head').append(more);
     asgMenu = window.TabulaCore.menu.createMenu(more, { label: 'More ballot actions', align: 'end', items: () => [{ label: 'Print / PDF', value: 'print' }, { label: 'Copy', value: 'copy' }],

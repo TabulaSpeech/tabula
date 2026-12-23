@@ -542,7 +542,7 @@
   /* Toasts (spec 4.3): bottom centre above the round bar, and above the transcript drawer when it is open.
      The stack lets clicks through; each toast takes them. Newest at the bottom, at most 3. */
   .toasts { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(var(--rb-h) + var(--s3)); z-index: var(--z-toast); width: min(560px, calc(100vw - 32px)); display: flex; flex-direction: column; gap: var(--s2); pointer-events: none; }
-  body:has(.ballot-bar.is-assigned) .toasts { bottom: calc(var(--rb-h) + var(--asg-bar-h, 0px) + var(--s3)); } /* above Submit (js/assigned.js) */
+  body:not(.drawer-open):has(.ballot-bar.is-assigned) .toasts { bottom: calc(var(--rb-h) + var(--asg-bar-h, 0px) + var(--s3)); } /* above Submit (js/assigned.js) */
   body.drawer-open .toasts { bottom: calc(var(--rb-h) + var(--s3) + min(42vh, 420px) + 20px); bottom: calc(var(--rb-h) + var(--s3) + min(42dvh, 420px) + 20px); }
   .toast { pointer-events: auto; display: flex; align-items: flex-start; gap: var(--s2); background: var(--accent); color: var(--on-accent); padding: var(--s1) var(--s1) var(--s1) var(--s4); border-radius: var(--r-lg); font-size: var(--fs-2); box-shadow: var(--shadow-2); animation: toast-in var(--dur-1) ease-out; }
   .toast:not(.is-error) :focus-visible { outline-color: var(--on-accent); }
