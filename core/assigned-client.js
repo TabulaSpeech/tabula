@@ -232,6 +232,7 @@ export function createAssignedClient(env) {
     const all = devices();
     if (!(meetId in all)) return;
     delete all[meetId]; store.set(K.device, all);
+    if (meetId === listMeet) day = NO_DAY; // gone for good, also when the same judge gets a new link
     // Its queued push calls and its registration mark go too: they would go with no token now.
     const p = store.get(K.push, null);
     if (p && typeof p === 'object' && !Array.isArray(p)) {
@@ -561,7 +562,7 @@ export function createAssignedClient(env) {
   function usePasted(text) {
     const l = pastedLink(text);
     if (!l) { linkMsg = TEXT.notLink; tell(); return; }
-    w.history.replaceState(null, '', w.location.pathname + w.location.search + meetHash(l.meetId));
+    w.history.replaceState({ meetShown: true }, '', w.location.pathname + w.location.search + meetHash(l.meetId)); // Back to it is no tapped notice (events/js/app.js)
     startLink(l);
   }
 
@@ -863,6 +864,7 @@ export function createAssignedClient(env) {
     // Back from the back-forward cache: storage events did not reach the frozen page, so it checks again.
     w.addEventListener('pageshow', (e) => {
       if (!e.persisted) return;
+      checkList(); // a statement of another meet or owner goes
       gen++; rounds = null; dropOther();
       if (env.resumed) env.resumed();
       if (env.on) liveCheck();

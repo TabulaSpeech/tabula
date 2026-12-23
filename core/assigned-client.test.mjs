@@ -2972,3 +2972,32 @@ each('the page shows again: the session check comes before the list, and a state
   r.state.now += 120_000; r.w.fireDoc('visibilitychange'); await r.rest();
   assert.equal(paths(), n);
 });
+
+// Why: a link ended, and the same judge got a new one in another page. The old "free to go" must not come back with it.
+each('a "free to go" that went with an ended link does not come back with the judge\'s next link', async (kind) => {
+  const r = await freeRig(kind, { '/check-in': () => ({ status: 401, body: { error: 'device_invalid' } }) });
+  r.client.outbox.setMeetRow(MEET, 'row-a'); await r.client.load(); await r.rest();
+  assert.deepEqual(r.seen(), [true, 1]);
+  await r.client.checkIn(); await r.rest();
+  r.store.set(KEYS.device, { [MEET]: 'E'.repeat(40) }); r.w.fire('storage', { key: KEYS.device }); await r.rest();
+  assert.deepEqual(r.seen(), [false, 0]);
+});
+
+// Why: a page frozen by the browser gets no storage events. Back on screen, it must not offer one meet's statement under
+// another, or Accept sends it there.
+each('a page that comes back after the meet changed does not keep the old statement', async (kind) => {
+  const r = await freeRig(kind);
+  r.a.rounds = () => NEW_STATEMENT; await r.client.load(); await r.rest(); assert.ok(r.client.statement());
+  r.store.set(KEYS.meet, { meetId: OTHER }); r.w.fire('pageshow', { persisted: true });
+  assert.equal(r.client.statement(), null);
+});
+
+// Why: the first judge's Accept must not count for the judge whose link was opened meanwhile.
+each('an Accept answered after another judge\'s link was opened is not stored for that judge', async (kind) => {
+  const r = await freeRig(kind);
+  r.a.rounds = () => NEW_STATEMENT; await r.client.load(); await r.rest();
+  let go = null; r.a.accept = () => new Promise((res) => { go = res; });
+  const p = r.client.accept(); await r.rest();
+  r.store.set(KEYS.device, { [MEET]: 'E'.repeat(40) }); go({ status: 200 }); await p; await r.rest();
+  assert.equal(r.store.get(KEYS.accepted, null)[MEET], STATEMENT.version);
+});

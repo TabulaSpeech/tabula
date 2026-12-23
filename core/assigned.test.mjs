@@ -1498,3 +1498,11 @@ test('ballotDone: sent or on its way as it stands, or for good; anything else is
   for (const x of [it('moved'), it('final'), it('refused', { error: 'wrong_kind' })]) assert.equal(done(x, { err: 'x' }), true, x.status);
   for (const x of [null, undefined, it('held'), it('refused', { error: 'signin' }), it('refused', { error: 'panel_changed' })]) assert.equal(done(x, out), false);
 });
+
+// Why: the network came back during a send, and the next ballot gets no answer. The ones behind it are still "send now".
+test('outbox: a forced second pass that gets no answer leaves the others due now', async () => {
+  const s = storedRig([['p-1', {}], ['p-2', { tries: 7, nextAt: 1_250_000 }], ['p-3', { tries: 7, nextAt: 1_290_000 }]], (id) => (id === 'p-2' ? 0 : 200));
+  s.during = async (id) => { if (id === 'p-1') s.outbox.online(); };
+  await s.outbox.flush();
+  assert.deepEqual([s.sent, s.of('p-3').nextAt], [['p-1', 'p-2'], 0]);
+});

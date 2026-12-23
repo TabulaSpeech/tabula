@@ -984,6 +984,9 @@ main { padding-left: max(var(--s4), env(safe-area-inset-left)); padding-right: m
   main { padding-left: max(var(--s3), env(safe-area-inset-left)); padding-right: max(var(--s3), env(safe-area-inset-right)); padding-bottom: max(var(--s4), env(safe-area-inset-bottom)); }
 }
 
+/* A toast that stays never covers the bar at the bottom of a ballot. */
+body:has(.ballot-foot):has(.toast.stays) .toasts { bottom: calc(48px + 5 * var(--s3)); }
+
 /* Assigned rounds (events/js/assigned-screen.js): My rounds fits a 390 px phone with no sideways scroll. */
 .asg-list { list-style: none; margin: 0; padding: 0; }
 .asg-row { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); padding: var(--s3) 0; border-top: 1px solid var(--border); }

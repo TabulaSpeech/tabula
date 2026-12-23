@@ -1004,6 +1004,9 @@ test('a tapped notice does not leave an unsent ballot: a line with a button open
   assert.deepEqual([await hash(), await page.locator('.rate-num').count(), lists()], ['#/rank/' + id, 2, n], 'the ballot stays');
   await page.locator('#keep-order').click(); // a toast with Undo
   assert.equal(await line.count(), 1, 'another message does not take it away');
+  // It never covers the bar at the bottom.
+  const overBar = () => page.evaluate(() => { window.scrollTo(0, document.body.scrollHeight); const f = [...document.querySelectorAll('.ballot-foot .b')].map((e) => e.getBoundingClientRect()).filter((r) => r.height); return { bar: f.length > 0, over: document.querySelector('.toast.stays').getBoundingClientRect().bottom - Math.min(...f.map((r) => r.top)) }; });
+  { const x = await overBar(); assert.ok(x.bar && x.over <= 0, JSON.stringify(x)); }
   // Text twice as large on a small phone: the words and the button do not run into each other.
   await page.setViewportSize({ width: 320, height: 740 });
   const apart = await line.evaluate((el) => { for (const e of [el, ...el.querySelectorAll('*')]) e.style.fontSize = '28px'; const m = el.querySelector('.toast-msg'), a = el.querySelector('.toast-act').getBoundingClientRect(), r = m.getBoundingClientRect(); return { words: m.scrollWidth <= m.clientWidth && r.width >= 200, right: a.right <= 320, over: Math.min(r.right, a.right) - Math.max(r.left, a.left) > 0 && Math.min(r.bottom, a.bottom) - Math.max(r.top, a.top) > 0 }; });
@@ -1039,5 +1042,21 @@ test('a tapped notice does not leave an unsent ballot: a line with a button open
   await tap();
   await page.locator('[data-asg-row]').first().waitFor();
   assert.equal(await line.count(), 0, 'a sent ballot: the list opens');
+  assert.deepEqual(errors, []);
+});
+
+// Why: on an iPhone the judge pastes the link in the home-screen app. Back from the round to My rounds is no notice.
+test('a pasted link, then a round, then Back: My rounds shows, with no news line', async (t) => {
+  const { page, errors } = await fixture(t, { width: 390 });
+  await page.goto(ORIGIN + '/#/meet');
+  await ready(page);
+  await page.locator('#asg-paste').fill(ORIGIN + '/' + LINK);
+  await page.locator('[data-asg-paste]').click();
+  await accept(page);
+  await page.locator('[data-asg-open="panel-0001"]').click();
+  await page.waitForFunction(() => /^#\/round\//.test(location.hash));
+  await page.evaluate(() => history.back());
+  await page.locator('[data-asg-row]').first().waitFor();
+  assert.equal(await page.locator('.toast', { hasText: 'There is news' }).count(), 0);
   assert.deepEqual(errors, []);
 });
