@@ -3234,6 +3234,7 @@ each('a link opened while Continue on another is out stays on screen, and works'
     r.client.startLink({ meetId: OTHER, token: 'K'.repeat(40) });
     free(); await p; await r.rest();
     assert.deepEqual([r.client.link() && r.client.link().meetId, r.client.linkMsg()], [OTHER, ''], String(first));
+    if (first === 200) assert.equal(r.client.token(MEET), NEW_TOKEN, 'the first link worked once: its token is kept');
     await r.client.continueLink(); await r.rest();
     assert.deepEqual([n, r.client.token(OTHER), r.client.link()], [2, DEVICE, null]);
   }
