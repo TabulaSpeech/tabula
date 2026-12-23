@@ -1837,7 +1837,8 @@ test('a round opened again counts from that day; one past its last day is not ke
   await openFromList(one, 'panel-0001');
   const kept = await one.evaluate(() => { asgClient.visible = () => true; store.set('tabula.assignedMeets.v1', { 'meet-0001': 'bad' }); asgSweep(); return [R.assigned && R.ballot.rfd, R.lastDay > Date.now() + 29 * 86400000]; });
   assert.deepEqual(kept, ['Old words.', true]);
-  const old = await one.evaluate(() => { const d = JSON.parse(JSON.stringify(R)); d.id = 'another-id'; d.openedAt = d.wordsAt = Date.now() - 40 * 86400000; delete d.lastDay; d.ballot.rfd = 'Past words.'; localStorage.setItem(STORE, JSON.stringify(d)); save(); return JSON.stringify({ ...localStorage }).includes('Past words.'); });
+  // CHANGED: the record is damaged in this step too: a late answer of the server repairs it (seen), and then the round is rightly kept.
+  const old = await one.evaluate(() => { store.set('tabula.assignedMeets.v1', { 'meet-0001': 'bad' }); const d = JSON.parse(JSON.stringify(R)); d.id = 'another-id'; d.openedAt = d.wordsAt = Date.now() - 40 * 86400000; delete d.lastDay; d.ballot.rfd = 'Past words.'; localStorage.setItem(STORE, JSON.stringify(d)); save(); return JSON.stringify({ ...localStorage }).includes('Past words.'); });
   assert.deepEqual([old, errors], [false, []]);
 });
 
