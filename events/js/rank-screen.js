@@ -20,7 +20,7 @@ import { roundLine } from './rooms.js';
 import { limitOf, clockText, graceOf } from './timer.js';
 import { rowTrackHtml } from './time-track.js';
 import { totalUsedAt } from './prep.js';
-import { setReason, ballotComment, firstSentence } from './comments.js';
+import { reasonReaders, setReason, ballotComment, firstSentence } from './comments.js';
 import { pieceLine } from './piece.js';
 import { layerOf, layerProblems, notRankedText, cutLineText, ranksShown } from './profile-layer.js';
 import { ratingHtml, rubricHtml, scoreClick, scoreInput, scoreKey, isScoreBox, freeSteps } from './score-view.js';
@@ -329,6 +329,7 @@ export function createRankScreen(env) {
       if (opened.room !== r0) save(opened.room);
       const r = room();
       const ev = event(r);
+      const readers = reasonReaders(r, 'reason-readers');
       env.el.innerHTML = `<div class="screen-head"><a class="b quiet back" href="#/room/${encodeURIComponent(id)}">${icon('chevron-left')}Room</a>
           <h1 id="screen-title" tabindex="-1">Rank · ${esc([ev ? ev.short : 'Custom', roundLine(r, false)].filter(Boolean).join(' · '))}</h1></div>
         <p class="bias">${esc(r.profile.biasNote || 'Judge the performance, not the person.')}</p>
@@ -342,7 +343,8 @@ export function createRankScreen(env) {
         <div id="no-time"></div>
         <div id="problems"></div>
         <label class="field" for="rank-reason"><span>Reason for rank</span></label>
-        <textarea id="rank-reason" rows="3">${esc(r.reasonForRank || '')}</textarea>
+        ${readers.html}
+        <textarea id="rank-reason" rows="3"${readers.attr}>${esc(r.reasonForRank || '')}</textarea>
         <div class="ballot-foot" id="ballot-foot"></div>`;
       press = createPressGate(document);
       env.el.addEventListener('click', onClick);

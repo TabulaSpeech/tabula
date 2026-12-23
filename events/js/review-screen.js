@@ -11,6 +11,8 @@ import { openSheet } from '../../core/sheet.js';
 import { createMenu } from '../../core/menu.js';
 import { statusPillHtml } from './status-pill.js';
 import { ranksBlock, ranksProblems, cards, checklist, statusText, markCopied, setComment, setReasonReview, copyAllText, printModel, hasRanksStage, rubricLine, NO_SHOW } from './ballot.js';
+import { TEXT } from '../../core/assigned.js';
+import { reasonReaders } from './comments.js';
 import { findRoom, roomEvent } from './room.js';
 import { roundLine } from './rooms.js';
 import { limitOf } from './timer.js';
@@ -141,9 +143,10 @@ export const showsReason = (room, editing) => hasRanksStage(room) || Boolean(Str
 export function reasonCardHtml(room, editing, next) {
   const reason = String(room.reasonForRank || '');
   const title = reasonLabel(room.profile); // the same word as the checklist (§4 repair)
+  const readers = reasonReaders(room, 'edit-reason-readers');
   return `<div class="card reason-card"><div class="card-head"><span>${title}</span>
       <button class="b small quiet" type="button" data-vact="edit" data-id="reason" data-key="edit-reason" aria-expanded="${editing}">${editing ? 'Done' : icon('pencil') + 'Edit'}</button></div>
-      ${editing ? `<label class="sr-only" for="edit-reason-box">${title}</label><textarea id="edit-reason-box" class="card-edit" data-vfield="reason" rows="4">${esc(reason)}</textarea>` : `<div class="card-text">${reason.trim() ? esc(reason) : `<span class="muted">No ${title.toLowerCase()} yet.</span>`}</div>`}
+      ${editing ? `<label class="sr-only" for="edit-reason-box">${title}</label>${readers.html}<textarea id="edit-reason-box"${readers.attr} class="card-edit" data-vfield="reason" rows="4">${esc(reason)}</textarea>` : `<div class="card-text">${reason.trim() ? esc(reason) : `<span class="muted">No ${title.toLowerCase()} yet.</span>`}</div>`}
       ${reason.trim() ? `<button class="${copyClass('reason', room.reasonCopiedAt, next)}" type="button" data-vact="copy" data-what="reason" data-key="copy-reason">${copyLabel(room.reasonCopiedAt, 'Copy reason')}</button>` : ''}</div>`;
 }
 
@@ -163,7 +166,7 @@ export function commentsStageHtml(room, view) {
   const html = `<section class="review-stage" aria-labelledby="stage2"><h2 id="stage2" tabindex="-1">${hasRanksStage(room) ? '2. ' : ''}Comments</h2>
     <ol class="review-rows">${list.map((c) => cardRowHtml(c, next, view.ai && !c.noShow ? (view.ai(c) || {}).button : '')).join('')}
     ${reasonOn ? rowHtml('reason', `<span class="rr-reason"><span>${title}</span></span>`, '', reason, Boolean(room.reasonCopiedAt), title.toLowerCase(), next, '', 'No ' + title.toLowerCase() + ' yet.') : ''}</ol>
-    ${reasonOn ? `<p class="muted review-hint">${room.teamRound ? esc(TEAM_REASON_HINT(title)) : room.assigned ? 'The organiser gets this reason. It does not go to students from here.' : `The ${title.toLowerCase()} goes to every student in the room.`}</p>` : ''}
+    ${reasonOn ? `<p class="muted review-hint">${room.teamRound ? esc(TEAM_REASON_HINT(title)) : room.assigned ? 'The organiser gets this reason. ' + TEXT.studentsRead : `The ${title.toLowerCase()} goes to every student in the room.`}</p>` : ''}
   </section>`;
   // A team round has no copy step: no "Not copied" cue on its rows (a Copied cue still shows what was copied).
   return room.teamRound ? html.split(statusPillHtml('', 'Not copied')).join('') : html;

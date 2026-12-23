@@ -2,7 +2,7 @@
 // createRoomScreen as a view, under the timer card. Every keystroke saves (no Save button), so a reload loses
 // nothing. The rules are in comments.js. The builder at the top is pure (Node tests call it).
 import { escapeHtml as esc } from '../../core/sheets.js';
-import { KINDS, tagKey, checkLabel, tapChip, toggleCheck, applyInput } from './comments.js';
+import { KINDS, tagKey, checkLabel, tapChip, toggleCheck, applyInput, reasonReaders } from './comments.js';
 import { entryOf, updateEntry, roomEvent } from './room.js';
 import { icon } from './icons.js';
 import { foldSummaryHtml, foldValueHtml } from './fold.js';
@@ -72,8 +72,9 @@ export function reasonFootHtml(room, open) {
   if (!ranksShown(room.profile)) return '';
   const text = String(room.reasonForRank || '');
   if (!open && !text.trim()) return `<button class="b quiet" type="button" data-cact="reason-open" data-key="reason-open">${icon('plus')}Add reason for rank</button>`;
-  return `<label class="field" for="reason"><span>Reason for rank <span class="muted">whole room</span></span></label>
-    <textarea id="reason" rows="3" data-cfield="reason">${esc(text)}</textarea>`;
+  const readers = reasonReaders(room, 'reason-readers');
+  return `<label class="field" for="reason"><span>Reason for rank <span class="muted">whole room</span></span></label>${readers.html}
+    <textarea id="reason" rows="3"${readers.attr} data-cfield="reason">${esc(text)}</textarea>`;
 }
 
 export function createCommentView() {

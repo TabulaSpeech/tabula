@@ -11,6 +11,7 @@
 // The text that goes on the ballot is ballotComment(entry): the comment, or the notes. Nothing else ever reaches it.
 
 // The plain label of each rule check (EVENTS.md §7). An event file lists the ids it uses.
+import { TEXT } from '../../core/assigned.js';
 export const CHECK_LABELS = Object.freeze({
   titleAuthor: 'Named the title and author',
   noProps: 'No props or costume',
@@ -130,6 +131,9 @@ export function toggleCheck(entry, checkId) {
 // The judge's typing (autosave on every change; no Save button, DESIGN.md §4.3).
 export const setNotes = (entry, text) => Object.assign({}, entry, { notes: String(text) });
 export const setPrivateNote = (entry, text) => Object.assign({}, entry, { privateNote: String(text) });
+// An assigned round: the organiser may give the reason to the students, and the judge reads that at every box for it.
+// -> { html (the line above the box), attr (it describes the box) }, both '' for a judge's own round.
+export const reasonReaders = (room, id) => (room.assigned ? { html: `<p class="muted" id="${id}">${TEXT.studentsRead}</p>`, attr: ` aria-describedby="${id}"` } : { html: '', attr: '' });
 export const setReason = (room, text, now) => Object.assign({}, room, { reasonForRank: String(text), updatedAt: now });
 
 // One keystroke in the sheet, as the room to save. field: 'notes' | 'private' (the current entry) or 'reason' (the
@@ -142,5 +146,5 @@ export function applyInput(room, field, value, now) {
 
 (globalThis.TabulaEvents = globalThis.TabulaEvents || {}).comments = Object.freeze({
   CHECK_LABELS, checkLabel, flagLine, KINDS, KIND_TITLE, tagKey, ballotComment, firstSentence, insertSentence, removeSentence, tapChip,
-  toggleCheck, setNotes, setPrivateNote, setReason, applyInput,
+  toggleCheck, setNotes, setPrivateNote, reasonReaders, setReason, applyInput,
 });

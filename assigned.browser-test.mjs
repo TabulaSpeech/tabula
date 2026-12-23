@@ -271,13 +271,17 @@ test('points and labels: an assigned round uses its own step and says who gets t
   if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT + '-points.png', fullPage: true });
   // Who gets the reason: on an assigned round "everyone sees it" is not true.
   const label = page.locator('label[for="b-rfd"]');
-  assert.equal(await label.textContent(), 'Reason for decision (the organiser gets it, and may give it to the coaches)');
+  // CHANGED: the organiser may give the reason to the students too, so the judge reads that before writing it.
+  assert.equal(await label.textContent(), 'Reason for decision (the organiser gets it, and may give it to both teams\' coaches and students)');
+  const readers = page.locator('#rfd-readers');
+  assert.deepEqual([await readers.isVisible(), await readers.textContent(), await page.locator('#b-rfd').getAttribute('aria-describedby')], [true, 'Write for the students: they may read this.', 'rfd-readers']);
   assert.equal(await page.locator('#tab-ballot').getByText(/everyone sees/).count(), 0);
   // The judge's own round: the rule is not there, so everything is as before.
   await page.evaluate(() => { delete R.assigned; renderBallot(); });
   await box.fill('28'); await up.click(); assert.equal(await box.inputValue(), '28.1');
   assert.equal(await page.locator('#pts-head').textContent(), 'Points (25–30)');
   assert.equal(await label.textContent(), 'RFD · everyone sees it');
+  assert.deepEqual([await readers.isVisible(), await readers.textContent(), await page.locator('#b-rfd').getAttribute('aria-describedby')], [false, '', null]);
   assert.deepEqual(errors, []);
 });
 

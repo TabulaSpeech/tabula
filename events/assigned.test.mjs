@@ -53,13 +53,14 @@ test('sendState: the Review screen says where the ballot of an assigned round is
   assert.equal(said(item('sent', { receipt }), room([entry('A12', '1'), entry('B07', '')]))[0], 'changed', 'a rank taken away is a change too');
 });
 
-// Why: the reason of an assigned round goes to the organiser only, and the lines about where the ballot is must follow
+// Why: the reason of an assigned round goes to the organiser, who may give it to the students, and the lines about where the ballot is must follow
 // it. A judge's own round must keep every word it had.
 test('Review: an assigned round names the organiser and its own state; an own round reads as before', () => {
   const r = room([entry('A12', '1'), entry('B07', '2')]);
   const own = { ...r, assigned: undefined };
   const view = { list: [], next: '', copied: '', open: new Set() };
-  assert.match(commentsStageHtml(r, view), /The organiser gets this reason\. It does not go to students from here\./);
+  assert.match(commentsStageHtml(r, view), /The organiser gets this reason\. Write for the students: they may read this\./); // CHANGED: the organiser may give it to the students
+  assert.doesNotMatch(commentsStageHtml(own, view), /they may read this/);
   assert.doesNotMatch(commentsStageHtml(r, view), /every student in the room/);
   assert.match(commentsStageHtml(own, view), /The reason for rank goes to every student in the room\./);
   const sent = sendState(r, { status: 'sent', rev: 1, receipt: { rev: 1 }, payload: assignedPayload(r).payload });

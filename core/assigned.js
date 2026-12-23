@@ -76,6 +76,7 @@ export const TEXT = Object.freeze({
   linkIntro: 'This link opens your assigned rounds for this meet on this device.',
   useHere: 'Use here (no alerts)', copyLink: 'Copy the link, then paste it in the home-screen app', askNew: 'Ask for a new link',
   pasteLabel: 'Paste a link to a meet', pasteUse: 'Use this link', noMeet: 'Open the link the organiser sent you, or paste it here.',
+  studentsRead: 'Write for the students: they may read this.', // at the reason field: the organiser may give it to them
   news: 'There is news about your rounds.', // a notice tapped while an unsent ballot is open (its button: myRounds)
   freeToGo: 'You are free to go. Thank you for judging.', standby: 'On standby as a spare judge', // above the list (dayHtml)
   loading: 'Loading your rounds…', none: 'The organiser has not assigned you a round yet.',

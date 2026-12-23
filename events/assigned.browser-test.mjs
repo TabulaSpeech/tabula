@@ -269,7 +269,7 @@ test('Review says where the ballot is: not sent, waiting, sent, changed, refused
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no sideways scroll');
     if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT + '-state-' + label.replace(/ /g, '-') + '.png', fullPage: true });
   };
-  await page.getByText('The organiser gets this reason. It does not go to students from here.').waitFor();
+  await page.getByText('The organiser gets this reason. Write for the students: they may read this.').waitFor(); // CHANGED: the organiser may give it to the students
   assert.equal(await page.getByText('goes to every student in the room').count(), 0);
   await says('Not sent', 'Your ballot is only on this device. It is not sent yet.');
   await context.setOffline(true);
@@ -1074,5 +1074,37 @@ test('a ballot of another judge that waits here: My rounds says so, in plain wor
   assert.equal(await line.innerText(), 'A ballot from another judge or link still waits on this device. It is not sent. Its judge can sign in or open a new link here, or tell the organiser.');
   assert.ok(!(await page.locator('#asg-body').innerText()).includes('Z99'));
   assert.equal(calls.filter((c) => c.path.endsWith('/ballots')).length, 0);
+  assert.deepEqual(errors, []);
+});
+
+// Why: the students may read the reason. The judge must know that at every box for it, before writing: in the room, on Rank,
+// on Rate (no ranks) and on Review. A judge's own round keeps every word it had.
+test('each reason box of an assigned round says that the students may read it; an own round\'s does not', async (t) => {
+  const { page, errors } = await fixture(t, { width: 390 });
+  await openRanked(page);
+  const id = await page.evaluate(() => location.hash.split('/')[2]);
+  const change = (how) => page.evaluate(([rid, h]) => {
+    const k = 'tabulaEvents.rooms.v1', rooms = JSON.parse(localStorage.getItem(k)), r = rooms.find((x) => x.id === rid);
+    if (h.ranks) r.profile = { ...r.profile, ranks: h.ranks }; if (h.own) delete r.assigned;
+    localStorage.setItem(k, JSON.stringify(rooms));
+  }, [id, how]);
+  const see = async (address, box, open) => {
+    await page.goto('about:blank'); await page.goto(ORIGIN + '/#/' + address);
+    for (const b of open || []) await page.locator(b).first().click();
+    await page.locator(box).waitFor();
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), address + ': no sideways scroll');
+    const by = await page.locator(box).getAttribute('aria-describedby');
+    return by ? page.locator('#' + by).innerText() : '';
+  };
+  const boxes = async () => [await see('round/' + id, '#reason', ['[data-cact="reason-open"]']), await see('rank/' + id, '#rank-reason'),
+    await see('round/' + id + '/review', '#edit-reason-box', ['[data-vact="open"][data-id="reason"]', '[data-key="edit-reason"]'])];
+  const said = 'Write for the students: they may read this.';
+  assert.deepEqual(await boxes(), [said, said, said]);
+  await change({ ranks: 'off' });
+  assert.equal(await see('rank/' + id, '#rank-reason'), said, 'Rate');
+  await page.locator('h1', { hasText: /^Rate/ }).waitFor();
+  await change({ own: true, ranks: 'all' });
+  assert.deepEqual(await boxes(), ['', '', '']);
+  assert.equal(await page.getByText('they may read this').count(), 0);
   assert.deepEqual(errors, []);
 });

@@ -23,7 +23,7 @@ import { entryOf, findRoom, present, roomEvent } from './room.js';
 import { roundLine } from './rooms.js';
 import { limitOf, clockText } from './timer.js';
 import { totalUsedAt } from './prep.js';
-import { setReason } from './comments.js';
+import { reasonReaders, setReason } from './comments.js';
 import { overtimeNote } from './round-frame.js';
 
 export const TIE_ERROR = 'Another speaker has this rating.';
@@ -263,6 +263,7 @@ export function createRateScreen(env) {
       if (!r) { env.ui.toast('That room is not on this device.', { key: 'noroom' }); env.go('rooms'); return; }
       roomId = id;
       const ev = event(r);
+      const readers = reasonReaders(r, 'reason-readers');
       env.el.innerHTML = `<div class="screen-head"><a class="b quiet back" href="#/room/${encodeURIComponent(id)}">${icon('chevron-left')}Room</a>
           <h1 id="screen-title" tabindex="-1">Rate · ${esc([ev ? ev.short : 'Custom', roundLine(r, false)].filter(Boolean).join(' · '))}</h1></div>
         <p class="bias">${esc(r.profile.biasNote || 'Judge the performance, not the person.')}</p>
@@ -270,7 +271,8 @@ export function createRateScreen(env) {
         <div id="rate-box"></div>
         <div id="problems"></div>
         <label class="field" for="rank-reason"><span>Room notes</span></label>
-        <textarea id="rank-reason" rows="3">${esc(r.reasonForRank || '')}</textarea>
+        ${readers.html}
+        <textarea id="rank-reason" rows="3"${readers.attr}>${esc(r.reasonForRank || '')}</textarea>
         <div class="ballot-foot" id="ballot-foot"></div>`;
       env.el.addEventListener('click', onClick);
       $('#rank-reason').addEventListener('input', (e) => save(setReason(room(), e.target.value, env.now())));
