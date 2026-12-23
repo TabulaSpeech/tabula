@@ -172,7 +172,7 @@ export function createUI({ behind }) {
   function focusBack(el) { if (usable(el)) el.focus(); }
   // The toast whose action the keyboard path leads to: the newest one with an action.
   // An Undo comes before a toast that stays (the Undo goes soon).
-  const actionToast = () => toastList.findLast((t) => t.action && !t.stay) || toastList.findLast((t) => t.action) || null;
+  const actionToast = () => { const all = toastList.filter((t) => t.action); return all.filter((t) => !t.stay).pop() || all.pop() || null; };
   // Until the toast has been visited, its origin follows focus anywhere outside the toasts (a redraw that refocuses).
   document.addEventListener('focusin', (e) => {
     const t = actionToast(); const box = $('#toasts');

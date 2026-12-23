@@ -3050,7 +3050,8 @@ for (const [name, call] of Object.entries(TOKEN_CALLS)) each('a late "ended" ans
 each('an "ended" answer with no link on the device asks once and says so', async (kind) => {
   const r = await freeRig(kind);
   let n = 0;
-  r.a.rounds = () => { r.store.set(KEYS.device, {}); return ++n > 5 ? { status: 200, body: ROUNDS } : DEAD; };
+  r.store.set(KEYS.device, {}); // the call goes with the account alone
+  r.a.rounds = () => (++n > 5 ? { status: 200, body: ROUNDS } : DEAD);
   await r.client.load(); await r.rest();
   assert.deepEqual([n, r.client.message()], [1, A.TEXT.linkEnded]);
 });
