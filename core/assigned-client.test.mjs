@@ -3420,3 +3420,40 @@ each('movedFrom: only from the server\'s own word, only while that account is si
   as(state, client, P('B')); assert.equal(await link({ device_token: 'B'.repeat(40), row_mark: 'row-of-one-0001', same_account: true, account_mark: P('B').account_mark }), null, 'the same judge row given to another account');
   as(state, client, P('A')); assert.equal(client.movedFrom(MEET), null, 'the first note does not come back');
 });
+
+// Why: a judge pressed Submit under a link that had just ended, sent the round again signed in, and then got a new link: the
+// old ballot went out by itself after the newer one. The server takes one ballot id for a round (409 ballot_exists for
+// another one), so the newest words must go, alone, and under the id the server has.
+each('a new link of the same judge: of two ballots for one round only the newest words go, under the id the server has', async (kind) => {
+  const run = async ({ first, second }) => { // what the server does with the link's ballot, then with the account's: ok, dead, lost (no answer), kept (stored, but the answer was lost)
+    let how = first, stored = null; const sent = [];
+    const ballots = (c) => {
+      const b = c.body; sent.push(b.payload.w);
+      if (how === 'dead') return { status: 401, body: { error: 'device_invalid' } };
+      if (how === 'lost') return { status: 503 };
+      if (stored && stored.id !== b.client_ballot_id) return { status: 409, body: { error: 'ballot_exists', ballot_id: 'b-1' } };
+      if (!stored || b.rev > stored.rev) stored = { id: b.client_ballot_id, rev: b.rev, w: b.payload.w };
+      return how === 'kept' ? { status: 503 } : { status: 200, body: { state: 'submitted', ballot_id: 'b-1' } };
+    };
+    let link = { device_token: 'A'.repeat(40), row_mark: 'row-of-one-0001' };
+    const { client, store, state } = rig(kind, { server: { '/ballots': ballots, '/device': () => ({ status: 200, body: link }) } });
+    const open = async () => { client.startLink({ meetId: MEET, token: 'L'.repeat(40) }); await client.continueLink(); await settle(); await settle(); };
+    const submit = async (w) => { client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { w }); await settle(); await settle(); };
+    await open(); state.now += 1000; await submit('old');
+    store.set(KEYS.device, {}); store.set(KEYS.meet, { meetId: MEET }); // the link ended
+    as(state, client, P('A')); await settle(); how = second; state.now += 1000; await submit('new');
+    how = 'ok'; state.now += 1000; const before = sent.length;
+    link = { device_token: 'B'.repeat(40), row_mark: 'row-of-one-0001', same_account: true, account_mark: P('A').account_mark };
+    await open(); state.now += 60 * 60 * 1000; await client.outbox.flush({ now: true }); await settle();
+    const it = client.itemOf(MEET, 'panel-0001'), all = Object.values(client.outbox.items());
+    return { stored: stored && stored.w, after: sent.slice(before), status: it.status, error: it.error, words: it.payload.w, n: all.length };
+  };
+  const sentNew = { stored: 'new', status: 'sent', error: '', words: 'new', n: 1 };
+  assert.deepEqual(await run({ first: 'dead', second: 'ok' }), { ...sentNew, after: [] }, 'the newer one arrived: nothing more goes');
+  assert.deepEqual(await run({ first: 'dead', second: 'lost' }), { ...sentNew, after: ['new'] }, 'both wait: only the newest goes');
+  assert.deepEqual(await run({ first: 'ok', second: 'lost' }), { ...sentNew, after: ['new'] }, 'the older one arrived: the newer words replace it');
+  assert.deepEqual(await run({ first: 'dead', second: 'kept' }), { ...sentNew, after: ['new'] }, 'the newer one arrived, its answer did not');
+  assert.deepEqual(await run({ first: 'lost', second: 'dead' }), { ...sentNew, after: ['new'] }, 'the older one may be in: its id goes on');
+  // The server refused the newer words because of the older ballot: that one counts, and a fix by the judge can go.
+  assert.deepEqual(await run({ first: 'ok', second: 'ok' }), { stored: 'old', after: [], status: 'sent', error: '', words: 'old', n: 1 });
+});

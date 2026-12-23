@@ -714,7 +714,9 @@ export function createOutbox(o) {
 
   // owner: the owner the ballot was made under (the client's ownerFor: a link's device owner, or the account's session
   // mark). Another owner never finds it (it makes its own), so a ballot made on a shared device stays its owner's. find with no owner finds any (the sweep and the prune).
-  const find = (meetId, panelId, owner) => Object.values(items()).find((x) => x.meetId === meetId && x.panelId === panelId && (owner === undefined || x.owner === owner)) || null;
+  // Of two for one round (stored so by an older version) the newest one counts.
+  const madeAt = (x) => (Number.isFinite(x.madeAt) ? x.madeAt : 0);
+  const find = (meetId, panelId, owner) => Object.values(items()).filter((x) => x.meetId === meetId && x.panelId === panelId && (owner === undefined || x.owner === owner)).sort((a, b) => madeAt(b) - madeAt(a))[0] || null;
 
   // Put a ballot in the outbox and try to send it. round: { panelId, panelVersion, schemaVersion, kind, codes, listSeq };
   // codes: the codes the ballot names, as a list (what 409 panel_changed is about); listSeq: the number of the list
@@ -1046,11 +1048,28 @@ export function createOutbox(o) {
     m[meetId] = { ...e, seq: n, seen: Number.isFinite(e.seen) ? e.seen : o.now() }; putMeets(m);
     return n;
   }
+  // Two ballots of one judge for one round -> the one that stays: the newest words, under the id that the server has or may
+  // have (it takes one ballot id for a round, and a higher rev of it). The older words stay in the kept round.
+  function oneBallot(a, b) {
+    const [last, old] = madeAt(b) > madeAt(a) ? [b, a] : [a, b];
+    const has = (x) => Boolean(x.receipt), may = (x) => has(x) || x.status === 'sending' || (x.status === 'waiting' && x.tries > 0); // an answer that got lost
+    if (last.error === 'ballot_exists' && may(old)) return old; // refused because of the older one: a fix goes with that id
+    if (sentForGood(last) || has(last) || !may(old) || (may(last) && !has(old))) return last;
+    if (old.status === 'sent' && same(old.payload, last.payload) && old.panelVersion === last.panelVersion) return old; // the same ballot: it is in
+    return { ...last, id: old.id, rev: Math.max(old.rev, last.rev) + 1, receipt: old.receipt, ...(last.status === 'sending' ? { status: 'waiting', nextAt: 0 } : {}) };
+  }
   // The owner of items changes: a link for a meet the account reached first moves the account's items of that meet
   // to the device (that meet only). from -> to.
+  // The new owner may have a ballot for the same round already (an earlier link of the same judge): the two become one,
+  // or the older one would go out after the newer one, or stand in its way (409 ballot_exists).
   function reown(from, to, meetId) {
     const all = items(); let n = 0;
-    for (const x of Object.values(all)) if (x.owner === from && x.meetId === meetId) { all[x.id] = { ...x, owner: to }; n++; }
+    for (const x of Object.values(all)) if (x.owner === from && x.meetId === meetId) {
+      const mine = { ...x, owner: to }, there = Object.values(all).filter((y) => y.owner === to && y.meetId === meetId && y.panelId === x.panelId);
+      delete all[x.id]; for (const y of there) delete all[y.id];
+      const one = there.reduce(oneBallot, mine);
+      all[one.id] = one; n++;
+    }
     if (n) { put(all); changed(); flush(); }
     return n;
   }

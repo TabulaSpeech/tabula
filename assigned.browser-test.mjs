@@ -2717,3 +2717,19 @@ test('the open round of a link never turns into another owner\'s round; that cop
   assert.deepEqual(await p.b.evaluate(() => [R.assigned && R.assigned.owner.split(':')[0], R.ballot.rfd]), ['device', 'Words of one.']);
   assert.ok((await p.all()).includes('From the page that slept.')); assert.deepEqual(p.errors, []);
 });
+
+// Why: with two different rounds for one place (a page that slept has one, another page the other), keeping one dropped the
+// other, and its words were nowhere on the device.
+test('keeping a round never drops another round of the same place, whichever has the newer words', async (t) => {
+  const { page, errors } = await open(t); await page.goto(server.url + '?flags=assignedRounds:on'); await page.waitForFunction(() => typeof R !== 'undefined' && asgReady);
+  const run = (list) => page.evaluate((l) => {
+    store.set(ASG_DRAFTS, {}); const at = { meetId: 'meet-0001', panelId: 'panel-0001', owner: 'device:meet-0001:r1' };
+    for (const [id, wordsAt, rfd] of l) asgPutDraft({ ...R, id, wordsAt, ballot: { ...R.ballot, rfd }, assigned: at });
+    const d = store.get(ASG_DRAFTS, {}); return [d[asgDraftKey(at)].ballot.rfd, Object.values(d).map((r) => r.ballot.rfd).sort()];
+  }, list);
+  assert.deepEqual(await run([['a', 1, 'One'], ['b', 2, 'Two']]), ['Two', ['One', 'Two']]);
+  assert.deepEqual(await run([['b', 2, 'Two'], ['a', 1, 'One']]), ['Two', ['One', 'Two']]);
+  assert.deepEqual(await run([['a', 3, 'One, newer'], ['b', 4, 'Two'], ['a', 1, 'One, older']]), ['Two', ['One, newer', 'Two']], 'an older copy never goes over a newer one set aside');
+  assert.deepEqual(await run([['a', 1, 'One'], ['a', 2, 'One, newer']]), ['One, newer', ['One, newer']]);
+  assert.deepEqual(errors, []);
+});

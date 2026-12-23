@@ -76,7 +76,9 @@ const asgClient = ASG_CLIENT.createAssignedClient({
 // Two rounds for one place among the kept ones (made under a link and under its account): the newest words have the place, and
 // the other one is set aside. It stays until its last day, as every kept round.
 function asgAside(drafts, there, round) {
-  if (there && there.id !== round.id) drafts[asgDraftKey(there.assigned) + '|' + there.id] = there;
+  if (!there || there.id === round.id) return;
+  const key = asgDraftKey(there.assigned) + '|' + there.id;
+  if (!drafts[key] || asgAt(there) >= asgAt(drafts[key])) drafts[key] = there;
 }
 function asgReown(from, to, meetId) {
   const drafts = store.get(ASG_DRAFTS, null) || {};
@@ -493,11 +495,14 @@ function asgKeepRound() {
   asgLook(); asgStamp(); // the newest words of every page
   return asgPutDraft(R);
 }
-// Puts a round with the kept ones. A kept copy with newer words is never replaced. -> is the newest one kept?
+// Puts a round with the kept ones. A kept copy with newer words is never replaced, and another round never goes. -> is it kept?
 function asgPutDraft(round) {
   const drafts = store.get(ASG_DRAFTS, null) || {}, key = asgDraftKey(round.assigned);
-  if (drafts[key] && asgAt(drafts[key]) > asgAt(round)) return true;
-  drafts[key] = { ...asgDated(round), run: null, prepRun: null }; // with the newest dates, also from a page that slept
+  const mine = { ...asgDated(round), run: null, prepRun: null }; // with the newest dates, also from a page that slept
+  if (drafts[key] && asgAt(drafts[key]) > asgAt(round)) {
+    if (drafts[key].id === round.id) return true;
+    asgAside(drafts, mine, drafts[key]); // another round has the place: this one is set aside
+  } else { asgAside(drafts, drafts[key], round); drafts[key] = mine; }
   return store.set(ASG_DRAFTS, drafts) !== false;
 }
 
