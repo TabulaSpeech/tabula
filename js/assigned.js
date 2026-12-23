@@ -726,12 +726,20 @@ function asgDrawPlace() {
 // One full-width Submit and one line: what is missing, or where the ballot is. Print and Copy are in the "⋯" menu. After a
 // good send: "Ballot sent", the next round, and a quiet way back into the ballot; "Send the fix" comes only with a change.
 let asgMenu = null;
+// How far a message stands up from its usual place, so that it is above the bar and never over Submit (index.html .toasts).
+// The bar sticks to the bottom, and stands a little higher at the end of the page. 0 when the ballot is not on screen, and in an ordinary round.
+let asgBarSize = null;
+function asgLiftToasts() {
+  const bar = document.querySelector('.ballot-bar.is-assigned'), r = bar && bar.getBoundingClientRect(), root = document.documentElement;
+  const up = (r && r.height ? Math.max(0, Math.ceil(innerHeight - r.top - (parseFloat(getComputedStyle(bar).bottom) || 0))) : 0) + 'px';
+  if ((root.style.getPropertyValue('--asg-bar-h') || '0px') !== up) root.style.setProperty('--asg-bar-h', up);
+}
 function asgDrawBar() {
   const at = document.getElementById('b-save'), bar = at && at.closest('.ballot-bar');
   if (!bar) return;
   let btn = document.getElementById('asg-submit'), line = document.getElementById('asg-line'), after = document.getElementById('asg-after'), head = document.getElementById('asg-sent'), more = document.getElementById('asg-more');
   bar.classList.toggle('is-assigned', Boolean(R.assigned));
-  if (!R.assigned) { if (asgMenu) asgMenu.destroy(); asgMenu = null; for (const el of [btn, head, line, after, more]) if (el) el.remove(); return; }
+  if (!R.assigned) { if (asgMenu) asgMenu.destroy(); asgMenu = null; asgLiftToasts(); for (const el of [btn, head, line, after, more]) if (el) el.remove(); return; }
   if (!btn) {
     btn = document.createElement('button'); btn.className = 'b primary'; btn.id = 'asg-submit'; btn.type = 'button';
     head = document.createElement('p'); head.id = 'asg-sent'; head.innerHTML = `<span class="asg-check" aria-hidden="true">✓</span><strong>${ASG.TEXT.ballotSent}</strong>`;
@@ -739,6 +747,8 @@ function asgDrawBar() {
     after = document.createElement('div'); after.id = 'asg-after';
     after.innerHTML = `<button class="b primary" type="button" id="asg-go-next"></button><button class="b quiet" type="button" id="asg-change">${ASG.TEXT.change}</button>`;
     at.before(btn, head, line, after);
+    if (!asgBarSize) { asgBarSize = new ResizeObserver(asgLiftToasts); addEventListener('scroll', asgLiftToasts, { passive: true }); addEventListener('resize', asgLiftToasts); }
+    asgBarSize.observe(bar);
     more = document.createElement('button'); more.className = 'iconbtn'; more.id = 'asg-more'; more.type = 'button'; more.textContent = '⋯'; more.setAttribute('aria-label', 'More ballot actions');
     document.querySelector('.ballot-head').append(more);
     asgMenu = window.TabulaCore.menu.createMenu(more, { label: 'More ballot actions', align: 'end', items: () => [{ label: 'Print / PDF', value: 'print' }, { label: 'Copy', value: 'copy' }],

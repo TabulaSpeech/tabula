@@ -2449,3 +2449,21 @@ test('a change that is undone while the ballot is still on its way: opening the 
   assert.deepEqual(await page.evaluate(() => [JSON.stringify(L.assignedPayload(R, FMT()).payload), Boolean(R.assigned.changed), asgClient.itemOf(asgMeet(), 'panel-0001').status]), [was, false, 'waiting']);
   assert.deepEqual(errors, []);
 });
+
+// Why: "Pick the winner first." lay over Submit and over "Still needed", so the judge could not read what was missing.
+test('a message never covers Submit or the line below it, at any width, at the top and the end of the ballot', async (t) => {
+  for (const [width, height] of [[320, 640], [390, 844], [1280, 800]]) {
+    const { page, errors } = await open(t, { viewport: { width, height } });
+    await openAndFill(page, '');
+    await page.evaluate(() => { R.ballot.winner = ''; save(); showTab('ballot'); });
+    await page.locator('#asg-submit').click(); await page.locator('.toast.is-error', { hasText: 'Pick the winner first.' }).waitFor();
+    for (const end of [false, true]) {
+      await page.evaluate((e) => scrollTo(0, e ? document.documentElement.scrollHeight : 0), end); await page.waitForTimeout(100);
+      const [toast, bar] = await page.evaluate(() => ['.toast', '.ballot-bar'].map((q) => { const r = document.querySelector(q).getBoundingClientRect(); return { top: r.top, bottom: r.bottom }; }));
+      assert.ok(toast.bottom <= bar.top || toast.top >= bar.bottom, `${width} ${end}: ${JSON.stringify([toast, bar])}`);
+      assert.ok(toast.top >= 0 && toast.bottom <= height);
+    }
+    await page.evaluate(() => showTab('flow')); await page.waitForFunction(() => document.documentElement.style.getPropertyValue('--asg-bar-h') === '0px'); // back to its usual place
+    assert.deepEqual(errors, []);
+  }
+});
