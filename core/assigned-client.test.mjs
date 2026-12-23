@@ -2751,10 +2751,10 @@ each('free to go and standby show only with the list they came with', async (kin
 });
 
 // A meet reached by a link, with a list that says free to go and one standby time. a.rounds / a.accept: the answers now.
-async function freeRig(kind, server = {}) {
+async function freeRig(kind, server = {}, more = {}) {
   const FREE = { ...ROUNDS, free_to_go: true, standby: [{ name: 'Round 3', starts_at: '2026-12-19T19:00:00Z', time_zone: 'UTC' }] };
   const a = { rounds: () => ({ status: 200, body: FREE }), accept: () => ({ status: 200 }) };
-  const r = rig(kind, { profile: { state: 'in', profile: P('Ana') }, server: { '/my-rounds': (c) => a.rounds(c), '/accept': (c) => a.accept(c), ...server } });
+  const r = rig(kind, { profile: { state: 'in', profile: P('Ana') }, more, server: { '/my-rounds': (c) => a.rounds(c), '/accept': (c) => a.accept(c), ...server } });
   r.store.set(KEYS.meet, { meetId: MEET }); r.store.set(KEYS.device, { [MEET]: DEVICE }); r.store.set(KEYS.accepted, { [MEET]: STATEMENT.version });
   await r.client.start(); await r.client.load(); await turns(48);
   const seen = () => [r.client.day().freeToGo, r.client.day().standby.length];
@@ -2838,4 +2838,59 @@ each('a tapped notice shows the list, not the message of a link that did not wor
   w.swListeners.message({ data: { type: 'tabula-assigned-open', meetId: MEET } }); await rest();
   assert.equal(client.linkMsg(), '');
   assert.equal(client.day().freeToGo, true);
+});
+
+// Why: a judge puts the phone away and takes it out an hour later. The old "free to go" was still there, whatever the
+// organiser had changed. Not on every glance (once a minute), and only while the list is on screen.
+each('the page shows again: the list loads again, at most once a minute, and the old "free to go" goes at once', async (kind) => {
+  let shown = true;
+  const r = await freeRig(kind, {}, { listShown: () => shown });
+  const { client, w, state, a, seen, rest } = r;
+  const lists = () => w.calls.filter((c) => c.path.endsWith('/my-rounds')).length, back = async () => { w.fireDoc('visibilitychange'); const now = seen(); await rest(); return now; };
+  const n = lists();
+  state.now += 30_000; assert.deepEqual([await back(), lists()], [[true, 1], n], 'within a minute: no load');
+  a.rounds = () => ({ status: 200, body: ROUNDS });
+  shown = false; state.now += 60_000; await back(); assert.equal(lists(), n, 'the list is not on screen');
+  shown = true; state.now += 60_000; assert.deepEqual([(await back())[0], seen(), lists()], [false, [false, 0], n + 1]);
+  state.now -= 3_600_000; await back(); state.now += 10_000; await back();
+  assert.ok(lists() > n + 1, 'a clock set back does not stop it');
+});
+
+// Why: two pages on one device. The second one opens another judge's link for the same meet: the first page must not keep
+// the first judge's rounds or statement, also when its answer comes late.
+each('another judge\'s link in another page clears the list here and says so', async (kind) => {
+  const swap = (r) => { r.store.set(KEYS.device, { [MEET]: 'E'.repeat(40) }); r.w.fire('storage', { key: KEYS.device }); };
+  const open = await freeRig(kind);
+  swap(open);
+  assert.deepEqual([open.client.rounds(), open.client.message()], [null, "This device now opens another judge's rounds. Load the page again."]);
+  const asked = await freeRig(kind);
+  asked.a.rounds = () => NEW_STATEMENT; asked.w.fire('storage', { key: KEYS.meet }); await asked.client.load(); await asked.rest();
+  assert.deepEqual([asked.client.rounds(), Boolean(asked.client.statement())], [null, true]); swap(asked);
+  assert.deepEqual([asked.client.statement(), asked.client.message()], [null, A.TEXT.otherJudge]);
+  const late = await freeRig(kind);
+  let go = null; late.a.rounds = () => new Promise((res) => { go = res; });
+  const p = late.client.load(); await late.rest();
+  late.store.set(KEYS.device, { [MEET]: 'E'.repeat(40) }); go({ status: 200, body: ROUNDS }); await p;
+  assert.deepEqual([late.client.rounds(), late.client.message()], [null, A.TEXT.otherJudge]);
+  const row = await freeRig(kind); // links with a judge row: the row comes with the meet record, after the token
+  row.client.outbox.setMeetRow(MEET, 'row-a'); await row.client.load(); await row.rest();
+  swap(row); assert.equal(row.client.rounds().length, 2, 'a new link of the same judge changes nothing');
+  row.client.outbox.setMeetRow(MEET, 'row-b'); row.w.fire('storage', { key: KEYS.meets });
+  assert.deepEqual([row.client.rounds(), row.client.message()], [null, A.TEXT.otherJudge]);
+  const gone = await freeRig(kind);
+  gone.store.set(KEYS.device, {}); gone.w.fire('storage', { key: KEYS.device });
+  assert.deepEqual([gone.client.rounds(), gone.client.message()], [null, A.TEXT.linkEnded]);
+  const same = await freeRig(kind); same.w.fire('storage', { key: KEYS.device }); same.w.fire('storage', { key: KEYS.meets });
+  assert.equal(same.client.rounds().length, 2, 'nothing changed: the list stays');
+});
+
+// Why: a judge left a link page open and taps a notice for the same meet: the list must open, not the link page again.
+each('a tapped notice for the meet in the address closes an open link page and loads the list', async (kind) => {
+  const { client, w, rest } = await freeRig(kind);
+  client.startLink(A.linkFromHash('#/meet/' + MEET + '/link/' + TOKEN)); await rest();
+  assert.ok(client.link());
+  w.location.hash = '#/meet/' + MEET;
+  const lists = () => w.calls.filter((c) => c.path.endsWith('/my-rounds')).length, n = lists();
+  w.swListeners.message({ data: { type: 'tabula-assigned-open', meetId: MEET } }); await rest();
+  assert.deepEqual([client.link(), lists()], [null, n + 1]);
 });

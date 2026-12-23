@@ -1210,7 +1210,8 @@ test('a ballot stopped by a 401 says that it is not sent yet, and the next press
 // The lines are above the list, fit the screen in both themes, are text only, and are read when they change, not at each
 // redraw.
 for (const colorScheme of ['light', 'dark']) test('free to go and standby: above the list, 200% text on a phone, read once (' + colorScheme + ')', async (t) => {
-  let more = { free_to_go: true, standby: [{ name: 'Round 5 <b>x</b>', starts_at: '2026-12-19T19:00:00Z', time_zone: 'Asia/Tokyo', note: 'Wait in the judges\' room. ' + 'w'.repeat(90) }, { name: 'Bad', starts_at: 'soon', time_zone: 'UTC' }] };
+  const at = (Math.floor(Date.now() / 86400000) + 3) * 86400000 + 19 * 3600000; // 19:00 UTC in 3 days: 4:00 on the day after in Tokyo
+  let more = { free_to_go: true, standby: [{ name: 'Round 5 <b>x</b>', starts_at: at, time_zone: 'Asia/Tokyo', note: 'Wait in the judges\' room. ' + 'w'.repeat(90) }, { name: 'Round 6', starts_at: null, time_zone: null, note: 'Stay near.' }] };
   let taken = false, statement = STATEMENT;
   const { page, calls, errors } = await open(t, { viewport: { width: 390, height: 844 }, over: { accept: () => { taken = true; return { status: 200, body: {} }; },
     myrounds: () => (taken ? { status: 200, body: { ...ROUNDS, statement, ...more } } : { status: 403, body: { error: 'statement_required', statement } }) } });
@@ -1218,8 +1219,11 @@ for (const colorScheme of ['light', 'dark']) test('free to go and standby: above
   await page.goto(server.url + '?flags=assignedRounds:on' + LINK);
   await accept(page);
   await page.locator('[data-asg-free]', { hasText: 'You are free to go. Thank you for judging.' }).waitFor();
-  assert.equal(await page.locator('[data-asg-standby]').count(), 1, 'the row with a bad time is left out');
-  assert.match(await page.locator('[data-asg-standby]').innerText(), /Round 5 <b>x<\/b>[\s\S]*4:00\sAM/);
+  // CHANGED: a row with no set start shows its name and note (was: left out), and a time on another day has its weekday.
+  const rows = await page.locator('[data-asg-standby]').allInnerTexts();
+  const weekday = new Date(at).toLocaleDateString('en-US', { weekday: 'short', timeZone: 'Asia/Tokyo' });
+  assert.match(rows[0], new RegExp('Round 5 <b>x</b>\\s+' + weekday + ',? 4:00\\sAM'));
+  assert.match(rows[1], /^Round 6\s+Stay near\.$/);
   assert.equal(await page.locator('#asg-day').getAttribute('role'), 'status');
   assert.ok(await page.evaluate(() => document.getElementById('asg-day').getBoundingClientRect().bottom <= document.querySelector('[data-asg-row]').getBoundingClientRect().top + 1), 'above the list');
   // Text twice as large, as a phone's text size setting makes it (the sizes are in px, so the root size changes nothing).
@@ -1258,5 +1262,36 @@ for (const width of [360, 320]) test('My rounds at 200% text on a ' + width + ' 
   await page.evaluate((root) => { const els = [...document.querySelectorAll(root + ', ' + root + ' *')], px = els.map((e) => parseFloat(getComputedStyle(e).fontSize)); els.forEach((e, i) => { e.style.fontSize = px[i] * 2 + 'px'; }); }, '#asg-card');
   const out = await page.evaluate((root) => { const box = document.querySelector(root); return { page: document.documentElement.scrollWidth, box: box.scrollWidth - box.clientWidth, right: Math.max(...[...document.querySelectorAll('#asg-body input, #asg-body button')].map((e) => Math.ceil(e.getBoundingClientRect().right))) }; }, '#asg-card');
   assert.ok(out.page <= width && out.box <= 0 && out.right <= width, JSON.stringify(out));
+  assert.deepEqual(errors, []);
+});
+
+// Why: a judge in the middle of a ballot taps a notice. The ballot must stay on screen, and the news must not be lost; once
+// the ballot is on its way, the notice opens the list at once.
+test('a tapped notice does not cover an unsent ballot: a line with a button opens My rounds', async (t) => {
+  const { page, errors } = await open(t, { viewport: { width: 390, height: 844 } });
+  await page.goto(server.url + '?flags=assignedRounds:on' + LINK);
+  await accept(page);
+  await Promise.all([page.waitForEvent('load'), page.locator('#asg-card [data-asg-open="panel-0001"]').click()]);
+  await page.waitForFunction(() => typeof R !== 'undefined' && R.assigned && document.getElementById('asg-submit'));
+  const tap = () => page.evaluate(() => { location.hash = '#/meet/meet-0001'; });
+  const sheet = () => page.evaluate(() => { const s = document.getElementById('asg-sheet'); return Boolean(s && !s.hidden); });
+  await tap();
+  const line = page.locator('.toast', { hasText: 'There is news about your rounds.' });
+  await line.waitFor();
+  assert.deepEqual([await sheet(), await page.evaluate(() => location.hash)], [false, '']);
+  await line.getByRole('button', { name: 'My rounds' }).click();
+  await page.locator('#asg-card .asg-row').first().waitFor();
+  assert.equal(await line.count(), 0);
+  await page.locator('#asg-card .ask-x').click();
+  await page.evaluate(() => { R.ballot = { ...R.ballot, winner: 'aff', pts: { Aff: 28.5, Neg: 28 }, rfd: 'Aff won.' }; save(); showTab('ballot'); });
+  await page.locator('#asg-submit').click();
+  await page.locator('#asg-line', { hasText: RECEIVED }).waitFor();
+  await tap();
+  await page.locator('#asg-card .asg-row').first().waitFor();
+  assert.deepEqual([await sheet(), await line.count()], [true, 0], 'a sent ballot: the list opens');
+  await page.locator('#asg-card .ask-x').click();
+  await page.evaluate(() => { R.ballot = { ...R.ballot, rfd: 'Aff won. More.' }; save(); });
+  await tap(); await line.waitFor();
+  assert.equal(await sheet(), false, 'changed since');
   assert.deepEqual(errors, []);
 });

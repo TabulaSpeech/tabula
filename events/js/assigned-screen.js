@@ -54,7 +54,7 @@ export function createAssignedScreen(env) {
       : `<a class="b" href="#/">${TEXT.notNow}</a><button class="b primary" type="button" data-asg-continue${part.busy() ? ' disabled' : ''}>${TEXT.next}</button>`;
     return msg + `<p>${TEXT.linkIntro}</p><div class="row mt-3">${choose}</div>`;
   }
-  const drawDay = createDayLines(() => $('#asg-day'), () => (part.link() || part.linkMsg() || !part.meet() ? '' : dayHtml(part.day(), esc)));
+  const drawDay = createDayLines(() => $('#asg-day'), () => (part.link() || part.linkMsg() || !part.meet() ? '' : dayHtml(part.day(), esc, env.now())));
   function draw() {
     const box = $('#asg-body');
     if (!box) return;

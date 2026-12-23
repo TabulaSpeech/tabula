@@ -76,6 +76,7 @@ export const TEXT = Object.freeze({
   linkIntro: 'This link opens your assigned rounds for this meet on this device.',
   useHere: 'Use here (no alerts)', copyLink: 'Copy the link, then paste it in the home-screen app', askNew: 'Ask for a new link',
   pasteLabel: 'Paste a link to a meet', pasteUse: 'Use this link', noMeet: 'Open the link the organiser sent you, or paste it here.',
+  news: 'There is news about your rounds.', // a notice tapped while an unsent ballot is open (its button: myRounds)
   freeToGo: 'You are free to go. Thank you for judging.', standby: 'On standby as a spare judge', // above the list (dayHtml)
   loading: 'Loading your rounds…', none: 'The organiser has not assigned you a round yet.',
   checkIn: 'Check in', checkAgain: 'Check again', alerts: 'Turn on alerts', accept: 'Accept', notNow: 'Not now', next: 'Continue', close: 'Close',
@@ -95,6 +96,7 @@ export const TEXT = Object.freeze({
   roundChanged: 'The organiser changed this round. Check it before you send.', // reopened after a change, until the next submit
   codesCollide: 'Two codes in this round look the same here. Ask the organiser.', // a round this device cannot open
   codesUnusable: 'This round cannot be opened here. Ask the organiser.', // a code that is blank or not text, or too large a round
+  otherJudge: 'This device now opens another judge\'s rounds. Load the page again.', // another page here opened another link for the meet
   linkEnded: 'Your link for this meet has ended. Ask the organiser for a new link.', // 401 device_invalid: the token is dropped
   open: 'Open', openNow: 'Open now', round: 'Round', // a list row (where the round is held stays in each app's own words)
   notOpenHere: 'This round is not open on this device now. Open it again from My rounds.',
@@ -487,34 +489,44 @@ export function roundsOutcome(status, body, { accepted = '', fallback, kind = nu
   return { state: 'rounds', rounds: mine, others, othersOpen: theirs.filter((r) => r.state === 'open').length, kinds: kindsFrom(body.kinds), recordingAllowed: out.recordingAllowed, meetEnds: out.meetEnds };
 }
 
+// True when the ballot on screen needs nothing more from the judge: it is with the organiser or on its way as it stands, or
+// nothing more goes. item: its ballot in the outbox, or null; out: the app's payload of the page now ({ payload } or
+// { err }). Else a tapped notice does not leave it.
+export const ballotDone = (item, out) => Boolean(item) && (sentForGood(item)
+  || (['waiting', 'sending', 'sent'].includes(item.status) && !out.err && JSON.stringify(out.payload) === JSON.stringify(item.payload)));
+
 // ---------- above the list: free to go, and standby ----------
 // Both come with the list and are kept only with it, in memory: they go when the list goes. An older server sends none.
 export const STANDBY_MAX = 20;
 export const NO_DAY = Object.freeze({ freeToGo: false, standby: Object.freeze([]) });
-// The time in the zone the server names, in the device's own clock style. The zone's name shows only when the device's
-// clock says another time. '' when the time or the zone is no good.
-export function zoneTime(ms, timeZone) {
+// A standby time: milliseconds, or ISO text with its offset. Anything else (null: no set start; seconds; a time with no
+// offset) is no time: a wrong time is worse than none.
+const standbyAt = (v) => { const t = typeof v === 'number' ? v : typeof v === 'string' && /T\d\d:\d\d.*(Z|[+-]\d\d:?\d\d)$/i.test(v) ? Date.parse(v) : NaN; return t >= 1e11 && t <= 8.64e15 ? t : null; };
+// A time in the zone the server names, in the device's own clock style. The weekday shows when it is not today there, the
+// date too when the weekday alone is not clear (in the past, or more than 6 days away). The zone's name shows only when
+// the device's clock says another time. '' when the time or the zone is no good.
+export function zoneTime(at, timeZone, now) {
+  if (at == null || typeof timeZone !== 'string' || !timeZone) return '';
   try {
-    const d = new Date(ms), o = { hour: 'numeric', minute: '2-digit' };
-    if (!Number.isFinite(d.getTime()) || typeof timeZone !== 'string' || !timeZone) return '';
-    const there = d.toLocaleTimeString([], { ...o, timeZone });
-    return there === d.toLocaleTimeString([], o) ? there : d.toLocaleTimeString([], { ...o, timeZone, timeZoneName: 'short' });
+    const dayNo = (t) => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: 'numeric', day: 'numeric' }).formatToParts(t).map((x) => [x.type, Number(x.value)])); return Date.UTC(p.year, p.month - 1, p.day) / 86400000; };
+    const days = dayNo(at) - dayNo(now), full = { year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' };
+    const same = new Date(at).toLocaleString([], full) === new Date(at).toLocaleString([], { ...full, timeZone });
+    return new Date(at).toLocaleString([], { hour: 'numeric', minute: '2-digit', timeZone, ...(days ? { weekday: 'short' } : {}), ...(days < 0 || days > 6 ? { month: 'short', day: 'numeric' } : {}), ...(same ? {} : { timeZoneName: 'short' }) });
   } catch { return ''; } // an unknown zone
 }
-// body: a GET my-rounds answer. A standby row with a bad shape is left out; the note is optional.
+// body: a GET my-rounds answer. A standby row with no name, or a note that is no text, is left out; the note is optional.
 export function dayFrom(body) {
   const rows = body && Array.isArray(body.standby) ? body.standby : [], standby = [];
   for (const x of rows) {
     if (standby.length === STANDBY_MAX) break;
     if (!x || typeof x !== 'object' || typeof x.name !== 'string' || !x.name.trim() || !(x.note == null || typeof x.note === 'string')) continue;
-    const time = zoneTime(timeOf(x.starts_at) ?? NaN, x.time_zone);
-    if (time) standby.push({ name: str(x.name.trim()), time, note: str((x.note || '').trim()) });
+    standby.push({ name: str(x.name.trim()), at: standbyAt(x.starts_at), zone: str(x.time_zone), note: str((x.note || '').trim()) });
   }
   return { freeToGo: Boolean(body) && body.free_to_go === true, standby };
 }
-// The lines above the list, the same in both apps ('' for none). esc: the app's HTML escape (every text is the server's).
-export const dayHtml = (day, esc) => (day.freeToGo ? `<p data-asg-free><strong>${TEXT.freeToGo}</strong></p>` : '')
-  + (day.standby.length ? `<p id="asg-standby">${TEXT.standby}</p><ul class="asg-list" aria-labelledby="asg-standby">${day.standby.map((x) => `<li class="asg-row" data-asg-standby><div class="asg-main"><strong>${esc(x.name)}</strong><span class="muted asg-meta">${[x.time, x.note].filter(Boolean).map(esc).join(' · ')}</span></div></li>`).join('')}</ul>` : '');
+// The lines above the list, the same in both apps ('' for none). now: the clock (today or not). esc: the app's HTML escape (every text is the server's).
+export const dayHtml = (day, esc, now) => (day.freeToGo ? `<p data-asg-free><strong>${TEXT.freeToGo}</strong></p>` : '')
+  + (day.standby.length ? `<p id="asg-standby">${TEXT.standby}</p><ul class="asg-list" aria-labelledby="asg-standby">${day.standby.map((x) => `<li class="asg-row" data-asg-standby><div class="asg-main"><strong>${esc(x.name)}</strong><span class="muted asg-meta">${[zoneTime(x.at, x.zone, now), x.note].filter(Boolean).map(esc).join(' · ')}</span></div></li>`).join('')}</ul>` : '');
 // Keeps those lines in their own element, a polite live region that a redraw of the list does not touch: a screen
 // reader reads them when they change, not at each redraw. find() -> the element or null; html() -> its content now.
 // -> draw(). Two draws in one step (the list goes and comes back) count as one.
@@ -1156,5 +1168,5 @@ export function itemLine(item, listSeq) {
 }
 
 (globalThis.TabulaCore = globalThis.TabulaCore || {}).assigned = Object.freeze({ SCHEMA_VERSION, schemaOk, KINDS, kindsFrom, meetKindsFrom, MARK_ACCOUNT, MARK_UNKNOWN, NO_END_KEEP_MS, API_BASE, DEVICE_HEADER, meetIdOk, tokenOk, TEXT,
-  STATUS_LABEL, receiptText, linkFromHash, hashHasLink, deviceRequest, roundsRequest, acceptRequest, pushRequest, checkInRequest, serverText, deviceOutcome, acceptOutcome, checkInOutcome, freePushRequest, shortHash, sessionChanged, cacheableProfile, MEETS_TOKENS_MAX, MEETS_HEADER_MAX, pushTokenFrom, pushEndpoint, pushKeyRequest, pushKeyFrom, subscribePush, accountMarkOk, sessionMarkOf, retireRequest, meetsRequest, meetIdsFrom, renewRequest, noticeRequest, meetHash, linkUrl, pastedLink, TRY_AGAIN, createLinkPage, createPushQueue, createHideState, writeWorkerState, clearWorker, workerKey, closeMeetNotifications, ballotRequest, deviceTokenFrom, pointsRule, statementFrom, roundsOutcome, parseRounds, STANDBY_MAX, NO_DAY, zoneTime, dayFrom, dayHtml, createDayLines, KEEP_AFTER_MEET_MS,
+  STATUS_LABEL, receiptText, linkFromHash, hashHasLink, deviceRequest, roundsRequest, acceptRequest, pushRequest, checkInRequest, serverText, deviceOutcome, acceptOutcome, checkInOutcome, freePushRequest, shortHash, sessionChanged, cacheableProfile, MEETS_TOKENS_MAX, MEETS_HEADER_MAX, pushTokenFrom, pushEndpoint, pushKeyRequest, pushKeyFrom, subscribePush, accountMarkOk, sessionMarkOf, retireRequest, meetsRequest, meetIdsFrom, renewRequest, noticeRequest, meetHash, linkUrl, pastedLink, TRY_AGAIN, createLinkPage, createPushQueue, createHideState, writeWorkerState, clearWorker, workerKey, closeMeetNotifications, ballotRequest, deviceTokenFrom, pointsRule, statementFrom, roundsOutcome, parseRounds, STANDBY_MAX, NO_DAY, zoneTime, dayFrom, dayHtml, ballotDone, createDayLines, KEEP_AFTER_MEET_MS,
   roundStatus, RETRY_MS, retryDelay, createOutbox, APP_OF_KIND, otherApp, otherAppPlace, handoffLink, otherAppMeet, handoffOutcome, handoffText, handoffRequest, itemLine, sentForGood, stoppedBySignin, queued, changedLineShows, subscriptionKeyOk });

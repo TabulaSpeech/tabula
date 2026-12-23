@@ -12,7 +12,7 @@ import { rangeError } from '../../core/points.js';
 import { ballotComment } from './comments.js';
 import { ASSIGNED_DEVICE_KEY, ASSIGNED_OUTBOX_KEY, ASSIGNED_MEET_KEY, ASSIGNED_ACCEPTED_KEY, ASSIGNED_MEETS_KEY, ASSIGNED_PUSH_KEY, ASSIGNED_HIDDEN_KEY, ASSIGNED_SESSION_KEY, ASSIGNED_LISTED_KEY, ROOMS_KEY } from './store.js';
 import { ranksProblems, noShows } from './ballot.js';
-import { createOutbox, linkFromHash, hashHasLink, itemLine, meetHash, sentForGood, stoppedBySignin, queued, changedLineShows, sessionMarkOf, TEXT } from '../../core/assigned.js';
+import { createOutbox, linkFromHash, hashHasLink, itemLine, meetHash, sentForGood, stoppedBySignin, queued, ballotDone, changedLineShows, sessionMarkOf, TEXT } from '../../core/assigned.js';
 import { createAssignedClient, readProfile, dropEndedMeets, turnOffPush, pushOffOnce } from '../../core/assigned-client.js';
 
 // The keys live in store.js: never in a backup file, and a restore keeps the device's own (settings.js).
@@ -270,6 +270,7 @@ export function createAssigned(env) {
     hidden: () => (env.leaveHidden ? env.leaveHidden() : env.refresh()), // a hidden room on screen leaves it (app.js)
     dropped: () => { if (sweepAssigned(store, env.now, client.outbox)) env.refresh(); client.worker(); }, // its room goes; the worker's record follows
     resumed: () => (env.leaveHidden ? env.leaveHidden() : env.refresh()),
+    listShown: () => Boolean(document.getElementById('asg-body')),
     toast: (text, o) => env.ui.toast(text, { ...o, key: 'assigned' }),
     reown: (from, to, meetId) => { if (reownRooms(store, from, to, meetId)) env.refresh(); },
     live: () => (env.live ? env.live() : true), // false once this page lost the writer
@@ -314,9 +315,11 @@ export function createAssigned(env) {
   }
   // Room-based names, so the client's own submit(meetId, round, payload) and itemOf(meetId, panelId) stay as they are.
   const itemOfRoom = (room) => (room && room.assigned ? client.itemOf(room.assigned.meetId, room.assigned.panelId) : null);
+  // True while this room's ballot still needs the judge (a tapped notice does not leave it).
+  const unsentRoom = (room) => Boolean(room && room.assigned) && !ballotDone(itemOfRoom(room), assignedPayload(room));
   client.start();
   return Object.freeze({
-    ...client, open, submitRoom, itemOfRoom, checkSession: client.liveCheck,
+    ...client, open, submitRoom, itemOfRoom, unsentRoom, checkSession: client.liveCheck,
     roomEvent: (room) => roomEvent(env.data.events, room),
   });
 }

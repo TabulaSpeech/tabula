@@ -151,10 +151,18 @@ export function createAssignedClient(env) {
   // list runs (busy() is true for both, so Open waits for the newer list).
   let roundsSeq = null, loadAgain = false, loading = false, waiting = 0;
   let rounds = null, roundsMeet = null, statement = null, message = '', note = '', busy = false; // roundsMeet: whose list
-  // Free to go and standby, as the list on screen said, and the owner (ownerFor) its call was made for. They show only with
-  // that list and to that owner: another judge's link for the same meet, or a dead one, shows nothing of them.
-  let day = NO_DAY, dayBy = null;
-  const dayNow = () => (rounds && !statement && roundsMeet === meet() && dayBy && dayBy === ownerFor(meet()) ? day : NO_DAY);
+  // listBy: the owner (ownerFor) the list or the statement on screen was asked for; listAt: when. Free to go and standby show
+  // only with that list and to that owner: another judge's link for the same meet, or a dead one, shows nothing of them.
+  let day = NO_DAY, listBy = null, listAt = -Infinity;
+  const dayNow = () => (rounds && !statement && roundsMeet === meet() && listBy && listBy === ownerFor(meet()) ? day : NO_DAY);
+  // Another page on this device opened another link for the meet, or its link ended: the list and the statement here are not
+  // this device's any more.
+  function otherOwner(by) {
+    if (!by || by === ownerFor(meet())) return false;
+    rounds = null; roundsMeet = null; statement = null; day = NO_DAY; listBy = null; note = ''; others = othersDone = 0; kinds = null; dropOther();
+    message = token(meet()) ? TEXT.otherJudge : TEXT.linkEnded;
+    return true;
+  }
   // The other app (otherApp): the rounds of the other kind in the list, the meet's kinds as the server last said, a call
   // out for a link (opening), its message, and its number (a call the judge left behind opens nothing).
   // seenKinds: the kinds of each meet from GET /meets, for a list answer that does not say.
@@ -571,6 +579,7 @@ export function createAssignedClient(env) {
     // No owner for this meet now (signed out or an unknown session, and no device token): no call, nothing to open.
     if (!ownerFor(meetId)) { rounds = null; roundsMeet = null; message = TEXT.signin; tell(); return; }
     busy = true; loading = true; message = ''; note = ''; tell();
+    listAt = env.now();
     const sent = gen, sentMark = lastMark(), askedSeq = outbox.nextSeq(meetId), sentBy = ownerFor(meetId);
     const r = await getJson(roundsRequest(meetId, token(meetId)));
     busy = false; loading = false;
@@ -581,6 +590,8 @@ export function createAssignedClient(env) {
     // The session changed while the call was out (here, or in another open page), or the current meet changed: its
     // answer is not shown.
     if (sent !== gen || sentMark !== lastMark() || meet() !== meetId) { tell(); return; }
+    if (otherOwner(sentBy)) { tell(); return; }
+    listBy = sentBy;
     const accepted = (store.get(K.accepted, null) || {})[meetId] || '';
     const out = roundsOutcome(r.status, r.body, { accepted, fallback: env.pointsFallback, kind: env.kind });
     // What the list holds, also a round this copy cannot read, or one behind a new statement. An empty
@@ -599,7 +610,7 @@ export function createAssignedClient(env) {
       outbox.setMeetSeen(meetId);
       if (out.kinds) outbox.setMeetMine(meetId, out.kinds.includes(env.kind));
       if (outbox.isMine(meetId) && pushQ.unregistered([meetId]).length) pushMeets([meetId]);
-      day = dayFrom(r.body); dayBy = sentBy;
+      day = dayFrom(r.body);
       rounds = out.rounds; roundsMeet = meetId; roundsSeq = askedSeq; others = out.othersOpen || 0; othersDone = (out.others || 0) - others; kinds = out.kinds;
       outbox.setMeetEnd(meetId, out.meetEnds);
       outbox.prune(meetId, rounds.filter((x) => x.state === 'locked').map((x) => x.panelId));
@@ -799,16 +810,25 @@ export function createAssignedClient(env) {
     // The session is checked again each time the page shows (at least 5 seconds apart): a sign-out and another
     // sign-in in another page is seen at once.
     let shownAt = env.now();
-    if (w.document) w.document.addEventListener('visibilitychange', () => { if (w.document.visibilityState === 'visible' && env.now() - shownAt >= 5000) { shownAt = env.now(); liveCheck(); if (dailyDue()) registerHeld(); } });
+    if (w.document) w.document.addEventListener('visibilitychange', () => { if (w.document.visibilityState === 'visible' && Math.abs(env.now() - shownAt) >= 5000) { shownAt = env.now(); showAgain(); if (dailyDue()) registerHeld(); } });
+    // The list on screen is loaded again too, at most once a minute: an old "free to go" must not stand. The session check
+    // goes first, so the list goes with the session as it is.
+    function showAgain() {
+      const now = env.now(), old = !(now >= listAt && now - listAt < 60000);
+      const check = liveCheck();
+      if (!old || !rounds || statement || !active() || (env.listShown && !env.listShown())) return;
+      if (day.freeToGo) { day = { ...day, freeToGo: false }; tell(); }
+      check.then(loadChecked);
+    }
     // A tapped notice in a window the worker could not move: the worker asks this page to open the meet itself.
     const sw = w.navigator && w.navigator.serviceWorker;
     if (sw && typeof sw.addEventListener === 'function') sw.addEventListener('message', (e) => {
       const d = e && e.data;
       if (!d || d.type !== 'tabula-assigned-open' || !meetIdOk(d.meetId)) return;
       // The address may name that meet already: setting it again fires no event, so the list is loaded here (and
-      // the message of a link that did not work no longer covers it).
+      // the link page, or the message of a link that did not work, no longer covers it).
       if (w.location.hash !== meetHash(d.meetId)) w.location.hash = meetHash(d.meetId);
-      else if (useMeet(d.meetId)) { if (!link) linkMsg = ''; loadChecked(); }
+      else if (useMeet(d.meetId)) { if (link) dropLink(); linkMsg = ''; loadChecked(); }
     });
     // Back online: a fresh session check (the state may have changed while offline), then the queues go.
     w.addEventListener('online', () => { liveCheck(); outbox.online(); pushQ.flush(); });
@@ -825,6 +845,8 @@ export function createAssignedClient(env) {
       // The meet record changes on every list (its keep time): the list stays; the app sweeps (a round gone for good).
       if (e.key !== K.outbox && e.key !== K.meets && e.key !== K.device) { rounds = null; roundsMeet = null; }
       if (e.key === K.session && env.on) liveCheck(); // another page saw a new session: this page checks it too
+      // Another page's link for this meet writes the token, then its judge row (the meet record).
+      if ((e.key === K.device || e.key === K.meets) && (rounds || statement)) otherOwner(listBy);
       env.hidden([]);
       tell();
     });

@@ -1424,37 +1424,47 @@ test('outbox: online() during a flush sends the others now too', async () => {
 });
 
 // Why: the two new fields are optional and come from the server. Only a true "free to go" may show (a judge leaves on
-// it), and a row the app cannot read must not break the list or show a wrong time.
+// it), and a row the app cannot read must not break the list. A row with no set start still tells the judge to wait.
 test('dayFrom: only true is free to go; standby rows with a bad shape are left out; the caps hold', () => {
   for (const body of [null, undefined, {}, { free_to_go: 'true' }, { free_to_go: 1 }, { free_to_go: null, standby: 'x' }, { standby: { length: 1 } }, { standby: [] }]) assert.deepEqual(A.dayFrom(body), { freeToGo: false, standby: [] }, JSON.stringify(body));
   assert.equal(A.dayFrom({ free_to_go: true }).freeToGo, true);
-  const good = { name: 'Round 3', starts_at: '2026-12-19T19:00:00Z', time_zone: 'America/Chicago', note: 'Wait in Room 12.' };
-  const bad = [null, 7, 'x', [], {}, { ...good, name: '' }, { ...good, name: '  ' }, { ...good, name: 3 }, { ...good, starts_at: 'soon' }, { ...good, starts_at: null }, { ...good, starts_at: 1e300 },
-    { ...good, time_zone: 'Mars/Base' }, { ...good, time_zone: null }, { ...good, time_zone: '' }, { ...good, note: 5 }];
-  const out = A.dayFrom({ standby: [...bad, good, { ...good, note: null }, { name: 'Round 4', starts_at: Date.parse(good.starts_at), time_zone: 'UTC' }] }).standby;
-  assert.deepEqual(out.map((x) => [x.name, x.note]), [['Round 3', 'Wait in Room 12.'], ['Round 3', ''], ['Round 4', '']]);
-  assert.match(out[0].time, /1:00|13:00/); assert.match(out[2].time, /7:00|19:00/);
+  const at = Date.parse('2026-12-19T19:00:00Z'), good = { name: 'Round 3', starts_at: at, time_zone: 'America/Chicago', note: 'Wait in Room 12.' };
+  const bad = [null, 7, 'x', [], {}, { ...good, name: '' }, { ...good, name: '  ' }, { ...good, name: 3 }, { ...good, note: 5 }];
+  const out = A.dayFrom({ standby: [...bad, good, { ...good, note: null }, { name: 'Round 4', starts_at: '2026-12-19T13:00:00-06:00', time_zone: 'UTC' }] }).standby;
+  assert.deepEqual(out, [{ name: 'Round 3', at, zone: 'America/Chicago', note: 'Wait in Room 12.' }, { name: 'Round 3', at, zone: 'America/Chicago', note: '' }, { name: 'Round 4', at, zone: 'UTC', note: '' }]);
+  // No set start, seconds, no offset, no date: the row stays, with no time.
+  for (const starts_at of [null, undefined, at / 1000, 0, -at, 1e300, '2026-12-19T19:00:00', '2026-12-19', 'soon', '', {}, true]) assert.deepEqual(A.dayFrom({ standby: [{ ...good, starts_at }] }).standby.map((x) => [x.name, x.at]), [['Round 3', null]], String(starts_at));
   const many = A.dayFrom({ standby: Array.from({ length: 50 }, () => ({ ...good, name: 'n'.repeat(500), note: 'o'.repeat(500) })) }).standby;
   assert.deepEqual([many.length, many[0].name.length, many[0].note.length], [20, 200, 200]);
 });
 
-// Why: the judge may be in another zone than the meet (or the device's clock is). The time must be the meet's, and the
-// zone must be named when it is not the device's, or the judge comes at the wrong time.
-test('zoneTime: the time in the given zone, with its name only when the device shows another time', () => {
-  const at = Date.parse('2026-12-19T19:00:00Z'), here = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
-  const plain = (z) => new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', timeZone: z });
-  assert.equal(A.zoneTime(at, here), plain(here));
-  const far = plain('Asia/Tokyo') === plain(here) ? 'America/Chicago' : 'Asia/Tokyo';
-  assert.ok(A.zoneTime(at, far).length > plain(far).length, A.zoneTime(at, far));
-  assert.ok(A.zoneTime(at, far).includes(plain(far).replace(/\s?[AP]M$/, '')));
+// Why: the judge may be in another zone than the meet (or the device's clock is). The time and the day must be the
+// meet's, and the zone must be named when it is not the device's, or the judge comes at the wrong time.
+test('zoneTime: the meet\'s time and day; the zone\'s name only when the device shows another time', () => {
+  const at = Date.parse('2026-12-19T19:00:00Z'), here = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', H = 3600000;
+  const say = (o, z = here) => new Date(at).toLocaleString([], { hour: 'numeric', minute: '2-digit', timeZone: z, ...o });
+  assert.equal(A.zoneTime(at, here, at), say({}));
+  assert.equal(A.zoneTime(at, here, at - 24 * H), say({ weekday: 'short' }), 'tomorrow');
+  assert.equal(A.zoneTime(at, here, at - 6 * 24 * H), say({ weekday: 'short' }), '6 days');
+  const date = { weekday: 'short', month: 'short', day: 'numeric' };
+  assert.equal(A.zoneTime(at, here, at - 7 * 24 * H), say(date), '7 days: the weekday is today\'s');
+  assert.equal(A.zoneTime(at, here, at + 24 * H), say(date), 'yesterday');
+  // 19:00 UTC is 4:00 on the next day in Tokyo: at 14:00 UTC it is "tomorrow" there, at 16:00 UTC it is today.
+  assert.match(A.zoneTime(at, 'Asia/Tokyo', at - 5 * H), /Sun.*4:00/);
+  assert.doesNotMatch(A.zoneTime(at, 'Asia/Tokyo', at - 3 * H), /Sun|Sat/);
+  const far = say({}, 'Asia/Tokyo') === say({}) ? 'America/Chicago' : 'Asia/Tokyo';
+  assert.equal(A.zoneTime(at, far, at), say({ timeZoneName: 'short' }, far));
+  for (const z of ['Mars/Base', '', null, undefined, 5]) assert.equal(A.zoneTime(at, z, at), '', String(z));
+  assert.equal(A.zoneTime(null, 'UTC', at), '');
 });
 
-// Why: the names and notes are typed by people. They are text, never HTML.
+// Why: the names and notes are typed by people. They are text, never HTML. A row with no time shows its name and note.
 test('dayHtml: every text is escaped; nothing to say is an empty string', () => {
   const esc = (t) => String(t).replace(/[&<>"]/g, (c) => '&#' + c.charCodeAt(0) + ';');
-  assert.equal(A.dayHtml(A.NO_DAY, esc), '');
-  const html = A.dayHtml({ freeToGo: true, standby: [{ name: '<img src=x>', time: '1:00 PM', note: '<b>a</b>' }] }, esc);
+  assert.equal(A.dayHtml(A.NO_DAY, esc, 0), '');
+  const html = A.dayHtml({ freeToGo: true, standby: [{ name: '<img src=x>', at: null, zone: '', note: '<b>a</b>' }] }, esc, 0);
   assert.ok(html.includes('You are free to go. Thank you for judging.'));
+  assert.ok(html.includes('asg-meta">&#60;b&#62;a'), 'no time and no separator');
   assert.ok(!/<img|<b>/.test(html), html);
 });
 
@@ -1479,4 +1489,12 @@ test('outbox: a plain flush during a forced one does not send a failed ballot ag
   await s.outbox.online();
   for (let i = 0; i < 50; i++) await new Promise((r) => setImmediate(r));
   assert.deepEqual(s.sent, ['p-1']);
+});
+
+// Why: a tapped notice leaves the screen only when the ballot needs nothing more from the judge.
+test('ballotDone: sent or on its way as it stands, or for good; anything else is still open', () => {
+  const payload = { a: 1 }, out = { payload: { a: 1 } }, it = (status, more = {}) => ({ status, payload, ...more });
+  for (const x of [it('sent'), it('waiting'), it('sending')]) { assert.equal(A.ballotDone(x, out), true, x.status); assert.equal(A.ballotDone(x, { payload: { a: 2 } }), false, 'changed since'); assert.equal(A.ballotDone(x, { err: 'x' }), false); }
+  for (const x of [it('moved'), it('final'), it('refused', { error: 'wrong_kind' })]) assert.equal(A.ballotDone(x, { err: 'x' }), true, x.status);
+  for (const x of [null, undefined, it('held'), it('refused', { error: 'signin' }), it('refused', { error: 'panel_changed' })]) assert.equal(A.ballotDone(x, out), false);
 });

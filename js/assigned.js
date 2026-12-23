@@ -61,6 +61,7 @@ const asgClient = ASG_CLIENT.createAssignedClient({
   hidden: () => asgSweep(), // a hidden open round is put away (kept, unreadable)
   dropped: () => asgSweep(),
   resumed: () => asgSweep(),
+  listShown: () => { const s = document.getElementById('asg-sheet'); return Boolean(s && !s.hidden); },
   toast: (text, o) => toast(text, { ...o, key: 'assigned' }),
   linked: () => { asgClearMeetHash(); renderAssigned(); }, // the link page is done
   reown: (from, to, meetId) => asgReown(from, to, meetId),
@@ -244,16 +245,24 @@ function asgTakeLink(early) {
 // address goes back to the page's own (Debate has no hash routes), so a reload does not open it again.
 const ASG_MEET_HASH = /^#\/meet\/([A-Za-z0-9_-]{4,64})$/;
 function asgClearMeetHash() { if (ASG_MEET_HASH.test(location.hash)) history.replaceState(null, '', location.pathname + location.search); }
+// A tapped notice does not cover an unsent ballot: a line with a button says that there is news.
 function asgOpenMeetHash() {
   const m = ASG_MEET_HASH.exec(location.hash);
   if (!asgOn || !m) return;
   asgMeetFirst(true);
   asgClearMeetHash(); // also for a meet this device does not hold: the address goes back to the page's own
+  const sheet = document.getElementById('asg-sheet');
+  if ((!sheet || sheet.hidden) && asgUnsent()) { toast(ASG.TEXT.news, { key: 'assigned-news', stay: true, action: { label: ASG.TEXT.myRounds, run: () => asgOpenMeet(m[1]) } }); return; }
+  asgOpenMeet(m[1]);
+}
+const asgUnsent = () => Boolean(R.assigned && asgClient.visible(R.assigned.meetId, R.assigned.panelId, R.assigned.owner)) && !ASG.ballotDone(asgClient.itemOf(R.assigned.meetId, R.assigned.panelId), L.assignedPayload(R, FMT()));
+function asgOpenMeet(meetId) {
   // A judge with an account who comes from the other app for the first time: the account's meets are read first.
-  if (!asgClient.useMeet(m[1])) { asgClient.findMeet(m[1]).then((held) => {
+  if (!asgClient.useMeet(meetId)) { asgClient.findMeet(meetId).then((held) => {
     if (held) openAssignedSheet();
     else if (held === false && asgClient.linkMsg()) { toast(asgClient.linkMsg(), { kind: 'error', key: 'assigned' }); asgClient.clearLinkMsg(); } // it opens nothing, but the judge reads why
   }); return; }
+  asgClient.clearLinkMsg(); // the message of a link that did not work does not cover the list
   openAssignedSheet();
 }
 // iPhone Safari outside the home-screen app: push needs the home-screen app, so the page offers both ways.
@@ -330,7 +339,7 @@ function asgSheetHtml() {
 }
 const drawAsgDay = ASG.createDayLines(() => document.getElementById('asg-day'), () => {
   const sheet = document.getElementById('asg-sheet');
-  return !sheet || sheet.hidden || asgClient.link() || asgClient.linkMsg() || !asgMeet() ? '' : ASG.dayHtml(asgClient.day(), escapeHtml);
+  return !sheet || sheet.hidden || asgClient.link() || asgClient.linkMsg() || !asgMeet() ? '' : ASG.dayHtml(asgClient.day(), escapeHtml, Date.now());
 });
 function drawAssignedSheet() {
   const card = document.getElementById('asg-body');

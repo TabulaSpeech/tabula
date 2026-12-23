@@ -326,6 +326,18 @@ function boot(data) {
     window.scrollTo(0, 0);
   }
 
+  // A tapped notice (#/meet/<meet id>; only a notice or the other app makes that address) does not leave an unsent ballot
+  // of an assigned round: the address goes back, and a line with a button says that there is news. -> stayed?
+  let shownHash = '', newsHash = '';
+  function keepBallot(r) {
+    const wanted = location.hash, asked = newsHash === wanted;
+    newsHash = '';
+    const t = roundTarget(parseRoute(shownHash));
+    if (asked || !env.assigned || r.screen !== 'meet' || !r.id || env.assigned.link() || !current || !writer.isHeld() || !t || !env.assigned.unsentRoom(findRoom(env.rooms(), t.id))) return false;
+    history.replaceState(null, '', location.pathname + location.search + shownHash);
+    ui.toast(ASSIGNED_TEXT.news, { key: 'assigned-news', stay: true, action: { label: ASSIGNED_TEXT.myRounds, run: () => { newsHash = wanted; if (location.hash === wanted) env.assigned.loadChecked(); else location.hash = wanted; } } });
+    return true;
+  }
   route = function () {
     const no = ++routeNo;
     // The same for an old link opened while the page is already open.
@@ -335,6 +347,8 @@ function boot(data) {
     // Leaving the link page (any other address) drops the token.
     if (env.assigned && env.assigned.link() && location.hash !== '#/meet/' + env.assigned.link().meetId) env.assigned.dropLink();
     const r = parseRoute(location.hash);
+    if (keepBallot(r)) return;
+    shownHash = location.hash;
     if (current && current.hide) current.hide();
     current = null;
     if (!writer.isHeld()) { current = waitingView; showWaiting(); return; }

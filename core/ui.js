@@ -101,7 +101,7 @@ export function createUI({ behind }) {
   const $ = (s) => document.querySelector(s);
 
   // ---------- toasts (spec 4.3) ----------
-  // toast(msg, { kind: 'info' | 'error', action: { label, name (the button's accessible name, e.g. "Undo: delete sheet"), run }, key }). Info toasts time out (toastMs);
+  // toast(msg, { kind: 'info' | 'error', action: { label, name (the button's accessible name, e.g. "Undo: delete sheet"), run }, key, stay }). Info toasts time out (toastMs), but not with stay;
   // errors stay until closed. The same key or text restarts the timer instead of adding a copy. At most 3.
   // Screen readers hear info politely and errors at once, through two permanent live regions.
   const toastList = [];
@@ -116,13 +116,13 @@ export function createUI({ behind }) {
     if (plan.reuse >= 0) {
       const same = toastList[plan.reuse];
       same.msg = text; same.el.querySelector('.toast-msg').textContent = text;
-      same.ms = toastMs(text, same.kind, Boolean(same.action)); toastArm(same);
+      same.ms = same.stay ? 0 : toastMs(text, same.kind, Boolean(same.action)); toastArm(same);
       return same;
     }
     plan.close.map((i) => toastList[i]).forEach(toastClose);
     const el = document.createElement('div');
     el.className = 'toast' + (kind === 'error' ? ' is-error' : '');
-    const t = { el, msg: text, key: o.key || '', kind, action: o.action || null, ms: toastMs(text, kind, Boolean(o.action)), timer: null, left: 0, at: 0, hover: false, focus: false,
+    const t = { el, msg: text, key: o.key || '', kind, action: o.action || null, ms: o.stay ? 0 : toastMs(text, kind, Boolean(o.action)), stay: Boolean(o.stay), timer: null, left: 0, at: 0, hover: false, focus: false,
       origin: document.activeElement || null, visited: false, jumped: false };
     if (kind === 'error') { const i = document.createElement('span'); i.className = 'toast-icon'; i.setAttribute('aria-hidden', 'true'); i.textContent = '!'; el.append(i); }
     const m = document.createElement('span'); m.className = 'toast-msg'; m.textContent = text; el.append(m);
