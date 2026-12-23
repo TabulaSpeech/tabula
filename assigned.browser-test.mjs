@@ -1861,6 +1861,115 @@ test('a round that goes on its last day leaves the round another page has open',
   assert.deepEqual([await two.evaluate(() => [Boolean(R.assigned), R.ballot.rfd, JSON.stringify({ ...localStorage }).includes('Old words.')]), errors], [[false, 'Ordinary words.', false], []]);
 });
 
+// Why: a page with an assigned round wrote it over the ordinary round another page had open, at any save: when the page was
+// shown again and the account answered, at a sign-out, and when its clock stopped because its round was gone. The other
+// round has only that one place, so its words were lost once its page closed.
+test('a page with an assigned round never writes over the ordinary round of another page, and loses no words of its own', async (t) => {
+  for (const how of ['shown again', 'signed out', 'clock and gone', 'typing']) {
+    const { one, two, errors } = await twoPages(t); await loadNew(one);
+    assert.equal(await two.evaluate(() => asgTheirs()), false, 'an empty round is no loss');
+    await one.evaluate(() => { R.ballot.rfd = 'Ordinary words.'; save(); }); await one.close();
+    if (how === 'typing') { await typeRfd(two, 'More words.'); await two.waitForFunction(() => JSON.stringify(store.get(ASG_DRAFTS, {})).includes('More words.')); }
+    const loads = how === 'signed out' || how === 'clock and gone';
+    const done = loads ? two.waitForEvent('load') : null;
+    await two.evaluate((x) => {
+      if (x === 'shown again') applyProfile(acctProfile);
+      if (x === 'signed out') { store.set(ASG_DRAFTS, {}); R.assigned = { ...R.assigned, owner: 'an-account' }; asgSweep(); applyProfile(null); }
+      if (x === 'clock and gone') { R.run = { id: '1AC', endAt: Date.now() + 480000, beeped: false, rec: false }; const now = Date.now; Date.now = () => now() + 40 * 86400000; asgSweep(); }
+    }, how);
+    await done;
+    await two.waitForFunction(() => typeof R !== 'undefined' && document.readyState === 'complete');
+    assert.equal(await two.evaluate(() => store.get(STORE, {}).ballot.rfd), 'Ordinary words.', how);
+    if (!loads) { assert.equal(await two.evaluate(() => Boolean(R.assigned) && lastSave.err === ''), true, how); await two.reload(); await two.waitForFunction(() => typeof R !== 'undefined' && document.readyState === 'complete'); }
+    if (how !== 'clock and gone') await two.locator('.toast', { hasText: 'The open round was put away' }).waitFor();
+    const kept = await two.evaluate(() => [R.ballot.rfd, Object.values(store.get(ASG_DRAFTS, {})).map((r) => r.ballot.rfd)]);
+    assert.deepEqual([kept, errors], [['Ordinary words.', how === 'clock and gone' ? [] : [how === 'typing' ? 'More words.' : 'Old words.']], []], how);
+    await two.context().close();
+  }
+});
+
+// Why: opening an assigned round from the list must not write over the ordinary round of another page either, nor lose the
+// round it opens; and the judge's own ordinary round still goes when the judge says so.
+test('an assigned round opened while another page has an ordinary round: both keep their words', async (t) => {
+  const { one, two, errors } = await twoPages(t); await loadNew(one); await loadNew(two);
+  await one.evaluate(() => { R.ballot.rfd = 'Ordinary words.'; save(); }); await one.close();
+  await two.locator('#asg-pill').click(); await Promise.all([two.waitForEvent('load'), two.locator('#asg-card [data-asg-open="panel-0001"]').click()]);
+  await two.waitForFunction(() => typeof R !== 'undefined' && document.readyState === 'complete');
+  assert.deepEqual(await two.evaluate(() => [R.ballot.rfd, Object.values(store.get(ASG_DRAFTS, {})).map((r) => r.ballot.rfd)]), ['Ordinary words.', ['Old words.']]);
+  // Now it is this page's own round, with words in it: the question comes, over the open list, and a tap reaches it.
+  const ask = () => two.locator('#ask button', { hasText: 'Open the round' });
+  await two.locator('#asg-pill').click(); await two.locator('#asg-card [data-asg-open="panel-0001"]').click();
+  await two.locator('#ask button', { hasText: 'Not now' }).click(); assert.equal(await two.evaluate(() => R.ballot.rfd), 'Ordinary words.');
+  await two.locator('#asg-card [data-asg-open="panel-0001"]').click(); await ask().waitFor();
+  await Promise.all([two.waitForEvent('load'), ask().click()]); await roundReady(two);
+  assert.deepEqual([await rfdOf(two), errors], ['panel-0001: Old words.', []]);
+});
+
+// Why: two pages showed the same empty ordinary round. The judge wrote in one and opened an assigned round in the other,
+// which looked empty: the words went with no question.
+test('an assigned round opened from a page that does not show the newest words of the ordinary round: the judge is asked', async (t) => {
+  const { one, two, errors } = await twoPages(t); await loadNew(one); await two.reload(); await two.waitForFunction(() => typeof R !== 'undefined' && !R.assigned && document.readyState === 'complete');
+  await one.evaluate(() => { R.ballot.rfd = 'Ordinary words.'; save(); });
+  await two.locator('#asg-pill').click(); await two.locator('#asg-card [data-asg-open="panel-0001"]').click();
+  await two.locator('#ask button', { hasText: 'Not now' }).click();
+  assert.deepEqual([await two.evaluate(() => store.get(STORE, {}).ballot.rfd), errors], ['Ordinary words.', []]);
+});
+
+// Why: at a sign-out the page put the round away, and a later save of the same page took back the line that says so. And
+// the line must not say "still saved here" about a round that went for good.
+test('a round put away at a sign-out: the judge reads it; a round that is gone for good: no such line', async (t) => {
+  for (const gone of [false, true]) {
+    const { one, two, errors } = await twoPages(t); await two.close();
+    await Promise.all([one.waitForEvent('load'), one.evaluate((x) => {
+      if (x) { tabStore.set(ASG_PUT, 1); const now = Date.now; Date.now = () => now() + 40 * 86400000; } else R.assigned = { ...R.assigned, owner: 'an-account' };
+      asgSweep(); applyProfile(null);
+    }, gone)]);
+    await one.waitForFunction(() => typeof R !== 'undefined' && !R.assigned && document.readyState === 'complete');
+    const line = one.locator('.toast', { hasText: 'The open round was put away' });
+    if (gone) { await one.waitForTimeout(400); assert.equal(await line.count(), 0); } else await line.waitFor();
+    assert.deepEqual(errors, []); await one.context().close();
+  }
+});
+
+// Why: while an ordinary round is open in one page, two others with the same assigned round save it with the kept ones.
+// One did not hear of the other's words there, and wrote its older copy over them.
+test('two pages save the same assigned round with the kept ones: the words of both stay', async (t) => {
+  const { one, two, errors } = await twoPages(t); const three = await one.context().newPage(); await three.goto(server.url + '?flags=assignedRounds:on'); await roundReady(three);
+  await loadNew(one); await one.evaluate(() => { R.ballot.rfd = 'Ordinary words.'; save(); });
+  await typeRfd(two, 'Newer words.'); await three.waitForFunction(() => R.ballot.rfd === 'Newer words.');
+  await three.evaluate(() => { R.ballot.winner = 'aff'; save(); });
+  const kept = await three.evaluate(() => Object.values(store.get(ASG_DRAFTS, {})).map((r) => [r.ballot.rfd, r.ballot.winner]));
+  assert.deepEqual([kept, errors], [[['Newer words.', 'aff']], []]);
+});
+
+// Why: an ordinary round with only a half typed flow entry, or only notes for the ballot, looked empty: a page with an
+// assigned round wrote over it with no question. An editor that is open with nothing in it is no work.
+test('a half typed flow entry, ballot notes, a ballot draft or a start time count as work; a fresh round does not', async (t) => {
+  const { page, errors } = await open(t); await page.goto(server.url + '?flags=assignedRounds:on'); await page.waitForFunction(() => typeof R !== 'undefined' && document.readyState === 'complete');
+  assert.equal(await page.evaluate(() => { for (const x of ['setup', 'flow', 'analysis', 'ballot', 'flow']) { try { showTab(x); } catch {} } save(); return asgHasWork(R); }), false, 'every place visited');
+  await page.locator('button', { hasText: 'Just start flowing' }).click();
+  await page.locator('[data-item-action="new"]:visible').first().click();
+  assert.equal(await page.evaluate(() => { save(); return asgHasWork(R); }), false, 'an empty editor');
+  await page.keyboard.type('Half typed claim');
+  assert.equal(await page.evaluate(() => { save(); return asgHasWork(store.get(STORE, null)); }), true, 'half typed');
+  const each = await page.evaluate(() => [{ ballotInput: 'Notes.' }, { ballotReview: { rfd: 'Draft.' } }, { start: '9:30' }, { flight: 'B' }, { mobileFlow: { drafts: { new: { title: 'Half typed.' } } } }].map((x) => asgHasWork({ ...freshRound(), ...x })));
+  assert.deepEqual([each, errors], [[true, true, true, true, true], []]);
+});
+
+// Why: a meet address opened the list over a question. When they closed in the other order the page stayed blocked.
+test('a question and then the list from a meet address: after both close the page works', async (t) => {
+  const { one, two, errors } = await twoPages(t); await two.close(); await loadNew(one);
+  await one.evaluate(() => { document.getElementById('new-round').click(); }); await one.locator('#ask button', { hasText: 'Cancel' }).waitFor();
+  await one.evaluate(() => { location.hash = '#/meet/meet-0001'; }); await one.locator('#asg-card [data-asg-open="panel-0001"]').waitFor();
+  await one.locator('#asg-card .ask-x').click(); await one.locator('#ask button', { hasText: 'Cancel' }).click();
+  assert.equal(await one.evaluate(() => document.querySelectorAll('[inert]').length), 0);
+  // The same, and Open is pressed while the first question waits under the list: the list closes, and that question shows.
+  await one.evaluate(() => { R.ballot.rfd = 'Ordinary words.'; save(); document.getElementById('new-round').click(); }); await one.locator('#ask button', { hasText: 'Cancel' }).waitFor();
+  await one.evaluate(() => openAssignedSheet()); await one.locator('#asg-card [data-asg-open="panel-0001"]').click();
+  await one.locator('#asg-sheet').waitFor({ state: 'hidden' }); await one.locator('#ask button', { hasText: 'Cancel' }).click();
+  assert.deepEqual([await one.evaluate(() => [document.querySelectorAll('[inert]').length, R.ballot.rfd]), errors], [[0, 'Ordinary words.'], []]);
+});
+
 const putDoc = (page, id) => page.evaluate((x) => docStore.put({ id: x, roundId: R.id, name: x + '.txt', side: 'aff', kind: 'text', data: 'Words.', addedAt: 1 }), id);
 const docIds = (page) => page.evaluate(async () => (await docStore.tx('readonly', (st) => st.getAll())).map((d) => d.id).sort());
 const loadNew = async (page) => { await Promise.all([page.waitForEvent('load'), page.evaluate(() => startNewRound())]); await page.waitForFunction(() => typeof R !== 'undefined' && !R.assigned && document.readyState === 'complete'); await page.waitForTimeout(400); };

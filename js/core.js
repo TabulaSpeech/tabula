@@ -163,9 +163,10 @@ let lastSave = bootSaved ? { at: Date.now(), err: '' } : { at: 0, err: storageWa
 const save = () => {
   if (restoring || followingTab) return false;
   // Another page's assigned round is kept first (js/assigned.js). If it cannot be (storage full), nothing goes over it.
-  if (typeof asgBeforeSave === 'function' && !asgBeforeSave()) { lastSave = { at: lastSave.at, err: storageWarned || 'blocked' }; if (R.tab === 'ballot') renderSaveStatus(); return false; }
-  const ok = store.set(STORE, R);
-  if (ok && typeof asgSaved === 'function') asgSaved();
+  const may = typeof asgBeforeSave === 'function' ? asgBeforeSave() : true; // 'kept': saved with the kept rounds, not here
+  if (!may) { lastSave = { at: lastSave.at, err: storageWarned || 'blocked' }; if (R.tab === 'ballot') renderSaveStatus(); return false; }
+  const ok = may === 'kept' || store.set(STORE, R);
+  if (ok && may !== 'kept' && typeof asgSaved === 'function') asgSaved();
   lastSave = ok ? { at: Date.now(), err: '' } : { at: lastSave.at, err: storageWarned || 'blocked' };
   if (R.tab === 'ballot') renderSaveStatus();
   return ok;

@@ -268,7 +268,8 @@ test('page code: Open checks the round and its owner again after the question', 
   // assert.match(read('js/assigned.js'), /if \(!res \|\| !res\.value\) return;\n(?: {4}\/\/.*\n)* {4}r = asgClient\.listed\(panelId\);\n {4}if \(!r \|\| !asgClient\.ownerFor\(asgMeet\(\)\)\) return;/); // CHANGED: every check again (the format and the codes too)
   // assert.match(read('js/assigned.js'), /if \(!res \|\| !res\.value\) return;\n(?: {4}\/\/.*\n)* {4}r = asgClient\.listed\(panelId\);\n {4}fmt = r && L\.assignedFormat\(r\);\n {4}if \(!r \|\| !fmt \|\| !L\.assignedCodesOk\(r\) \|\| !asgClient\.ownerFor\(asgMeet\(\)\)\) return;/); // CHANGED: and no load out (Open waits for the newer list)
   // assert.match(read('js/assigned.js'), /if \(!res \|\| !res\.value\) return;\n(?: {4}\/\/.*\n)* {4}r = asgClient\.listed\(panelId\);\n {4}fmt = r && L\.assignedFormat\(r\);\n {4}if \(!r \|\| !fmt \|\| !L\.assignedCodesOk\(r\) \|\| !asgClient\.ownerFor\(asgMeet\(\)\) \|\| asgClient\.busy\(\)\) return;/); // CHANGED: a load out shows the loading line (it no longer returns without a word)
-  assert.match(read('js/assigned.js'), /if \(!res \|\| !res\.value\) return;\n(?: {4}\/\/.*\n)* {4}r = asgClient\.listed\(panelId\);\n {4}fmt = r && L\.assignedFormat\(r\);\n {4}if \(!r \|\| !fmt \|\| !L\.assignedCodesOk\(r\) \|\| !asgClient\.ownerFor\(asgMeet\(\)\)\) return;\n {4}if \(asgClient\.busy\(\)\) \{ toast\(ASG\.TEXT\.loading\); return; \}/);
+  // assert.match(read('js/assigned.js'), /if \(!res \|\| !res\.value\) return;\n(?: {4}\/\/.*\n)* {4}r = asgClient\.listed\(panelId\);\n {4}fmt = r && L\.assignedFormat\(r\);\n {4}if \(!r \|\| !fmt \|\| !L\.assignedCodesOk\(r\) \|\| !asgClient\.ownerFor\(asgMeet\(\)\)\) return;\n {4}if \(asgClient\.busy\(\)\) \{ toast\(ASG\.TEXT\.loading\); return; \}/); // CHANGED: ask() gives true or false here, never an object, so a yes was read as a no and the round never opened
+  assert.match(read('js/assigned.js'), /if \(!res\) return;\n(?: {4}\/\/.*\n)* {4}r = asgClient\.listed\(panelId\);\n {4}fmt = r && L\.assignedFormat\(r\);\n {4}if \(!r \|\| !fmt \|\| !L\.assignedCodesOk\(r\) \|\| !asgClient\.ownerFor\(asgMeet\(\)\)\) return;\n {4}if \(asgClient\.busy\(\)\) \{ toast\(ASG\.TEXT\.loading\); return; \}/);
 });
 
 // Why: the outbox tells a refused version and codes from new ones only if each app passes the codes its ballot names.
@@ -311,7 +312,8 @@ test('page code: restore stops when the assigned round cannot be kept; an open s
 
 // Why: opening a kept round must not delete its kept copy until the round on screen is saved, or a failed save would lose it.
 test('page code: the kept copy goes only after the round on screen is saved', () => {
-  assert.match(read('js/assigned.js'), /if \(save\(\)\) \{ delete drafts\[key\]; store\.set\(ASG_DRAFTS, drafts\); \}/);
+  // CHANGED: a save can put the round with the kept ones (another page has an ordinary round open), so the copy goes only when the open round is really this one.
+  assert.match(read('js/assigned.js'), /if \(save\(\) && \(store\.get\(STORE, null\) \|\| \{\}\)\.id === R\.id\) \{ delete drafts\[key\]; store\.set\(ASG_DRAFTS, drafts\); \}/);
 });
 
 // Why: the docs of a hidden assigned round that could not be kept (storage full) must never go into a backup.
