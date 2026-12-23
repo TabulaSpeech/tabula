@@ -358,7 +358,7 @@ export function createReviewScreen(env) {
   const submitNow = (r) => (env.day ? submitState(r, findCard(env, r) || cancelledCard(env, r), env.now()) : 'hidden');
   // An assigned round (events/js/assigned.js) has its own finish line: Submit to organiser, then the receipt.
   const submitLine = (r) => (r.teamRound && env.roundCode ? env.roundCode.lineHtml(r) : (r.assigned && env.assigned ? assignedLineHtml(env.assigned.itemOfRoom(r), esc, Boolean(r.assigned.changed), r.assigned.listSeq, sentNow(r), routeHash('round', r.id) + '/rank') : submitLineHtml(submitNow(r))));
-  const sentNow = (r) => (r.assigned && env.assigned ? sendState(r, env.assigned.itemOfRoom(r), env.assigned.listedRoom(r)) : null);
+  const sentNow = (r) => (r.assigned && env.assigned ? sendState(r, env.assigned.itemOfRoom(r), env.assigned.listedRoom(r), env.assigned.noneLeft(r)) : null);
   // The ballot moved on (sent, refused, the list changed): every line that says where it is, and the focus stays.
   function drawSent() {
     const r = room();

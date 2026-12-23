@@ -196,6 +196,8 @@ test('roundStatus: Upcoming, Now, Ballot due, Submitted, Confirmed', () => {
   assert.equal(A.roundStatus({ ...round, panelVersion: 2 }, sent, start), 'now', 'the ballot was for the round before the change');
   assert.equal(A.roundStatus({ ...round, panelVersion: 1 }, { ...sent, panelVersion: 2 }, start), 'submitted', 'an older list takes nothing back');
   assert.equal(A.nextRound([{ ...round, panelVersion: 2 }], () => sent, start).next.panelVersion, 2, 'it is the next round again');
+  for (const item of [{ status: 'final' }, { status: 'moved' }, { status: 'refused', error: 'wrong_kind' }]) assert.equal(A.nextRound([round], () => item, start).next, null, 'the server closed it: ' + item.status);
+  assert.equal(A.nextRound([round], () => null, start, () => false).next, null, 'a round this copy cannot open is never the big card');
   assert.equal(A.STATUS_LABEL.due, 'Ballot due');
 });
 

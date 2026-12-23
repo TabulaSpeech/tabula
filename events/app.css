@@ -985,7 +985,7 @@ main { padding-left: max(var(--s4), env(safe-area-inset-left)); padding-right: m
 }
 
 /* A toast that stays never covers the bar at the bottom of a ballot. */
-body:has(.ballot-foot):has(.toast.stays) .toasts { bottom: calc(48px + 5 * var(--s3)); }
+body:has(.ballot-foot):has(.toast.stays) .toasts, body:has(.asg-foot):has(.toast) .toasts { bottom: calc(48px + 5 * var(--s3)); }
 
 /* Assigned rounds (events/js/assigned-screen.js): My rounds fits a 390 px phone with no sideways scroll. */
 .asg-list { list-style: none; margin: 0; padding: 0; }

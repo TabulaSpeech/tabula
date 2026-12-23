@@ -57,7 +57,7 @@ export function createAssignedScreen(env) {
     return msg + `<p>${TEXT.linkIntro}</p><div class="row mt-3 asg-stack">${choose}</div>`;
   }
   const drawDay = createDayLines(() => $('#asg-day'), () => (part.link() || part.linkMsg() || !part.meet() ? '' : dayHtml(part.day(), esc, env.now())));
-  const keepFocus = createFocusKeeper(); // a redraw keeps the focus where it was
+  const keepFocus = createFocusKeeper(() => (part.busy() ? null : $('#screen-title'))); // a redraw keeps the focus where it was
   function draw() {
     const box = $('#asg-body');
     if (!box) return;
@@ -84,16 +84,17 @@ export function createAssignedScreen(env) {
         : first || part.day().freeToGo ? '' : `<p class="muted">${TEXT.none}</p>`;
     const note = part.note();
     const said = (msg ? `<p class="warn" role="alert" data-asg-msg>${esc(msg)}</p>` : '') + (note ? `<p class="muted" role="status" data-asg-note>${esc(note)}</p>` : '');
-    // Free to go, and no round left: that line is all there is (with a ballot or the other app's rounds, when there are).
-    if (part.day().freeToGo && rounds && !rounds.length) { box.innerHTML = said + otherHtml(); return; }
+    const another = `<button class="b quiet" type="button" data-asg-another aria-expanded="${pasteOpen}">${TEXT.another}</button></div>` + (pasteOpen ? pasteHtml() : '');
+    // Free to go, and no round left: that line, a ballot or the other app's rounds when there are, and the way to another meet.
+    if (part.day().freeToGo && rounds && !rounds.length) { box.innerHTML = said + otherHtml() + '<div class="asg-acts">' + another; if (typed && $('#asg-paste')) $('#asg-paste').value = typed; return; }
     box.innerHTML = said + list + otherHtml()
       + '<div class="asg-acts">' + (part.checkedIn() ? '' : `<button class="b" type="button" data-asg-checkin${part.busy() ? ' disabled' : ''}>${TEXT.checkIn}</button>`)
       + (part.alertsOffer() ? `<button class="b" type="button" data-asg-alerts>${TEXT.alerts}</button>` : '')
-      + `<button class="b quiet" type="button" data-asg-reload${part.busy() ? ' disabled' : ''}>${TEXT.checkAgain}</button><button class="b quiet" type="button" data-asg-another aria-expanded="${pasteOpen}">${TEXT.another}</button></div>` + (pasteOpen ? pasteHtml() : '');
+      + `<button class="b quiet" type="button" data-asg-reload${part.busy() ? ' disabled' : ''}>${TEXT.checkAgain}</button>` + another;
     if (typed && $('#asg-paste')) $('#asg-paste').value = typed; // a redraw keeps what the judge pasted until they use it
   }
   function listHtml(rounds) {
-    const item = (r) => part.itemOf(part.meet(), r.panelId), { next, rest } = nextRound(rounds, item, env.now());
+    const item = (r) => part.itemOf(part.meet(), r.panelId), { next, rest } = nextRound(rounds, item, env.now(), part.usable);
     const row = (r, big) => roundRowHtml(r, item(r), env.now(), Boolean(env.data.events.get(r.event.id)), part.busy(), big);
     return `<ul class="asg-list">${(next ? row(next, true) : '') + rest.map((r) => row(r, false)).join('')}</ul>`;
   }

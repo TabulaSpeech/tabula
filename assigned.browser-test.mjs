@@ -2216,14 +2216,15 @@ test('the bar under an assigned ballot: one Submit and one line, then "Ballot se
   await page.locator('#asg-more').click();
   assert.deepEqual(await page.getByRole('menuitem').allInnerTexts(), ['Print / PDF', 'Copy']);
   await page.keyboard.press('Escape');
-  await page.locator('.win-card.aff').click();
+  await page.evaluate(() => { R.ballot.pts = { Aff: 27, Neg: 28 }; save(); showTab('ballot'); });
+  await page.locator('.win-card.neg').click();
   await page.waitForFunction(() => document.getElementById('asg-line').textContent === '');
   await page.locator('#asg-submit').click(); await line.getByText(RECEIVED).waitFor();
   assert.deepEqual(await buttons(), ['Next round', 'Change the ballot']);
   await page.locator('#asg-sent', { hasText: 'Ballot sent' }).waitFor();
   assert.equal(await page.evaluate(() => document.activeElement.id), 'asg-go-next', 'the focus goes on');
   await page.locator('#asg-change').click();
-  assert.equal(await page.evaluate(() => document.activeElement.name), 'winner');
+  assert.deepEqual(await page.evaluate(() => [document.activeElement.name, document.activeElement.checked, document.activeElement.value]), ['winner', true, 'neg'], 'the winner that was picked, so a key never flips it');
   assert.deepEqual(await buttons(), ['Next round', 'Change the ballot'], 'nothing changed yet');
   await page.locator('#b-rfd').fill('Another reason.');
   await line.getByText('Changes not sent.').waitFor();
@@ -2256,6 +2257,7 @@ test('My rounds: the next round is a card with its room; the room is on the flow
   await card.getByRole('button', { name: 'Check in' }).click();
   await card.locator('[data-asg-note]', { hasText: 'You are checked in.' }).waitFor();
   assert.equal(await card.getByRole('button', { name: 'Check in' }).count(), 0, 'done: the button goes');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'asg-title', 'the focus stays in the dialog');
   await Promise.all([page.waitForEvent('load'), card.locator('[data-asg-open="panel-0001"]').click()]);
   await page.locator('#asg-place-flow', { hasText: 'Round 3 · Room B-114 · AB12 vs CD34' }).waitFor();
   body = { ...ROUNDS, rounds: [{ ...ROUNDS.rounds[0], room: 'Library' }, ROUNDS.rounds[1]] }; // the same version
@@ -2323,5 +2325,16 @@ test('two pages: the one with the older list never puts the old room back', asyn
   await page.waitForTimeout(800); // the other page hears of the send
   await b.reload(); await b.waitForFunction(() => typeof R !== 'undefined' && R.assigned);
   assert.deepEqual([await b.evaluate(() => R.room), await b.evaluate(() => JSON.parse(localStorage.getItem(STORE)).room)], ['Library', 'Library']);
+  assert.deepEqual(errors, []);
+});
+
+// Why: a judge who is free to go at one meet had no field for the link of the next one; in the home-screen app that is the only way in.
+test('free to go with an empty list still offers "Another link", and nothing else', async (t) => {
+  const { page, errors } = await open(t, { viewport: { width: 390, height: 844 }, over: { myrounds: () => ({ status: 200, body: { ...ROUNDS, rounds: [], free_to_go: true } }) } });
+  await page.goto(server.url + '?flags=assignedRounds:on' + LINK); await accept(page);
+  await page.locator('.asg-free').waitFor();
+  assert.deepEqual(await page.locator('#asg-body button').allInnerTexts(), ['Another link']);
+  await page.locator('#asg-body').getByRole('button', { name: 'Another link' }).click();
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'asg-paste');
   assert.deepEqual(errors, []);
 });

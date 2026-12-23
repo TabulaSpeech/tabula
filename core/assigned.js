@@ -558,7 +558,8 @@ export function createDayLines(find, html) {
 
 // Draws box again (draw()) and keeps the focus in it: on the same control, also when that one is off while a load is out
 // (then it gets the focus back once it is on again, unless the judge went to another control).
-export function createFocusKeeper() {
+// lost(): the focused control is gone for good (the button did its work): the focus goes there, never to the page's top.
+export function createFocusKeeper(lost = null) {
   let want = '';
   const nameOf = (el) => { if (el.id) return '#' + el.id; const a = [...el.attributes].find((x) => x.name.startsWith('data-asg')); return a ? '[' + a.name + '="' + a.value.replace(/["\\]/g, '\\$&') + '"]' : ''; };
   return (box, draw) => {
@@ -567,6 +568,7 @@ export function createFocusKeeper() {
     draw();
     const again = want ? box.querySelector(want) : null;
     if (again && !again.disabled) { again.focus({ preventScroll: true }); want = ''; }
+    else if (want && !again && lost) { const to = lost(); if (to) { to.focus({ preventScroll: true }); want = ''; } }
   };
 }
 
@@ -613,9 +615,10 @@ export function parseRounds(body, { fallback } = {}) {
 // The status the judge sees for a round: 'confirmed' | 'submitted' | 'due' | 'now' | 'upcoming'.
 // item: this round's ballot on the device (the outbox), or null. A round with no end time is "Now" for two hours.
 // My rounds in two parts: next, the first round by time whose ballot this judge still owes (null when none), and the rest
-// in the list's own order. A ballot that waits to be sent needs nothing more.
-export function nextRound(rounds, itemOf, now) {
-  const todo = rounds.filter((r) => { const item = itemOf(r); return !queued(item) && ['upcoming', 'now', 'due'].includes(roundStatus(r, item, now)); });
+// in the list's own order. A ballot that waits to be sent, or that the server closed, needs nothing more. usable: can this
+// copy of the app open the round?
+export function nextRound(rounds, itemOf, now, usable = () => true) {
+  const todo = rounds.filter((r) => { const item = itemOf(r); return !queued(item) && !sentForGood(item) && usable(r) && ['upcoming', 'now', 'due'].includes(roundStatus(r, item, now)); });
   const at = (r) => (r.start == null ? Infinity : r.start);
   const next = todo.reduce((best, r) => (!best || at(r) < at(best) ? r : best), null);
   return { next, rest: rounds.filter((r) => r !== next) };

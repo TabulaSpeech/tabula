@@ -1346,6 +1346,7 @@ test('the room is big on the next round and stands on the speaker screen and My 
   await page.getByRole('button', { name: 'Check in' }).click();
   await page.locator('[data-asg-note]', { hasText: 'You are checked in.' }).waitFor();
   assert.equal(await page.getByRole('button', { name: 'Check in' }).count(), 0);
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'screen-title', 'the focus is not lost');
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await next.getByRole('button', { name: 'Open' }).click();
   await page.locator('#screen-title', { hasText: 'Round 2 · Room D-12' }).waitFor();
@@ -1398,5 +1399,35 @@ test('a round changed after the send: Review and My day say so, and it is first 
   await foot.getByRole('link', { name: 'My rounds' }).click();
   await next.getByRole('button', { name: 'Open' }).click();
   await page.waitForFunction(() => { const r = (JSON.parse(localStorage.getItem('tabulaEvents.rooms.v1')) || [])[0]; return r && r.entries.some((e) => e.code === 'Z99'); });
+  assert.deepEqual(errors, []);
+});
+
+// Why: a judge who is free to go at one meet had no field for the link of the next one; in the home-screen app that is the only way in.
+test('free to go with an empty list still offers "Another link", and nothing else', async (t) => {
+  let yes = false;
+  const { page, errors } = await fixture(t, { width: 390, over: { accept: () => { yes = true; return { status: 200, body: {} }; }, myrounds: () => (yes ? { status: 200, body: { ...ROUNDS, rounds: [], free_to_go: true } } : { status: 403, body: { error: 'statement_required', statement: STATEMENT } }) } });
+  await page.goto(ORIGIN + '/' + LINK); await ready(page); await accept(page);
+  await page.locator('.asg-free').waitFor();
+  assert.deepEqual(await page.locator('#asg-body button').allInnerTexts(), ['Another link']);
+  await page.locator('#asg-body').getByRole('button', { name: 'Another link' }).click();
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'asg-paste');
+  assert.deepEqual(errors, []);
+});
+
+// Why: the message about a missing rank lay over the Submit button. And after the last ballot "Next round" led to no round.
+test('what is missing never covers Submit; after the last ballot the button says My rounds', async (t) => {
+  const { page, roomHash, errors } = await openPoints(t, { width: 320 });
+  const ranks = (on) => page.evaluate((x) => { const k = 'tabulaEvents.rooms.v1', l = JSON.parse(localStorage.getItem(k)); l[0].entries.forEach((e, i) => { e.rank = x ? i + 1 : null; }); localStorage.setItem(k, JSON.stringify(l)); }, on);
+  await page.evaluate((h) => { location.hash = h + '/review'; }, roomHash);
+  await ranks(false); await page.reload(); await ready(page);
+  const foot = page.locator('#review-submit');
+  await foot.getByRole('button', { name: 'Submit to organiser' }).click();
+  await page.locator('.toast').first().waitFor();
+  assert.ok(await page.evaluate(() => { const b = document.querySelector('#review-submit button').getBoundingClientRect(); return [...document.querySelectorAll('.toast')].every((x) => x.getBoundingClientRect().bottom <= b.top); }));
+  await ranks(true); await page.reload(); await ready(page);
+  await page.evaluate(() => { location.hash = '#/meet'; }); await page.locator('.asg-row').first().waitFor(); // the list is in
+  await page.evaluate((h) => { location.hash = h + '/review'; }, roomHash);
+  await foot.getByRole('button', { name: 'Submit to organiser' }).click();
+  await foot.getByRole('link', { name: 'My rounds' }).waitFor();
   assert.deepEqual(errors, []);
 });

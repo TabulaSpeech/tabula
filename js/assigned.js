@@ -424,21 +424,23 @@ function asgSheetHtml() {
   const other = asgClient.other(), first = other && other.first;
   const list = rounds == null ? `<p class="muted" role="status">${busy ? ASG.TEXT.loading : ''}</p>`
     : rounds.length ? asgListHtml(rounds) : first || asgClient.day().freeToGo ? '' : `<p class="muted">${ASG.TEXT.none}</p>`;
-  // Free to go, and no round left: that line is all there is (with a ballot or the other app's rounds, when there are).
-  if (asgClient.day().freeToGo && rounds && !rounds.length) return msg + asgOtherHtml();
+  const another = `<button class="b quiet" type="button" data-asg="another" aria-expanded="${asgPasteOpen}">${ASG.TEXT.another}</button></div>` + (asgPasteOpen ? asgPasteHtml() : '');
+  // Free to go, and no round left: that line, a ballot or the other app's rounds when there are, and the way to another meet.
+  if (asgClient.day().freeToGo && rounds && !rounds.length) return msg + asgOtherHtml() + '<div class="asg-acts">' + another;
   return msg + list + asgOtherHtml() + '<div class="asg-acts">' + (asgClient.checkedIn() ? '' : `<button class="b" type="button" data-asg="checkin"${busy ? ' disabled' : ''}>${ASG.TEXT.checkIn}</button>`)
     + (asgClient.alertsOffer() ? `<button class="b" type="button" data-asg="alerts">${ASG.TEXT.alerts}</button>` : '')
-    + `<button class="b quiet" type="button" data-asg="reload"${busy ? ' disabled' : ''}>${ASG.TEXT.checkAgain}</button><button class="b quiet" type="button" data-asg="another" aria-expanded="${asgPasteOpen}">${ASG.TEXT.another}</button></div>` + (asgPasteOpen ? asgPasteHtml() : '');
+    + `<button class="b quiet" type="button" data-asg="reload"${busy ? ' disabled' : ''}>${ASG.TEXT.checkAgain}</button>` + another;
 }
+const asgUsable = (r) => Boolean(L.assignedFormat(r)) && L.assignedCodesOk(r);
 function asgListHtml(rounds) {
-  const { next, rest } = ASG.nextRound(rounds, (r) => asgClient.itemOf(asgMeet(), r.panelId), Date.now());
+  const { next, rest } = ASG.nextRound(rounds, (r) => asgClient.itemOf(asgMeet(), r.panelId), Date.now(), asgUsable);
   return `<ul class="asg-list">${(next ? asgRowHtml(next, Date.now(), true) : '') + rest.map((r) => asgRowHtml(r, Date.now())).join('')}</ul>`;
 }
 const drawAsgDay = ASG.createDayLines(() => document.getElementById('asg-day'), () => {
   const sheet = document.getElementById('asg-sheet');
   return !sheet || sheet.hidden || asgClient.link() || asgClient.linkMsg() || !asgMeet() ? '' : ASG.dayHtml(asgClient.day(), escapeHtml, Date.now());
 });
-const asgKeepFocus = ASG.createFocusKeeper(); // a redraw keeps the focus where it was
+const asgKeepFocus = ASG.createFocusKeeper(() => (asgClient.busy() ? null : document.getElementById('asg-title'))); // a redraw keeps the focus where it was
 function drawAssignedSheet() {
   const card = document.getElementById('asg-body');
   if (!card) return;
@@ -461,7 +463,7 @@ function openAssignedSheet() {
   if (!wrap) {
     wrap = document.createElement('div');
     wrap.id = 'asg-sheet'; wrap.className = 'overlay ask'; wrap.hidden = true;
-    wrap.innerHTML = '<div class="overlay-card ask-card asg-card" id="asg-card" role="dialog" aria-modal="true" aria-labelledby="asg-title"><h2 id="asg-title"></h2>'
+    wrap.innerHTML = '<div class="overlay-card ask-card asg-card" id="asg-card" role="dialog" aria-modal="true" aria-labelledby="asg-title"><h2 id="asg-title" tabindex="-1"></h2>'
       + '<button class="iconbtn ask-x" type="button" data-asg="close" aria-label="Close">×</button><div id="asg-day" class="asg-day" role="status"></div><div id="asg-body"></div></div>';
     wrap.querySelector('#asg-title').textContent = ASG.TEXT.myRounds;
     document.body.append(wrap);
@@ -748,7 +750,7 @@ function asgDrawBar() {
   btn.textContent = item && item.receipt ? ASG.TEXT.fix : ASG.TEXT.submit;
   btn.disabled = final; btn.hidden = sent || reopen; head.hidden = !sent; after.hidden = !sent && !reopen;
   const go = document.getElementById('asg-go-next'), rounds = asgClient.rounds(), listed = rounds && R.assigned.meetId === asgMeet();
-  go.textContent = reopen || listed && !ASG.nextRound(rounds, (r) => asgClient.itemOf(asgMeet(), r.panelId), Date.now()).next ? ASG.TEXT.myRounds : ASG.TEXT.nextRound;
+  go.textContent = reopen || listed && !ASG.nextRound(rounds, (r) => asgClient.itemOf(asgMeet(), r.panelId), Date.now(), asgUsable).next ? ASG.TEXT.myRounds : ASG.TEXT.nextRound;
   document.getElementById('asg-change').hidden = final || reopen;
   if (sent && focus === btn) go.focus();
 }
@@ -784,7 +786,7 @@ if (asgOn) {
     if (t.closest('#asg-pill')) { asgClient.dropOther(); return openAssignedSheet(); } // a meet still looked up does not replace this list
     if (t.closest('#asg-submit')) return asgSubmit();
     if (t.closest('#asg-go-next')) { asgClient.dropOther(); return openAssignedSheet(); } // the list is asked for again: the next round may have moved
-    if (t.closest('#asg-change')) { document.querySelector('input[name="winner"]:checked, input[name="winner"]').focus(); document.getElementById('ballot-title').scrollIntoView({ block: 'center' }); return; }
+    if (t.closest('#asg-change')) { (document.querySelector('input[name="winner"]:checked') || document.querySelector('input[name="winner"]')).focus(); document.getElementById('ballot-title').scrollIntoView({ block: 'center' }); return; }
     if (!t.closest('#asg-card')) return;
     const open = t.closest('[data-asg-open]'), act = t.closest('[data-asg]');
     const a = act && act.dataset.asg;
