@@ -696,20 +696,20 @@ export function createOutbox(o) {
     if (refusedChanged && !released(item, round.listSeq) && sameAsRefused(item, round)) return item;
     if (!item) {
       const ends = (meets()[meetId] || {}).ends; // a ballot sent after the last list load still ends 2 days after the meet
-      item = { id: o.newId(), meetId, panelId: round.panelId, panelVersion: round.panelVersion, schemaVersion: SCHEMA_VERSION, rev: 1, payload, status: 'waiting', tries: 0, nextAt: 0, receipt: null, error: '',
+      item = { id: o.newId(), meetId, panelId: round.panelId, panelVersion: round.panelVersion, schemaVersion: SCHEMA_VERSION, rev: 1, payload, status: 'waiting', tries: 0, nextAt: 0, receipt: null, error: '', madeAt: o.now(),
         owner, kind: KINDS.includes(round.kind) ? round.kind : undefined, // the ballot kind comes from the round
         codes: round.codes, ...(Number.isFinite(ends) ? { deleteAt: ends + KEEP_AFTER_MEET_MS } : {}) };
     } else if (item.status === 'held') {
       // Held until a session change (release): nothing is sent before that, also not a fixed ballot. A fix is kept as
       // the next rev, and goes after the release.
-      if (!same(item.payload, payload) || item.panelVersion !== round.panelVersion) { item = { ...item, rev: item.rev + 1, payload, panelVersion: round.panelVersion, schemaVersion: SCHEMA_VERSION, codes: round.codes }; all[item.id] = item; put(all); changed(); }
+      if (!same(item.payload, payload) || item.panelVersion !== round.panelVersion) { item = { ...item, rev: item.rev + 1, payload, panelVersion: round.panelVersion, schemaVersion: SCHEMA_VERSION, codes: round.codes, madeAt: o.now() }; all[item.id] = item; put(all); changed(); }
       return item;
     } else if (!same(item.payload, payload) || item.panelVersion !== round.panelVersion || refusedChanged) {
       // (A new panel version is sent as the next rev too: the organiser changed the round. So is a ballot refused as
       // changed that may go again (see above), also when nothing in it differs.)
       // A fix: the next rev. Also while an earlier rev is still waiting, because the server may have it already.
       const { refusedSeq, refusedCodes, refusedVersion, ...rest } = item;
-      item = { ...rest, rev: item.rev + 1, payload, panelVersion: round.panelVersion, schemaVersion: SCHEMA_VERSION, codes: round.codes, status: 'waiting', tries: 0, nextAt: 0, error: '' };
+      item = { ...rest, rev: item.rev + 1, payload, panelVersion: round.panelVersion, schemaVersion: SCHEMA_VERSION, codes: round.codes, status: 'waiting', tries: 0, nextAt: 0, error: '', madeAt: o.now() };
     } else {
       item = { ...item, status: 'waiting', tries: 0, nextAt: 0, error: '' }; // the same ballot again: same id, same rev
     }
@@ -730,6 +730,21 @@ export function createOutbox(o) {
     const m = meets()[meetId];
     return Boolean(m && (meetOver(m) || (Array.isArray(m.gone) && m.gone.includes(panelId))));
   }
+  // Can the meet record still say when the meet is over? A record goes some time after the meet (pruneMeets), and a list
+  // call that failed can leave one with no date.
+  const knows = (meetId) => { const m = meets()[meetId]; return Boolean(m) && (Number.isFinite(m.ends) || Number.isFinite(m.seen)); };
+  // A copy whose meet record is gone (another page deleted the meet first, or an older version kept the copy) has its own
+  // last day, or it would stay on the device for ever: 30 days, as for a meet with no end, after the copy's own last
+  // date (dates: when it was opened, when its words changed). It is set once and stored with the copy (x.lastDay), so
+  // a later sweep never moves it. No date at all: 30 days after the first sweep that sees it. Once the record is there
+  // again it decides, and the last day goes. -> x, or a changed copy of it.
+  function withLastDay(x, meetId, dates) {
+    if (knows(meetId)) { if (x.lastDay === undefined) return x; const { lastDay, ...rest } = x; return rest; }
+    if (Number.isFinite(x.lastDay) && x.lastDay <= o.now() + NO_END_KEEP_MS) return x;
+    const own = dates.filter((t) => Number.isFinite(t) && t > 0);
+    return { ...x, lastDay: Math.min(o.now(), ...(own.length ? [Math.max(...own)] : [])) + NO_END_KEEP_MS };
+  }
+  const pastLastDay = (x, meetId) => !knows(meetId) && Number.isFinite(x.lastDay) && x.lastDay <= o.now();
   // The meets that ended more than 2 days ago: the app deletes everything it keeps for them (token, statement answer).
   const meetsOver = () => Object.keys(meets()).filter((id) => meetOver(meets()[id]));
 
@@ -760,7 +775,15 @@ export function createOutbox(o) {
     for (const x of Object.values(all)) if (x.meetId === meetId && x.deleteAt !== meetEnds + KEEP_AFTER_MEET_MS) { all[x.id] = { ...x, deleteAt: meetEnds + KEEP_AFTER_MEET_MS }; n++; }
     if (n) put(all);
   }
+  // A ballot with no meet record goes on its own last day, sent or not, like every other copy. No note of the round is
+  // made: the app's copy has its own last day (its words may be newer).
   const expire = () => {
+    const all = items(); let n = 0;
+    for (const x of Object.values(all)) {
+      const next = Number.isFinite(x.deleteAt) ? x : withLastDay(x, x.meetId, [x.madeAt]);
+      if (pastLastDay(next, x.meetId)) { delete all[x.id]; n++; } else if (next !== x) { all[x.id] = next; n++; }
+    }
+    if (n) { put(all); changed(); }
     return drop((x) => !((Number.isFinite(x.deleteAt) && x.deleteAt <= o.now()) || meetOver(meets()[x.meetId])));
   };
   // A meet over for 30 days more holds no copy any more: its record goes too, so the record does not grow for ever.
@@ -974,7 +997,7 @@ export function createOutbox(o) {
     if (n) { put(all); changed(); flush(); }
     return n;
   }
-  return Object.freeze({ items, find, submit, nextSeq, prune, setMeetEnd, setMeetMine, setMeetSeen, setListed, isListed, setMeetRow, meetRow, reown, isMine, expire, pruneMeets, isGone, meetsOver, hasMeet: (id) => Object.prototype.hasOwnProperty.call(meets(), id), release, flush, online, schedule });
+  return Object.freeze({ items, find, submit, nextSeq, prune, setMeetEnd, setMeetMine, setMeetSeen, setListed, isListed, setMeetRow, meetRow, reown, isMine, expire, pruneMeets, isGone, knows, withLastDay, pastLastDay, meetsOver, hasMeet: (id) => Object.prototype.hasOwnProperty.call(meets(), id), release, flush, online, schedule });
 }
 
 // ---------- push registration queue ----------

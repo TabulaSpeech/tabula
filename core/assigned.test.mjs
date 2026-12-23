@@ -1506,3 +1506,41 @@ test('outbox: a forced second pass that gets no answer leaves the others due now
   await s.outbox.flush();
   assert.deepEqual([s.sent, s.of('p-3').nextAt], [['p-1', 'p-2'], 0]);
 });
+
+// Why: a copy whose meet record was gone stayed on the device for ever, because only the record says when a meet is over.
+// It now has one last day of its own, from its own dates, and a later sweep never moves it.
+test('outbox: a copy with no meet record has its own last day, set once', () => {
+  let now = 100 * 86400000; const keep = A.NO_END_KEEP_MS;
+  const store = { m: new Map(), get(k, d) { return this.m.has(k) ? JSON.parse(this.m.get(k)) : d; }, set(k, v) { this.m.set(k, JSON.stringify(v)); return true; } };
+  const o = A.createOutbox({ store, key: 'k', meetsKey: 'k.meets', fetch: async () => ({ status: 200 }), now: () => now, deviceToken: () => '', online: () => false, random: () => 0.5, setTimer: () => 0, clearTimer: () => {}, newId: () => 'cb-1' });
+  const start = now, last = (...dates) => o.withLastDay({}, MEET, dates).lastDay;
+  assert.equal(last(start - 50, start - 9, undefined), start - 9 + keep, 'the newest of its own dates');
+  assert.equal(last(start + keep), start + keep, 'a date after now (a clock set back since) counts as now');
+  assert.equal(last(undefined, 0, NaN), start + keep, 'no dates at all: from the first sweep');
+  const x = o.withLastDay({}, MEET, []); now += 10 * 86400000;
+  assert.equal(o.withLastDay(x, MEET, [now]), x, 'a later sweep, and newer words, do not move it');
+  now = x.lastDay - 1; assert.equal(o.pastLastDay(x, MEET), false);
+  now += 1; assert.equal(o.pastLastDay(x, MEET), true);
+  assert.equal(o.withLastDay({ lastDay: now + keep + 1 }, MEET, [now]).lastDay, now + keep, 'a day too far away (a wrong clock) is set again');
+  o.setMeetSeen(MEET);
+  assert.equal(o.pastLastDay(x, MEET), false, 'the record is there again: it decides');
+  assert.equal('lastDay' in o.withLastDay(x, MEET, []), false);
+  store.set('k.meets', { [MEET]: { seq: 1 } });
+  assert.equal(o.pastLastDay(x, MEET), true, 'a record with no date cannot decide');
+});
+
+// Why: a ballot that never went out must leave the device like every other copy, also when its meet record is gone.
+test('outbox: a ballot not sent, with no meet record, goes 30 days after its last change; one with no date 30 days after the first sweep', () => {
+  for (const dated of [true, false]) {
+    let now = 100 * 86400000; const start = now;
+    const store = { m: new Map(), get(k, d) { return this.m.has(k) ? JSON.parse(this.m.get(k)) : d; }, set(k, v) { this.m.set(k, JSON.stringify(v)); return true; } };
+    const o = A.createOutbox({ store, key: 'k', meetsKey: 'k.meets', fetch: async () => ({ status: 200 }), now: () => now, deviceToken: () => '', online: () => false, random: () => 0.5, setTimer: () => 0, clearTimer: () => {}, newId: () => 'cb-1' });
+    o.submit(MEET, ROUND, BALLOT);
+    now += 86400000; o.submit(MEET, ROUND, { ...BALLOT, rfd: 'A fix.' }); now = start; // the fix was made a day later
+    if (!dated) { const all = store.get('k', {}); delete all['cb-1'].madeAt; store.set('k', all); }
+    now += 5 * 86400000; o.expire(); now += 5 * 86400000; o.expire();
+    const end = start + (dated ? 1 : 5) * 86400000 + A.NO_END_KEEP_MS;
+    now = end - 1; o.expire(); assert.equal(Object.keys(o.items()).length, 1);
+    now = end; o.expire(); assert.deepEqual(o.items(), {}, 'dated: ' + dated);
+  }
+});

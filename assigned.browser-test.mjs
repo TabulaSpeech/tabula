@@ -1773,6 +1773,94 @@ test('a round of the other page that is gone for good is not kept', async (t) =>
   assert.deepEqual([left, errors], [false, []]);
 });
 
+// Why: page 1 deleted the round, its meet and the meet's record. Page 2 then had no record that says "gone": it hid the
+// round and kept it, and no later sweep deleted the words.
+test('two pages sweep long after the meet, in both orders: no words of the round stay', async (t) => {
+  for (const same of [true, false]) for (const order of [[0, 1], [1, 0]]) {
+    let listed = [{ id: 'meet-0001' }];
+    const { one, two, errors } = await twoPages(t, { meets: () => ({ status: 200, body: { meets: listed } }) }), how = [same, order].join();
+    listed = []; // the server forgets the meet
+    for (const p of [one, two]) await p.evaluate(() => { window.__sweep = asgSweep; asgSweep = () => {}; });
+    if (!same) { await loadNew(one); await one.evaluate(() => { window.__sweep = asgSweep; asgSweep = () => {}; }); }
+    const left = [];
+    for (const i of order) { left.push(await [one, two][i].evaluate(() => { const now = Date.now; Date.now = () => now() + 40 * 86400000; window.__sweep(); return JSON.stringify({ ...localStorage }).includes('Old words.'); })); await one.waitForTimeout(600); }
+    assert.equal(left[1], false, how);
+    for (const p of [one, two]) assert.equal(await p.evaluate(() => JSON.stringify({ ...localStorage }).includes('Old words.')), false, how);
+    assert.deepEqual(errors, [], how);
+    await one.context().close();
+  }
+});
+
+// Why: a round already kept with no meet record (an older version did this) stayed for ever, also 200 days later, with no
+// network and when the server no longer lists the meet. Its last day must not move with each sweep.
+test('a kept round and an open round with no meet record go on their own last day, with their docs', async (t) => {
+  const forget = () => { const m = store.get('tabula.assignedMeets.v1', {}); store.set('tabula.assignedMeets.v1', {}); return m; };
+  for (const dates of [true, false]) {
+    const { one, two, errors } = await twoPages(t); await two.close(); await putDoc(one, 'doc-a'); await loadNew(one);
+    const days = await one.evaluate(([has, f]) => {
+      eval('(' + f + ')')(); const real = Date.now, out = [];
+      const d = store.get(ASG_DRAFTS, {}); if (!has) for (const r of Object.values(d)) for (const k of ['openedAt', 'wordsAt', 'savedAt']) delete r[k]; store.set(ASG_DRAFTS, d);
+      for (const day of [1, 20, 28, 32, 200]) { Date.now = () => real() + day * 86400000; asgSweep(); out.push(Object.keys(store.get(ASG_DRAFTS, {})).length); }
+      Date.now = real; return out;
+    }, [dates, String(forget)]);
+    assert.deepEqual(days, [1, 1, 1, 0, 0], String(dates));
+    await one.waitForFunction(() => !store.get(ASG_LOST, []).length); assert.deepEqual([await docIds(one), errors], [[], []]);
+    await one.context().close();
+  }
+  const { one, two, errors } = await twoPages(t); await two.close();
+  const open = await one.evaluate((f) => {
+    const was = eval('(' + f + ')')(), real = Date.now; asgClient.visible = () => true; // still shown
+    Date.now = () => real() + 86400000; asgSweep(); const first = store.get(STORE, {}).lastDay;
+    Date.now = () => real() + 20 * 86400000; R.ballot.rfd = 'More words.'; save(); asgSweep(); const later = store.get(STORE, {}).lastDay;
+    store.set('tabula.assignedMeets.v1', was); asgSweep(); const back = store.get(STORE, {}).lastDay;
+    store.set('tabula.assignedMeets.v1', {}); Date.now = real; R.wordsAt = real(); asgSweep(); Date.now = () => real() + 51 * 86400000; asgSweep();
+    return [Number.isFinite(first), later === first, back === undefined, JSON.stringify({ ...localStorage }).includes('More words.')];
+  }, String(forget));
+  assert.deepEqual([open, errors], [[true, true, true, false], []], 'set, not moved by new words, gone with the record, then deleted');
+});
+
+// Why: the sweep of a page with an assigned round saved that round to store its last day, over the ordinary round another
+// page had open. After a reload the judge's words there were gone.
+test('a sweep that sets a last day never writes over the round another page has open', async (t) => {
+  const { one, two, errors } = await twoPages(t); await loadNew(one);
+  await one.evaluate(() => { R.ballot.rfd = 'Ordinary words.'; save(); });
+  const got = await two.evaluate(() => { asgClient.visible = () => true; store.set('tabula.assignedMeets.v1', {}); const at = R.wordsAt; asgSweep(); return [Number.isFinite(R.lastDay), R.wordsAt === at, store.get(STORE, {}).ballot.rfd]; });
+  assert.deepEqual([got, errors], [[true, true, 'Ordinary words.'], []]);
+});
+
+// Why: a round opened again after a month still had its old dates. If its meet record was then damaged, the first sweep
+// deleted a round the judge had open. And a round past its last day must not be kept again from another page's copy.
+test('a round opened again counts from that day; one past its last day is not kept from another page', async (t) => {
+  const { one, two, errors } = await twoPages(t); await two.close(); await loadNew(one);
+  await one.evaluate(() => { const d = store.get(ASG_DRAFTS, {}); for (const r of Object.values(d)) r.openedAt = r.wordsAt = Date.now() - 40 * 86400000; store.set(ASG_DRAFTS, d); });
+  await openFromList(one, 'panel-0001');
+  const kept = await one.evaluate(() => { asgClient.visible = () => true; store.set('tabula.assignedMeets.v1', { 'meet-0001': 'bad' }); asgSweep(); return [R.assigned && R.ballot.rfd, R.lastDay > Date.now() + 29 * 86400000]; });
+  assert.deepEqual(kept, ['Old words.', true]);
+  const old = await one.evaluate(() => { const d = JSON.parse(JSON.stringify(R)); d.id = 'another-id'; d.openedAt = d.wordsAt = Date.now() - 40 * 86400000; delete d.lastDay; d.ballot.rfd = 'Past words.'; localStorage.setItem(STORE, JSON.stringify(d)); save(); return JSON.stringify({ ...localStorage }).includes('Past words.'); });
+  assert.deepEqual([old, errors], [false, []]);
+});
+
+// Why: page 1 opened an old round again and put it with the kept ones. Page 2 slept with the old dates. When the meet
+// record was damaged, page 2 took the round as past its last day and deleted its docs.
+test('a page that slept with old dates does not delete a round that was opened again', async (t) => {
+  const { one, two, errors } = await twoPages(t); await putDoc(one, 'doc-a'); await loadNew(one);
+  await two.evaluate(() => { window.__see = asgSee; asgSee = () => {}; asgClient.visible = () => true; R.openedAt = R.wordsAt = Date.now() - 40 * 86400000; R.lastDay = Date.now() - 10 * 86400000; });
+  await one.evaluate(() => { const d = store.get(ASG_DRAFTS, {}); for (const r of Object.values(d)) r.openedAt = r.wordsAt = Date.now() - 40 * 86400000; store.set(ASG_DRAFTS, d); });
+  await openFromList(one, 'panel-0001'); await loadNew(one);
+  await one.evaluate(() => { R.ballot.rfd = 'Ordinary words.'; save(); asgSweep = () => {}; });
+  const got = await two.evaluate(() => { asgSee = window.__see; store.set('tabula.assignedMeets.v1', { 'meet-0001': 'bad' }); asgWake(); asgSweep(); return [R.assigned && R.ballot.rfd, R.lastDay > Date.now() + 29 * 86400000, store.get(STORE, {}).ballot.rfd, Object.values(store.get(ASG_DRAFTS, {})).map((r) => r.ballot.rfd)]; });
+  assert.deepEqual([got, await docIds(two), errors], [['Old words.', true, 'Ordinary words.', ['Old words.']], ['doc-a'], []]);
+});
+
+// Why: the page with a round that was gone for good wrote an empty round over the ordinary round another page had open.
+test('a round that goes on its last day leaves the round another page has open', async (t) => {
+  const { one, two, errors } = await twoPages(t); await loadNew(one);
+  await one.evaluate(() => { R.ballot.rfd = 'Ordinary words.'; save(); }); await one.close();
+  await Promise.all([two.waitForEvent('load'), two.evaluate(() => { const now = Date.now; Date.now = () => now() + 40 * 86400000; store.set('tabula.assignedMeets.v1', {}); asgSweep(); })]);
+  await two.waitForFunction(() => typeof R !== 'undefined' && document.readyState === 'complete');
+  assert.deepEqual([await two.evaluate(() => [Boolean(R.assigned), R.ballot.rfd, JSON.stringify({ ...localStorage }).includes('Old words.')]), errors], [[false, 'Ordinary words.', false], []]);
+});
+
 const putDoc = (page, id) => page.evaluate((x) => docStore.put({ id: x, roundId: R.id, name: x + '.txt', side: 'aff', kind: 'text', data: 'Words.', addedAt: 1 }), id);
 const docIds = (page) => page.evaluate(async () => (await docStore.tx('readonly', (st) => st.getAll())).map((d) => d.id).sort());
 const loadNew = async (page) => { await Promise.all([page.waitForEvent('load'), page.evaluate(() => startNewRound())]); await page.waitForFunction(() => typeof R !== 'undefined' && !R.assigned && document.readyState === 'complete'); await page.waitForTimeout(400); };

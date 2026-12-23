@@ -242,6 +242,25 @@ test('sweepAssigned: rooms of an ended meet go with the token and answer; a gone
   assert.equal(assignedGone(fresh, () => 0, mine('panel-0002')), false);
 });
 
+// Why: a second page deleted the meet and its record; the first page then saved its room again, and no later sweep deleted it.
+test('sweepAssigned: a room with no meet record goes on its own last day, set once, also a room with no dates', () => {
+  const DAY = 24 * 60 * 60 * 1000, st = fakeStore(), start = 100 * DAY;
+  const { createdAt, ...bare } = mine('panel-0002');
+  st.set(ROOMS_KEY, [own, { ...mine('panel-0001'), createdAt: start - 9 * DAY, updatedAt: start - 5 * DAY }, bare]);
+  const left = (day) => { sweepAssigned(st, () => start + day * DAY); return st.get(ROOMS_KEY, []).map((r) => r.id); };
+  assert.deepEqual(left(0), ['r-own', 'r-panel-0001', 'r-panel-0002']);
+  assert.deepEqual(left(24), ['r-own', 'r-panel-0001', 'r-panel-0002']);
+  assert.deepEqual(left(25), ['r-own', 'r-panel-0002'], '30 days after its words changed');
+  assert.deepEqual(left(29), ['r-own', 'r-panel-0002']);
+  assert.deepEqual(left(30), ['r-own'], 'no dates: 30 days after the first sweep that saw it');
+  assert.equal('lastDay' in st.get(ROOMS_KEY, [])[0], false, 'a room of the judge\'s own is not touched');
+  const old = { ...mine('panel-0001'), createdAt: start, updatedAt: start };
+  assert.equal(assignedGone(st, () => start + 40 * DAY, old), true, 'a page that still holds it cannot save it again');
+  assert.equal(assignedGone(st, () => start + 40 * DAY, { ...old, openedAt: start + 39 * DAY }), false, 'opened again yesterday');
+  st.set(ASSIGNED_MEETS_KEY, { 'meet-0001': { ends: start + 39 * DAY } });
+  assert.equal(assignedGone(st, () => start + 40 * DAY, { ...old, lastDay: start }), false, 'the record is there again: it decides');
+});
+
 // Why: assigned rooms leave the device only to the organiser.
 // A backup must not hold them, and a restore must keep the device's own assigned rooms and take none from the file.
 test('backup and restore: assigned rooms are left out of the file, and the device keeps its own', () => {

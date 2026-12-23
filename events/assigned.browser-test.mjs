@@ -675,11 +675,13 @@ test('a changed speaking order: kept codes keep their work, a gone code goes, th
   const { page, calls, errors } = await fixture(t);
   const id = await openRanked(page);
   const next = { ...ROUNDS, rounds: ROUNDS.rounds.map((r) => (r.panel_id === 'panel-0001' ? { ...r, panel_version: 2, speakers: [{ code: 'C40', order: 1 }, { code: 'B07', order: 2 }] } : r)) };
+  await page.evaluate((rid) => { const k = 'tabulaEvents.rooms.v1', all = JSON.parse(localStorage.getItem(k)); all.find((x) => x.id === rid).lastDay = 1; localStorage.setItem(k, JSON.stringify(all)); }, id);
   await page.route(/\/my-rounds$/, (route) => route.fulfill({ json: next }));
   await page.goto(ORIGIN + '/#/meet'); await ready(page);
   await page.locator('[data-asg-open="panel-0001"]').click();
   await page.waitForFunction(() => /^#\/round\//.test(location.hash));
   const r = await roomOf(page, id);
+  assert.deepEqual([r.openedAt >= r.createdAt, 'lastDay' in r], [true, false], 'opened again: its own last day counts from here');
   assert.deepEqual(r.entries.map((e) => [e.code, e.notes]), [['C40', ''], ['B07', 'Fictional comment 2.']]);
   assert.equal(r.assigned.changed, true);
   await page.evaluate((rid) => { location.hash = '#/round/' + rid + '/review'; }, id);

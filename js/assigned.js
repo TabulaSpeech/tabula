@@ -124,18 +124,38 @@ function asgBack() {
   if (!asgAway || asgClient.link() || asgClient.busy() || (s && !s.hidden)) return;
   if (asgOwed) { asgOwed = false; location.reload(); } else if (!resetting) asgSweep();
 }
+// Must every copy of this round go? The meet record says so, or, with no record, the round's own last day (core: withLastDay).
+function asgRoundGone(r) {
+  const a = r && r.assigned;
+  return Boolean(a && a.meetId && (asgOutbox.isGone(a.meetId, a.panelId) || asgOutbox.pastLastDay(asgDated(r), a.meetId)));
+}
+// The round with its last day. Its own dates: opened (or opened again), words changed; a round of an older version has
+// only its clock's. The round can have a copy in each place, and a page that slept holds old dates: the newest dates of
+// all copies count, and the last day set since the round was last opened.
+function asgDated(r) {
+  const all = [r, R, store.get(STORE, null), ...Object.values(store.get(ASG_DRAFTS, null) || {})].filter((x) => x && x.id === r.id && x.assigned);
+  const newest = (k) => Math.max(0, ...all.map((x) => x[k]).filter(Number.isFinite));
+  const openedAt = newest('openedAt'), wordsAt = newest('wordsAt');
+  const days = all.filter((x) => (x.openedAt || 0) === openedAt).map((x) => x.lastDay).filter(Number.isFinite);
+  const lastDay = days.length ? Math.min(...days) : undefined;
+  const x = (r.openedAt || 0) === openedAt && r.lastDay === lastDay ? r : { ...r, ...(openedAt ? { openedAt } : {}), lastDay };
+  return asgOutbox.withLastDay(x, r.assigned.meetId, openedAt || wordsAt ? [openedAt, wordsAt] : [newest('savedAt')]);
+}
 function asgSweep(free = false) { // free: the answer that hid the round said "free to go"
   asgOutbox.expire();
-  const gone = (a) => Boolean(a && a.meetId && asgOutbox.isGone(a.meetId, a.panelId));
+  const gone = asgRoundGone;
   // Noted before the meet records go: an old copy in STORE (this page's or another's) is never kept again (asgKeepOther).
   // The docs of another page's go here: nothing else names that round.
   const there = store.get(STORE, null);
-  if (R.assigned && gone(R.assigned)) asgGoneIds.set(R.id, Date.now());
-  if (there && there.id !== R.id && gone(there.assigned)) { if (!asgGoneIds.has(there.id)) asgClearDocs(there.id, there.assigned.meetId); asgGoneIds.set(there.id, Date.now()); }
+  if (R.assigned && gone(R)) asgGoneIds.set(R.id, Date.now());
+  if (there && there.id !== R.id && gone(there)) { if (!asgGoneIds.has(there.id)) asgClearDocs(there.id, there.assigned.meetId); asgGoneIds.set(there.id, Date.now()); }
   const drafts = store.get(ASG_DRAFTS, null) || {};
   let changed = false;
   for (const [key, round] of Object.entries(drafts)) {
-    if (!gone(round && round.assigned)) continue;
+    if (!gone(round)) {
+      if (round && round.assigned) { const dated = asgDated(round); if (dated !== round) { drafts[key] = dated; changed = true; } }
+      continue;
+    }
     delete drafts[key]; changed = true;
     if (round.id) asgGoneIds.set(round.id, Date.now()); // a page that slept may still write its copy
     if (round && round.id) asgClearDocs(round.id, round.assigned.meetId);
@@ -146,7 +166,7 @@ function asgSweep(free = false) { // free: the answer that hid the round said "f
   const lostNow = store.get(ASG_LOST, null);
   if (Array.isArray(lostNow) && lostNow.length) {
     const over = new Set(asgOutbox.meetsOver());
-    const ended = lostNow.filter((x) => x && x.id && (over.has(x.meetId) || !asgOutbox.hasMeet(x.meetId)));
+    const ended = lostNow.filter((x) => x && x.id && (over.has(x.meetId) || !asgOutbox.knows(x.meetId)));
     // Each note goes only once its docs are gone (a failed delete keeps the note, so they stay out of backups).
     if (ended.length) Promise.all(ended.map((x) => docStore.clearRound(x.id).then((ok) => (ok ? x.id : null), () => null))).then((ids) => {
       const done = new Set(ids.filter(Boolean));
@@ -156,7 +176,13 @@ function asgSweep(free = false) { // free: the answer that hid the round said "f
   }
   // The open round's state is read before the ended meets' keys and records go (core: dropEndedMeets prunes the meet
   // record last, and with it what says the round is gone; the device token, which decides the owner, goes too).
-  const openGone = Boolean(R.assigned) && gone(R.assigned);
+  const openGone = Boolean(R.assigned) && gone(R);
+  const dated = R.assigned && !openGone && !resetting ? asgDated(R) : R;
+  if (dated.lastDay !== R.lastDay || dated.openedAt !== R.openedAt) {
+    R.lastDay = dated.lastDay; R.openedAt = dated.openedAt;
+    const now = store.get(STORE, null);
+    if (now && now.id === R.id) save(); // never over a round another page has open: this page's next save writes it
+  }
   const hidden = Boolean(R.assigned) && !openGone && !asgClient.visible(R.assigned.meetId, R.assigned.panelId, R.assigned.owner); // hidden, or another account's
   const wait = !resetting && (openGone || hidden) && Boolean(asgClient.link() || (asgAway && asgClient.busy()));
   if (wait) asgSetAway(true);
@@ -171,7 +197,9 @@ function asgSweep(free = false) { // free: the answer that hid the round said "f
   const oldId = R.id, oldMeet = R.assigned.meetId;
   if (kept && free !== true) tabStore.set(ASG_PUT, 1); // said after the page loaded again (below)
   R = freshRound(R);
-  save();
+  // Another page has an ordinary round open: nothing is written over it, and this page loads that round.
+  const theirs = store.get(STORE, null);
+  if (!(theirs && theirs.id && theirs.id !== oldId && !theirs.assigned)) save();
   // A hidden round always leaves the screen. Its docs stay when it was hidden; only a round that is gone for good loses
   // them. A hidden round that could not be kept (storage full) is noted, so its docs never go into a backup.
   // If even that note cannot be written, its docs go at once (they must never go into a backup).
@@ -448,7 +476,7 @@ function asgKeepRound() {
 function asgPutDraft(round) {
   const drafts = store.get(ASG_DRAFTS, null) || {}, key = asgDraftKey(round.assigned);
   if (drafts[key] && asgAt(drafts[key]) > asgAt(round)) return true;
-  drafts[key] = { ...round, run: null, prepRun: null };
+  drafts[key] = { ...asgDated(round), run: null, prepRun: null }; // with the newest dates, also from a page that slept
   return store.set(ASG_DRAFTS, drafts) !== false;
 }
 
@@ -461,7 +489,7 @@ let asgOther = null; // the assigned round another page has open, when it is not
 let asgRaw = null; // what STORE held when this page last looked or wrote
 let asgShowTimer = 0;
 // Not the words: the clocks (js/clock.js follows them), the place on screen, and the school.
-const ASG_OWN = [...PAGE_FIELDS, ...SCHOOL_FIELDS, 'wordsAt'];
+const ASG_OWN = [...PAGE_FIELDS, ...SCHOOL_FIELDS, 'wordsAt', 'lastDay', 'openedAt'];
 const asgAt = (r) => Number(r && r.wordsAt) || 0;
 const asgParts = (r) => Object.fromEntries(Object.keys(r).filter((k) => !ASG_OWN.includes(k) && r[k] !== undefined).map((k) => [k, JSON.stringify(r[k])]));
 const asgDiffer = (a, b) => [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => a[k] !== b[k]);
@@ -526,7 +554,7 @@ function asgKeepOther() {
   const d = asgOther;
   if (!d) return true;
   // Gone for good, now or when this page saw it go (words from after that count when the device knows the meet again: it went on).
-  const isGone = asgOutbox.isGone(d.assigned.meetId, d.assigned.panelId) || (asgGoneIds.has(d.id) && (asgAt(d) <= asgGoneIds.get(d.id) || !asgOutbox.hasMeet(d.assigned.meetId)));
+  const isGone = asgRoundGone(d) || (asgGoneIds.has(d.id) && (asgAt(d) <= asgGoneIds.get(d.id) || !asgOutbox.knows(d.assigned.meetId)));
   if (d.id !== R.id && !isGone && !asgPutDraft(d)) return false; // tried again at the next save
   asgOther = null;
   if (d.id !== R.id && isGone) asgClearDocs(d.id, d.assigned.meetId); // noted at once, so they are in no backup
@@ -536,6 +564,7 @@ function asgKeepOther() {
 function asgBeforeSave() {
   if (!asgReady || restoring) return true;
   if (asgStored() !== asgRaw) asgLook(); // before this page's own words count as the newest
+  if (R.assigned) { const d = asgDated(R); R.openedAt = d.openedAt; R.lastDay = d.lastDay; } // never older dates over newer ones
   if (R.assigned) asgStamp();
   return asgKeepOther();
 }
@@ -575,8 +604,8 @@ async function asgOpenRound(panelId) {
   const drafts = store.get(ASG_DRAFTS, null) || {};
   const key = asgDraftKey({ meetId: asgMeet(), panelId: r.panelId, owner: asgClient.ownerFor(asgMeet()) }); // its owner's own copy only
   const back = drafts[key];
-  R = back && back.assigned ? Object.assign(freshRound(back, fmt), back, { programId: null, aiConsent: null, run: null, prepRun: null })
-    : Object.assign(freshRound(R, fmt), L.assignedRoundFields(r, asgMeet(), asgClient.ownerFor(asgMeet())), { programId: null, aiConsent: null, started: true });
+  R = back && back.assigned ? Object.assign(freshRound(back, fmt), back, { programId: null, aiConsent: null, run: null, prepRun: null, openedAt: Date.now(), lastDay: undefined })
+    : Object.assign(freshRound(R, fmt), L.assignedRoundFields(r, asgMeet(), asgClient.ownerFor(asgMeet())), { programId: null, aiConsent: null, started: true, openedAt: Date.now() });
   // The round copy keeps the number of the list call it came from (listSeq): a refusal as changed before that call no
   // longer holds its ballot. A kept copy from a newer list (another page) is never rewritten from this older one; else,
   // when the organiser changed the round (a new version, or other codes) or its ballot was refused as changed, it takes
@@ -599,7 +628,7 @@ function asgMissingDone() {
 }
 function asgSubmit() {
   if (!asgOn || !R.assigned) return;
-  if (asgOutbox.isGone(R.assigned.meetId, R.assigned.panelId) || !asgClient.visible(R.assigned.meetId, R.assigned.panelId, R.assigned.owner)) { asgSweep(); return; } // deleted or hidden since
+  if (asgRoundGone(R) || !asgClient.visible(R.assigned.meetId, R.assigned.panelId, R.assigned.owner)) { asgSweep(); return; } // deleted or hidden since
   const out = L.assignedPayload(R, FMT());
   if (out.err) { asgMissing = out.err; toast(out.err, { kind: 'error', key: 'assigned-missing' }); return; }
   dismissToast('assigned-missing');

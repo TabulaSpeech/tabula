@@ -201,11 +201,14 @@ export function submitLineHtml(item, esc, changed = false, listSeq = null) {
 const quietOutbox = (store, now) => createOutbox({ store, key: OUTBOX_KEY, meetsKey: ASSIGNED_MEETS_KEY, now, fetch: () => Promise.reject(new Error('quiet')),
   deviceToken: () => '', online: () => false, random: Math.random, setTimer: () => 0, clearTimer: () => {}, newId: () => '' });
 
-// True when this room is an assigned round the device must no longer keep (lock + receipt, or 2 days after the meet).
+// The room with its own last day when its meet record is gone (core: withLastDay), from its own dates.
+const dated = (room, outbox) => outbox.withLastDay(room, room.assigned.meetId, [room.createdAt, room.openedAt, room.updatedAt]);
+// True when this room is an assigned round the device must no longer keep (lock + receipt, 2 days after the meet, or with
+// no meet record past its own last day).
 // app.js saveRoom refuses such a room, so a screen or an Undo that still holds it cannot write it back.
 export function assignedGone(store, now, room, outbox = quietOutbox(store, now)) {
   const a = room && room.assigned;
-  return Boolean(a && a.meetId && outbox.isGone(a.meetId, a.panelId));
+  return Boolean(a && a.meetId && (outbox.isGone(a.meetId, a.panelId) || outbox.pastLastDay(dated(room, outbox), a.meetId)));
 }
 
 // Deletes every assigned room the device must no longer keep, also one never submitted. For a meet that ended 2 days
@@ -215,8 +218,8 @@ export function sweepAssigned(store, now, outbox = quietOutbox(store, now)) {
   outbox.expire();
   const all = store.get(ROOMS_KEY, []);
   const list = Array.isArray(all) ? all : [];
-  const keep = list.filter((r) => !assignedGone(store, now, r, outbox));
-  if (keep.length !== list.length) store.set(ROOMS_KEY, keep);
+  const keep = list.filter((r) => !assignedGone(store, now, r, outbox)).map((r) => (r && r.assigned && r.assigned.meetId ? dated(r, outbox) : r));
+  if (keep.length !== list.length || keep.some((r) => !list.includes(r))) store.set(ROOMS_KEY, keep);
   // The client's own keys forget an ended meet (core); the worker's record drops its token at the next write (start).
   dropEndedMeets(store, KEYS, outbox);
   return list.length - keep.length;
@@ -287,9 +290,11 @@ export function createAssigned(env) {
     if (problem) { env.ui.toast(problem, { kind: 'error', key: 'assigned' }); return null; }
     const meetId = client.meet();
     const by = client.ownerFor(meetId); // the device's for a meet reached by a link, else this account's
-    const have = (store.get(ROOMS_KEY, []) || []).find((x) => x && x.assigned && x.assigned.meetId === meetId && x.assigned.panelId === panelId && x.assigned.owner === by);
+    const kept = (store.get(ROOMS_KEY, []) || []).find((x) => x && x.assigned && x.assigned.meetId === meetId && x.assigned.panelId === panelId && x.assigned.owner === by);
+    const have = kept ? { ...kept, openedAt: env.now(), lastDay: undefined } : null; // opened again: its own last day counts from here (dated)
     const listSeq = client.listSeq(); // the call this list came from
     if (have) { // this owner's own room only
+      env.saveRoom(have);
       // A room made from a newer list (another page) is never rewritten from this older one.
       if (Number.isFinite(have.assigned.listSeq) && !(listSeq >= have.assigned.listSeq)) return have.id;
       // The organiser changed the round since the room was made (a new version, or other codes), or its ballot was
