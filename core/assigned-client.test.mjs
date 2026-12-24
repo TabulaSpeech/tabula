@@ -3578,10 +3578,10 @@ each('a discarded ballot of another device: the one that was refused because of 
   const is = () => { const x = client.itemOf(MEET, 'panel-0001'); return [x.status, x.error, log.length]; };
   await press('laptop'); assert.deepEqual(is(), ['final', 'ballot_exists', 1]);
   version = 2; await load(); assert.deepEqual(is(), ['final', 'ballot_exists', 1], 'another change of the round: still blocked');
-  version = 3; named = ['phone-id-0001']; stored = { id: 'phone-id-0002', w: 'phone again' }; // discarded, and the phone was faster
-  await load(); assert.deepEqual(is(), ['discarded', '', 1], 'nothing goes by itself');
+  named = ['phone-id-0001']; stored = null; await load(); assert.deepEqual(is(), ['discarded', '', 1], 'a discard gives no new version; nothing goes by itself');
+  stored = { id: 'phone-id-0002', w: 'phone again' }; named = []; // the phone was faster: the list names none while a ballot is in
   await press('laptop'); assert.deepEqual(is(), ['final', 'ballot_exists', 2]); await load(); assert.deepEqual(is(), ['final', 'ballot_exists', 2], 'no loop'); assert.equal(stored.w, 'phone again');
-  version = 4; named = ['phone-id-0001', 'phone-id-0002']; stored = null; await load(); await press('laptop');
+  named = ['phone-id-0001', 'phone-id-0002']; stored = null; await load(); await press('laptop');
   assert.deepEqual([stored.w, ...is()], ['laptop', 'sent', '', 3]); await load(); assert.deepEqual(is(), ['sent', '', 3]);
 });
 
@@ -3614,21 +3614,22 @@ each('a discarded ballot, and another one of the judge is in: no new one is aske
     s.asks = () => { const x = client.itemOf(MEET, 'panel-0001'), todo = Boolean(A.nextRound([client.listed('panel-0001')], () => x, state.now).next), line = A.itemLine(x); assert.equal(line, todo ? A.TEXT.roundChanged : A.TEXT.exists); return todo; };
     s.client = client; s.id = () => client.itemOf(MEET, 'panel-0001').id; return s;
   };
+  // The version stays the same all the time: a discard does not raise it.
   for (const none of [[], [OTHER]]) for (const learned of ['list', 'refusal']) {
-    const s = await setup(); await s.press('old'); const old = s.id(); s.dead.add(old); s.stored = null; s.version++;
+    const s = await setup(); await s.press('old'); const old = s.id(); s.dead.add(old); s.stored = null;
     if (learned === 'list') await s.load([old, ...none]); else await s.press('fix');
     assert.equal(s.asks(), true); await s.load(undefined); assert.equal(s.asks(), true, 'no field: nothing changes'); await s.load([5, null]); assert.equal(s.asks(), true, 'nor with a broken one');
-    s.stored = 'paper'; s.version++; const n = s.log.length;
-    await s.load(none); assert.equal(s.asks(), false); await s.load(undefined); assert.equal(s.asks(), false); s.version++; await s.load(none); assert.equal(s.asks(), false, 'also after another change');
+    s.stored = 'paper'; const n = s.log.length;
+    await s.load(none); assert.equal(s.asks(), false); await s.load(undefined); assert.equal(s.asks(), false); await s.load(none); assert.equal(s.asks(), false, 'also at the next load');
     await s.press('not needed'); assert.equal(s.asks(), false);
-    s.stored = null; s.version++; await s.load([old, ...none]); assert.equal(s.asks(), true, 'the other one is discarded too'); assert.equal(s.log.length, n, 'nothing went by itself');
+    s.stored = null; await s.load([old, ...none]); assert.equal(s.asks(), true, 'the other one is discarded too'); assert.equal(s.log.length, n, 'nothing went by itself');
     await s.press('new'); assert.equal(s.stored, s.id()); assert.notEqual(s.id(), old); await s.load(none); assert.equal(s.client.itemOf(MEET, 'panel-0001').status, 'sent', 'its own new ballot stays sent');
   }
   { // refused here because the phone's was in; the list only ever names the phone's
     const s = await setup('phone'); await s.press('laptop'); assert.equal(s.asks(), false); await s.load([]); assert.equal(s.asks(), false);
-    s.stored = null; s.version++; await s.load(['phone']); assert.equal(s.asks(), true, 'not taken for "another one is in" at the next load');
-    s.stored = 'paper'; s.version++; await s.load([]); assert.equal(s.asks(), false);
-    s.stored = null; s.version++; await s.load(['phone', 'paper']); assert.equal(s.asks(), true); await s.press('laptop 2'); assert.equal(s.stored, s.id());
+    s.stored = null; await s.load(['phone']); assert.equal(s.asks(), true, 'not taken for "another one is in" at the next load');
+    s.stored = 'paper'; await s.load([]); assert.equal(s.asks(), false);
+    s.stored = null; await s.load(['phone', 'paper']); assert.equal(s.asks(), true); await s.press('laptop 2'); assert.equal(s.stored, s.id());
   }
   { // a list asked for before the refusal is too old to say that another one is in
     const s = await setup(); await s.press('old'); let go; s.wait = new Promise((r) => { go = r; }); s.named = []; const late = s.client.load(); await settle();
@@ -3642,7 +3643,7 @@ test('a discarded ballot of another device, two debates in one round: a judge wh
   const store = memStore(), box = A.createOutbox({ store, key: 'o', meetsKey: 'm', kind: 'debate', now: () => 1000, fetch: async () => ({ status: 503 }), deviceToken: () => '', online: () => false, random: () => 0.5, setTimer: () => 0, clearTimer: () => {}, newId: () => 'laptop-id' });
   const start = (over) => store.set('o', { 'laptop-id': { id: 'laptop-id', meetId: MEET, panelId: 'panel-0001', panelVersion: 1, rev: 1, payload: { w: 1 }, status: 'final', error: 'ballot_exists', tries: 0, nextAt: 0, receipt: null, owner: 'a', ...over } });
   let seq = 0; const list = (version, ids, over = {}) => { box.discard(MEET, [{ panelId: 'panel-0001', panelVersion: version, discarded: ids }], over.seq ?? ++seq, over.owner ?? 'a'); return box.items()['laptop-id'].status; };
-  start(); assert.deepEqual([list(2, ['other-debate']), list(3, []), list(4, ['phone']), list(4, ['phone']), list(5, []), list(5, []), list(6, ['phone', 'paper'])], ['discarded', 'final', 'discarded', 'discarded', 'final', 'final', 'discarded']);
+  start(); assert.deepEqual([list(1, ['other-debate']), list(1, []), list(1, ['phone']), list(1, ['phone']), list(1, []), list(1, []), list(1, ['phone', 'paper'])], ['discarded', 'final', 'discarded', 'discarded', 'final', 'final', 'discarded']);
   start({ status: 'discarded', error: '' }); assert.deepEqual([list(2, ['phone']), list(3, []), list(4, ['phone'])], ['discarded', 'final', 'discarded'], 'kept by an earlier version of the app');
   start(); assert.deepEqual([list(2, ['x'], { owner: 'b' }), list(2, ['phone']), list(3, [], { owner: 'b' })], ['final', 'discarded', 'discarded'], 'the list of another judge says nothing about it');
   // Lists of two pages that come in the wrong order: the one asked for last counts.
@@ -3677,5 +3678,20 @@ test('a discarded ballot, and a new link brings an older one of the same judge: 
     let v = 1; for (const d of lists) box.discard(MEET, [{ panelId: 'panel-0001', panelVersion: ++v, discarded: d }], box.nextSeq(MEET), 'in');
     online = true; box.reown('in', 'link', MEET); await settle(4); box.flush({ now: true }); await settle(4);
     assert.deepEqual(sent, [], JSON.stringify([ids, older.status, lists])); assert.equal(box.find(MEET, 'panel-0001', 'link').payload.w, 'laptop-id', 'the newest words stay');
+  }
+});
+
+// Why: the judge pressed again while a send still hung, and the ballot in its way was discarded meanwhile. The late "already in"
+// was taken for the newer press too, and a judge who was needed stayed blocked.
+each('a late refusal of an older send does not count for a newer press: that one gets its own answer', async (kind) => {
+  for (const gone of [true, false]) {
+    let hold = null, stored = 'phone'; const log = [];
+    const ballots = ({ body: b }) => { log.push(b.rev); const r = stored && stored !== b.client_ballot_id ? { status: 409, body: { error: 'ballot_exists' } } : { status: 200, body: { state: 'submitted' } }; if (r.status === 200) stored = b.client_ballot_id; return hold ? hold.then(() => r) : r; };
+    const { client, state } = rig(kind, { server: { '/my-rounds': () => ({ status: 200, body: { ...ROUNDS, rounds: [ROUND('panel-0001')] } }), '/ballots': ballots } });
+    client.startLink({ meetId: MEET, token: TOKEN }); await client.continueLink(); await settle(6); await client.accept(); await settle(6);
+    const press = async (w) => { client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2, listSeq: client.listSeq() }, { w }); await settle(6); };
+    let go; hold = new Promise((r) => { go = r; }); await press('first'); if (gone) stored = null; await press('second'); hold = null; go(); await settle(8);
+    for (let i = 0; i < 3; i++) { state.now += 60 * 60 * 1000; await client.outbox.flush({ now: true }); await settle(6); }
+    const x = client.itemOf(MEET, 'panel-0001'); assert.deepEqual([x.status, x.error, log], gone ? ['sent', '', [1, 2]] : ['final', 'ballot_exists', [1, 2]]);
   }
 });

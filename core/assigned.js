@@ -781,8 +781,9 @@ export function createOutbox(o) {
         else if (x.status === 'final' && x.by) { if (!late && x.by.some(is)) { all[x.id] = discarded(x, x.by, seq); n++; } }
         else if (is(x.id) && x.status !== 'discarded') { all[x.id] = discarded(x, [x.id], seq); n++; }
         // This device's ballot was refused because one from another device was in, and now one is discarded: the judge can send
-        // here again. If another one is in, the next press is refused again, and nothing more goes. No by: which of the ids it was is not known.
-        else if (x.status === 'final' && x.error === 'ballot_exists' && his && !late && r.discarded.length && r.panelVersion > x.panelVersion) { all[x.id] = discarded(x, undefined, seq); n++; }
+        // here again. If another one is in, the next press is refused again, and nothing more goes. A discard gives the round no new
+        // version, so any id counts. No by: which of the ids it was is not known.
+        else if (x.status === 'final' && x.error === 'ballot_exists' && his && !late && r.discarded.length) { all[x.id] = discarded(x, undefined, seq); n++; }
         else if (Array.isArray(x.alt) && x.alt.some((y) => is(y.id))) { // the older ballot of this one (oneBallot): what waits was pressed before, so it waits for the judge too
           const next = { ...x, alt: x.alt.filter((y) => !is(y.id)) };
           all[x.id] = !x.receipt && (queued(x) || x.status === 'refused') ? { ...discarded(next, x.alt.map((y) => y.id).filter(is), seq), alt: [{ id: x.id, rev: x.rev }, ...next.alt] } : next;
@@ -956,6 +957,7 @@ export function createOutbox(o) {
     } else if (status === 409 && body && body.error === 'ballot_exists') {
       const next = nextId(cur); // it may be an older one of this judge (oneBallot)
       if (next) { delete all[snap.id]; all[next.id] = next; }
+      else if (newer) all[snap.id] = { ...cur, status: 'waiting', nextAt: 0 }; // pressed again since: the other ballot may be gone, so it gets its own answer
       else all[snap.id] = { ...cur, status: 'final', error: 'ballot_exists' }; // another ballot for this panel and row is in
     } else if (status === 403 && body && body.error === 'statement_required') {
       // The statement changed since the judge accepted it: nothing was stored. The ballot (also a fix made meanwhile)
