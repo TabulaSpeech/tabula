@@ -3695,3 +3695,36 @@ each('a late refusal of an older send does not count for a newer press: that one
     const x = client.itemOf(MEET, 'panel-0001'); assert.deepEqual([x.status, x.error, log], gone ? ['sent', '', [1, 2]] : ['final', 'ballot_exists', [1, 2]]);
   }
 });
+
+// Why: a round was locked while a new ballot was still asked for. The page went on with "Check it before you send" and Submit
+// in a closed round.
+each('a discarded ballot, and the round is locked before a new one came: the round reads as locked, and its copy goes', async (kind) => {
+  for (const left of [[], undefined]) {
+    let state = 'open', named; const { client, state: at } = rig(kind, { server: { '/ballots': () => ({ status: 200, body: { state: 'submitted' } }), '/my-rounds': () => ({ status: 200, body: { ...ROUNDS, rounds: [{ ...ROUND('panel-0001'), state, ...(named ? { discarded_ballots: named } : {}) }] } }) } });
+    client.startLink({ meetId: MEET, token: TOKEN }); await client.continueLink(); await settle(6); await client.accept(); await settle(6);
+    named = [client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { w: 1 }).id]; await settle(6); await client.load(); await settle(6); assert.equal(client.itemOf(MEET, 'panel-0001').status, 'discarded');
+    named = left; state = 'locked'; await client.load(); await settle(6);
+    assert.deepEqual([client.itemOf(MEET, 'panel-0001'), client.outbox.isGone(MEET, 'panel-0001'), A.roundStatus(client.listed('panel-0001'), null, at.now)], [null, true, 'confirmed']);
+  }
+});
+
+// Why: the page said "already in" for a round. Then the round got other teams or entries, and the judge, who is needed for
+// them, stayed blocked for good.
+each('"already in" is for the codes of that ballot: with other codes the round opens again, and stays open', async (kind) => {
+  for (const how of ['own, then another one is in', 'own, then the round goes away at once', 'phone']) for (const field of [[], undefined]) {
+    let version = 1, named, code = 'A1', stored = how === 'phone' ? 'phone' : null; const log = [];
+    const mine = () => (kind === 'debate' ? { sides: { aff: { code }, neg: { code: 'B2' } } } : { speakers: [{ code, order: 1 }, { code: 'B2', order: 2 }] });
+    const list = () => ({ status: 200, body: { ...ROUNDS, rounds: [{ ...ROUND('panel-0001'), panel_version: version, ...mine(), ...(named ? { discarded_ballots: named } : {}) }] } });
+    const ballots = ({ body: b }) => { log.push(b.payload.w); if (stored && stored !== b.client_ballot_id) return { status: 409, body: { error: 'ballot_exists' } }; stored = b.client_ballot_id; return { status: 200, body: { state: 'submitted' } }; };
+    const { client, state } = rig(kind, { server: { '/my-rounds': list, '/ballots': ballots } });
+    client.startLink({ meetId: MEET, token: TOKEN }); await client.continueLink(); await settle(6); await client.accept(); await settle(6);
+    const press = async (w) => { const r = client.listed('panel-0001'); client.submit(MEET, { panelId: 'panel-0001', panelVersion: r.panelVersion, schemaVersion: 2, kind: r.kind, codes: A.roundCodes(r), listSeq: client.listSeq() }, { w }); await settle(6); };
+    const load = async () => { for (let i = 0; i < 3; i++) { await client.load(); state.now += 60 * 60 * 1000; await client.outbox.flush({ now: true }); await settle(6); } };
+    const is = () => client.itemOf(MEET, 'panel-0001').status, todo = () => Boolean(A.nextRound([client.listed('panel-0001')], () => client.itemOf(MEET, 'panel-0001'), Date.parse('2027-02-01T10:00:00-06:00')).next);
+    await press('old'); if (how !== 'phone') { named = [client.itemOf(MEET, 'panel-0001').id]; stored = null; await load(); if (how.includes('another')) stored = 'paper'; }
+    named = []; await load(); assert.equal(is(), 'final');
+    named = field; version = 2; await load(); assert.equal(is(), 'final', 'only the place or the time changed');
+    stored = null; version = 3; code = 'Z9'; await load(); assert.deepEqual([is(), log.length, todo()], ['discarded', 1, true], how); await press('new');
+    assert.deepEqual([is(), log.join()], ['sent', 'old,new']); await load(); assert.equal(is(), 'sent');
+  }
+});
