@@ -2852,3 +2852,18 @@ test('words from another page leave the focus on the same linked reference', asy
   await one.keyboard.press('Space');
   assert.deepEqual([await left(), errors], [['alpha'], []]);
 });
+
+// Why: a discarded ballot's round was locked while the judge wrote the new one, and the words were deleted. The organizer had none.
+test('a discarded ballot, and the round is locked before the new one went: the words stay, and nothing is asked for', async (t) => {
+  let named = null, state = null; const list = () => { const x = JSON.parse(JSON.stringify(ROUNDS)); if (state) x.rounds[0].state = state; if (named) x.rounds[0].discarded_ballots = named; return { status: 200, body: x }; };
+  const { page, calls, errors } = await open(t, { ballot: () => ({ status: 200, body: { state: 'submitted', ballot_id: 'b-1' } }), over: { myrounds: list, accept: () => ({ status: 200, body: {} }) } });
+  await openAndFill(page); await page.locator('#asg-submit').click(); await page.locator('#asg-sent').waitFor();
+  named = [(await outbox(page))[0].id]; await page.evaluate(() => asgClient.load());
+  await page.waitForFunction(() => document.querySelector('.ballot-bar').innerText.includes('The organizer changed this round. Check it before you send.'));
+  await typeRfd(page, 'New words.'); named = []; state = 'locked'; await page.evaluate(() => asgClient.load()); await page.waitForTimeout(400);
+  const see = () => page.evaluate(() => [R.assigned && R.assigned.panelId, R.ballot.rfd, document.querySelector('.ballot-bar').innerText.includes('Check it before you send'), document.querySelector('#asg-sent')?.checkVisibility() || false]);
+  assert.deepEqual(await see(), ['panel-0001', 'New words.', false, false]);
+  await page.reload(); await page.waitForFunction(() => typeof R !== 'undefined' && asgReady); await page.evaluate(() => { showTab('ballot'); return asgClient.load(); });
+  assert.deepEqual(await see(), ['panel-0001', 'New words.', false, false]);
+  assert.equal(calls.filter((c) => c.path.endsWith('/ballots')).length, 1); assert.deepEqual(errors, []);
+});

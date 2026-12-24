@@ -3696,15 +3696,16 @@ each('a late refusal of an older send does not count for a newer press: that one
   }
 });
 
-// Why: a round was locked while a new ballot was still asked for. The page went on with "Check it before you send" and Submit
-// in a closed round.
-each('a discarded ballot, and the round is locked before a new one came: the round reads as locked, and its copy goes', async (kind) => {
-  for (const left of [[], undefined]) {
+// Why: a round was locked while a new ballot was still asked for. The page went on with "Check it before you send" in a closed
+// round. The organiser may have no ballot then, so the judge's words must stay on the device, as in a round never sent.
+each('a discarded ballot, and the round is locked before a new one came: nothing is asked for, and the round stays on the device', async (kind) => {
+  for (const between of [null, []]) for (const left of [[], undefined, 'same']) {
     let state = 'open', named; const { client, state: at } = rig(kind, { server: { '/ballots': () => ({ status: 200, body: { state: 'submitted' } }), '/my-rounds': () => ({ status: 200, body: { ...ROUNDS, rounds: [{ ...ROUND('panel-0001'), state, ...(named ? { discarded_ballots: named } : {}) }] } }) } });
     client.startLink({ meetId: MEET, token: TOKEN }); await client.continueLink(); await settle(6); await client.accept(); await settle(6);
     named = [client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { w: 1 }).id]; await settle(6); await client.load(); await settle(6); assert.equal(client.itemOf(MEET, 'panel-0001').status, 'discarded');
-    named = left; state = 'locked'; await client.load(); await settle(6);
-    assert.deepEqual([client.itemOf(MEET, 'panel-0001'), client.outbox.isGone(MEET, 'panel-0001'), A.roundStatus(client.listed('panel-0001'), null, at.now)], [null, true, 'confirmed']);
+    if (between) { named = between; await client.load(); await settle(6); assert.equal(client.itemOf(MEET, 'panel-0001').status, 'final'); }
+    if (left !== 'same') named = left; state = 'locked'; await client.load(); await settle(6); await client.load(); await settle(6);
+    assert.deepEqual([client.itemOf(MEET, 'panel-0001'), client.outbox.isGone(MEET, 'panel-0001'), A.roundStatus(client.listed('panel-0001'), null, at.now)], [null, false, 'confirmed']);
   }
 });
 
@@ -3726,5 +3727,25 @@ each('"already in" is for the codes of that ballot: with other codes the round o
     named = field; version = 2; await load(); assert.equal(is(), 'final', 'only the place or the time changed');
     stored = null; version = 3; code = 'Z9'; await load(); assert.deepEqual([is(), log.length, todo()], ['discarded', 1, true], how); await press('new');
     assert.deepEqual([is(), log.join()], ['sent', 'old,new']); await load(); assert.equal(is(), 'sent');
+  }
+});
+
+// Why: a round can be paired again with the same teams or entries. It is then another panel, and the judge must be able to send
+// for it, also when the page said "already in" for the earlier one.
+each('the same codes under a new panel: the round opens, whatever the earlier panel said', async (kind) => {
+  for (const how of ['sent', 'named', 'closed by an empty list', 'phone']) for (const after of ['named', 'empty', 'absent']) {
+    let panel = 'panel-0001', named, stored = how === 'phone' ? 'phone' : null; const log = [];
+    const list = () => ({ status: 200, body: { ...ROUNDS, rounds: [{ ...ROUND(panel), ...(named ? { discarded_ballots: named } : {}) }] } });
+    const ballots = ({ body: b }) => { log.push([b.panel_id, b.payload.w, b.client_ballot_id]); if (stored && stored !== b.client_ballot_id) return { status: 409, body: { error: 'ballot_exists' } }; stored = b.client_ballot_id; return { status: 200, body: { state: 'submitted' } }; };
+    const { client, state } = rig(kind, { server: { '/my-rounds': list, '/ballots': ballots } });
+    client.startLink({ meetId: MEET, token: TOKEN }); await client.continueLink(); await settle(6); await client.accept(); await settle(6);
+    const press = async (w) => { const r = client.listed(panel); client.submit(MEET, { panelId: panel, panelVersion: r.panelVersion, schemaVersion: 2, codes: A.roundCodes(r), listSeq: client.listSeq() }, { w }); await settle(6); };
+    const load = async () => { for (let i = 0; i < 2; i++) { await client.load(); state.now += 60 * 60 * 1000; await client.outbox.flush({ now: true }); await settle(6); } };
+    await press('old'); const old = how === 'phone' ? 'phone' : client.itemOf(MEET, panel).id;
+    if (how !== 'sent') { if (how !== 'phone') { named = [old]; await load(); } if (how !== 'named') { named = []; await load(); } }
+    stored = null; panel = 'panel-0009'; named = { named: [old], empty: [], absent: undefined }[after]; await load();
+    const r = client.listed(panel), item = () => client.itemOf(MEET, panel); assert.deepEqual([item(), A.sentForGood(item()), A.itemLine(item()), log.length], [null, false, '', 1], how + ', ' + after);
+    await press('new'); assert.equal(item().status, 'sent'); assert.deepEqual([log.length, log[1][0], log[1][1]], [2, 'panel-0009', 'new']); assert.notEqual(log[1][2], old); assert.equal(r.panelId, panel);
+    await load(); assert.deepEqual([item().status, log.length], ['sent', 2]);
   }
 });

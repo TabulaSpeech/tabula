@@ -773,7 +773,9 @@ export function createOutbox(o) {
     const all = items(), m = meets(), e = m[meetId] || {}, ids = { ...(e.goneIds || {}) }; let gone = Array.isArray(e.gone) ? e.gone : [], n = 0, back = 0;
     for (const r of rounds) {
       const is = (id) => (r.discarded || []).includes(id);
-      if (r.state === 'locked') continue; // closed for good, and its copies go (prune)
+      // Closed for good: no new ballot is wanted. A discarded one is as if it was never sent: the round and its words stay on the
+      // device until its own last day, for the organiser may have none of them. The copies of the others go (prune).
+      if (r.state === 'locked') { for (const x of Object.values(all)) if (x.meetId === meetId && x.panelId === r.panelId && (x.status === 'discarded' || Number.isFinite(x.bySeq))) { delete all[x.id]; n++; } continue; }
       for (const x of Object.values(all)) {
         if (x.meetId !== meetId || x.panelId !== r.panelId) continue;
         const late = seq <= (x.bySeq || 0), his = owner === undefined || x.owner === owner;
@@ -866,10 +868,10 @@ export function createOutbox(o) {
     }
     return gone.length;
   }
-  // A round that is locked, with its receipt in (or the server's 409 answer, or discarded: it takes no new one): its ballot goes. lockedPanels: the panel
+  // A round that is locked, with its receipt in (or the server's 409 answer): its ballot goes. lockedPanels: the panel
   // ids of the meet's locked rounds. A ballot still waiting for a receipt stays, so it can still be sent.
   const prune = (meetId, lockedPanels) => drop((x) => !(x.meetId === meetId && lockedPanels.includes(x.panelId)
-    && ((x.status === 'sent' && x.receipt && x.receipt.rev === x.rev) || ['final', 'moved', 'discarded'].includes(x.status))));
+    && ((x.status === 'sent' && x.receipt && x.receipt.rev === x.rev) || x.status === 'final' || x.status === 'moved')));
   // In any case every ballot of a meet goes 2 days after the meet (meetEnds: ms). Call with the meet's end when known.
   function setMeetEnd(meetId, meetEnds) {
     if (!Number.isFinite(meetEnds)) return;
