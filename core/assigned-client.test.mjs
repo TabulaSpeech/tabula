@@ -3560,7 +3560,7 @@ test('a discarded ballot stays discarded when its refusal comes after a session 
   let answer, mark = 'a'; const store = memStore(), wait = new Promise((r) => { answer = r; });
   const box = A.createOutbox({ store, key: 'o', meetsKey: 'm', kind: 'debate', now: () => 1000, fetch: () => wait, deviceToken: () => '', online: () => true, random: () => 0.5, setTimer: () => 0, clearTimer: () => {}, newId: () => 'ballot-id-0001', mark: () => mark });
   box.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, codes: [] }, { w: 1 }, 'in:a'); await settle();
-  assert.equal(box.discard(MEET, [{ panelId: 'panel-0001', discarded: ['ballot-id-0001'] }]), 1);
+  assert.equal(box.discard(MEET, [{ panelId: 'panel-0001', discarded: ['ballot-id-0001'] }], 1), 1);
   mark = 'b'; answer({ status: 409, json: async () => ({ error: 'ballot_discarded' }) }); await settle();
   assert.equal(box.items()['ballot-id-0001'].status, 'discarded');
 });
@@ -3633,5 +3633,35 @@ each('a discarded ballot, and another one of the judge is in: no new one is aske
   { // a list asked for before the refusal is too old to say that another one is in
     const s = await setup(); await s.press('old'); let go; s.wait = new Promise((r) => { go = r; }); s.named = []; const late = s.client.load(); await settle();
     s.dead.add(s.id()); s.stored = null; await s.press('fix'); assert.equal(s.asks(), true); go(); await late; await settle(6); assert.equal(s.asks(), true);
+  }
+});
+
+// Why: this device's ballot was refused because the phone's was in. The device guessed which discarded id that was; with two
+// debates in one round the guess was wrong, and the judge stayed blocked for good.
+test('a discarded ballot of another device, two debates in one round: a judge who is needed is never blocked', () => {
+  const store = memStore(), box = A.createOutbox({ store, key: 'o', meetsKey: 'm', kind: 'debate', now: () => 1000, fetch: async () => ({ status: 503 }), deviceToken: () => '', online: () => false, random: () => 0.5, setTimer: () => 0, clearTimer: () => {}, newId: () => 'laptop-id' });
+  const start = (over) => store.set('o', { 'laptop-id': { id: 'laptop-id', meetId: MEET, panelId: 'panel-0001', panelVersion: 1, rev: 1, payload: { w: 1 }, status: 'final', error: 'ballot_exists', tries: 0, nextAt: 0, receipt: null, owner: 'a', ...over } });
+  let seq = 0; const list = (version, ids, over = {}) => { box.discard(MEET, [{ panelId: 'panel-0001', panelVersion: version, discarded: ids }], over.seq ?? ++seq, over.owner ?? 'a'); return box.items()['laptop-id'].status; };
+  start(); assert.deepEqual([list(2, ['other-debate']), list(3, []), list(4, ['phone']), list(4, ['phone']), list(5, []), list(5, []), list(6, ['phone', 'paper'])], ['discarded', 'final', 'discarded', 'discarded', 'final', 'final', 'discarded']);
+  start({ status: 'discarded', error: '' }); assert.deepEqual([list(2, ['phone']), list(3, []), list(4, ['phone'])], ['discarded', 'final', 'discarded'], 'kept by an earlier version of the app');
+  start(); assert.deepEqual([list(2, ['x'], { owner: 'b' }), list(2, ['phone']), list(3, [], { owner: 'b' })], ['final', 'discarded', 'discarded'], 'the list of another judge says nothing about it');
+  // Lists of two pages that come in the wrong order: the one asked for last counts.
+  start(); seq = 10; list(2, ['phone']); assert.equal(list(3, [], { seq: 9 }), 'discarded'); assert.equal(list(3, []), 'final'); assert.equal(list(2, ['phone'], { seq: 10 }), 'final');
+  start({ status: 'sent', error: '', receipt: { at: 1, rev: 1 } }); assert.equal(list(2, ['laptop-id']), 'discarded'); const at = seq; assert.equal(list(3, [], { seq: at - 1 }), 'discarded'); assert.equal(list(3, []), 'final'); assert.equal(list(2, ['laptop-id'], { seq: at }), 'final'); assert.equal(list(4, ['laptop-id']), 'discarded');
+  store.set('m', {}); assert.ok(box.nextSeq(MEET) > at, 'the count never starts below a stored discard');
+});
+
+// Why: two lists came while a send was out (discarded, then another one is in). Its late answer put the ballot back to waiting,
+// so it went by itself, or showed "Received" for a ballot that does not count.
+test('a discarded ballot, another one is in, and only then the answer of a send comes: nothing goes, nothing is received', async () => {
+  for (const alt of [undefined, [{ id: 'older-id', rev: 1 }]]) for (const answer of [{ status: 503 }, { status: 200, json: async () => ({ state: 'submitted' }) }, { status: 409, json: async () => ({ error: 'panel_changed' }) }, 'session']) {
+    const store = memStore(); let go, sends = 0, mark = 'a'; const wait = new Promise((r) => { go = r; });
+    const box = A.createOutbox({ store, key: 'o', meetsKey: 'm', kind: 'debate', now: () => 1000, fetch: () => { sends++; return wait; }, deviceToken: () => '', online: () => true, random: () => 0.5, setTimer: () => 0, clearTimer: () => {}, newId: () => 'ballot-id-0001', mark: () => mark });
+    store.set('o', { 'ballot-id-0001': { id: 'ballot-id-0001', meetId: MEET, panelId: 'panel-0001', panelVersion: 1, rev: 2, payload: { w: 1 }, status: 'waiting', tries: 0, nextAt: 0, receipt: null, error: '', owner: 'a', alt } });
+    box.flush({ now: true }); await settle(); assert.equal(sends, 1);
+    for (const ids of [[alt ? 'older-id' : 'ballot-id-0001'], []]) box.discard(MEET, [{ panelId: 'panel-0001', panelVersion: 2, discarded: ids }], box.nextSeq(MEET), 'a');
+    if (answer === 'session') mark = 'b';
+    go(answer === 'session' ? { status: 409, json: async () => ({ error: 'ballot_discarded' }) } : answer); await settle(4); box.flush({ now: true }); await settle(4);
+    const x = Object.values(box.items())[0]; assert.deepEqual([sends, x.status, x.error, x.receipt], [1, 'final', 'ballot_exists', null]);
   }
 });

@@ -604,8 +604,8 @@ export function parseRounds(body, { fallback } = {}) {
       kind: KINDS.includes(raw.kind) ? raw.kind : null, // which app's round ("debate" | "speech"); null from an older server
       state: ['open', 'confirmed', 'locked'].includes(raw.state) ? raw.state : 'open',
       // This judge's ballots (client_ballot_id) that the organiser discarded, where a new one is wanted. An empty list: another
-      // ballot of this judge is in. null: the server says nothing about it.
-      discarded: Array.isArray(raw.discarded_ballots) && raw.discarded_ballots.every((x) => typeof x === 'string' && x) ? [...raw.discarded_ballots] : null,
+      // ballot of this judge is in. null: the server says nothing about it, or nothing that can be read.
+      discarded: Array.isArray(raw.discarded_ballots) ? ((ids) => (ids.length || !raw.discarded_ballots.length ? ids : null))(raw.discarded_ballots.filter((x) => typeof x === 'string' && x)) : null,
       source: JSON.parse(JSON.stringify(raw)),
     });
   }
@@ -761,30 +761,31 @@ export function createOutbox(o) {
   }
   // The organiser discarded a ballot: the server never takes its id again. It stays on the device as
   // discarded: it has no receipt, nothing goes by itself, the words stay on the page, and the next submit makes a new one.
-  // Its other ids (alt) stay noted for that new one. by: the discarded ids that this is about (its own, or one that stood in
-  // its way); bySeq: a list asked for before this number is too old to say more.
+  // Its other ids (alt) stay noted for that new one. by: the discarded ids that this is about, when the device knows
+  // them (its own); bySeq: a list asked for before this number is too old to say more.
   const discarded = (x, by, bySeq = 0) => { const { receipt, refusedSeq, refusedCodes, refusedVersion, away, ...rest } = x; return { ...rest, status: 'discarded', receipt: null, error: '', tries: 0, nextAt: 0, by, bySeq }; };
   // rounds: the list's, each with its discarded ids. Only a ballot this device has counts (or one that stood in its way), also one whose copy went when
   // the round was locked (goneIds): the round may be kept here again.
-  // A list that has the field and no longer names those ids: another ballot of this judge is in, so none is wanted (as 409 ballot_exists),
-  // until a list names one again. seq: the list's number (nextSeq). -> how many.
-  function discard(meetId, rounds, seq = Infinity) {
+  // A list that has the field and no longer names those ids (or names none, when the device does not know them): another ballot of
+  // this judge is in, so none is wanted (as 409 ballot_exists), until a list names one again. seq: the list's number (nextSeq);
+  // owner: whose list it is. -> how many.
+  function discard(meetId, rounds, seq, owner) {
     const all = items(), m = meets(), e = m[meetId] || {}, ids = { ...(e.goneIds || {}) }; let gone = Array.isArray(e.gone) ? e.gone : [], n = 0, back = 0;
     for (const r of rounds) {
       const is = (id) => (r.discarded || []).includes(id);
       if (r.state === 'locked' || !r.discarded) continue; // locked: closed for good, and its copies go (prune)
       for (const x of Object.values(all)) {
         if (x.meetId !== meetId || x.panelId !== r.panelId) continue;
-        const by = Array.isArray(x.by) ? x.by : [x.id];
-        if (x.status === 'discarded' && !by.some(is) && seq > (x.bySeq || 0)) { all[x.id] = { ...x, status: 'final', error: 'ballot_exists', by }; n++; }
-        else if (is(x.id) && x.status !== 'discarded') { all[x.id] = discarded(x, [x.id]); n++; }
-        else if (x.status === 'final' && x.by) { if (by.some(is)) { all[x.id] = discarded(x, by); n++; } }
+        const late = seq <= (x.bySeq || 0), his = owner === undefined || x.owner === owner;
+        if (x.status === 'discarded' && his && !late && !(x.by ? x.by.some(is) : r.discarded.length)) { all[x.id] = { ...x, status: 'final', error: 'ballot_exists', bySeq: seq }; n++; }
+        else if (x.status === 'final' && x.by) { if (!late && x.by.some(is)) { all[x.id] = discarded(x, x.by, seq); n++; } }
+        else if (is(x.id) && x.status !== 'discarded') { all[x.id] = discarded(x, [x.id], seq); n++; }
         // This device's ballot was refused because one from another device was in, and now one is discarded: the judge can send
-        // here again. If another one is in, the next press is refused again, and nothing more goes.
-        else if (x.status === 'final' && x.error === 'ballot_exists' && r.discarded.length && r.panelVersion > x.panelVersion) { all[x.id] = discarded(x, [...r.discarded]); n++; }
+        // here again. If another one is in, the next press is refused again, and nothing more goes. No by: which of the ids it was is not known.
+        else if (x.status === 'final' && x.error === 'ballot_exists' && his && !late && r.discarded.length && r.panelVersion > x.panelVersion) { all[x.id] = discarded(x, undefined, seq); n++; }
         else if (Array.isArray(x.alt) && x.alt.some((y) => is(y.id))) { // the older ballot of this one (oneBallot): what waits was pressed before, so it waits for the judge too
           const next = { ...x, alt: x.alt.filter((y) => !is(y.id)) };
-          all[x.id] = !x.receipt && (queued(x) || x.status === 'refused') ? { ...discarded(next, x.alt.map((y) => y.id).filter(is)), alt: [{ id: x.id, rev: x.rev }, ...next.alt] } : next;
+          all[x.id] = !x.receipt && (queued(x) || x.status === 'refused') ? { ...discarded(next, x.alt.map((y) => y.id).filter(is), seq), alt: [{ id: x.id, rev: x.rev }, ...next.alt] } : next;
           n++;
         }
       }
@@ -924,12 +925,12 @@ export function createOutbox(o) {
     const refusal = status === 409 || status === 403 || status === 401;
     if (refusal && ((o.mark && o.mark() !== markAt) || (o.confirm && !(await o.confirm(snap))))) {
       const now = items();
-      if (now[snap.id] && now[snap.id].status !== 'discarded') { now[snap.id] = { ...now[snap.id], status: 'waiting', nextAt: 0 }; put(now); }
+      if (now[snap.id] && now[snap.id].status !== 'discarded' && !now[snap.id].by) { now[snap.id] = { ...now[snap.id], status: 'waiting', nextAt: 0 }; put(now); }
       return;
     }
     const all = items(), cur = all[snap.id];
     if (!cur) return;
-    if (cur.status === 'discarded') return; // a list said so while this send was out
+    if (cur.status === 'discarded' || cur.by) return; // a list said so while this send was out, and perhaps another list more
     const newer = cur.rev !== snap.rev; // the judge fixed the ballot while this send was out: keep it waiting
     // 409 ballot_discarded; or 200 with that state, for the same ballot sent again: that is no receipt.
     if ((status === 409 && body && body.error === 'ballot_discarded') || (status >= 200 && status < 300 && body && body.state === 'discarded')) {
@@ -1087,8 +1088,8 @@ export function createOutbox(o) {
   const issued = {};
   function nextSeq(meetId) {
     const m = meets(), e = m[meetId] || {};
-    // The meet's refusals are a floor as well (a reload after failed writes never starts below a stored refusal).
-    const refused = Object.values(items()).filter((x) => x.meetId === meetId && Number.isInteger(x.refusedSeq)).map((x) => x.refusedSeq);
+    // The meet's refusals and discards are a floor as well (a reload after failed writes never starts below a stored refusal).
+    const refused = Object.values(items()).filter((x) => x.meetId === meetId).flatMap((x) => [x.refusedSeq, x.bySeq]).filter(Number.isInteger);
     const n = Math.max(Number.isInteger(e.seq) && e.seq > 0 ? e.seq : 0, issued[meetId] || 0, ...refused) + 1;
     issued[meetId] = n;
     m[meetId] = { ...e, seq: n, seen: Number.isFinite(e.seen) ? e.seen : o.now() }; putMeets(m);
