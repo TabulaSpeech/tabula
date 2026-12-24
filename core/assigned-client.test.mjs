@@ -3665,3 +3665,17 @@ test('a discarded ballot, another one is in, and only then the answer of a send 
     const x = Object.values(box.items())[0]; assert.deepEqual([sends, x.status, x.error, x.receipt], [1, 'final', 'ballot_exists', null]);
   }
 });
+
+// Why: a ballot was open again after a discard, then another one was in. A new link then made one ballot of it and an older one
+// of the same judge, and its words went under the older id with no press.
+test('a discarded ballot, and a new link brings an older one of the same judge: nothing goes without a press', async () => {
+  for (const ids of [['phone-id'], ['laptop-id']]) for (const older of [{ status: 'refused', error: 'signin' }, { status: 'waiting', error: '' }, { status: 'sent', error: '', receipt: { at: 1, rev: 1 } }]) for (const lists of [[ids], [ids, []], [ids, [], ids, []]]) {
+    const store = memStore(), sent = []; let online = false;
+    const box = A.createOutbox({ store, key: 'o', meetsKey: 'm', kind: 'debate', now: () => 1000, fetch: async (u, o) => { sent.push(JSON.parse(o.body).payload.w); return { status: 200, json: async () => ({ state: 'submitted' }) }; }, deviceToken: () => '', online: () => online, random: () => 0.5, setTimer: () => 0, clearTimer: () => {}, newId: () => 'new-id' });
+    const item = (id, owner, madeAt, more) => ({ id, meetId: MEET, panelId: 'panel-0001', panelVersion: 1, rev: 1, payload: { w: id }, tries: 0, nextAt: 0, receipt: null, madeAt, owner, ...more });
+    store.set('o', { 'laptop-id': item('laptop-id', 'in', 5, { status: 'final', error: 'ballot_exists' }), 'older-id': item('older-id', 'link', 1, older) });
+    let v = 1; for (const d of lists) box.discard(MEET, [{ panelId: 'panel-0001', panelVersion: ++v, discarded: d }], box.nextSeq(MEET), 'in');
+    online = true; box.reown('in', 'link', MEET); await settle(4); box.flush({ now: true }); await settle(4);
+    assert.deepEqual(sent, [], JSON.stringify([ids, older.status, lists])); assert.equal(box.find(MEET, 'panel-0001', 'link').payload.w, 'laptop-id', 'the newest words stay');
+  }
+});

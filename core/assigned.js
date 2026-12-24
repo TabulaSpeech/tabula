@@ -1101,7 +1101,7 @@ export function createOutbox(o) {
   // the kept round.
   function oneBallot(a, b) {
     const [last, old] = madeAt(b) > madeAt(a) ? [b, a] : [a, b], refused = last.error === 'ballot_exists';
-    if (last.receipt || last.status === 'discarded' || last.by || (sentForGood(last) && !refused)) return last;
+    if (last.receipt || last.status === 'discarded' || Number.isFinite(last.bySeq) || /* discarded before: only a press sends its words */ (sentForGood(last) && !refused)) return last;
     if (old.receipt) {
       if (old.status === 'sent' && same(old.payload, last.payload) && old.panelVersion === last.panelVersion) return old; // the same ballot: it is in
       return { ...last, id: old.id, rev: Math.max(old.rev, last.rev) + 1, receipt: old.receipt, alt: undefined, ...(refused || last.status === 'sending' ? { status: 'waiting', tries: 0, nextAt: 0, error: '' } : {}) };
