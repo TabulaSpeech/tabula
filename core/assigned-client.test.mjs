@@ -3598,3 +3598,40 @@ each('a discarded ballot in a round that is locked now: the copy goes, and no ne
     assert.deepEqual([client.itemOf(MEET, 'panel-0001'), client.outbox.isGone(MEET, 'panel-0001')], [null, true], how);
   }
 });
+
+// Why: the organiser discarded a ballot, then kept another one of this judge (a paper copy). The app went on asking for a new
+// ballot that nobody needs. The list then has the field without that id; with no field at all the server says nothing.
+each('a discarded ballot, and another one of the judge is in: no new one is asked for, until the list names it again', async (kind) => {
+  const OTHER = 'id-of-the-other-debate'; // one round can hold two debates: their ids come in one list
+  const setup = async (stored = null) => {
+    const s = { version: 1, named: undefined, dead: new Set(), stored, log: [] };
+    const list = () => { const now = { v: s.version, d: s.named }; return (s.wait || Promise.resolve()).then(() => ({ status: 200, body: { ...ROUNDS, rounds: [{ ...ROUND('panel-0001'), panel_version: now.v, ...(now.d === undefined ? {} : { discarded_ballots: now.d }) }] } })); };
+    const ballots = ({ body: b }) => { const id = b.client_ballot_id; s.log.push(b.payload.w); if (s.dead.has(id)) return { status: 409, body: { error: 'ballot_discarded' } }; if (s.stored && s.stored !== id) return { status: 409, body: { error: 'ballot_exists' } }; s.stored = id; return { status: 200, body: { state: 'submitted' } }; };
+    const { client, state } = rig(kind, { server: { '/my-rounds': list, '/ballots': ballots } });
+    client.startLink({ meetId: MEET, token: TOKEN }); await client.continueLink(); await settle(6); await client.accept(); await settle(6);
+    s.press = async (w) => { const r = client.listed('panel-0001'); client.submit(MEET, { panelId: 'panel-0001', panelVersion: r.panelVersion, schemaVersion: 2, codes: A.roundCodes(r), listSeq: client.listSeq() }, { w }); await settle(6); };
+    s.load = async (named) => { s.named = named; for (let i = 0; i < 2; i++) { await client.load(); state.now += 60 * 60 * 1000; await client.outbox.flush({ now: true }); await settle(6); } };
+    s.asks = () => { const x = client.itemOf(MEET, 'panel-0001'), todo = Boolean(A.nextRound([client.listed('panel-0001')], () => x, state.now).next), line = A.itemLine(x); assert.equal(line, todo ? A.TEXT.roundChanged : A.TEXT.exists); return todo; };
+    s.client = client; s.id = () => client.itemOf(MEET, 'panel-0001').id; return s;
+  };
+  for (const none of [[], [OTHER]]) for (const learned of ['list', 'refusal']) {
+    const s = await setup(); await s.press('old'); const old = s.id(); s.dead.add(old); s.stored = null; s.version++;
+    if (learned === 'list') await s.load([old, ...none]); else await s.press('fix');
+    assert.equal(s.asks(), true); await s.load(undefined); assert.equal(s.asks(), true, 'no field: nothing changes'); await s.load([5, null]); assert.equal(s.asks(), true, 'nor with a broken one');
+    s.stored = 'paper'; s.version++; const n = s.log.length;
+    await s.load(none); assert.equal(s.asks(), false); await s.load(undefined); assert.equal(s.asks(), false); s.version++; await s.load(none); assert.equal(s.asks(), false, 'also after another change');
+    await s.press('not needed'); assert.equal(s.asks(), false);
+    s.stored = null; s.version++; await s.load([old, ...none]); assert.equal(s.asks(), true, 'the other one is discarded too'); assert.equal(s.log.length, n, 'nothing went by itself');
+    await s.press('new'); assert.equal(s.stored, s.id()); assert.notEqual(s.id(), old); await s.load(none); assert.equal(s.client.itemOf(MEET, 'panel-0001').status, 'sent', 'its own new ballot stays sent');
+  }
+  { // refused here because the phone's was in; the list only ever names the phone's
+    const s = await setup('phone'); await s.press('laptop'); assert.equal(s.asks(), false); await s.load([]); assert.equal(s.asks(), false);
+    s.stored = null; s.version++; await s.load(['phone']); assert.equal(s.asks(), true, 'not taken for "another one is in" at the next load');
+    s.stored = 'paper'; s.version++; await s.load([]); assert.equal(s.asks(), false);
+    s.stored = null; s.version++; await s.load(['phone', 'paper']); assert.equal(s.asks(), true); await s.press('laptop 2'); assert.equal(s.stored, s.id());
+  }
+  { // a list asked for before the refusal is too old to say that another one is in
+    const s = await setup(); await s.press('old'); let go; s.wait = new Promise((r) => { go = r; }); s.named = []; const late = s.client.load(); await settle();
+    s.dead.add(s.id()); s.stored = null; await s.press('fix'); assert.equal(s.asks(), true); go(); await late; await settle(6); assert.equal(s.asks(), true);
+  }
+});

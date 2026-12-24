@@ -682,7 +682,7 @@ export function createAssignedClient(env) {
       if (cut !== cuts) day = { ...day, freeToGo: false };
       rounds = out.rounds; roundsMeet = meetId; roundsSeq = askedSeq; others = out.othersOpen || 0; othersDone = (out.others || 0) - others; kinds = out.kinds;
       outbox.setMeetEnd(meetId, out.meetEnds);
-      outbox.discard(meetId, rounds);
+      outbox.discard(meetId, rounds, roundsSeq);
       outbox.prune(meetId, rounds.filter((x) => x.state === 'locked').map((x) => x.panelId));
       outbox.expire();
       statementDone(meetId, sentBy);
