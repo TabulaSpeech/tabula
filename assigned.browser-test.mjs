@@ -2867,3 +2867,22 @@ test('a discarded ballot, and the round is locked before the new one went: the w
   assert.deepEqual(await see(), ['panel-0001', 'New words.', false, false]);
   assert.equal(calls.filter((c) => c.path.endsWith('/ballots')).length, 1); assert.deepEqual(errors, []);
 });
+
+// Why: a judge pressed Submit in a locked round, the server refused, and the next list deleted the words the organizer never got.
+// They stay until 2 days after the meet, and then they go at the next start.
+test('a ballot refused in a locked round: the words stay after the next lists, and go at a start after the last day', async (t) => {
+  for (const error of ['ballot_final', 'ballot_exists']) {
+    let state = 'open'; const list = () => { const x = JSON.parse(JSON.stringify(ROUNDS)); x.rounds[0].state = state; return { status: 200, body: x }; };
+    const { page, calls, errors } = await open(t, { ballot: () => ({ status: 409, body: { error } }), over: { myrounds: list, accept: () => ({ status: 200, body: {} }) } });
+    await openAndFill(page); await typeRfd(page, 'Words nobody got.'); state = 'locked'; await page.evaluate(() => asgClient.load());
+    await page.locator('#asg-submit').click(); await page.waitForFunction(() => Object.values(asgOutbox.items()).some((x) => x.status === 'final'));
+    const see = () => page.evaluate(() => [R.assigned ? R.assigned.panelId : null, R.ballot.rfd, Object.keys(asgOutbox.items()).length]);
+    await page.evaluate(async () => { await asgClient.load(); await asgClient.load(); }); await page.waitForTimeout(400);
+    assert.deepEqual(await see(), ['panel-0001', 'Words nobody got.', 0], error);
+    await page.reload(); await page.waitForFunction(() => typeof R !== 'undefined' && asgReady); assert.deepEqual(await see(), ['panel-0001', 'Words nobody got.', 0], error);
+    assert.equal(calls.filter((c) => c.path.endsWith('/ballots')).length, 1);
+    await page.evaluate(() => { const k = 'tabula.assignedMeets.v1', m = JSON.parse(localStorage.getItem(k)); m['meet-0001'].ends = Date.now() - 2 * 24 * 60 * 60 * 1000 - 1000; localStorage.setItem(k, JSON.stringify(m)); });
+    await page.goto(server.url); await page.waitForFunction(() => typeof R !== 'undefined' && !R.assigned);
+    assert.equal(await page.evaluate(() => Object.values(localStorage).join('').includes('Words nobody got.')), false, 'the last day'); assert.deepEqual(errors, []);
+  }
+});

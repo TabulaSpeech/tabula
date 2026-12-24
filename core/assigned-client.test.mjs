@@ -3586,8 +3586,8 @@ each('a discarded ballot of another device: the one that was refused because of 
 });
 
 // Why: the list keeps naming a discarded ballot after the round is locked. A second device then asked for a new ballot in a
-// closed round, and kept its copy, which must go at the lock.
-each('a discarded ballot in a round that is locked now: the copy goes, and no new ballot is asked for', async (kind) => {
+// closed round. The copy of a ballot with a receipt goes at the lock; one the server refused was not taken, so its words stay.
+each('a discarded ballot in a round that is locked now: no new ballot is asked for, and only a copy with a receipt goes', async (kind) => {
   for (const how of ['ballot_exists', 'sent']) {
     let version = 1, state = 'open', named = null;
     const list = () => ({ status: 200, body: { ...ROUNDS, rounds: [{ ...ROUND('panel-0001'), panel_version: version, state, ...(named ? { discarded_ballots: [named] } : {}) }] } });
@@ -3595,7 +3595,8 @@ each('a discarded ballot in a round that is locked now: the copy goes, and no ne
     client.startLink({ meetId: MEET, token: TOKEN }); await client.continueLink(); await settle(6); await client.accept(); await settle(6);
     client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { w: 1 }); await settle(6);
     named = how === 'sent' ? client.itemOf(MEET, 'panel-0001').id : 'phone-id-0001'; version = 2; state = 'locked'; await client.load(); await settle(6);
-    assert.deepEqual([client.itemOf(MEET, 'panel-0001'), client.outbox.isGone(MEET, 'panel-0001')], [null, true], how);
+    // assert.deepEqual([client.itemOf(MEET, 'panel-0001'), client.outbox.isGone(MEET, 'panel-0001')], [null, true], how); // CHANGED: a refused ballot with no receipt keeps its round until the last day
+    assert.deepEqual([client.itemOf(MEET, 'panel-0001'), client.outbox.isGone(MEET, 'panel-0001')], [null, how === 'sent'], how);
   }
 });
 
@@ -3747,5 +3748,29 @@ each('the same codes under a new panel: the round opens, whatever the earlier pa
     const r = client.listed(panel), item = () => client.itemOf(MEET, panel); assert.deepEqual([item(), A.sentForGood(item()), A.itemLine(item()), log.length], [null, false, '', 1], how + ', ' + after);
     await press('new'); assert.equal(item().status, 'sent'); assert.deepEqual([log.length, log[1][0], log[1][1]], [2, 'panel-0009', 'new']); assert.notEqual(log[1][2], old); assert.equal(r.panelId, panel);
     await load(); assert.deepEqual([item().status, log.length], ['sent', 2]);
+  }
+});
+
+// Why: a judge pressed Submit, the server refused, and at the next list of the locked round the round and its words were deleted.
+// The organiser never got them. A ballot with a receipt still goes at the lock, also when a later fix was refused.
+each('a ballot refused with no receipt: its round stays after the lock until the last day, which does not move', async (kind) => {
+  const DAY = 24 * 60 * 60 * 1000;
+  for (const error of ['ballot_final', 'ballot_exists', 'not_your_panel']) for (const how of ['pressed in the locked round', 'no answer, then locked', 'refused, then locked', 'taken, then a fix refused']) {
+    let status = 'open', ends = null, reply = () => ({ status: 409, body: { error } }); const refuse = reply;
+    const { client, state } = rig(kind, { server: { '/ballots': () => reply(), '/my-rounds': () => ({ status: 200, body: { ...ROUNDS, meet_ends: ends, rounds: [{ ...ROUND('panel-0001'), state: status }] } }) } });
+    const end = state.now + DAY; ends = new Date(end).toISOString();
+    client.startLink({ meetId: MEET, token: TOKEN }); await client.continueLink(); await settle(6); await client.accept(); await settle(6);
+    const press = async (w) => { client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2, codes: A.roundCodes(client.listed('panel-0001')), listSeq: client.listSeq() }, { w }); await settle(6); };
+    const load = async () => { await client.load(); await settle(6); }, gone = () => client.outbox.isGone(MEET, 'panel-0001');
+    if (how === 'pressed in the locked round') { status = 'locked'; await load(); await press(1); }
+    if (how === 'no answer, then locked') { reply = () => ({ status: 503 }); await press(1); status = 'locked'; await load(); assert.equal(client.itemOf(MEET, 'panel-0001').status, 'waiting', 'it can still be taken'); reply = refuse; state.now += 60 * 60 * 1000; await client.outbox.flush({ now: true }); await settle(6); }
+    if (how === 'refused, then locked') await press(1);
+    if (how === 'taken, then a fix refused') { reply = () => ({ status: 200, body: { state: 'submitted' } }); await press(1); reply = refuse; await press(2); }
+    assert.ok(['final', 'moved'].includes(client.itemOf(MEET, 'panel-0001').status), how);
+    status = 'locked'; await load(); await load();
+    assert.deepEqual([client.itemOf(MEET, 'panel-0001'), gone()], [null, how === 'taken, then a fix refused'], error + ', ' + how);
+    if (gone()) continue;
+    state.now = end + 2 * DAY - 1; client.outbox.expire(); assert.equal(gone(), false);
+    state.now = end + 2 * DAY; client.outbox.expire(); assert.equal(gone(), true, 'the last day, also for an app that was closed until then');
   }
 });

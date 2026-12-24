@@ -1569,3 +1569,23 @@ test('a discarded ballot, and the round is locked before the new one went: the r
   assert.deepEqual([await page.evaluate(() => location.hash), await foot.getByText('Check it before you send').count(), await foot.getByText('Ballot sent', { exact: true }).count(), sends().length], [review, 0, 0, 1]);
   assert.deepEqual(errors, []);
 });
+
+// Why: a judge pressed Submit in a locked round, the server refused, and the next list deleted the room with its ranks. The
+// organizer never got them. The room stays until 2 days after the meet, and then it goes at the next start.
+test('a ballot refused in a locked round: the room stays after the next lists, and goes at a start after the last day', async (t) => {
+  for (const error of ['ballot_final', 'ballot_exists']) {
+    let state = 'open', yes = false; const list = () => ({ ...ROUNDS, rounds: [{ ...ROUNDS.rounds[0], state }, ROUNDS.rounds[1]] });
+    const { page, calls, errors } = await fixture(t, { width: 390, over: { accept: () => { yes = true; return { status: 200, body: {} }; }, myrounds: () => (yes ? { status: 200, body: list() } : { status: 403, body: { error: 'statement_required', statement: STATEMENT } }), ballots: () => ({ status: 409, body: { error } }) } });
+    await openRanked(page);
+    const review = await page.evaluate(() => location.hash), foot = page.locator('#review-submit');
+    const again = async () => { await page.evaluate(() => { location.hash = '#/meet'; }); await page.reload(); await page.waitForTimeout(1200); await page.evaluate((h) => { location.hash = h; }, review); await foot.waitFor(); };
+    const ranks = () => page.evaluate(() => JSON.stringify(Object.entries(localStorage).filter(([k]) => /rooms/i.test(k)).flatMap(([, v]) => JSON.parse(v)).filter((r) => r.assigned && r.assigned.panelId === 'panel-0001').map((r) => r.ranks || r.ballot || r.entries)));
+    state = 'locked'; await again(); const had = await ranks(); assert.ok(had.length > 10, had);
+    await foot.getByRole('button', { name: 'Submit to organizer' }).click(); await page.waitForFunction(() => Object.entries(localStorage).some(([k, v]) => /outbox/i.test(k) && v.includes('"status":"final"')));
+    await again(); await again();
+    assert.deepEqual([await page.evaluate(() => location.hash), await ranks(), calls.filter((c) => c.path.endsWith('/ballots')).length], [review, had, 1], error);
+    await page.evaluate(() => { for (const k of Object.keys(localStorage)) if (/meets/i.test(k)) { const m = JSON.parse(localStorage.getItem(k)); for (const x of Object.values(m)) if (x && typeof x === 'object' && 'ends' in x) x.ends = Date.now() - 2 * 24 * 60 * 60 * 1000 - 1000; localStorage.setItem(k, JSON.stringify(m)); } });
+    await page.evaluate(() => { location.hash = '#/'; }); await page.reload(); await page.waitForTimeout(800);
+    assert.equal(await ranks(), '[]', 'the last day'); assert.deepEqual(errors, []);
+  }
+});
