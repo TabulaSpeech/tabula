@@ -25,7 +25,7 @@ import { roomLabel } from './assigned.js';
 import { crossNote } from './cross-entry.js';
 import { createNumberPicker, crossEntryAction } from './room-actions.js';
 import { frameHtml } from './round-frame.js';
-import { mountRoomHelp, openListenSheet } from './help/help-view.js';
+import { mountRoomHelp, keepRoomHelp, openListenSheet } from './help/help-view.js';
 import { typedTimeParts } from './typed-time-view.js';
 import { clockRunning } from './update-gate.js';
 
@@ -226,6 +226,7 @@ export function createRoomScreen(env, parts) {
     const stage = $('#stage');
     const had = stage.contains(document.activeElement) && document.activeElement.id ? document.activeElement : null;
     const keep = had && { id: had.id, a: had.selectionStart, b: had.selectionEnd };
+    const putHelpBack = keepRoomHelp(stage);
     stage.innerHTML = e ? `<div class="stage-head"><h2 class="stage-code" id="stage-code">${esc(e.code)}</h2><span class="muted stage-name" id="stage-name">${esc(e.name || '')}</span>${statusPill(e)}</div>`
       + (crossNote(e) ? `<p class="muted cross-note">${esc(crossNote(e))}</p>` : '')
       + views.map((v) => (v.stageHtml ? v.stageHtml(r, e) : '')).join('')
@@ -235,6 +236,7 @@ export function createRoomScreen(env, parts) {
       // round's entries are the organiser's: none is added here.
       : r.assigned ? '<p class="muted">This round has no entries. Ask the organizer.</p>'
         : `<p class="muted">Add an entry to start.</p><p><button class="b" type="button" data-act="add" data-key="add-entry">${icon('plus')}Add entry</button></p>`;
+    putHelpBack();
     for (const v of views) if (v.mounted) v.mounted(ctx);
     foldDetails(r, e);
     linkComments(stage);

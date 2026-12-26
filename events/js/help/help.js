@@ -57,14 +57,14 @@ export function walkHtml(i, profile, assigned = false) {
   const last = at === n - 1;
   return `<section class="help-walk" id="help-walk" aria-labelledby="help-walk-h" data-step="${at}"${s.opens ? ` data-opens="${esc(s.opens)}"` : ''}>
     <p class="help-walk-count muted">First time here? Step ${at + 1} of ${n}</p>
-    <h2 class="help-walk-title" id="help-walk-h" tabindex="-1">${esc(s.title)}</h2>
-    <p class="help-walk-text">${esc(s.text)}</p>
-    ${last ? '<p class="help-walk-more muted">More help is in Room options (⋯ at the top). The ? button at the top has all help.</p>' : ''}
+    <div class="help-walk-top"><h2 class="help-walk-title" id="help-walk-h" tabindex="-1">${esc(s.title)}</h2>
     <div class="help-walk-acts">
       ${last ? '' : '<button class="b small quiet" type="button" data-hact="skip">Skip tips</button>'}
       ${at > 0 ? '<button class="b small" type="button" data-hact="back">Back</button>' : ''}
       <button class="b small" type="button" data-hact="${last ? 'done' : 'next'}">${last ? 'Got it' : 'Next'}</button>
-    </div></section>`;
+    </div></div>
+    <p class="help-walk-text">${esc(s.text)}</p>
+    ${last ? '<p class="help-walk-more muted">More help is in Room options (⋯ at the top). The ? button at the top has all help.</p>' : ''}</section>`;
 }
 
 // ---------- 2. what to listen for ----------
