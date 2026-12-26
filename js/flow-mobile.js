@@ -17,6 +17,7 @@ const FlowMobile = (() => {
   function speech() {
     const selected = state().speech, f = FMT();
     if (selected === 'unspecified' || f.flowSpeeches.includes(selected)) return selected;
+    if (state().composing === true && f.flowSpeeches.includes(state().adding)) return state().adding; // Add is open: it stays on its speech
     return f.speeches.slice(0, R.cur + 1).reverse().find(s => f.flowSpeeches.includes(s.id))?.id || f.flowSpeeches[0];
   }
   const matches = (e, id) => id === 'unspecified' ? e.speech == null : e.speech === id;
@@ -106,6 +107,7 @@ const FlowMobile = (() => {
       savedText = Object.values(draft).some(Boolean) ? 'Draft saved here' : '';
       for (const n of fieldList()) field(n).value = typeof draft[n] === 'string' ? draft[n] : '';
     }
+    if (!$('#flow-mobile-compose').hidden && state().composing === true) state().adding = viewed;
     showSave();
     $('#mobile-add-label').textContent = 'Add an entry to ' + name(viewed);
     $('#mobile-compare').setAttribute('aria-pressed', String(open === 'compare'));
@@ -166,6 +168,7 @@ const FlowMobile = (() => {
     open = name || null;
     if (open === 'compare' && was !== 'compare') compare = FMT().flowSpeeches.find(id => id !== speech());
     state().composing = open === 'add';
+    delete state().adding;
     if (open !== 'add') document.body.classList.remove('mobile-typing');
     save();
     FlowItems.render(focus || (open ? FOCUS_IN[open] : FOCUS_BACK[was]));
@@ -203,9 +206,11 @@ const FlowMobile = (() => {
     const FIELDS = fieldList();
     // Title is trimmed as before; the other fields go to A.addItem as typed, the same as the desktop editor.
     const fields = Object.fromEntries(FIELDS.map(n => [n, n === 'title' ? field(n).value.trim() : field(n).value]));
-    if (!fields.title || !FMT().flowSpeeches.includes(speech())) return;
-    const f = A.migrate(R), g = A.groupOf(f,state().group); if (!g) return;
-    const entry = A.addItem(f,g,speech(),fields);
+    // The entry goes to the speech and the group that the form names, also when the clock is on another speech by now.
+    const [target, group] = String(form.dataset.target || '').split(':');
+    if (!fields.title || !FMT().flowSpeeches.includes(target)) return;
+    const f = A.migrate(R), g = A.groupOf(f, group); if (!g) return;
+    const entry = A.addItem(f, g, target, fields);
     if (!entry) return;
     // The form stays open for the next entry: all fields clear and Title gets focus.
     state().drafts ??= {}; delete state().drafts[form.dataset.target];

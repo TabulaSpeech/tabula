@@ -112,7 +112,9 @@ function renderViewChip() {
 function selectSpeech(i) {
   R.cur = i; save();
   renderSpeeches(); renderClock(); renderTranscript();
+  phoneFlowFollows();
 }
+const phoneFlowFollows = () => { if (typeof FlowMobile !== 'undefined' && FlowMobile.active()) FlowItems.redraw(); }; // it shows one speech
 function backToRunning() { if (R.run) selectSpeech(speechIdx(R.run.id)); }
 function startSpeech() {
   stopPrep();
@@ -139,7 +141,7 @@ function speechStopped(run, left) {
   saveClocks();
   const wasBrowserRec = recWanted && activeEngine === 'browser';
   recStoppedByReload = false;
-  stopRec(); renderClock(); renderSpeeches(); renderTranscript(); renderRecStrip();
+  stopRec(); renderClock(); renderSpeeches(); renderTranscript(); renderRecStrip(); phoneFlowFollows();
   if (wasBrowserRec) scheduleFlow(s.id, true);
   maybeD2Note();
 }
