@@ -144,8 +144,7 @@ export function overviewHtml(state, chamber) {
     <h2 class="cg-h">Sessions</h2>${srows ? `<ul class="room-list">${srows}</ul>` : '<p class="muted">No sessions yet.</p>'}
     <h2 class="cg-h">Legislators <span class="muted">(${chamber.legislators.length})</span></h2>
     <ul class="room-list cg-legs">${lrows}</ul>
-    <h2 class="cg-h">Docket</h2>${drows ? `<ol class="cg-docket-list">${drows}</ol>` : '<p class="muted">No docket items.</p>'}
-    <p class="muted">The parliamentarian's full-chamber rank comes in a later step.</p>`;
+    <h2 class="cg-h">Docket</h2>${drows ? `<ol class="cg-docket-list">${drows}</ol>` : '<p class="muted">No docket items.</p>'}`;
 }
 
 // A status change from the overview, as a new Congress state. Before the chamber changes, each session that must not
