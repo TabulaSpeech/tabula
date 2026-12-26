@@ -411,8 +411,11 @@ export function createUI({ behind }) {
   const PRESS = ['pointerdown', 'pointercancel', 'mousedown', 'mouseup', 'click'];
   // The time of the press itself (timeStamp), not of its handling: on a busy page a second tap waits and comes late. The
   // click is measured too: on a busy page its pointerdown can come before the dialog opens.
+  // Seconds apart, the two clocks do not agree (a browser fault, a device that slept): then the time of the handling counts,
+  // or the spot could stay blocked.
+  const pressTime = (e) => { const now = performance.now(); return Math.abs(now - e.timeStamp) < 5000 ? e.timeStamp : now; };
   function onSpot(e) {
-    const at = e.timeStamp, near = at < spot.until && Math.hypot(e.clientX - spot.x, e.clientY - spot.y) <= spot.r;
+    const at = pressTime(e), near = at < spot.until && Math.hypot(e.clientX - spot.x, e.clientY - spot.y) <= spot.r;
     if (e.type === 'pointerdown') {
       if (at >= spot.until) return freeSpot();
       spot.eat = near; if (near && spot.r === OPEN_PX) spot.until = Math.max(spot.until, at + TAP_MS);

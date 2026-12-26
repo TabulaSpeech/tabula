@@ -93,3 +93,17 @@ test('a question takes a press elsewhere at once, in the same spot after 0.6 s, 
   await page.waitForTimeout(700); at = await open(); assert.equal(await under(page, at), 'Clear this device');
   await page.waitForTimeout(700); await tap(...at); await page.waitForFunction(() => !JSON.parse(localStorage.getItem('tabulaEvents.rooms.v1') || '[]').length); assert.equal(await title(), ''); assert.deepEqual(errors, []);
 });
+
+// Why: the pause compares the time of a press with the page's clock. Where the two do not agree, the button must not stay
+// blocked, and the second tap must still be held.
+test('a browser whose press times are a minute off holds the second tap and blocks nothing later', { timeout: 60000 }, async (t) => {
+  for (const off of [-60000, 60000]) {
+    const { page, errors, rounds, row, title, tap } = await settings(t), n = await rounds(); assert.ok(n > 0);
+    await page.evaluate((ms) => { const real = Object.getOwnPropertyDescriptor(Event.prototype, 'timeStamp').get; Object.defineProperty(Event.prototype, 'timeStamp', { configurable: true, get() { return real.call(this) + ms; } }); }, off);
+    const b = await row('#set-clear'), at = [b.x + b.width * 0.75, b.y + b.height / 2];
+    await tap(...at); await page.locator('#ask').waitFor(); assert.equal(await under(page, at), 'Clear this device');
+    await tap(...at); await page.waitForTimeout(150); assert.equal(await rounds(), n, `second tap, ${off}`); assert.equal(await title(), 'Clear this device?');
+    await page.waitForTimeout(700); await tap(...at);
+    await page.waitForFunction(() => !JSON.parse(localStorage.getItem('tabulaEvents.rooms.v1') || '[]').length, null, { timeout: 5000 }); assert.deepEqual(errors, []);
+  }
+});
