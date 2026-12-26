@@ -292,10 +292,15 @@ export function createRankScreen(env) {
 
   // "Tap in order" starts from an empty board, so the first tap is rank 1 (with Undo). Leaving it early gives the
   // speakers still without a rank the free ranks in speaking order (board.js fillRest).
+  // idle: a start and an end with no tap changed nothing the judge did, so a second start keeps the ranks from before the first.
+  let idle = null;
+  const mark = (r) => JSON.stringify([r.id, orderSet(r), ranksOf(r)]);
   function startTap() {
-    const before = room();
+    const now = room();
+    const before = idle && idle.mark === mark(now) ? idle.before : now;
+    idle = { before, mark: '' };
     tapMode = true;
-    save(withRanks(before, {}, env.now()));
+    save(withRanks(now, {}, env.now()));
     draw();
     env.ui.toast('Tap the speakers from best to last.', { action: { label: 'Undo', name: 'Undo: tap in order', run: () => undoRanks(before, () => { tapMode = false; }) } });
   }
@@ -304,11 +309,12 @@ export function createRankScreen(env) {
   const tapped = (r) => Object.assign({}, r, { orderSet: Object.values(ranksOf(r)).some((v) => v !== ''), updatedAt: env.now() });
   function endTap() {
     const r = tapped(room());
-    const ranks = ranksOf(r);
+    const ranks = ranksOf(r), none = !r.orderSet;
     const ctx = boardCtx(r);
     tapMode = false;
     if (nextRank(ranks, ctx)) { save(withRanks(r, fillRest(ranks, ctx), env.now())); env.ui.announce('Speakers you did not tap follow in speaking order.'); }
     else save(r);
+    idle = none && idle ? { before: idle.before, mark: mark(room()) } : null;
     draw();
   }
 
@@ -334,6 +340,7 @@ export function createRankScreen(env) {
     const cleared = withRanks(before, {}, env.now());
     save(openBoard(cleared, env.now()).room);
     draw();
+    if (!orderSet(before) && JSON.stringify(ranksOf(before)) === JSON.stringify(ranksOf(room()))) return; // nothing to bring back: an Undo that waits stays
     env.ui.toast('Ranks back in speaking order.', { action: { label: 'Undo', name: 'Undo: start the ranks again', run: () => undoRanks(before) } });
   }
 

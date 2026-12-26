@@ -127,9 +127,9 @@ export function mountSession(el, env, sessionId, stage) {
       onSet: (sec) => fixLive(sec * 1000 - liveUsedMs(env.now())),
       onReset: () => {
         const before = parts().s;
-        const at = before && before.live ? before.live.at : null;
-        fixLive(-liveUsedMs(env.now()));
-        if (at == null) return;
+        const at = before && before.live ? before.live.at : null, used = liveUsedMs(env.now());
+        fixLive(-used);
+        if (at == null || used < 1000) return; // a second tap on Reset: nothing to bring back, and the Undo that waits stays
         env.ui.toast('Time reset.', { key: 'cg-undo', action: { label: 'Undo', name: 'Undo: reset time', run: () => {
           const cur = parts().s;
           if (cur && cur.live && cur.live.speechId === before.live.speechId) { save(Object.assign({}, cur, { live: Object.assign({}, cur.live, { at }) })); drawUndone(); if (speechSheet && !gone) speechSheet.paint(env.now()); }

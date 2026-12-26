@@ -132,7 +132,7 @@ export function createCrossExView() {
     if (b.dataset.cxact === 'reset') {
       const before = entryOf(r, r.current);
       ctx.save(resetCx(r, r.current, now));
-      env().ui.toast('Cross-ex time reset.', { action: { label: 'Undo', name: 'Undo: reset cross-ex', run: () => undoInRound(env(), r.id,
+      if (cxUsed(before, now) > 0 || cxRunning(before)) env().ui.toast('Cross-ex time reset.', { action: { label: 'Undo', name: 'Undo: reset cross-ex', run: () => undoInRound(env(), r.id,
         (cur) => Object.assign({}, cur, { entries: cur.entries.map((x) => (x.id === before.id ? Object.assign({}, x, { cx: before.cx }) : x)) }),
         ctx.drawStage, () => (ctx.room() || {}).id) } });
     }

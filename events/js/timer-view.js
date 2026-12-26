@@ -395,6 +395,9 @@ export function createTimerView(opts) {
     });
     const undoCues = resetSpeechCues(room(), cur);
     ctx.draw();
+    // Nothing to bring back (a second tap on Reset): no new Undo, and the one that waits stays.
+    const after = entryOf(room(), cur.id).timing, ms = (t) => [Number(t.usedMs) || 0, Number(t.prepMs) || 0].join();
+    if (cur.status === entryOf(room(), cur.id).status && !cur.timing.run && !cur.timing.prepRun && ms(cur.timing) === ms(after) && !Object.keys(extra).some((k) => (cur[k] || []).length)) return;
     env().ui.toast('Time reset for ' + cur.code + '.', { action: { label: 'Undo', name: 'Undo: reset time for ' + cur.code, run: () => undoInRound(env(), r.id, (now) => {
       if (!entryOf(now, cur.id)) return null;
       undoCues();

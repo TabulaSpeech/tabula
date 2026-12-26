@@ -184,6 +184,7 @@ $('#cv-reset').addEventListener('click', () => {
   const s = runSp();
   const before = R.run ? L.leftAt(R.run.endAt, Date.now()) : R.timeLeft[s.id];
   resetSpeechClock();
+  if (before == null || before === leftFor(s)) return; // nothing to bring back: an Undo that waits stays
   undoToast(L.shortSpeech(s.id) + ' clock reset.', 'reset ' + L.shortSpeech(s.id) + ' clock', forRound(() => {
     if (R.run && R.run.id === s.id) return false;
     if (before == null) delete R.timeLeft[s.id]; else R.timeLeft[s.id] = before;
