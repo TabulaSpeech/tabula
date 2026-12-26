@@ -319,7 +319,10 @@ test('the note says the plain words, names the words to check (escaped), and off
   assert.equal(NOTE_TEXT, 'Is this about the performance? Comments about how a student looks or who they are can hurt.');
   const text = 'So <b>boring</b>.';
   const html = noteHtml(text, checkComment(text));
-  assert.ok(html.includes(NOTE_TEXT));
+  // CHANGED: a harsh word has a note of its own; a word about looks keeps this one. Old line:
+  //   assert.ok(html.includes(NOTE_TEXT));
+  assert.ok(html.includes(HARSH_TEXT) && !html.includes(NOTE_TEXT));
+  assert.ok(noteHtml('Your outfit was nice.', checkComment('Your outfit was nice.')).includes(NOTE_TEXT));
   assert.match(html, /Words to check: “boring”/);
   assert.match(html, /data-kit-act="edit">Edit</);
   assert.match(html, /data-kit-act="keep">Keep</);
