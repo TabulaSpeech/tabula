@@ -181,7 +181,7 @@ const savedKeyHtml = (ai) => (ai && ai.connected && !ai.allowed
 // and Clear this device (text rows in body colour; each opens a confirm whose button keeps the danger fill).
 function roundsPageHtml(v) {
   return `${subHeadHtml('rounds', 'Your rounds stay on this device. A backup lets you keep or move them.')}
-  <p class="field-help set-intro" id="set-other-tabs">Events uses one tab at a time. After an update, close or reload every other Events tab before you use these data controls. This keeps an older tab from changing the same saved data.</p>
+  <p class="field-help set-intro" id="set-other-tabs">After an update, close or reload your other Speech Events tabs first. An old one could still change your saved data.</p>
   <div class="set-list">
     ${itemHtml('<span class="set-label">Backup</span>', '<button class="b primary" type="button" id="set-backup-now">Back up now</button>', `<span id="set-kept" role="status">${esc(v.kept || 'Checking…')}</span>`)}
     ${itemHtml('<span class="set-label">Restore</span>', '<button class="b" type="button" id="set-restore-btn">Restore a backup…</button><input type="file" id="set-restore" accept=".json,application/json" hidden>', 'See what a backup file holds before you restore it.', { more: checkHtml(v.check) })}
