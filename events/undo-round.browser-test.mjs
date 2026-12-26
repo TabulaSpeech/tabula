@@ -110,3 +110,19 @@ test('Debate: an Undo of one round never changes the round opened after it', { t
   await page.locator('[data-entry] .item-text').first().focus(); await page.keyboard.press('Delete'); await page.evaluate(() => { R = { ...R }; }); await undo().click();
   assert.equal(await page.evaluate(() => FlowItems.flow().items.filter((i) => !i.removed).length), 1); assert.deepEqual(errors, []);
 });
+
+// Why: the speaker on screen was removed by mistake, the judge wrote for the next one and then pressed Undo. The page went back to
+// the first speaker, and the words written on went to that student.
+test('Speech Events: Undo of a removal stays on the next speaker when the judge has written for them', { timeout: 120000 }, async (t) => {
+  const { page, errors, undo, one, go, saved, row } = await events(t), notes = page.locator('#notes');
+  const words = async () => { const r = await saved(one); return [r.entries.find((e) => e.id === r.current).code, r.entries.map((e) => e.code).join(), ...r.entries.map((e) => e.notes)]; };
+  const was = one.entries.map((e) => e.notes);
+  await go(one, 'judge', '#notes'); await page.locator(`[data-key="pick-${one.entries[0].id}"]`).click(); await row(one, 0, /^Remove/); await page.locator('#stage-code', { hasText: 'B07' }).waitFor();
+  await notes.fill('For B07'); await undo().click(); await page.locator(`[data-key="pick-${one.entries[0].id}"]`).waitFor();
+  await notes.press('Control+End'); await page.keyboard.type(' and more');
+  assert.deepEqual(await words(), ['B07', 'A12,B07,C31', was[0], 'For B07 and more', was[2]]);
+  // Nothing done in between: the speaker comes back on screen, as before.
+  await page.evaluate(() => scrollTo(0, 0)); await page.waitForTimeout(100); // a scroll closes the row menu
+  await row(one, 1, /^Remove/); await page.locator('#stage-code', { hasText: 'C31' }).waitFor(); await undo().click(); await page.locator('#stage-code', { hasText: 'B07' }).waitFor();
+  assert.deepEqual([(await words())[0], await notes.inputValue(), errors], ['B07', 'For B07 and more', []]);
+});
