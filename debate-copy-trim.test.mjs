@@ -118,7 +118,7 @@ test('a new round says what is cleared; for an assigned round, that it stays', (
   const made = readFileSync(new URL('./js/core.js', import.meta.url), 'utf8').match(/const newRoundButtons = \(\) => (.*);\n/)[1];
   const go = (R) => { const b = Function('R', 'return ' + made)(R); return [b[0].label, b[1].label, b[1].kind]; };
   assert.deepEqual(go({}), ['Cancel', 'Clear and start new', 'danger']);
-  assert.deepEqual(go({ assigned: true }), ['Cancel', 'Start new', 'primary']);
+  assert.deepEqual(go({ assigned: true }), ['Cancel', 'Start new round', 'primary']);
 });
 
 // Why: a judge whose browser stopped saving follows this line at once. For an assigned round it must not name a file that round does not have.

@@ -496,7 +496,7 @@ function startNewRound(fmt) {
 const newRoundBody = () => (R.assigned ? 'The assigned round stays on this device, in My rounds.'
   : "This clears the flow, clocks, docs, ballot and any audio that isn't transcribed yet. Saved ballots stay in History.");
 // Nothing is deleted when the round is an assigned one, so its button does not say so and is not red.
-const newRoundButtons = () => [{ label: 'Cancel', value: false, kind: 'plain' }, R.assigned ? { label: 'Start new', value: true, kind: 'primary' } : { label: 'Clear and start new', value: true, kind: 'danger' }];
+const newRoundButtons = () => [{ label: 'Cancel', value: false, kind: 'plain' }, R.assigned ? { label: 'Start new round', value: true, kind: 'primary' } : { label: 'Clear and start new', value: true, kind: 'danger' }];
 // "New round" is where a judge resets the format for a new tournament or event (docs/design/FORMAT-PICK.md §3): the
 // dialog shows every format with this round's already picked, so carrying it over is one click and changing it is two.
 $('#new-round').addEventListener('click', async () => {
