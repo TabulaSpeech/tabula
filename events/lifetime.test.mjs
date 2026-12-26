@@ -932,9 +932,12 @@ for (const action of ['clear', 'restore']) test(`committed ${action} cleanup pre
     try { await rig.click(action === 'clear' ? 'set-clear' : 'set-check-restore'); }
     finally { console.error = err; }
     assert.equal(rig.env.store.journal.state().phase, 'after');
-    assert.match(rig.html, /Finish your saved change/);
+    // CHANGED because "One more step" is the heading now, and the text no longer repeats it. Old lines:
+    // assert.match(rig.html, /Finish your saved change/);
+    // assert.match(rig.html, /One more step\. Your last change was saved\. Choose Finish to go on\.[^]*id="set-recover">Finish<\/button>/);
+    assert.match(rig.html, /<h1[^>]*>One more step<\/h1>/);
     // Why: the words name the button, so the button must have that name.
-    assert.match(rig.html, /One more step\. Your last change was saved\. Choose Finish to go on\.[^]*id="set-recover">Finish<\/button>/);
+    assert.match(rig.html, /<p>Your last change was saved\. Choose Finish to go on\.<\/p>[^]*id="set-recover">Finish<\/button>/);
     const committed = Object.fromEntries(Object.entries(local.dump()).filter(([key]) => key.startsWith(PREFIX)));
     if (action === 'clear') assert.deepEqual(committed, {});
     else assert.equal(JSON.parse(committed[ROOMS_KEY]).length, 2);

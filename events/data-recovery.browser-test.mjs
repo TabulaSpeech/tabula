@@ -228,7 +228,9 @@ test('actual fresh pages quarantine failed Restore and Undo, recover exact origi
         await page.locator('#set-clear').click();
         await page.locator('#ask').getByRole('button', { name: 'Clear this device', exact: true }).click();
       } else await restore(page, file);
-      await page.getByRole('heading', { name: 'Finish your saved change', exact: true }).waitFor();
+      // CHANGED because the heading is shorter and the text no longer repeats it. Old line:
+      // await page.getByRole('heading', { name: 'Finish your saved change', exact: true }).waitFor();
+      await page.getByRole('heading', { name: 'One more step', exact: true }).waitFor();
       const b = await saved(page), originalFile = await downloadText(page, () => page.locator('#set-recovery-backup').click());
       const aWithoutKey = { ...a }; delete aWithoutKey['tabulaEvents.aiKeys.v1']; delete aWithoutKey['tabulaEvents.assignedOpen.v1']; // CHANGED: also this
       noKeyLeak(originalFile);
@@ -288,7 +290,9 @@ test('actual fresh pages quarantine failed Restore and Undo, recover exact origi
     // The same completion boundary applies to committed startup deletion and committed Put them back.
     const cleanupAutoOriginal = await saved(page);
     await fault(page, { journalRemove: true });
-    await page.reload(); await page.getByRole('heading', { name: 'Finish your saved change', exact: true }).waitFor();
+    // CHANGED because the heading is shorter and the text no longer repeats it. Old line:
+    // await page.reload(); await page.getByRole('heading', { name: 'Finish your saved change', exact: true }).waitFor();
+    await page.reload(); await page.getByRole('heading', { name: 'One more step', exact: true }).waitFor();
     const cleanupDeleted = await saved(page);
     assert.deepEqual(JSON.parse(cleanupDeleted['tabulaEvents.rooms.v1']).map((room) => room.id), ['original-open-room']);
     const autoFile = await downloadText(page, () => page.locator('#set-recovery-backup').click());
@@ -303,7 +307,9 @@ test('actual fresh pages quarantine failed Restore and Undo, recover exact origi
     observations.push({ scenario: 'committed startup delete -> cleanup keeps deletion -> normal Undo restores original', pass: true });
     await page.reload(); await page.locator('#set-putback').waitFor();
     await fault(page, { journalRemove: true });
-    await page.locator('#set-putback').click(); await page.getByRole('heading', { name: 'Finish your saved change', exact: true }).waitFor();
+    // CHANGED because the heading is shorter and the text no longer repeats it. Old line:
+    // await page.locator('#set-putback').click(); await page.getByRole('heading', { name: 'Finish your saved change', exact: true }).waitFor();
+    await page.locator('#set-putback').click(); await page.getByRole('heading', { name: 'One more step', exact: true }).waitFor();
     const cleanupPutBack = await saved(page);
     assert.deepEqual(cleanupPutBack, cleanupAutoOriginal);
     await fault(page, null);

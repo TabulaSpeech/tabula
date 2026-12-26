@@ -7,8 +7,8 @@ export function dataRecoveryHtml(info, canDownload = true) {
   const committed = info.phase === 'after';
   const undo = info.intent === 'undo';
   const durable = info.durable !== false;
-  const title = committed ? 'Finish your saved change' : undo ? 'Finish Undo' : 'Recover device data';
-  const text = committed ? 'One more step. Your last change was saved. Choose Finish to go on.'
+  const title = committed ? 'One more step' : undo ? 'Finish Undo' : 'Recover device data';
+  const text = committed ? 'Your last change was saved. Choose Finish to go on.'
     : undo ? 'Undo did not finish. The data from before Undo is protected. The older copy you requested is also saved. Put it back to finish Undo.'
       : 'The last change did not finish. A recovery copy is saved on this device. Recover it before you make another change.';
   const issue = info.error === 'session_journal_missing' ? 'The recovery copy for this tab is missing. The key from this tab cannot be recovered here. Download the original device backup before you close this tab.'
