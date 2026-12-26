@@ -159,7 +159,7 @@ export function createCommentView() {
       if (!foot) return;
       foot.addEventListener('click', onFootClick);
       foot.addEventListener('input', onInput);
-      mountRoomReasonKit(foot, event(room()), (room() || {}).id); // reason starters, performance check, length note
+      mountRoomReasonKit(foot, event(room())); // reason starters, length note
     },
     mounted() {
       if (tagRow) { tagRow.destroy(); tagRow = null; }
@@ -169,8 +169,8 @@ export function createCommentView() {
       box.addEventListener('click', onClick);
       for (const t of ['keyup', 'mouseup', 'touchend', 'select', 'input', 'blur']) box.addEventListener(t, keepCursor, true);
       const ev0 = event(room());
-      // sentence starters, performance check, length note, and the Tags row
-      tagRow = mountCommentKit(box, ev0, (room() || {}).current, env().settings(), {
+      // sentence starters, length note, and the Tags row
+      tagRow = mountCommentKit(box, ev0, env().settings(), {
         tags: (ev0 && ev0.tags) || [],
         marks: () => { const r = room(); const e = r && entryOf(r, r.current); return (e && e.tags) || []; },
         used: () => new Set(((room() || {}).entries || []).flatMap((e) => (e.tags || []).map((k) => k.slice(k.indexOf(':') + 1)))),

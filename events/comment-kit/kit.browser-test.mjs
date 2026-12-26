@@ -29,60 +29,16 @@ async function inRoom(run, options = {}) {
   } finally { await context.close(); }
 }
 
-// Why: a warning about an old comment must not interrupt a judge who has moved to another screen.
-test('leaving Room before the blur check does not announce its detached comment', async () => {
+// Why: a comment with any word stays as the judge wrote it, with no note, no question and nothing read out.
+test('no word brings up a note beside a comment, on the Room screen or in the reason for rank', async () => {
   await inRoom(async (page) => {
-    await page.locator('#notes').fill('ugly');
-    await page.locator('#nav-settings').click();
-    await page.locator('#set-go-rounds').waitFor();
-    await page.clock.runFor(500);
+    await page.locator('#notes').fill('It was boring and ugly. ');
+    await page.locator('#screen-title').focus(); await page.clock.runFor(1000);
+    assert.equal(await page.locator('.kit-note, [data-kit-act="keep"]').count(), 0);
+    assert.equal(await page.locator('#notes').inputValue(), 'It was boring and ugly. ');
+    assert.doesNotMatch(await page.locator('body').innerText(), /can hurt|Words to check/);
     assert.doesNotMatch(await page.locator('#sr-status').innerText(), /Check this comment/);
-  });
-});
-
-// Why: returning to an unfinished word must keep the check quiet until the judge finishes that word.
-test('refocusing cancels the pending blur check while later completed text still gets a note', async () => {
-  await inRoom(async (page) => {
-    const notes = page.locator('#notes');
-    await notes.fill('ugly');
-    await page.locator('#screen-title').focus();
-    await page.clock.runFor(100);
-    await notes.focus();
-    await page.clock.runFor(500);
-    assert.equal(await page.locator('#notes-kit-note:visible').count(), 0);
-    assert.doesNotMatch(await page.locator('#sr-status').innerText(), /Check this comment/);
-    await notes.fill('ugly.');
-    await page.clock.runFor(70);
-    assert.equal(await page.locator('#notes-kit-note:visible').count(), 1);
-    assert.match(await page.locator('#sr-status').innerText(), /Check this comment/);
-  });
-});
-
-// Why: even an already queued screen-reader message becomes stale when its comment leaves the page.
-test('leaving Room before the live message does not announce its detached comment', async () => {
-  await inRoom(async (page) => {
-    await page.locator('#notes').fill('ugly.');
-    await page.locator('#nav-settings').click();
-    await page.locator('#set-go-rounds').waitFor();
-    await page.clock.runFor(100);
-    assert.doesNotMatch(await page.locator('#sr-status').innerText(), /Check this comment/);
-  });
-});
-
-// Why: cancelling a queued warning must not silence that same warning when the judge leaves the comment later.
-test('a cancelled message can announce the unchanged word on a later valid blur', async () => {
-  await inRoom(async (page) => {
-    const notes = page.locator('#notes');
-    await notes.fill('ugly.');
-    await page.locator('#screen-title').focus();
-    await notes.focus();
-    await page.clock.runFor(100);
-    assert.doesNotMatch(await page.locator('#sr-status').innerText(), /Check this comment/);
-    await page.locator('#screen-title').focus();
-    await page.clock.runFor(500);
-    assert.equal(await notes.inputValue(), 'ugly.');
-    assert.equal(await page.locator('#notes-kit-note:visible').count(), 1);
-    assert.match(await page.locator('#sr-status').innerText(), /Check this comment/);
+    await page.locator('#notes').fill('x'.repeat(500)); assert.equal(await page.locator('.kit-count:visible').first().innerText(), '500 characters');
   });
 });
 

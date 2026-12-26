@@ -354,7 +354,7 @@ export function createRankScreen(env) {
       folds.start(r);
       detachDrag = attachDrag($('#board-box'), { enabled: () => !tapMode, onDrop });
       $('#rank-reason').addEventListener('input', (e) => save(setReason(room(), e.target.value, env.now())));
-      mountReasonKit($('#rank-reason'), ev, id); // reason starters, performance check, length note
+      mountReasonKit($('#rank-reason'), ev); // reason starters, length note
       draw();
       if (opened.started) env.ui.announce('The ranks start in speaking order.');
       $('#screen-title').focus();

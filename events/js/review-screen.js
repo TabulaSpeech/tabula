@@ -334,7 +334,7 @@ export function createReviewScreen(env) {
     sheet.el.addEventListener('click', onClick);
     sheet.el.addEventListener('input', onInput);
     sheet.el.addEventListener('keydown', onKey);
-    mountReviewKit(sheet.body, roomId); // performance check and length note on the edit boxes (they live in the sheet)
+    mountReviewKit(sheet.body); // length note on the edit boxes (they live in the sheet)
     if (cleanup && cleanupShown(cleanup.path())) stopSheetSelection = trackFeedbackSelection(sheet.el, (value) => cleanup.select(value));
   }
 
