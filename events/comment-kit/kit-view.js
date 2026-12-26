@@ -8,7 +8,7 @@
 import { escapeHtml as esc } from '../../core/sheets.js';
 import { icon } from '../js/icons.js';
 import { foldSummaryHtml } from '../js/fold.js';
-import { STARTER_TITLE, startersFor, insertStarter, settledHits, hitWords, hitKeys, NOTE_TEXT, lengthNote } from './kit.js';
+import { STARTER_TITLE, startersFor, insertStarter, settledHits, hitWords, hitKeys, noteText, lengthNote } from './kit.js';
 import { startersModeOf } from '../js/settings.js';
 import { createMenu } from '../../core/menu.js';
 import { openSheet } from '../../core/sheet.js';
@@ -121,7 +121,7 @@ export function sheetStartersHtml(def, open) {
 export function noteHtml(text, hits) {
   if (!hits.length) return '';
   const list = hitWords(text, hits).map((w) => '“' + esc(w) + '”').join(', ');
-  return `<p class="kit-note-text">${icon('info')}<span>${esc(NOTE_TEXT)}</span></p>
+  return `<p class="kit-note-text">${icon('info')}<span>${esc(noteText(hits))}</span></p>
     <p class="muted kit-note-words">Words to check: ${list}</p>
     <div class="kit-note-acts"><button class="b small" type="button" data-kit-act="edit">Edit</button><button class="b small quiet" type="button" data-kit-act="keep">Keep</button></div>`;
 }
@@ -180,7 +180,7 @@ function attach(box, def, key, startersBefore, startersHtml) {
     announceTimer = setTimeout(() => {
       announceTimer = null;
       if (!box.isConnected || note.hidden) return;
-      r.textContent = 'Check this comment. ' + NOTE_TEXT;
+      r.textContent = 'Check this comment. ' + noteText(shown);
       told.set(key, said);
     }, 60);
   }

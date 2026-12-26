@@ -8,7 +8,7 @@ import { loadEventData } from '../js/data.js';
 import { kitDataSource } from './build-data.mjs';
 import {
   STARTER_KINDS, starterSetKey, startersFor, insertStarter, checkComment, settledHits, hitWords, hitKeys, CHECK_CATEGORIES,
-  NOTE_TEXT, LONG_AT, lengthNote,
+  NOTE_TEXT, HARSH_TEXT, noteText, LONG_AT, lengthNote,
 } from './kit.js';
 import { starterRowHtml, sheetStartersHtml, noteHtml } from './kit-view.js';
 
@@ -397,4 +397,13 @@ test('the kit styles live in kit.css, linked once by the page, in neutral chrome
     assert.ok(css.includes('.' + cls), cls + ' is styled');
     assert.ok(view0.includes(cls), cls + ' is used');
   }
+});
+
+// Why: "boring" is not about looks or who a student is, so the note about those does not help the judge write a better line.
+test('a harsh word gets its own note; a word about looks or who a student is keeps the first one, also beside a harsh word', () => {
+  assert.equal(HARSH_TEXT, 'That word can hurt. Say what the student could change instead.');
+  assert.equal(noteText(checkComment('The middle was boring.')), HARSH_TEXT);
+  assert.equal(noteText(checkComment('You were lazy, and it was dull.')), HARSH_TEXT);
+  for (const t of ['Your outfit was nice.', 'You have a thick accent.', 'Boring, and your outfit too.']) assert.equal(noteText(checkComment(t)), NOTE_TEXT, t);
+  assert.ok(noteHtml('It was boring.', checkComment('It was boring.')).includes(HARSH_TEXT));
 });
