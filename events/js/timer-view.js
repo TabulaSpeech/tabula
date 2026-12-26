@@ -19,6 +19,7 @@ import { primaryLabel, openAdjustSheet } from './adjust-time.js';
 import { trackParts, trackHtml, miniTrackHtml, rowTrackHtml } from './time-track.js';
 import { overGraceHtml, cardFace, cardTrack, timerHtml, rosterTimeHtml, rowTrackLine, cardNudge, nudgeHtml, roomGo } from './timer-card-html.js';
 import { createWakeLock } from './wake-lock.js';
+import { createBackToText } from './back-to-text.js';
 import { createSpeakerView, speakerModel, showSpeakerButton, speakerButtonHtml } from './speaker-view.js';
 import { createDriver } from '../../core/clock.js';
 import { cueTick, cueMount, resetSpeechCues } from './timer-cue-view.js';
@@ -493,12 +494,14 @@ export function createTimerView(opts) {
       ctx.draw();
     },
   };
+  const text = createBackToText(); // a mouse click on Start, Stop or Resume leaves the cursor in the comment
   function onClick(ev) {
     const b = ev.target.closest('[data-tact]');
     fromBar = Boolean(b && b.closest('#timer-mini'));
     const r = room();
     const e = r && entryOf(r, r.current);
     if (b && e && handlers[b.dataset.tact]) handlers[b.dataset.tact](e);
+    if (b && ['startstop', 'speech', 'prep'].includes(b.dataset.tact)) text.back(ev);
   }
 
   return {
@@ -516,7 +519,7 @@ export function createTimerView(opts) {
         + (showSpeakerButton(e, face) ? speakerButtonHtml() : '');
     },
     mounted() {
-      const box = $('#timer-box'); if (box) box.addEventListener('click', onClick);
+      const box = $('#timer-box'); if (box) { box.addEventListener('click', onClick); box.addEventListener('pointerdown', text.down); }
       const sv = $('[data-sv="open"]'); if (sv) sv.addEventListener('click', openSpeaker);
       watchCard();
       // A redraw during cross-ex: the bar shows the cross-ex clock at once, not the speech's last face.

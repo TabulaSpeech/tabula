@@ -13,6 +13,7 @@ import { escapeHtml as esc } from '../../core/sheets.js';
 import { clockText, limitOf } from './timer.js';
 import { entryOf, updateEntry, roomEvent } from './room.js';
 import { createTimerView } from './timer-view.js';
+import { createBackToText } from './back-to-text.js';
 import { eventRuns, runsAt, syncRuns, syncAll, labelOf, resetRunFields, markNextRun, unmarkLastRun, runsPhase, runsBarModel, runsLine } from './runs.js';
 
 // The run cards and the "<next> started" button for one entry ('' for a no show).
@@ -122,9 +123,10 @@ export function createRunsParts() {
     } } });
   }
 
+  const text = createBackToText();
   function onClick(ev) {
     const b = ev.target.closest('[data-ract]');
-    if (b && b.dataset.ract === 'next') startNext();
+    if (b && b.dataset.ract === 'next') { startNext(); text.back(ev); }
   }
 
   const cards = {
@@ -134,7 +136,7 @@ export function createRunsParts() {
     rowExtra: (r, e) => runsRowHtml(e, roomEvent(env().data.events, r), env().now(), limit()),
     stageHtml: (r, e) => runCardsHtml(e, roomEvent(env().data.events, r), env().now(), limit()),
     // The "Pro done · start Con" button sits in the timer card (and its sticky bar) now.
-    mounted() { const box = $('#timer-box'); if (box) box.addEventListener('click', onClick); },
+    mounted() { const box = $('#timer-box'); if (box) { box.addEventListener('click', onClick); box.addEventListener('pointerdown', text.down); } },
     // After the timer view has brought back a saved clock (a reload), the stored runs follow it.
     show(c) {
       ctx = c;
