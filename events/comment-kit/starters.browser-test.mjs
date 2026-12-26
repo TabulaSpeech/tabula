@@ -166,7 +166,11 @@ test('the first-room tips sit under Start: Start is in view on small phones, and
     await page.evaluate(() => scrollTo(0, 0)); // inRoom opened a fold further down
     const first = await at(), name = width + 'x' + height;
     assert.ok(first.bottom <= height, 'Start is in view at ' + name + ': ' + first.bottom);
-    assert.ok(first.card > first.bottom, 'the card is under Start at ' + name);
+    assert.ok(first.card > first.bottom && first.card < height, 'the card starts under Start, in view, at ' + name + ': ' + first.card);
+    // Tab: Start, the card's two buttons, then Adjust.
+    await page.locator('.timer-go').focus(); const order = [];
+    for (let i = 0; i < 3; i++) { await page.keyboard.press('Tab'); order.push(await page.evaluate(() => document.activeElement.dataset.hact || document.activeElement.id)); }
+    assert.deepEqual(order, ['skip', 'next', 'timer-adjust']); await page.evaluate(() => scrollTo(0, 0));
     // A press from the script: Playwright's own click would scroll the page first.
     for (const act of ['next', 'next', 'back']) {
       await page.evaluate((a) => document.querySelector(`#help-walk [data-hact="${a}"]`).click(), act);

@@ -29,10 +29,11 @@ export function openListenSheet(env, room) {
   });
 }
 
-// Put the help in its place in the stage: after the clock (or the typed time); in a room with neither, at the end.
+// Put the help in its place in the stage: right under the Start row (or Save time), above Adjust, so its first line is
+// in view on a phone; in a room with no clock, at the end.
 function placeHelp(stage, box) {
-  const clock = stage.querySelector('#timer-box, #typed-box');
-  if (clock) clock.after(box); else stage.append(box);
+  const row = stage.querySelector(':is(#timer-box, #typed-box) > .timer-btns');
+  if (row) row.after(box); else stage.append(box);
 }
 // Take the card out of the stage before a redraw. Returns the call that puts the same card back, with its focus.
 export function keepRoomHelp(stage) {
