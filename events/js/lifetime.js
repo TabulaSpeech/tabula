@@ -1,5 +1,5 @@
 // Speech Events: how long the data stays (Settings → Data). Three parts:
-//   1. Auto-delete old rounds. Off by default. When on, a round goes 7, 30 or 90 days after the round, and only when it
+//   1. Auto-delete old rounds. Off by default. When on, a round goes 7, 30 or 90 days after its last change, and only when it
 //      is marked submitted and its comments are closed (cards.js cardStatus 'done'). A Congress chamber goes only when
 //      every session in it is marked submitted. It runs once at app start (app.js), with Undo in a toast while the tab
 //      is open.
