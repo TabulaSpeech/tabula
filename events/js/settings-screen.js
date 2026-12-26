@@ -611,7 +611,7 @@ export function createSettingsScreen(env) {
       const val = lifetimeValue(t.value);
       if (!env.store.set(LIFETIME_KEY, val)) return;
       if ($('#set-auto-help')) $('#set-auto-help').textContent = autoDeleteHelp(val.days, !autoDeletePaused(env.store, env.now()));
-      env.ui.toast(val.days ? 'Auto-delete is on: ' + val.days + ' days after the round.' : 'Auto-delete is off.', { key: 'auto' });
+      env.ui.toast(val.days ? 'Auto-delete is on: ' + val.days + ' days after your last change.' : 'Auto-delete is off.', { key: 'auto' });
     }
     timerCueSettingChange(env, t);
   }
