@@ -300,6 +300,8 @@ export function createAssigned(env) {
     readProfile: checkProfile,
     store, keys: KEYS, on: true, kind: 'speech', lockPrefix: 'tabula-events-assigned', now: env.now, workerScope: WORKER_SCOPE,
     pointsFallback: { min: 1, max: 100, step: 1 },
+    // A quiet save: the page says nothing when the browser does not save this.
+    keep: (key, v) => { try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* kept in memory */ } },
     keptMeets, // the session mark is the client's own (core/assigned-client.js)
     hidden: () => (env.leaveHidden ? env.leaveHidden() : env.refresh()), // a hidden room on screen leaves it (app.js)
     dropped: () => { if (sweepAssigned(store, env.now, client.outbox)) env.refresh(); client.worker(); }, // its room goes; the worker's record follows

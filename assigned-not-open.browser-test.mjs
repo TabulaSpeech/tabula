@@ -233,3 +233,31 @@ test('events: the sample round has nothing of assigned rounds, and asks nothing'
     assert.deepEqual([await v.page.locator('#nav-meet, [data-asg-continue]').count(), await v.page.evaluate(() => window.locksAsked), v.calls.includes(ASK), v.errors], [0, [], false, []], hash);
   }
 });
+
+// Why: what a judge does in the weeks before must not cost them their rounds after: an old link tapped, a page closed too
+// soon, a full browser.
+for (const app of Object.keys(APPS)) test(app + ': the server opens after an old link was tapped: a signed-in judge has My rounds and their meets', { timeout: 90000 }, async (t) => {
+  const A = APPS[app];
+  for (const signedInBefore of [false, true]) {
+    let open = false, signedIn = signedInBefore;
+    const v = await visit(t, app, 'on', (path, method) => (path === '/api/v1/me/profile' ? (signedIn ? json(200, PROFILE) : json(401, { error: 'signed_out' }))
+      : open && path === '/api/v1/meets' ? (signedIn ? json(200, { meets: [{ id: 'meet-0007', kinds: [app === 'debate' ? 'debate' : 'speech'] }], signed_in: true }) : json(401, { error: 'signed_out' })) : json(404, { error: 'not_found' })), {});
+    if (app === 'debate' || signedInBefore) await v.context.addCookies([{ name: 'tabula_si', value: '1', url: v.url }]);
+    await v.page.goto(v.url + '/#/meet/meet-0001/link/' + 'L'.repeat(40)); await A.ready(v.page); await v.page.locator('[data-asg-continue], [data-asg="continue"]').click(); await v.page.locator(A.message).first().waitFor(); await v.page.waitForTimeout(300);
+    open = signedIn = true; await v.context.addCookies([{ name: 'tabula_si', value: '1', url: v.url }]); await v.page.clock.fastForward(61 * 60 * 1000);
+    await v.page.goto(v.url); await v.page.reload(); await A.ready(v.page); await v.page.locator(A.entry).waitFor(); await v.page.waitForTimeout(800);
+    assert.deepEqual(await v.page.evaluate(() => Object.keys(localStorage).filter((k) => /assignedListed/.test(k)).map((k) => JSON.parse(localStorage.getItem(k)))), [['meet-0007']], 'signed in before: ' + signedInBefore); assert.deepEqual(v.errors, []);
+  }
+});
+for (const app of Object.keys(APPS)) test(app + ': a browser that is full: one question, no word while it is not ready, and My rounds shows when the server is open', { timeout: 60000 }, async (t) => {
+  const A = APPS[app];
+  for (const [answer, shows] of [[ANSWERS['an unknown address (404)'], 0], [() => json(401, { error: 'signed_out' }), 1]]) {
+    const v = await visit(t, app, 'on', answer);
+    await v.context.addInitScript(() => { const set = Storage.prototype.setItem; Storage.prototype.setItem = function (k, x) { if (this === localStorage && /assigned/i.test(k)) throw new DOMException('full', 'QuotaExceededError'); return set.call(this, k, x); }; });
+    await v.page.goto(v.url); await A.ready(v.page); await v.page.waitForTimeout(500);
+    assert.equal(await v.page.locator(A.entry).count(), shows);
+    if (!shows) assert.equal((await text(v.page)).includes('not saving'), false); // once it is open, the page has things to save and may say so
+    for (let i = 0; i < 3; i++) { await v.page.clock.fastForward(10000); await v.page.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await v.page.waitForTimeout(200); }
+    assert.equal(v.calls.filter((c) => c === ASK).length, 1); assert.equal(await v.page.locator(A.entry).count(), shows); assert.deepEqual(v.errors, []);
+  }
+});

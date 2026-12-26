@@ -51,6 +51,7 @@ const asgClient = ASG_CLIENT.createAssignedClient({
   store, keys: ASG_KEYS, on: asgOn, kind: 'debate', lockPrefix: 'tabula-assigned', now: () => Date.now(),
   workerScope: new URL('./', location.href).pathname, // the scope of sw.js (assets/sw-register.js)
   pointsFallback: { ...L.DEFAULT_PTS_RANGE, step: 0.1 },
+  keep: (key, v) => { try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* kept in memory; the page says nothing about it */ } },
   // The shared profile read (core), with Debate's own parser on the answer (logic/account.js parseProfile).
   readProfile: async (fetch) => {
     const out = await ASG_CLIENT.readProfile(fetch);

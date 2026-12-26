@@ -3788,7 +3788,7 @@ each('the server has no assigned rounds yet: one question an hour, no profile ca
   state.now += 60 * 60 * 1000 - 1; await client.start(); assert.equal(asks(), 1);
   state.now += 1; await client.start(); await settle(6); assert.deepEqual([asks(), others(), client.shown()], [2, 0, false]);
   state.now -= 5 * 60 * 60 * 1000; await client.start(); await settle(6); assert.equal(asks(), 3, 'a clock set back does not stop the question');
-  // No answer: nothing is noted, and the next start asks again.
+  // No answer: nothing is noted, and the next start asks again. A look at the page asks at most once a minute.
   state.now += 24 * 60 * 60 * 1000; answer = { status: 503 }; await client.start(); await settle(6); assert.deepEqual([asks(), store.get('x.open', null), client.shown()], [4, null, false]);
   answer = { status: 404, body: { error: 'not_found' } }; await client.start(); await settle(6); assert.equal(asks(), 5);
   // A link: it is shown, and the page starts in full once it worked.
@@ -3818,4 +3818,59 @@ each('a page that lost its writer reads nothing and asks nothing when it is look
     assert.equal(client.shown(), false); w.fire('online'); w.fire('pageshow', { persisted: true }); w.fireDoc('visibilitychange'); await settle(6);
     assert.equal(w.calls.length, n); store.get = get;
   }
+});
+
+const OPENS = { ...KEYS, open: 'x.open' }, CLOSED = { status: 404, body: { error: 'not_found' } };
+// Why: a judge who touched an old link before the server opened has a session mark from then. The day the server opens, the
+// page must still list the account's meets and register its alerts, or no notice ever comes.
+each('the server opens: a signed-in judge gets their meets and alerts, whatever session mark is kept from before', async (kind) => {
+  for (const before of ['out', 'in', undefined]) {
+    const mine = P('Fictional'), profile = { state: 'in', profile: mine };
+    const { client, store, state, w } = rig(kind, { profile, more: { keys: OPENS }, server: { '/api/v1/meets': () => ({ status: 200, body: { meets: [{ id: 'meet-0007' }], signed_in: true } }) } });
+    store.set('x.open', { open: false, at: state.now - 2 * 60 * 60 * 1000 }); if (before) store.set(KEYS.session, { mark: before === 'out' ? A.sessionMarkOf(null) : A.sessionMarkOf(mine) });
+    client.sessionSeen(mine); await client.start(); await settle(12); // Debate: the app's own profile call may come first
+    assert.deepEqual(store.get(KEYS.listed, null), ['meet-0007'], String(before)); assert.equal('owed' in store.get('x.open', {}), false);
+    assert.ok(w.calls.some((c) => c.path.endsWith('/push')) || client.pushQ.state().queue.some((x) => x.kind === 'free'), 'the alerts of the account: ' + before);
+    const n = w.calls.filter((c) => c.path === '/api/v1/meets').length; client.sessionSeen(mine); await settle(6); assert.equal(w.calls.filter((c) => c.path === '/api/v1/meets').length, n, 'once');
+  }
+});
+
+// Why: a judge who closes the page before the answer came must not wait an hour for My rounds.
+each('a question cut off before its answer is asked again after 20 seconds', async (kind) => {
+  const { client, store, state, w } = rig(kind, { more: { keys: OPENS } }), asks = () => w.calls.filter((c) => c.path === '/api/v1/meets').length;
+  store.set('x.open', { open: false, at: state.now - 5000, asking: true }); await client.start(); await settle(6);
+  assert.deepEqual([asks(), client.shown()], [0, false], 'another page may still get its answer'); const [t] = w.timers.filter((x) => x.ms === 15000); assert.ok(t);
+  state.now += 15000; t.fn(); await settle(12); assert.equal(client.shown(), true); assert.equal(store.get('x.open', {}).open, true);
+});
+
+// Why: a judge who puts a good link away for now must still find My rounds.
+each('Not now on a link: My rounds stays when the server is open, and goes when it is not', async (kind) => {
+  for (const [answer, want] of [[{ status: 401, body: { error: 'signed_out' } }, true], [CLOSED, false]]) {
+    const { client, state, store, w } = rig(kind, { more: { keys: OPENS }, server: { '/api/v1/meets': () => answer } }); store.set('x.open', { open: false, at: state.now - 1000 });
+    client.startLink({ meetId: MEET, token: TOKEN }); await client.start(); await settle(6); client.dropLink(); await settle(12); assert.equal(client.shown(), want);
+    const n = w.calls.length; client.dropLink(); await settle(6); assert.equal(w.calls.length, n, 'no link: nothing to ask');
+  }
+});
+
+// Why: a browser that does not save must not make a page ask at every look, nor hide My rounds.
+each('a device that cannot save: the answer is held in memory', async (kind) => {
+  for (const [answer, want] of [[{ status: 401, body: { error: 'signed_out' } }, true], [CLOSED, false]]) {
+    const { client, state, w } = rig(kind, { more: { keys: OPENS, keep: () => {} }, server: { '/api/v1/meets': () => answer } });
+    await client.start(); await settle(12); assert.equal(client.shown(), want); const n = w.calls.filter((c) => c.path === '/api/v1/meets').length;
+    for (let i = 0; i < 3; i++) { state.now += 10000; w.fireDoc('visibilitychange'); await settle(6); }
+    assert.deepEqual([client.shown(), w.calls.filter((c) => c.path === '/api/v1/meets').length], [want, n]);
+  }
+});
+
+// Why: a server in trouble must not be asked at every look at the page.
+each('no answer: a look asks again after a minute, a page back online at once', async (kind) => {
+  const { client, state, w } = rig(kind, { more: { keys: OPENS }, server: { '/api/v1/meets': () => ({ status: 503 }) } }), look = async (ms) => { state.now += ms; w.fireDoc('visibilitychange'); await settle(6); return w.calls.length; };
+  await client.start(); await settle(6); assert.deepEqual([await look(10000), await look(10000), await look(50000)], [1, 1, 2]); w.fire('online'); await settle(6); assert.equal(w.calls.length, 3);
+});
+
+// Why: "Clear this device" forgets the judge's data, not that the server has assigned rounds.
+each('after Clear this device My rounds stays on the page; another page that waited starts when the first got the answer', async (kind) => {
+  const { client, store, w } = rig(kind, { more: { keys: OPENS } }); await client.start(); await settle(12); store.m.clear(); client.reset(); assert.equal(client.shown(), true);
+  const b = rig(kind, { more: { keys: OPENS }, profile: { state: 'in', profile: P('Fictional') } }); b.store.set('x.open', { open: false, at: b.state.now, asking: true }); await b.client.start(); assert.equal(b.w.calls.length, 0);
+  b.store.set('x.open', { open: true, at: b.state.now, owed: true }); b.w.fire('storage', { key: 'x.open' }); await settle(12); assert.ok(b.client.shown() && b.w.calls.length > 0); assert.ok(w.calls.length > 0);
 });
