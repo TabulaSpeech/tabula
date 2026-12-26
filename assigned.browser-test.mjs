@@ -844,6 +844,7 @@ test('switch off: another open page hides the meet, and this page puts its round
   await openAndFill(page, 'Seen with the switch off.');
   await page.goto(server.url + '?flags=assignedRounds:off'); // the same round, now with the switch off
   await page.waitForFunction(() => typeof R !== 'undefined' && R.assigned);
+  assert.equal(await page.locator('#new-round').textContent(), 'New round'); // this round is kept: nothing is cleared
   const before = calls.length;
   const other = await page.context().newPage();
   await other.goto(server.url + '/sw.js');

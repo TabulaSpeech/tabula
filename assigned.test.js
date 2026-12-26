@@ -168,7 +168,9 @@ test('page code: with the switch off, js/assigned.js sends nothing and adds no l
   assert.match(js, /history\.replaceState\(null, '', location\.pathname \+ location\.search \+ \(asgOn && link \? ASG\.meetHash\(link\.meetId\) : ''\)\);\n {2}if \(!asgOn \|\| !link\) \{ asgBadLink\(\); return; \}/); // CHANGED: a link that is not right says so (only with the switch on)
   assert.match(js, /function asgBadLink\(\) \{ if \(asgOn\) toast\(/);
   // assert.match(js, /function renderAssigned\(\) \{\n(?: {2}.*\n){6} {2}if \(!asgOn\) return;/); // CHANGED: the code-field locks also hold with the switch off
-  assert.match(js, /function renderAssigned\(\) \{\n(?: {2}.*\n){11} {2}if \(!asgOn\) return;/);
+  // assert.match(js, /function renderAssigned\(\) \{\n(?: {2}.*\n){11} {2}if \(!asgOn\) return;/); // CHANGED: three more lines, which only set the words of the New round button (the next check)
+  assert.match(js, /function renderAssigned\(\) \{\n(?: {2}.*\n){14} {2}if \(!asgOn\) return;/);
+  assert.match(js, /\n {2}const fresh = document\.getElementById\('new-round'\), words = R\.assigned \? 'New round' : 'New round \(clear all\)';\n {2}if \(fresh && fresh\.textContent !== words\) fresh\.textContent = words;\n {2}if \(!asgOn\) return;/);
   assert.doesNotMatch(js, /console\./, 'nothing here writes to the console, so a token never reaches a log');
 });
 

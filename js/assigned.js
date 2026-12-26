@@ -746,9 +746,6 @@ function asgDrawPlace() {
     const html = parts.filter(Boolean).map((x) => (x === place ? `<strong>${escapeHtml(x)}</strong>` : escapeHtml(x))).join(' · ');
     if (el.innerHTML !== html) el.innerHTML = html;
   }
-  // The assigned round stays in My rounds, so there the button says nothing about clearing. An ordinary round keeps its words.
-  const fresh = document.getElementById('new-round'), words = R.assigned ? 'New round' : 'New round (clear all)';
-  if (fresh && fresh.textContent !== words) fresh.textContent = words;
 }
 
 // ---------- the bar under the ballot ----------
@@ -849,6 +846,9 @@ function renderAssigned() {
   for (const el of document.querySelectorAll('[data-bind="aff.team"], [data-bind="neg.team"]')) el.readOnly = Boolean(R.assigned);
   const paste = document.getElementById('paste-round');
   if (paste) paste.style.display = R.assigned ? 'none' : '';
+  // An assigned round is kept, so with one open the button says nothing about clearing. An ordinary round keeps its words.
+  const fresh = document.getElementById('new-round'), words = R.assigned ? 'New round' : 'New round (clear all)';
+  if (fresh && fresh.textContent !== words) fresh.textContent = words;
   if (!asgOn) return;
   const pill = document.getElementById('asg-pill');
   if (pill && !asgClient.shown()) pill.remove();
