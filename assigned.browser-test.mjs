@@ -1808,7 +1808,7 @@ for (const [event, ids] of [['pf', ['Pro1', 'Pro2', 'Con1', 'Con2']], ['policy-h
 // Why: while the cursor is in the points, new names wait. A send or a reload in that moment must not put the number under the new name.
 test('new names wait while the cursor is in the points: a send from there takes them first, and a reload loses nothing', async (t) => {
   let version = 1, aff = ['Ben Cole', 'Ana Diaz'];
-  const list = () => { const x = JSON.parse(JSON.stringify(ROUNDS)); Object.assign(x.rounds[0], { panel_version: version, event: { id: 'pf', name: 'Fictional' }, sides: { aff: { code: 'AB12', speakers: aff }, neg: { code: 'CD34', speakers: ['Cy Eck', 'Dee Fox'] } } }); return { status: 200, body: x }; };
+  let off = false; const list = () => { if (off) return { status: 503, body: {} }; const x = JSON.parse(JSON.stringify(ROUNDS)); Object.assign(x.rounds[0], { panel_version: version, event: { id: 'pf', name: 'Fictional' }, sides: { aff: { code: 'AB12', speakers: aff }, neg: { code: 'CD34', speakers: ['Cy Eck', 'Dee Fox'] } } }); return { status: 200, body: x }; };
   const { page, calls, errors } = await open(t, { over: { myrounds: list, accept: () => ({ status: 200, body: {} }) }, ballot: (b) => (b.panel_version === version ? { status: 200, body: { state: 'submitted', ballot_id: 'b-1' } } : { status: 409, body: { error: 'panel_changed' } }) });
   await page.goto(server.url + '?flags=assignedRounds:on' + LINK); await accept(page);
   await Promise.all([page.waitForEvent('load'), page.locator('#asg-card [data-asg-open="panel-0001"]').click()]); await page.waitForFunction(() => typeof R !== 'undefined' && R.assigned && document.getElementById('asg-submit'));
@@ -1817,7 +1817,9 @@ test('new names wait while the cursor is in the points: a send from there takes 
   const rows = () => page.evaluate(() => ['Pro1', 'Pro2'].map((id) => [document.querySelector(`#pts-body tr[data-speaker="${id}"] .sp-cell .muted`).textContent, document.querySelector(`[data-bind="ballot.pts.${id}"]`).value]));
   const change = async (names) => { aff = names; version++; await page.evaluate(() => asgClient.load()); await page.waitForTimeout(150); };
   const wait = async (names) => { await box.focus(); await change(names); assert.equal(await at(), 'ballot.pts.Pro1'); };
-  const press = () => page.evaluate(() => document.getElementById('asg-submit').click()); // a press that leaves the cursor in the box
+  // CHANGED: after an edit of a sent ballot the button comes back within a second; nobody can press it before. Old line:
+  // const press = () => page.evaluate(() => document.getElementById('asg-submit').click()); // a press that leaves the cursor in the box
+  const press = async () => { await page.waitForFunction(() => !document.getElementById('asg-submit').hidden); await page.evaluate(() => document.getElementById('asg-submit').click()); }; // a press that leaves the cursor in the box
   // Sent from the box: the names and the numbers come first, nothing goes, and the next press sends each student's own.
   await wait(['Ana Diaz', 'Ben Cole']); await page.keyboard.press('Control+A'); await page.keyboard.type('29.5'); assert.deepEqual(await rows(), [['Ben Cole', '29.5'], ['Ana Diaz', '28']]);
   await page.keyboard.press('Enter'); await page.waitForTimeout(200); assert.equal(sent().length, 0, 'Enter in the box sends nothing');
@@ -1839,6 +1841,9 @@ test('new names wait while the cursor is in the points: a send from there takes 
   await page.reload(); await page.waitForFunction(() => typeof R !== 'undefined' && asgReady && R.assigned && document.getElementById('asg-submit')); await page.evaluate(() => showTab('ballot'));
   await box.evaluate((el) => el.focus()); await wait(['Ben Cole', 'New Kid']); await page.locator('#asg-submit').evaluate((el) => el.click()); await page.waitForTimeout(300); assert.deepEqual([(await rows())[0], sent().length], [['Ben Cole', '29.5'], m]);
   await box.evaluate((el) => el.blur()); await change(['New Kid', 'Ben Cole']);
+  // Names wait, the version stays, the page loads again and no list comes: the ballot does not go by the old names.
+  await box.focus(); const v = version; await wait(['Ben Cole', 'New Kid']); version = v; off = true; await page.reload(); await page.waitForFunction(() => typeof R !== 'undefined' && asgReady); await page.evaluate(() => showTab('ballot'));
+  assert.deepEqual((await rows())[0], ['Ben Cole', '29.5']); off = false; await change(['New Kid', 'Ben Cole']);
   // A reload while the names wait: the number typed last is kept, and stays with its student.
   await box.focus(); await page.keyboard.press('Control+A'); await page.keyboard.type('26'); await wait(['Ben Cole', 'New Kid']);
   await page.reload(); await page.waitForFunction(() => typeof R !== 'undefined' && asgReady); await page.evaluate(() => { showTab('ballot'); return asgClient.load(); }); await page.waitForFunction(() => R.aff.d1 === 'Ben Cole');
