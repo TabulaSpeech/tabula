@@ -3,7 +3,7 @@
 //      is marked submitted and its comments are closed (cards.js cardStatus 'done'). A Congress chamber goes only when
 //      every session in it is marked submitted. It runs once at app start (app.js), with Undo in a toast while the tab
 //      is open.
-//   2. Check a backup: what a backup file holds (days, rounds, chambers, release id, date), read before any restore.
+//   2. Restore a backup: what a backup file holds (days, rounds, chambers, release id, date), read before any restore.
 //   3. Wrap up the season: the words of the flow in settings-screen.js (backup, confirm, then Clear this device).
 // The rules at the top are pure (no DOM, no storage, no clock: the caller passes `now`). autoDeleteAtStart does the
 // store reads and writes and the toast; Node tests drive it with stand-ins.

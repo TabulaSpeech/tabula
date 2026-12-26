@@ -2,7 +2,7 @@
 // pages (settings-pages.js has the root and the shared row parts). The root: Theme, then one row for each page.
 //   Timer and signals (#/settings/timer): Vibrate, Big digits, Ranks due (step S3, §5.3), the extemp draw gap (step S4),
 //     Sentence starters and the keyboard sheet.
-//   Your rounds (#/settings/rounds): whether the browser keeps the data, Back up now, Check a backup before a restore,
+//   Your rounds (#/settings/rounds): whether the browser keeps the data, Back up now, Restore a backup (what it holds shows first),
 //     Auto-delete old rounds, the season file and Ready for offline; then, under "Careful", Wrap up the season and
 //     Clear this device (lifetime.js has the rules).
 //   AI (#/settings/ai): Connect AI, the default edit and the preferences.
@@ -134,7 +134,7 @@ export function downloadBackup(env, includeKeys) {
 // The auto-delete choices: Off, then 7, 30 and 90 days.
 export const AUTO_DELETE_CHOICES = Object.freeze([{ id: '0', label: 'Off' }].concat(AUTO_DELETE_DAYS.map((n) => ({ id: String(n), label: n + ' days' }))));
 
-// The Check a backup result as HTML text. check: null, { pending }, { error }, or
+// What the picked backup holds, as HTML text. check: null, { pending }, { error }, or
 // { rows (lifetime.js backupSummaryRows), here (what this device holds now, in words) }.
 export function checkHtml(check) {
   if (!check) return '';
@@ -184,7 +184,7 @@ function roundsPageHtml(v) {
   <p class="field-help set-intro" id="set-other-tabs">Events uses one tab at a time. After an update, close or reload every other Events tab before you use these data controls. This keeps an older tab from changing the same saved data.</p>
   <div class="set-list">
     ${itemHtml('<span class="set-label">Backup</span>', '<button class="b primary" type="button" id="set-backup-now">Back up now</button>', `<span id="set-kept" role="status">${esc(v.kept || 'Checking…')}</span>`)}
-    ${itemHtml('<span class="set-label">Restore</span>', '<button class="b" type="button" id="set-restore-btn">Check a backup</button><input type="file" id="set-restore" accept=".json,application/json" hidden>', 'See what a backup file holds before you restore it.', { more: checkHtml(v.check) })}
+    ${itemHtml('<span class="set-label">Restore</span>', '<button class="b" type="button" id="set-restore-btn">Restore a backup…</button><input type="file" id="set-restore" accept=".json,application/json" hidden>', 'See what a backup file holds before you restore it.', { more: checkHtml(v.check) })}
     ${itemHtml('<label for="set-auto" id="set-auto-h">Auto-delete old rounds</label>', `<select id="set-auto" name="set-auto" aria-describedby="set-auto-help">${AUTO_DELETE_CHOICES.map((x) => `<option value="${x.id}"${x.id === String(v.autoDelete || 0) ? ' selected' : ''}>${esc(x.label)}</option>`).join('')}</select>`, `<span id="set-auto-help">${esc(autoDeleteHelp(v.autoDelete || 0, !v.autoPaused))}</span>`)}
     ${v.putBack ? `<div class="set-item"><div class="set-line"><span>${esc(removedText(v.putBack.rounds, v.putBack.chambers).replace(/ removed\.$/, ' removed when the app started.'))}</span><button class="b" type="button" id="set-putback">Put them back</button></div></div>` : ''}
     ${itemHtml('<span class="set-label">Season file</span>', '<button class="b" type="button" id="set-season-open" aria-haspopup="dialog">Save my season file</button>', 'Codes only, unless you choose names and comments.')}
@@ -232,7 +232,7 @@ export function createSettingsScreen(env) {
   let shown = false;
   let checkNo = 0;
   let recovery = null; // A refused Undo can still be retried in this tab. An interrupted write also has a durable journal.
-  let checked = null; // Check a backup: pending, error, or { rows, here, backup } while the result shows
+  let checked = null; // Restore a backup: pending, error, or { rows, here, backup } while the result shows
   let page = 'root'; // the page that shows: 'root' or a settings-pages.js id
   let from = null; // the page the judge came back from, so the root puts focus on its row
   let asked = null; // the page the address named; AI shows it only while the server allows AI
@@ -378,7 +378,7 @@ export function createSettingsScreen(env) {
     const pick = await env.ui.ask({
       title: 'Clear this device?',
       body: wrap
-        ? ['This removes ' + CLEAR_WHAT, ...unsentLine, from === 'saved' ? 'Your backup is saved. Use Check a backup to restore it on any device.' : 'You skipped the backup. Once this tab closes, your rounds cannot come back.', 'Tabula Debate data on this browser is not touched.']
+        ? ['This removes ' + CLEAR_WHAT, ...unsentLine, from === 'saved' ? 'Your backup is saved. Use Restore a backup in Settings to get it back on any device.' : 'You skipped the backup. Once this tab closes, your rounds cannot come back.', 'Tabula Debate data on this browser is not touched.']
         : ['This removes ' + CLEAR_WHAT, ...unsentLine, 'Download a backup first if you want to keep them. Tabula Debate data on this browser is not touched.'],
       buttons: wrap
         ? [{ label: 'Cancel', value: null }, { label: 'Clear this device', value: 'clear', kind: 'danger' }]
@@ -459,10 +459,10 @@ export function createSettingsScreen(env) {
     }
   }
 
-  // What this device holds now, in words, for the Check a backup result.
+  // What this device holds now, in words, for the picked backup.
   const hereText = () => deviceSummaryText(backupSummary({ storage: env.store.snapshot(PREFIX) }));
 
-  // Check a backup: read the file and show what it holds. Nothing is written here; Restore does that.
+  // Restore a backup: read the file and show what it holds. Nothing is written here; Restore does that.
   async function checkFile(input) {
     const file = input.files && input.files[0];
     input.value = '';

@@ -1,5 +1,5 @@
 // Why: if these rules break, auto-delete can remove a round a judge still needs (open comments, not yet submitted, an open Congress chamber) or a restore can change data before the judge agrees.
-// Tests for data lifetime in Speech Events (Settings → Data): auto-delete old rounds, Check a backup, and Wrap up the
+// Tests for data lifetime in Speech Events (Settings → Data): auto-delete old rounds, Restore a backup, and Wrap up the
 // season. Run with: node --test
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -341,11 +341,12 @@ function screenRig(local, session = memStorage({})) {
 }
 
 // Why: checking a file must never change data; only Restore does, and Undo must put the device back.
-test('Check a backup shows the contents and changes nothing until Restore; Undo puts the old data back', async () => {
+test('Restore a backup shows the contents and changes nothing until Restore; Undo puts the old data back', async () => {
   const before = { [ROOMS_KEY]: JSON.stringify([round('mine', ago(1))]), 'policyJudge.rounds': '[1]' };
   const local = memStorage(before);
   const rig = screenRig(local);
-  assert.match(rig.html, /id="set-restore-btn">Check a backup<\/button>/);
+  // CHANGED: the button names what the judge came for. It was "Check a backup"; what the file holds still shows first.
+  assert.match(rig.html, /id="set-restore-btn">Restore a backup…<\/button>/);
   await rig.pickFile(backupText(FULL));
   assert.deepEqual(local.dump(), before, 'picking a file writes nothing');
   assert.equal(rig.ui.asks.length, 0, 'no dialog: the result shows on the screen');
@@ -379,7 +380,7 @@ test('Check a backup shows the contents and changes nothing until Restore; Undo 
 });
 
 // Why: a bad or foreign file must give a plain error and leave the data alone.
-test('Check a backup gives a plain error for a bad or foreign file and changes nothing', async () => {
+test('Restore a backup gives a plain error for a bad or foreign file and changes nothing', async () => {
   const cases = [
     ['not json', /not a Tabula backup \(it is not JSON\)/],
     [JSON.stringify({ app: 'tabula', kind: 'backup', version: 1, storage: {} }), /Tabula Debate backup\. Restore it in Tabula Debate/],
@@ -708,7 +709,7 @@ test('failed Clear keeps auto-deleted rounds recoverable after storage recovers'
 });
 
 // Why: a damaged Congress value must not be presented as an empty chamber list and then overwrite good device data.
-test('Check a backup refuses damaged Congress records without changing the device', async () => {
+test('Restore a backup refuses damaged Congress records without changing the device', async () => {
   for (const value of ['not json', 'null', '[]', '{"chambers":"bad"}', '{"sessions":7}']) {
     const before = { [ROOMS_KEY]: '[]', [CONGRESS_KEY]: '{"v":1,"chambers":[],"sessions":[],"prefs":{}}' };
     const local = memStorage(before), rig = screenRig(local);
