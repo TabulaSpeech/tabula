@@ -1841,9 +1841,12 @@ test('new names wait while the cursor is in the points: a send from there takes 
   await page.reload(); await page.waitForFunction(() => typeof R !== 'undefined' && asgReady && R.assigned && document.getElementById('asg-submit')); await page.evaluate(() => showTab('ballot'));
   await box.evaluate((el) => el.focus()); await wait(['Ben Cole', 'New Kid']); await page.locator('#asg-submit').evaluate((el) => el.click()); await page.waitForTimeout(300); assert.deepEqual([(await rows())[0], sent().length], [['Ben Cole', '29.5'], m]);
   await box.evaluate((el) => el.blur()); await change(['New Kid', 'Ben Cole']);
-  // Names wait, the version stays, the page loads again and no list comes: the ballot does not go by the old names.
-  await box.focus(); const v = version; await wait(['Ben Cole', 'New Kid']); version = v; off = true; await page.reload(); await page.waitForFunction(() => typeof R !== 'undefined' && asgReady); await page.evaluate(() => showTab('ballot'));
-  assert.deepEqual((await rows())[0], ['Ben Cole', '29.5']); off = false; await change(['New Kid', 'Ben Cole']);
+  // Names wait, the version stays, the page loads again and no list comes: the ballot does not go by the old names. Also when the cursor went on to Submit.
+  for (const at of ['box', 'submit']) {
+    await box.focus(); const v = version; await wait(['Ben Cole', 'New Kid']); version = v; if (at === 'submit') { await page.locator('#asg-submit').focus(); await page.waitForTimeout(50); assert.equal((await rows())[0][0], 'New Kid', 'they still wait'); }
+    off = true; await page.reload(); await page.waitForFunction(() => typeof R !== 'undefined' && asgReady); await page.evaluate(() => showTab('ballot'));
+    assert.deepEqual((await rows())[0], ['Ben Cole', '29.5'], at); off = false; await change(['New Kid', 'Ben Cole']);
+  }
   // A reload while the names wait: the number typed last is kept, and stays with its student.
   await box.focus(); await page.keyboard.press('Control+A'); await page.keyboard.type('26'); await wait(['Ben Cole', 'New Kid']);
   await page.reload(); await page.waitForFunction(() => typeof R !== 'undefined' && asgReady); await page.evaluate(() => { showTab('ballot'); return asgClient.load(); }); await page.waitForFunction(() => R.aff.d1 === 'Ben Cole');

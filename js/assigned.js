@@ -892,7 +892,7 @@ function renderAssigned() {
 
 if (asgOn) asgFreeBarWhileTyping();
 if (asgOn) document.getElementById('pts-body').addEventListener('focusout', (e) => { if (e.relatedTarget && e.relatedTarget.id === 'asg-submit') return; setTimeout(() => { if (R.assigned && !asgInPoints() && asgTakePlace()) renderAssigned(); }, 0); }); // not under a press on Submit: that press takes the names itself
-if (asgOn) window.addEventListener('pagehide', () => { if (R.assigned && asgInPoints()) asgTakePlace(true); }); // names that wait for the cursor would be forgotten, and offline no list brings them again
+if (asgOn) window.addEventListener('pagehide', () => { if (R.assigned) asgTakePlace(true); }); // names that wait would be forgotten, and offline no list brings them again
 if (asgOn) for (const type of ['pointerdown', 'keydown']) window.addEventListener(type, () => { if (R.assigned) asgSeen = asgNames(); }, true);
 asgReady = true; // every const above is set: the hooks may run now
 if (asgOn) {
