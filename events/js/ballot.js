@@ -172,6 +172,19 @@ export function setComment(room, id, text, now) {
   if (r.state === 'done' && !noShow) { r.state = 'review'; r.copiedAt = null; }
   return r;
 }
+// The same comment in the room's box. A comment that was never edited on Review is still the room's notes. After that
+// edit there is one text, and the box shows it and saves into it. The notes from before the edit stay in the saved round
+// as they were. When the judge empties the box the ballot is empty too: those notes move to oldNotes, for a backup.
+export function setRoomComment(room, id, text, now) {
+  const e = entryOf(room, id);
+  if (!e || String(text) === ballotComment(e)) return room;
+  const put = (r, fields) => Object.assign({}, r, { updatedAt: now, entries: r.entries.map((x) => (x.id === id ? Object.assign({}, x, fields) : x)) });
+  if (e.comment == null) return put(room, { notes: String(text) });
+  const old = String(e.notes || '');
+  const r = setComment(room, id, text, now);
+  if (String(text).trim() || !old.trim()) return r;
+  return put(r, { notes: '', ...(old === e.comment ? {} : { oldNotes: [e.oldNotes, old].filter(Boolean).join('\n\n') }) });
+}
 // The reason for rank changed on the Review screen: it must be copied again.
 export function setReasonReview(room, text, now) {
   const r = Object.assign({}, room, { reasonForRank: String(text), reasonCopiedAt: null, updatedAt: now });
@@ -230,6 +243,6 @@ export function printModel(room, event, limit) {
 }
 
 (globalThis.TabulaEvents = globalThis.TabulaEvents || {}).ballot = Object.freeze({
-  overTime, NO_SHOW, noShows, entriesIn, ranksBlock, rubricLine, ranksProblems, critique, cards, checklist, hasRanksStage, statusText, markCopied, setComment, setReasonReview,
+  overTime, NO_SHOW, noShows, entriesIn, ranksBlock, rubricLine, ranksProblems, critique, cards, checklist, hasRanksStage, statusText, markCopied, setComment, setRoomComment, setReasonReview,
   copyAllText, printModel,
 });

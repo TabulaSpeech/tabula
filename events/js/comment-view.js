@@ -2,7 +2,8 @@
 // createRoomScreen as a view, under the timer card. Every keystroke saves (no Save button), so a reload loses
 // nothing. The rules are in comments.js. The builder at the top is pure (Node tests call it).
 import { escapeHtml as esc } from '../../core/sheets.js';
-import { KINDS, tagKey, checkLabel, tapChip, toggleCheck, applyInput, reasonReaders } from './comments.js';
+import { KINDS, tagKey, checkLabel, tapChip, toggleCheck, applyInput, reasonReaders, ballotComment } from './comments.js';
+import { setRoomComment } from './ballot.js';
 import { entryOf, updateEntry, roomEvent } from './room.js';
 import { icon } from './icons.js';
 import { foldSummaryHtml, foldValueHtml } from './fold.js';
@@ -54,7 +55,7 @@ export function sheetHtml(room, entry, event, view) {
       ${chips}
       ${prompts}
       <label class="field cmt-sheet-notes" for="notes"><span>Comments for ${esc(entry.code)}</span></label>
-      <textarea id="notes" rows="7" data-cfield="notes" spellcheck="true"${prompts ? ' aria-describedby="prompts-list"' : ''}>${esc(entry.notes || '')}</textarea>
+      <textarea id="notes" rows="7" data-cfield="notes" spellcheck="true"${prompts ? ' aria-describedby="prompts-list"' : ''}>${esc(ballotComment(entry))}</textarea>
     </section>
     <section class="zone zone-private" aria-labelledby="zone-private">
       <h3 class="zone-h" id="zone-private">${icon('lock')}Just for you <span class="muted">never on the ballot</span></h3>
@@ -90,7 +91,8 @@ export function createCommentView() {
   function onInput(ev) {
     const f = ev.target.dataset && ev.target.dataset.cfield;
     const r = room();
-    if (f && r) ctx.save(applyInput(r, f, ev.target.value, env().now()));
+    if (f === 'notes' && r) ctx.save(setRoomComment(r, r.current, ev.target.value, env().now()));
+    else if (f && r) ctx.save(applyInput(r, f, ev.target.value, env().now()));
   }
 
   function onClick(ev) {
@@ -125,14 +127,15 @@ export function createCommentView() {
     if (!tag) return false;
     const box = $('#notes');
     // The cursor of the notes box, or its end when the box was not used yet.
-    let at = box && box.dataset.cursor !== undefined ? Number(box.dataset.cursor) : (e.notes || '').length;
-    let next = e;
+    let at = box && box.dataset.cursor !== undefined ? Number(box.dataset.cursor) : ballotComment(e).length;
+    const start = Object.assign({}, e, { notes: ballotComment(e) }); // the text in the box
+    let next = start;
     const has = (k) => (next.tags || []).includes(tagKey(k, tag.id));
     const tap = (k) => { const res = tapChip(next, tag, k, at); next = res.entry; at = res.cursor; };
     for (const k of KINDS) if (has(k) && (on ? k !== kind : kind === null || k === kind)) tap(k);
     if (on && !has(kind)) tap(kind);
-    if (next === e) return false;
-    change(e.id, () => next);
+    if (next === start) return false;
+    ctx.save(setRoomComment(updateEntry(r, e.id, (x) => Object.assign({}, x, { tags: next.tags }), env().now()), e.id, next.notes, env().now()));
     if (box) { box.value = next.notes; box.dataset.cursor = String(at); }
     return true;
   }

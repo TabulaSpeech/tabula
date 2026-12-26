@@ -6,9 +6,10 @@ import { readFileSync } from 'node:fs';
 import { loadEventData } from './js/data.js';
 import { createRoom, rosterAction, updateEntry } from './js/room.js';
 import { openBoard, withRating, withRanks, withOrderSet } from './js/board.js';
-import { setNotes, setPrivateNote, toggleCheck } from './js/comments.js';
+import { setNotes, setPrivateNote, toggleCheck, ballotComment } from './js/comments.js';
+import { migrateRoom } from './js/migrate.js';
 import {
-  ranksBlock, ranksProblems, critique, cards, checklist, statusText, markCopied, setComment, setReasonReview, copyAllText, printModel,
+  ranksBlock, ranksProblems, critique, cards, checklist, statusText, markCopied, setComment, setRoomComment, setReasonReview, copyAllText, printModel,
 } from './js/ballot.js';
 import { ranksStageHtml, cardHtml, commentsStageHtml, summaryHtml, reasonCardHtml, menuItems } from './js/review-screen.js';
 import { printSheetHtml } from '../core/sheets.js';
@@ -159,4 +160,30 @@ test('the print sheet has the facts, the ranks table, each comment and the reaso
   assert.match(html, /<h2 class="ps-reason">Reason for rank<\/h2><div class="ps-text">D41 had the clearest structure\.<\/div>/);
   assert.doesNotMatch(html, /blue jacket|Flag:/);
   assert.match(read('app.css'), /body\.printing > :not\(#print-sheet\) \{ display: none !important; \}/, 'only the sheet prints');
+});
+
+// Why: after an edit on Review the room's box still showed the notes from before. Words the judge added there never
+// reached the ballot, and nothing on the screen said so. There is one comment for each student.
+test('setRoomComment: before an edit on Review it is the notes; after it the one text, and no older words are lost', () => {
+  const base = { id: 'r', state: 'review', copiedAt: null, updatedAt: 1, entries: [{ id: 'a', code: 'A12', status: 'done', notes: '', comment: null }, { id: 'b', code: 'B07', status: 'done', notes: 'Other.', comment: null }] };
+  const a = (r) => r.entries[0];
+  let r = setRoomComment(base, 'a', 'Room words.', 2);
+  assert.deepEqual([a(r).notes, a(r).comment, r.updatedAt], ['Room words.', null, 2]);
+  r = setComment(r, 'a', 'Edited words.', 3);
+  r = Object.assign({}, r, { state: 'done', entries: r.entries.map((e) => Object.assign({}, e, { commentCopiedAt: 4 })) });
+  const more = setRoomComment(r, 'a', 'Edited words. And more.', 5);
+  assert.deepEqual([ballotComment(a(more)), a(more).notes], ['Edited words. And more.', 'Room words.'], 'the older notes stay in the saved round');
+  assert.deepEqual([more.state, a(more).commentCopiedAt], ['review', null], 'a changed text must be copied again');
+  assert.equal(setRoomComment(r, 'a', 'Edited words.', 6), r, 'the same text changes nothing');
+  // An emptied box is an empty ballot, not the older notes; a backup still has them.
+  const none = setRoomComment(more, 'a', '', 7);
+  assert.deepEqual([ballotComment(a(none)), a(none).oldNotes], ['', 'Room words.']);
+  assert.equal(migrateRoom(JSON.parse(JSON.stringify(none))).entries[0].oldNotes, 'Room words.');
+  const again = setRoomComment(none, 'a', 'New.', 8);
+  assert.deepEqual([ballotComment(a(again)), a(again).oldNotes], ['New.', 'Room words.']);
+  // An older page of the app writes the room's box into notes: both texts stay, now and after the next edit here.
+  const older = Object.assign({}, more, { entries: more.entries.map((e, i) => (i ? e : setNotes(e, 'Typed in the older page.'))) });
+  assert.deepEqual([ballotComment(a(older)), a(older).notes], ['Edited words. And more.', 'Typed in the older page.']);
+  assert.equal(a(setRoomComment(older, 'a', 'Edited words. And more!', 9)).notes, 'Typed in the older page.');
+  assert.deepEqual(more.entries[1], r.entries[1], 'the other student is not touched');
 });

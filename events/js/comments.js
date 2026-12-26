@@ -2,7 +2,9 @@
 //
 // What each field is (ARCHITECTURE.md §6.3):
 //   entry.notes        the judge's words for the student, as typed. Strength and To-work-on chips put a sentence in here.
-//   entry.comment      null until the judge edits the ballot text on the Review screen (step E8); then that text.
+//   entry.comment      null until the judge edits the ballot text on the Review screen (step E8); then that text. From then
+//                      on the room's box shows it and saves into it too (ballot.js setRoomComment).
+//   entry.oldNotes     the notes from before such an edit, when the judge emptied the room's box since. Only in a backup.
 //   entry.privateNote  the judge's own memory ("blue jacket"). Never on the ballot.
 //   entry.checks       { checkId: 'flag' } for each rule check the judge flagged. A flag adds a line to the private
 //                      note, never to the student comment (EVENTS.md §7).
