@@ -722,8 +722,8 @@ function asgSubmit() {
   if (!asgOn || !R.assigned) return;
   if (asgRoundGone(R) || !asgClient.visible(R.assigned.meetId, R.assigned.panelId, R.assigned.owner)) { asgSweep(); return; } // deleted or hidden since
   // Names that waited come first. Other names than those on the page when the press began: the judge has not seen them beside the numbers, and presses once more.
-  asgTakePlace(true);
-  if (asgSeen !== null && asgSeen !== asgNames()) { asgSeen = asgNames(); R.assigned = { ...R.assigned, changed: true }; save(); renderAssigned(); return; }
+  const seen = asgSeen ?? asgNames(); asgTakePlace(true);
+  if (seen !== asgNames()) { asgSeen = asgNames(); R.assigned = { ...R.assigned, changed: true }; save(); renderAssigned(); return; }
   const out = L.assignedPayload(R, FMT());
   if (out.err) { asgMissing = out.err; toast(out.err, { kind: 'error', key: 'assigned-missing' }); return; }
   dismissToast('assigned-missing');

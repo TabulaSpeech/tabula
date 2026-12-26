@@ -60,9 +60,9 @@
   // the judge has not rated, so the place starts empty.
   function namePlaces(was, now) {
     const a = was.map(nameKey), b = now.map(nameKey);
-    // The same student with a name put right: the last word and the first letter agree ("Ben Cole", "Benjamin Cole"), or one name holds
+    // The same student with a name put right: the last word agrees, and each word before it begins like the other's ("Ben Cole", "Benjamin Cole"), or one name holds
     // every word of the other ("Ben J. Cole", "Cole"). Never when it could be the partner as well. One shared word is not enough.
-    const same = (x, y) => { const [m, n] = [x, y].map((v) => v.split(' ').filter(Boolean)); return Boolean(m.length && n.length) && ((m.at(-1) === n.at(-1) && m[0][0] === n[0][0]) || m.every((w) => n.includes(w)) || n.every((w) => m.includes(w))); };
+    const same = (x, y) => { const [m, n] = [x, y].map((v) => v.split(' ').filter(Boolean)); return Boolean(m.length && n.length) && ((m.at(-1) === n.at(-1) && m.slice(0, -1).every((w, i) => i >= n.length - 1 || w.startsWith(n[i]) || n[i].startsWith(w))) || m.every((w) => n.includes(w)) || n.every((w) => m.includes(w))); };
     // The partner did not change, or was put right too.
     const near = (j, p = j) => same(a[p], b[j]) && !same(a[1 - p], b[j]) && !same(a[p], b[1 - j]);
     const corrected = (j) => near(j) && (a[1 - j] === b[1 - j] || !a[1 - j] || near(1 - j));

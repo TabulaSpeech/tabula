@@ -1835,6 +1835,10 @@ test('new names wait while the cursor is in the points: a send from there takes 
   assert.deepEqual([(await rows())[1], sent().length], [['Ben Cole', '29.5'], m]); await change(['Ben Cole', 'New Kid']); await page.getByText('Check it before you send').waitFor(); await page.locator('[data-bind="ballot.pts.Pro2"]').fill('27.5');
   await wait(['Ben Cole', 'Kim Hall']); await box.focus(); await change(['Ben Gray', 'New Kid']); await page.locator('#asg-submit').click(); await page.waitForTimeout(300); assert.deepEqual([await rows(), sent().length], [[['Ben Gray', ''], ['New Kid', '27.5']], m]);
   await change(['New Kid', 'Ben Cole']); await page.locator('[data-bind="ballot.pts.Pro2"]').fill('29.5');
+  // A click with no pointer or key before it (a screen reader) after a reload: the same.
+  await page.reload(); await page.waitForFunction(() => typeof R !== 'undefined' && asgReady && R.assigned && document.getElementById('asg-submit')); await page.evaluate(() => showTab('ballot'));
+  await box.evaluate((el) => el.focus()); await wait(['Ben Cole', 'New Kid']); await page.locator('#asg-submit').evaluate((el) => el.click()); await page.waitForTimeout(300); assert.deepEqual([(await rows())[0], sent().length], [['Ben Cole', '29.5'], m]);
+  await box.evaluate((el) => el.blur()); await change(['New Kid', 'Ben Cole']);
   // A reload while the names wait: the number typed last is kept, and stays with its student.
   await box.focus(); await page.keyboard.press('Control+A'); await page.keyboard.type('26'); await wait(['Ben Cole', 'New Kid']);
   await page.reload(); await page.waitForFunction(() => typeof R !== 'undefined' && asgReady); await page.evaluate(() => { showTab('ballot'); return asgClient.load(); }); await page.waitForFunction(() => R.aff.d1 === 'Ben Cole');
@@ -3087,7 +3091,7 @@ test('a locked round is opened again: the judge opens it, the draft is kept, and
 for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) test(`a random walk: names, points and sends never give a number to another student, ${viewport.width} px`, async (t) => {
   const [seed, steps] = (process.env.NAME_WALK || '5,170').split(',').map(Number); let n = seed + viewport.width; // mulberry32
   const rnd = () => { n = (n + 0x6D2B79F5) | 0; let x = Math.imul(n ^ (n >>> 15), 1 | n); x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x; return ((x ^ (x >>> 14)) >>> 0) / 4294967296; }, one = (list) => list[Math.floor(rnd() * list.length)];
-  const TEAM = [['Ben Cole', 'BEN  COLE', 'Benjamin Cole', 'Ben J. Cole'], ['Ana Diaz', 'Ana Díaz', 'Ana M. Diaz'], ['Ben Gray'], ['Eli Gray', 'Eli T. Gray'], ['Dana Cole']], key = (v) => v.normalize('NFD').replace(/[^\p{L} ]/gu, '').toLowerCase().split(/ +/).join(' ').trim();
+  const TEAM = [['Ben Cole', 'BEN  COLE', 'Benjamin Cole', 'Ben J. Cole'], ['Ana Diaz', 'Ana Díaz', 'Ana M. Diaz'], ['Ben Gray'], ['Eli Gray', 'Eli T. Gray'], ['Dana Cole'], ['Bea Cole']], key = (v) => v.normalize('NFD').replace(/[^\p{L} ]/gu, '').toLowerCase().split(/ +/).join(' ').trim();
   const who = (name) => TEAM.findIndex((names) => names.some((x) => key(x) === key(name))), ids = ['1A', '2A'], given = { 1: ['Ben Cole', 'Ana Diaz'] }; let version = 1, aff = given[1], got = 0;
   const list = () => { const x = JSON.parse(JSON.stringify(ROUNDS)); Object.assign(x.rounds[0], { panel_version: version, event: { id: 'policy-hs', name: 'Fictional' }, rules: { points: { min: 0, max: 100, step: 0.1 }, lowPointWin: true }, sides: { aff: { code: 'AB12', speakers: aff }, neg: { code: 'CD34', speakers: ['Cy Eck', 'Dee Fox'] } } }); return { status: 200, body: x }; };
   const { page, calls, errors } = await open(t, { viewport, over: { myrounds: list, accept: () => ({ status: 200, body: {} }) }, ballot: (b) => (b.panel_version === version ? { status: 200, body: { state: 'submitted', ballot_id: 'b-1' } } : { status: 409, body: { error: 'panel_changed' } }) });
