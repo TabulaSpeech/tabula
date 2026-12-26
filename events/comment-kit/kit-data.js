@@ -27,11 +27,11 @@ export const STARTERS = {
         "One thing to try next time is"
       ],
       "reason": [
-        "I ranked you here because",
-        "What set you apart was",
-        "The speakers above you",
-        "Your rank came down to",
-        "To move up next time, try",
+        "I ranked the top speaker first because",
+        "What set the top speakers apart was",
+        "The top speakers all",
+        "The ranks came down to",
+        "To move up next time, everyone could try",
         "This was a close room, and"
       ]
     },
@@ -58,11 +58,11 @@ export const STARTERS = {
         "One thing to try next time is"
       ],
       "reason": [
-        "I ranked you here because",
-        "What set you apart was",
-        "The speakers above you",
-        "Your rank came down to",
-        "To move up next time, try",
+        "I ranked the top speaker first because",
+        "What set the top speakers apart was",
+        "The top speakers all",
+        "The ranks came down to",
+        "To move up next time, everyone could try",
         "This was a close room, and"
       ]
     },
@@ -89,11 +89,11 @@ export const STARTERS = {
         "One thing to try next time is"
       ],
       "reason": [
-        "I ranked you here because",
-        "You answered the question better than",
-        "The speakers above you",
-        "Your rank came down to",
-        "To move up next time, try",
+        "I ranked the top speaker first because",
+        "The best answers to the question",
+        "The top speakers all",
+        "The ranks came down to",
+        "To move up next time, everyone could try",
         "This was a close room, and"
       ]
     },
@@ -121,11 +121,11 @@ export const STARTERS = {
         "One thing to try next time is"
       ],
       "reason": [
-        "I ranked you here because",
-        "Your take on the prompt",
-        "The speakers above you",
-        "Your rank came down to",
-        "To move up next time, try",
+        "I ranked the top speaker first because",
+        "The strongest takes on the prompt",
+        "The top speakers all",
+        "The ranks came down to",
+        "To move up next time, everyone could try",
         "This was a close room, and"
       ]
     },
@@ -148,11 +148,11 @@ export const STARTERS = {
         "One thing to try next time is"
       ],
       "reason": [
-        "I ranked you here because",
-        "What set you apart was",
-        "The speakers above you",
-        "Your rank came down to",
-        "To move up next time, try",
+        "I ranked the top speaker first because",
+        "What set the top speakers apart was",
+        "The top speakers all",
+        "The ranks came down to",
+        "To move up next time, everyone could try",
         "This was a close room, and"
       ]
     },
@@ -175,11 +175,11 @@ export const STARTERS = {
         "One thing to try next time is"
       ],
       "reason": [
-        "I ranked you here because",
-        "What set you apart was",
-        "The speakers above you",
-        "Your rank came down to",
-        "To move up next time, try",
+        "I ranked the top speaker first because",
+        "What set the top speakers apart was",
+        "The top speakers all",
+        "The ranks came down to",
+        "To move up next time, everyone could try",
         "This was a close chamber, and"
       ]
     },
@@ -202,11 +202,11 @@ export const STARTERS = {
         "One thing to try next time is"
       ],
       "reason": [
-        "I ranked you here because",
-        "What set you apart was",
-        "The speakers above you",
-        "Your rank came down to",
-        "To move up next time, try",
+        "I ranked the top speaker first because",
+        "What set the top speakers apart was",
+        "The top speakers all",
+        "The ranks came down to",
+        "To move up next time, everyone could try",
         "This was a close room, and"
       ]
     }

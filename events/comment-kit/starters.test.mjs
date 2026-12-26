@@ -58,3 +58,14 @@ test('the first-room walk step 2 asks for the starters; the other steps do not',
   assert.equal(view.split('../../comment-kit/').length - 1, 1, 'one import line');
   assert.equal(view.split('syncWalkStarters(el)').length - 1, 1, 'one call line');
 });
+
+// Why: every student in the room reads the reason for rank. A starter that speaks to one student ("I ranked you here") reads wrong to all the others.
+test('the starters of the reason for rank speak to the room; the comment starters still speak to one student', () => {
+  const sets = Object.values(JSON.parse(readFileSync(new URL('./starters.json', import.meta.url), 'utf8')).families);
+  assert.equal(sets.length, 7);
+  for (const f of sets) {
+    assert.ok(f.reason.length >= 6);
+    for (const s of f.reason) assert.doesNotMatch(s, /\byou(r|rs)?\b/i, f.label + ': ' + s);
+    assert.ok(f.strength.some((s) => /\byou(r)?\b/i.test(s)), f.label);
+  }
+});

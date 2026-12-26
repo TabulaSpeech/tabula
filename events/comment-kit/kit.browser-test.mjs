@@ -163,7 +163,8 @@ for (const viewport of [{ width: 390, height: 667 }, { width: 1366, height: 768 
       await reason.evaluate((box) => box.setSelectionRange(box.value.length, box.value.length));
       await walkStarters(page, 'reason');
       await page.keyboard.press('Enter');
-      assert.equal(await reason.inputValue(), 'A12 had the clearer close. What set you apart was ');
+      // CHANGED: the whole room reads the reason for rank, so its starters speak to the room. Old words: "What set you apart was".
+      assert.equal(await reason.inputValue(), 'A12 had the clearer close. What set the top speakers apart was ');
       assert.equal(await reason.evaluate((box) => document.activeElement === box && box.selectionStart === box.selectionEnd), true);
     }, { viewport });
   });
