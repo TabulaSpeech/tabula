@@ -202,6 +202,7 @@ test('roundStatus: Upcoming, Now, Ballot due, Submitted, Confirmed', () => {
   const list = (...codes) => ({ ...round, panelVersion: 2, kind: 'speech', source: { speakers: codes.map((code, i) => ({ code, order: i + 1 })) } }), speech = { ...sent, kind: 'speech', codes: ['A12', 'B07'] };
   assert.deepEqual([list('B07', 'A12'), list('A12', 'C33'), list('A12'), list('A12', 'B07', 'C33')].map((r) => A.roundStatus(r, speech, start)), ['submitted', 'now', 'now', 'now'], 'another order alone changes nothing');
   for (const item of [{ status: 'final' }, { status: 'moved' }, { status: 'refused', error: 'wrong_kind' }]) assert.equal(A.nextRound([round], () => item, start).next, null, 'the server closed it: ' + item.status);
+  assert.deepEqual([undefined, true].map((freed) => A.nextRound([round], () => ({ status: 'held', freed }), start).next), [null, round], 'a held ballot that waits for a press is the next card again');
   assert.equal(A.nextRound([round], () => null, start, () => false).next, null, 'a round this copy cannot open is never the big card');
   assert.equal(A.STATUS_LABEL.due, 'Ballot due');
 });

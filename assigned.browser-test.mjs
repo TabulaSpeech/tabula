@@ -400,6 +400,42 @@ test('not_available, scope device: the ballot is held and hidden, then goes agai
   assert.deepEqual(errors, []);
 });
 
+// Why: one short fault at the send must not keep a ballot on the device. A server fault or a broken connection is tried again.
+// A 403 for the device holds it, and it stayed held after the server gave the judge their rounds again: no press sent it.
+test('one fault at the send: the ballot still goes, by link and by account; a refusal that stands holds it', async (t) => {
+  const NO = { status: 403, body: { error: 'not_available', scope: 'device' } };
+  for (const by of ['link', 'account']) for (const fault of ['503', 'no connection', '403 once', '403 for good', '403, and the list is good']) {
+    const name = by + ', ' + fault; let n = 0, list = null, who = 200; const refused = fault.startsWith('403');
+    const { page, calls, errors } = await open(t, { over: { myrounds: () => list || { status: 200, body: ROUNDS } }, ballot: () => {
+      n++; if (fault === '403 for good') { list = NO; return NO; } if (fault.endsWith('good')) return NO;
+      if (n === 1) { if (fault === '503') who = 503; return refused ? NO : { status: 503, body: {} }; }
+      return { status: 200, body: { state: 'submitted' } }; } });
+    await page.context().route('**/api/v1/me/profile', (r) => r.fulfill(who === 200 && by === 'account' ? { json: { displayName: 'Judge One', account_mark: 'acct-mark-Judge-Onexxxx', programs: [] } } : { status: who === 200 ? 401 : who, json: {} }));
+    if (fault === 'no connection') await page.context().route('**/ballots', (r) => (++n === 1 ? r.abort() : r.fallback()));
+    const fill = () => page.evaluate(() => { R.ballot = { ...R.ballot, winner: 'aff', pts: { Aff: 28.5, Neg: 28 }, rfd: 'Clear.' }; save(); showTab('ballot'); }), items = async () => (await outbox(page)).map((x) => x.status);
+    if (by === 'link') { await page.goto(server.url + '?flags=assignedRounds:on' + LINK); await page.locator('#asg-card [data-asg="continue"]').click(); }
+    else { await page.goto(server.url + '?flags=assignedRounds:on'); await page.waitForFunction(() => typeof R !== 'undefined' && asgReady); await page.evaluate(() => asgLiveCheck()); await page.evaluate(() => { store.set('tabula.assignedMeet.v1', { meetId: 'meet-0001' }); openAssignedSheet(); }); }
+    await page.locator('#asg-card [data-asg="accept"]').click(); await openPanel(page, 'panel-0001'); await fill();
+    if (refused) {
+      await Promise.all([page.waitForEvent('load'), page.locator('#asg-submit').click()]); await page.waitForFunction(() => typeof R !== 'undefined' && asgReady && !R.assigned); // by account the page asks for the list by itself
+      await page.locator('#asg-pill').click(); await page.waitForFunction(() => !asgClient.busy()); await page.waitForTimeout(fault.endsWith('good') ? 2500 : 400);
+    } else {
+      await page.locator('#asg-submit').click(); await page.waitForFunction(() => Object.values(JSON.parse(localStorage.getItem('tabula.assignedOutbox.v1'))).some((x) => x.status === 'waiting' && x.tries)); who = 200;
+      await page.locator('#asg-submit').click(); await page.waitForTimeout(400);
+    }
+    const stands = fault.endsWith('good');
+    assert.deepEqual([await items(), errors], [[stands ? 'held' : 'sent'], []], name);
+    const count = (end) => calls.filter((c) => c.path.endsWith(end)).length, sends = count('/ballots');
+    if (fault === '403, and the list is good') { // the ballot tried once more, and the other rounds stay open to the judge
+      assert.equal(sends, 2, name); await page.evaluate(() => asgClient.checkAgain()); await page.waitForTimeout(600); assert.equal(count('/ballots'), 2, name + ': another list sends nothing');
+      if (!(await page.locator('#asg-card').count())) await page.locator('#asg-pill').click();
+      await openPanel(page, 'panel-0001'); await page.evaluate(() => showTab('ballot')); assert.equal(await page.evaluate(() => R.ballot.rfd), 'Clear.', name);
+      await page.locator('#asg-submit').click(); await page.waitForTimeout(400); assert.deepEqual([count('/ballots'), await page.evaluate(() => Boolean(R.assigned)), await items()], [3, true, ['held']], name + ': a press sends it, and the round stays');
+    }
+    else assert.equal(sends, fault === '403 for good' || fault === 'no connection' ? 1 : 2, name);
+  }
+});
+
 // Why: 403 not_available for the row stops the outbox for good.
 // The draft is never readable again, so the app deletes it at once with its outbox item, and shows the server's text.
 test('not_available, scope row: the ballot and the kept round are deleted at once; the server text shows', async (t) => {

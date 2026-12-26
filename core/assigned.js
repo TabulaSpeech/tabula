@@ -636,7 +636,8 @@ export function parseRounds(body, { fallback } = {}) {
 // in the list's own order. A ballot that waits to be sent, or that the server closed, needs nothing more. usable: can this
 // copy of the app open the round?
 export function nextRound(rounds, itemOf, now, usable = () => true) {
-  const todo = rounds.filter((r) => { const item = itemOf(r); return !queued(item) && !sentForGood(item) && usable(r) && ['upcoming', 'now', 'due'].includes(roundStatus(r, item, now)); });
+  const waits = (x) => queued(x) && !(x.status === 'held' && x.freed); // a ballot that only a press sends again comes back as the next round
+  const todo = rounds.filter((r) => { const item = itemOf(r); return !waits(item) && !sentForGood(item) && usable(r) && ['upcoming', 'now', 'due'].includes(roundStatus(r, item, now)); });
   const at = (r) => (r.start == null ? Infinity : r.start);
   const next = todo.reduce((best, r) => (!best || at(r) < at(best) ? r : best), null);
   return { next, rest: rounds.filter((r) => r !== next) };
@@ -766,7 +767,7 @@ export function createOutbox(o) {
       item = { id: had ? had.id : o.newId(), meetId, panelId: round.panelId, panelVersion: round.panelVersion, schemaVersion: SCHEMA_VERSION, rev: had ? had.rev + 1 : 1, payload, status: 'waiting', tries: 0, nextAt: 0, receipt: had ? had.receipt : null, error: '', madeAt: o.now(),
         owner, kind: KINDS.includes(round.kind) ? round.kind : undefined, // the ballot kind comes from the round
         codes: round.codes, ...(round.names ? { names: round.names } : {}), ...alt, ...(Number.isFinite(ends) ? { deleteAt: ends + KEEP_AFTER_MEET_MS } : {}) };
-    } else if (item.status === 'held') {
+    } else if (item.status === 'held' && !item.freed) {
       // Held until a session change (release): nothing is sent before that, also not a fixed ballot. A fix is kept as
       // the next rev, and goes after the release.
       if (!same(item.payload, payload) || item.panelVersion !== round.panelVersion) { item = { ...item, rev: item.rev + 1, payload, panelVersion: round.panelVersion, schemaVersion: SCHEMA_VERSION, codes: round.codes, ...(round.names ? { names: round.names } : {}), madeAt: o.now() }; all[item.id] = item; put(all); changed(); }
@@ -1012,7 +1013,7 @@ export function createOutbox(o) {
       all[snap.id] = discarded(cur, [snap.id], nextSeq(cur.meetId));
     } else if (status >= 200 && status < 300) {
       const receipt = { at: o.now(), rev: snap.rev, state: str(body && body.state, 20) || 'submitted', ballotId: str(body && body.ballot_id, 80) };
-      all[snap.id] = newer ? { ...cur, receipt, status: 'waiting', nextAt: 0 } : { ...cur, receipt, status: 'sent', tries: 0, error: '' };
+      all[snap.id] = newer ? { ...cur, receipt, status: 'waiting', nextAt: 0 } : { ...cur, freed: undefined, receipt, status: 'sent', tries: 0, error: '' };
     } else if (status === 409 && body && body.error === 'not_your_panel') {
       all[snap.id] = { ...cur, status: 'moved', error: 'not_your_panel' };
     } else if (status === 409 && body && body.error === 'ballot_final') {
@@ -1044,8 +1045,9 @@ export function createOutbox(o) {
       // The device's session is refused (scope "device"; also no scope, so a ballot is never lost by mistake): the
       // ballot stays queued and hidden, and goes again after a session change
       // (release()). The judge sees the server's text.
-      all[snap.id] = { ...cur, status: 'held', error: 'not_available', errorText: serverText(body) };
+      all[snap.id] = { ...cur, status: 'held', error: 'not_available', errorText: serverText(body), refusedSeq: nextSeq(cur.meetId) };
       put(all);
+      if (cur.freed) return; // a good list let it try again (listAgain), so the judge has the meet: the rounds stay on screen, and a press sends it again
       if (o.gated) o.gated(cur.meetId); // a gated answer for this meet: the app hides its cached content
       return;
     } else if (status === 403 && body && body.error === 'not_available') {
@@ -1138,12 +1140,15 @@ export function createOutbox(o) {
   // After a session change or a new device token: every held ballot, and every ballot refused for want of a session
   // (401), is waiting again, and goes with the new session or token.
   // only(item) (optional): just these ones.
-  function release(only = () => true) { // not one the organiser has (stoppedBySignin)
+  function release(only = () => true, freed = undefined) { // not one the organiser has (stoppedBySignin)
     const all = items(); let n = 0;
-    for (const x of Object.values(all)) if ((x.status === 'held' || stoppedBySignin(x)) && only(x)) { all[x.id] = { ...x, status: 'waiting', tries: 0, nextAt: 0 }; n++; }
+    for (const x of Object.values(all)) if ((x.status === 'held' || stoppedBySignin(x)) && only(x)) { all[x.id] = { ...x, freed, status: 'waiting', tries: 0, nextAt: 0 }; n++; }
     if (n) { put(all); changed(); flush(); }
     return n;
   }
+  // A list asked for after the hold gives this owner the rounds again: the 403 (not_available, for the device) was passing, and
+  // the ballots of the rounds it names go again, once by themselves (freed). Refused again, they are held, and only a press sends them.
+  const listAgain = (meetId, panelIds, seq, owner) => release((x) => x.status === 'held' && x.error === 'not_available' && !x.freed && x.meetId === meetId && x.owner === owner && panelIds.includes(x.panelId) && released(x, seq), true);
   // Whether the meet holds a round of this app's kind (the last list said so): push is registered only for such a meet.
   // mine: true, false, or null (not known yet: no push until a list or GET /meets says the meet is this app's).
   function setMeetMine(meetId, mine) { const m = meets(); const e = m[meetId] || {}; m[meetId] = { ...e, mine: mine == null ? null : Boolean(mine), seen: Number.isFinite(e.seen) ? e.seen : o.now() }; putMeets(m); }
@@ -1207,7 +1212,7 @@ export function createOutbox(o) {
     if (n) { put(all); changed(); flush(); }
     return n;
   }
-  return Object.freeze({ items, find, submit, retake, discard, nextSeq, prune, setMeetEnd, setMeetMine, setMeetSeen, setListed, isListed, setMeetRow, meetRow, reown, isMine, expire, pruneMeets, isGone, knows, withLastDay, pastLastDay, meetsOver, hasMeet: (id) => Object.prototype.hasOwnProperty.call(meets(), id), release, flush, online, schedule });
+  return Object.freeze({ items, find, submit, retake, discard, listAgain, nextSeq, prune, setMeetEnd, setMeetMine, setMeetSeen, setListed, isListed, setMeetRow, meetRow, reown, isMine, expire, pruneMeets, isGone, knows, withLastDay, pastLastDay, meetsOver, hasMeet: (id) => Object.prototype.hasOwnProperty.call(meets(), id), release, flush, online, schedule });
 }
 
 // ---------- push registration queue ----------

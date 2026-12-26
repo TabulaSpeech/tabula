@@ -744,6 +744,7 @@ export function createAssignedClient(env) {
       outbox.prune(meetId, panels(true), panels(false), roundsSeq, rounds.filter((x) => x.state === 'confirmed').map((x) => x.panelId));
       outbox.expire();
       statementDone(meetId, sentBy);
+      outbox.listAgain(meetId, panels(false), roundsSeq, sentBy);
       outbox.retake(meetId, rounds.filter((x) => !hide.isHidden(meetId, x.panelId)), roundsSeq, sentBy);
     } else if (out.state === 'gated') { hideMeets([meetId]); rounds = null; message = out.text || TEXT.notAvailable; } // a gated answer
     else if (out.state === 'error' && out.reason === 'device') { if (dropToken(meetId, sentToken) || !token(meetId)) message = TEXT.linkEnded; else loadAgain = true; } // a new link of this judge is here: the list is asked for with it
