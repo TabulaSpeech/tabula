@@ -50,7 +50,7 @@ optional and uses the judge's own key.
   one-tab protection can apply to it.
 - **Data lifetime.** Settings, Data can auto-delete old rounds 7, 30 or 90 days after your last change (off by default), and a
   past day left with no rounds. It keeps a round not yet marked submitted, a round with comments open, and a Congress
-  chamber still open, and shows Undo while the tab is open. **Check a backup** lists what a backup file holds before any restore. **Wrap up the
+  chamber still open, and shows Undo while the tab is open. **Restore a backup** lists what a backup file holds before any restore. **Wrap up the
   season** saves a backup, asks whether it saved, then offers Clear this device.
 - **Season file and My season.** Settings, Data has "Save my season file": the judge's rounds as one file, codes
   only unless the judge ticks the box for names and comments. My season, reached from History, shows this device's
