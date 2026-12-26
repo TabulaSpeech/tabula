@@ -163,9 +163,6 @@ export const hitKeys = (hits) => [...new Set(hits.map((h) => h.term.toLowerCase(
 
 // The note's words (plain, grade 6). The judge-facing text lives here, so a test can read it.
 export const NOTE_TEXT = 'Is this about the performance? Comments about how a student looks or who they are can hurt.';
-// A harsh word about the performance ("boring", "lazy") gets its own words. One hit about looks or who a student is keeps NOTE_TEXT.
-export const HARSH_TEXT = 'That word can hurt. Say what the student could change instead.';
-export const noteText = (hits) => (hits.length && hits.every((h) => h.category === 'harsh') ? HARSH_TEXT : NOTE_TEXT);
 
 // ---------- Length note ----------
 
