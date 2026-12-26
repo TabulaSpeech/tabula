@@ -100,7 +100,7 @@ export function createPracticeHome(shared, room) {
   }
 
   async function removeAll() {
-    const ok = await env.ui.ask({ title: 'Delete my practice data?', body: ['This deletes your pieces, your runs and the run in the practice room from this device.', 'Save your season file first if you want a copy.'],
+    const ok = await env.ui.ask({ title: 'Delete my practice data?', body: ["This deletes all your pieces and runs from this device, including the one in the practice room. You can't undo it.", 'To keep your pieces and saved runs, save your season file first.'],
       buttons: [{ label: 'Cancel', value: false }, { label: 'Delete practice data', value: true, kind: 'danger' }], cancelValue: false });
     if (!ok) return;
     room.forget();
