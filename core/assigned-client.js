@@ -268,7 +268,7 @@ export function createAssignedClient(env) {
     deviceToken: (meetId, item) => { const l = linkOf(meetId); return l && item && item.owner === linkOwner(meetId, l) ? l.token : ''; },
     online: () => !w.navigator || w.navigator.onLine !== false, random: Math.random,
     setTimer: (fn, ms) => w.setTimeout(fn, ms), clearTimer: (id) => w.clearTimeout(id), newId,
-    changed: tell,
+    changed: tell, copies: env.copies,
     askList: (item) => { if (item.meetId === meet() && item.owner === ownerFor(item.meetId)) load(); },
     dropped: () => env.dropped(), // lock + receipt, 2 days after the meet, or stopped for good: every copy goes
     stopped: (item) => env.toast(item.errorText || TEXT.refused, { kind: 'error' }), // the row is refused: the server's text
@@ -740,7 +740,8 @@ export function createAssignedClient(env) {
       rounds = out.rounds; roundsMeet = meetId; roundsSeq = askedSeq; others = out.othersOpen || 0; othersDone = (out.others || 0) - others; kinds = out.kinds;
       outbox.setMeetEnd(meetId, out.meetEnds);
       outbox.discard(meetId, rounds, roundsSeq, sentBy);
-      outbox.prune(meetId, rounds.filter((x) => x.state === 'locked').map((x) => x.panelId));
+      const panels = (locked) => rounds.filter((x) => (x.state === 'locked') === locked).map((x) => x.panelId);
+      outbox.prune(meetId, panels(true), panels(false), roundsSeq, rounds.filter((x) => x.state === 'confirmed').map((x) => x.panelId));
       outbox.expire();
       statementDone(meetId, sentBy);
       outbox.retake(meetId, rounds.filter((x) => !hide.isHidden(meetId, x.panelId)), roundsSeq, sentBy);

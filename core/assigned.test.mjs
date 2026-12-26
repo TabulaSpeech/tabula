@@ -308,6 +308,60 @@ test('outbox: a ballot goes on lock + receipt, or 2 days after the meet; the app
   assert.deepEqual(o.items(), {});
 });
 
+// Why: a judge sent a short ballot, wrote more, and did not press "Send the fix". The round was locked, and at the next
+// list the round and the later words were deleted with no message. Another judge's words on the same device went too.
+test('outbox: a locked round with words that the organiser does not have stays, closed, until its last day', async () => {
+  let now = 0, ids = 0, answer = { status: 200, body: {} };
+  const store = { m: {}, get(k, d) { return k in this.m ? JSON.parse(this.m[k]) : d; }, set(k, v) { this.m[k] = JSON.stringify(v); } };
+  const copy = (id, owner, words, at = 1) => ({ id, owner, at, words, differs: (x) => x.payload.w !== words });
+  let copies = [];
+  const sent = [], dropped = [], o = A.createOutbox({ store, key: 'k', meetsKey: 'k.meets', fetch: async (url, init) => { sent.push(JSON.parse(init.body)); return { status: answer.status, json: async () => answer.body }; }, now: () => now, deviceToken: () => '', online: () => true,
+    random: () => 0.5, setTimer: () => 0, clearTimer: () => {}, newId: () => 'cb-000' + (++ids), copies: (m, p) => (m === MEET && p === 'panel-0001' ? copies : []), dropped: (xs) => dropped.push(...xs.map((x) => x.id)) });
+  const all = async () => { for (let i = 0; i < 4; i++) await settle(); }, press = async (w, by = 'ana') => { const x = o.submit(MEET, ROUND, { w }, by); await all(); return x; }, item = (by = 'ana') => o.find(MEET, 'panel-0001', by);
+  const lock = () => o.prune(MEET, ['panel-0001'], []), gone = (id) => o.isGone(MEET, 'panel-0001', id);
+  o.setMeetEnd(MEET, 1000);
+  // Changed after the send: it stays, and nothing sends it.
+  await press('short'); copies = [copy('r1', 'ana', 'short and more')];
+  assert.equal(lock(), 0);
+  assert.deepEqual([item().closed, A.sentForGood(item()), gone('r1'), dropped], [true, true, false, []]);
+  await press('short and more'); await o.online(); await all();
+  assert.deepEqual([sent.length, item().rev, item().payload], [1, 1, { w: 'short' }], 'a press sends nothing');
+  // The round is open again: the fix can go. A round gone from the list stays closed.
+  o.prune(MEET, [], []); assert.equal(item().closed, true);
+  o.prune(MEET, [], ['panel-0001']); assert.equal(A.sentForGood(item()), false);
+  await press('short and more'); assert.equal(sent.length, 2);
+  // The newest copy of the owner counts: it is as it was sent, so the round goes, as before.
+  copies = [copy('r0', 'ana', 'older', 1), copy('r1', 'ana', 'short and more', 2)];
+  assert.equal(lock(), 1); assert.deepEqual([gone('r1'), gone('r0'), gone(), dropped], [true, true, true, ['cb-0001']]);
+  // Another judge of the same device: words never sent, and words after a send. Only the first judge's copy goes.
+  copies = [copy('b1', 'ben', 'mine')]; store.m['k.meets'] = '{}';
+  await press('a'); copies.push(copy('a1', 'ana', 'a')); lock();
+  assert.deepEqual([gone('a1'), gone('b1'), item()], [true, false, null]);
+  await press('mine', 'ben'); copies = [copy('b1', 'ben', 'mine and more')]; lock();
+  assert.deepEqual([item('ben').closed, gone('b1')], [true, false]);
+  // A fix that the server refused is not with the organiser, also when the page shows that very fix.
+  copies = [copy('c1', 'cy', 'fix')]; store.m['k.meets'] = '{}'; await press('first', 'cy'); answer = { status: 409, body: { error: 'ballot_final' } }; await press('fix', 'cy');
+  assert.deepEqual([item('cy').status, item('cy').receipt.rev, item('cy').rev], ['final', 1, 2]); lock();
+  assert.deepEqual([item('cy').closed, gone('c1')], [true, false]);
+  // The round is open again: a list from before the refusal frees nothing, a later one lets the judge press again.
+  const early = item('cy').refusedSeq - 1; o.prune(MEET, [], ['panel-0001'], early); assert.equal(A.sentForGood(item('cy')), true);
+  o.prune(MEET, [], ['panel-0001'], o.nextSeq(MEET), ['panel-0001']); assert.equal(A.sentForGood(item('cy')), true, 'confirmed is not open again');
+  const before = sent.length; o.prune(MEET, [], ['panel-0001'], o.nextSeq(MEET)); await o.online(); await all();
+  assert.deepEqual([A.sentForGood(item('cy')), A.itemLine(item('cy')), sent.length], [false, A.TEXT.refused, before], 'nothing goes without a press');
+  lock(); assert.equal(item('cy').closed, true, 'locked again before a press'); o.prune(MEET, [], ['panel-0001'], o.nextSeq(MEET)); assert.equal(A.sentForGood(item('cy')), false);
+  answer = { status: 200, body: {} }; await press('fix', 'cy'); assert.deepEqual([sent.length, item('cy').status, item('cy').receipt.rev, item('cy').error], [before + 1, 'sent', 2, '']);
+  // A copy that was only opened has no words to keep.
+  copies = [copy('c3', 'cy', '', 0)]; assert.equal(lock(), 1); assert.equal(gone('c3'), true);
+  // The organiser takes one judge off the round (403 for that row): the other judge's words on the device stay.
+  copies = [copy('a2', 'ana', 'a'), copy('b2', 'ben', 'mine')]; answer = { status: 403, body: { error: 'not_available', scope: 'row' } }; await press('a');
+  assert.deepEqual([item(), gone('a2'), gone('b2')], [null, true, false]);
+  await press('mine', 'ben'); assert.deepEqual([gone('b2')], [true], 'then the other judge too');
+  copies = [copy('b1', 'ben', 'mine'), copy('c1', 'cy', 'fix')]; answer = { status: 200, body: {} };
+  // Its last day: every copy goes.
+  o.setMeetEnd(MEET, 1000); now = 1000 + A.KEEP_AFTER_MEET_MS; o.expire();
+  assert.deepEqual([o.items(), gone('b1'), gone('c1')], [{}, true, true]);
+});
+
 // Why: the normal flow is load the list, open a round, submit, and never open My rounds again.
 // A ballot submitted after the last load must still end 2 days after the meet, and every copy of a round (also one never
 // submitted) must be known as gone, so the app can delete it and refuse to save it again.

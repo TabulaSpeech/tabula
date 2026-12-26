@@ -193,6 +193,11 @@ export function assignedPayload(room) {
 export function sendState(room, item, listed = null, last = false) {
   const s = (id, tone, icon, label, save) => ({ id, tone, icon, label, save, ...(last ? { last } : {}) });
   if (!item) return s('none', 'caution', 'circle', 'Not sent', 'Your ballot is only on this device. It is not sent yet.');
+  // Locked, with changes here that the organiser does not have and nobody can send any more.
+  if (item.closed) {
+    const out = assignedPayload(room), more = 'The organizer has your ballot. It takes no more changes, so this page may differ from it.';
+    return out.err || !sameBallot(out.payload, item.payload) || item.receipt.rev !== item.rev ? s('changed', 'caution', 'circle', 'Changes not sent', more) : s('sent', 'ok', 'circle-check', 'Sent', 'The organizer has your ballot.');
+  }
   if (item.status === 'final') return s('closed', 'caution', 'circle-alert', 'Closed', 'The organizer has a ballot for this round and takes no more changes. This page may differ from it.');
   const has = Boolean(item.receipt); // an earlier rev of this ballot is in
   // Stopped by the sign-in, not by the organiser. The same ballot sent twice: the organiser has it (its receipt is for
@@ -218,11 +223,12 @@ export function submitLineHtml(item, esc, changed = false, listSeq = null, state
   const done = sentForGood(item); // the server's last word: nothing more goes
   const sent = Boolean(state) && state.id === 'sent' && !changed;
   const reopen = Boolean(state) && state.id === 'reopen'; // the judge opens the changed round again, from My rounds
-  const said = reopen ? TEXT.changedAfter : changed && changedLineShows(item, listSeq) ? TEXT.roundChanged : state && state.id === 'changed' && ['sent', 'waiting', 'sending'].includes(item.status) ? TEXT.notSentChanges : itemLine(item, listSeq);
+  const said = reopen ? TEXT.changedAfter : changed && changedLineShows(item, listSeq) ? TEXT.roundChanged : state && state.id === 'changed' && (item.closed || ['sent', 'waiting', 'sending'].includes(item.status)) ? TEXT.notSentChanges : itemLine(item, listSeq);
+  const only = Boolean(item && item.closed) && !sent; // nothing offers to send them
   const line = `${sent ? `<p data-asg-sent><span class="asg-check" aria-hidden="true">✓</span><strong>${TEXT.ballotSent}</strong></p>` : ''}<p role="status" data-asg-line>${esc(said)}</p>`;
   const act = reopen ? `<a class="b primary" href="#/meet" data-key="asg-submit">${TEXT.myRounds}</a>` : sent ? `<a class="b primary" href="#/meet" data-key="asg-submit">${state.last ? TEXT.myRounds : TEXT.nextRound}</a>${done ? '' : `<a class="b quiet" href="${esc(rank)}" data-asg-change>${TEXT.change}</a>`}`
     : `<button class="b primary" type="button" data-vact="asg-submit" data-key="asg-submit"${done ? ' disabled' : ''}>${label}</button>`;
-  return `<div class="review-submit-line asg-submit-line">${sent ? line + act : act + line}</div>`;
+  return `<div class="review-submit-line asg-submit-line">${only ? line : sent ? line + act : act + line}</div>`;
 }
 
 
@@ -238,7 +244,7 @@ const dated = (room, outbox) => outbox.withLastDay(room, room.assigned.meetId, [
 // app.js saveRoom refuses such a room, so a screen or an Undo that still holds it cannot write it back.
 export function assignedGone(store, now, room, outbox = quietOutbox(store, now)) {
   const a = room && room.assigned;
-  return Boolean(a && a.meetId && (outbox.isGone(a.meetId, a.panelId) || outbox.pastLastDay(dated(room, outbox), a.meetId)));
+  return Boolean(a && a.meetId && (outbox.isGone(a.meetId, a.panelId, room.id) || outbox.pastLastDay(dated(room, outbox), a.meetId)));
 }
 
 // Deletes every assigned room the device must no longer keep, also one never submitted. For a meet that ended 2 days
@@ -304,6 +310,7 @@ export function createAssigned(env) {
     keep: (key, v) => { try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* kept in memory */ } },
     keptMeets, // the session mark is the client's own (core/assigned-client.js)
     hidden: () => (env.leaveHidden ? env.leaveHidden() : env.refresh()), // a hidden room on screen leaves it (app.js)
+    copies: (meetId, panelId) => copiesOf(store.get(ROOMS_KEY, []) || [], meetId, panelId),
     dropped: () => { if (sweepAssigned(store, env.now, client.outbox)) env.refresh(); client.worker(); }, // its room goes; the worker's record follows
     resumed: () => (env.leaveHidden ? env.leaveHidden() : env.refresh()),
     listShown: () => listOpen,
@@ -391,9 +398,12 @@ export function createAssigned(env) {
 
 // The owner's room for a round. After a move there can be two (an earlier link's and the account's): the one the judge
 // changed last; one that was only opened comes after any other. The other one stays in the list of rooms.
+const changedAt = (r) => (r.updatedAt > r.createdAt ? r.updatedAt : 0);
+// Every room of a round on the device, and whether it differs from a ballot (core: prune).
+export const copiesOf = (rooms, meetId, panelId) => rooms.filter((x) => x && x.assigned && x.assigned.meetId === meetId && x.assigned.panelId === panelId)
+  .map((r) => ({ id: r.id, owner: r.assigned.owner, at: changedAt(r), differs: (item) => { const out = assignedPayload(r); return Boolean(out.err) || !sameBallot(out.payload, item.payload); } }));
 export function roomOf(rooms, meetId, panelId, owner) {
-  const at = (r) => (r.updatedAt > r.createdAt ? r.updatedAt : 0);
-  return rooms.filter((x) => x && x.assigned && x.assigned.meetId === meetId && x.assigned.panelId === panelId && x.assigned.owner === owner).sort((a, b) => at(b) - at(a))[0];
+  return rooms.filter((x) => x && x.assigned && x.assigned.meetId === meetId && x.assigned.panelId === panelId && x.assigned.owner === owner).sort((a, b) => changedAt(b) - changedAt(a))[0];
 }
 
 // Rooms owned by from are owned by to now: a link for a meet the account reached first moves the account's rooms of

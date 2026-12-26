@@ -2919,3 +2919,27 @@ test('a ballot refused in a locked round: the words stay after the next lists, a
     assert.equal(await page.evaluate(() => Object.values(localStorage).join('').includes('Words nobody got.')), false, 'the last day'); assert.deepEqual(errors, []);
   }
 });
+
+// Why: a judge sent a short ballot, wrote more without "Send the fix", and pressed My rounds after the organizer locked the
+// round. The round and the later words were gone, with no message.
+test('words written after the send stay when the round is locked: "Changes not sent.", no button to send, and the words can be read', async (t) => {
+  let state = 'open'; const list = () => { const x = JSON.parse(JSON.stringify(ROUNDS)); x.rounds[0].state = state; return { status: 200, body: x }; };
+  const { page, calls, errors } = await open(t, { over: { myrounds: list, accept: () => ({ status: 200, body: {} }) } });
+  await openAndFill(page, 'Short.'); await page.locator('#asg-submit').click(); await page.locator('#asg-sent').waitFor();
+  // Another judge of this device has words for the same round.
+  await page.evaluate(() => { const d = store.get(ASG_DRAFTS, null) || {}, other = JSON.parse(JSON.stringify(R)); other.id = 'other-judge-round'; other.assigned.owner = 'someone-else'; other.ballot.rfd = 'Words of another judge.'; d[asgDraftKey(other.assigned)] = other; store.set(ASG_DRAFTS, d); });
+  await typeRfd(page, 'Short. And the long reason.'); state = 'locked';
+  const bar = page.locator('.ballot-bar'), see = async () => { await page.locator('#asg-line', { hasText: 'Changes not sent.' }).waitFor(); return [await page.evaluate(() => [R.assigned && R.assigned.panelId, document.getElementById('b-rfd').value]), await bar.locator('button:visible').allInnerTexts(), await page.locator('#asg-sent').isVisible(), await page.locator('#asg-more').isVisible()]; };
+  const want = [['panel-0001', 'Short. And the long reason.'], [], false, true];
+  await page.locator('#asg-pill').click(); await page.locator('#asg-card [data-asg-status="confirmed"], #asg-card', { hasText: 'Confirmed' }).first().waitFor(); await page.waitForTimeout(300);
+  await page.locator('#asg-card .ask-x').click(); assert.deepEqual(await see(), want);
+  await page.reload(); await page.waitForFunction(() => typeof R !== 'undefined' && asgReady); await page.evaluate(() => { showTab('ballot'); return asgClient.load(); }); assert.deepEqual(await see(), want);
+  // Another round and back.
+  await openFromList(page, 'panel-0002'); await openFromList(page, 'panel-0001'); await page.evaluate(() => showTab('ballot')); assert.deepEqual(await see(), want);
+  assert.equal(calls.filter((c) => c.path.endsWith('/ballots')).length, 1);
+  // The page is again as it was sent: nothing is unsent, so the round goes at the next list, as before. The other judge's stays.
+  await typeRfd(page, 'Short.'); await Promise.all([page.waitForEvent('load'), page.evaluate(() => { asgClient.load(); })]);
+  await page.waitForFunction(() => typeof R !== 'undefined' && asgReady);
+  assert.deepEqual(await page.evaluate(() => [Boolean(R.assigned && R.assigned.panelId === 'panel-0001'), Object.values(store.get(ASG_DRAFTS, null) || {}).filter((r) => r.assigned.panelId === 'panel-0001').map((r) => [r.id, r.ballot.rfd])]), [false, [['other-judge-round', 'Words of another judge.']]]);
+  assert.deepEqual(errors, []);
+});

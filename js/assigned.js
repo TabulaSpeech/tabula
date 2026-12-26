@@ -64,6 +64,7 @@ const asgClient = ASG_CLIENT.createAssignedClient({
   keptMeets: () => [...Object.values(store.get(ASG_DRAFTS, null) || {}).map((r) => r && r.assigned && r.assigned.meetId), R.assigned && R.assigned.meetId],
   hidden: (ids, free) => asgSweep(free), // a hidden open round is put away (kept, unreadable)
   dropped: () => asgSweep(),
+  copies: (meetId, panelId) => asgCopies(meetId, panelId),
   resumed: () => asgSweep(),
   listShown: () => { const s = document.getElementById('asg-sheet'); return Boolean(s && !s.hidden); },
   toast: (text, o) => toast(text, { key: 'assigned', ...o }),
@@ -73,6 +74,15 @@ const asgClient = ASG_CLIENT.createAssignedClient({
   linked: () => { asgClearMeetHash(); renderAssigned(); }, // the link page is done
   reown: (from, to, meetId) => asgReown(from, to, meetId),
 });
+// Every copy of a round on the device, each with its newest words (this page's first), and whether they differ from a ballot.
+function asgCopies(meetId, panelId) {
+  const all = new Map();
+  for (const r of [R, asgOther, store.get(STORE, null), ...Object.values(store.get(ASG_DRAFTS, null) || {})]) {
+    if (!r || !r.id || !r.assigned || r.assigned.meetId !== meetId || r.assigned.panelId !== panelId) continue;
+    if (!all.has(r.id) || asgAt(r) > asgAt(all.get(r.id))) all.set(r.id, r);
+  }
+  return [...all.values()].map((r) => ({ id: r.id, owner: r.assigned.owner, at: asgAt(r), differs: (item) => { const out = L.assignedPayload(r, L.formatOf(r)); return Boolean(out.err) || !ASG.sameBallot(out.payload, item.payload); } }));
+}
 // Kept rounds (and the open one) owned by from are owned by to now: a link for a meet the account reached first moves
 // the account's copies of that meet to the device (that meet only). -> how many moved.
 // Two rounds for one place among the kept ones (made under a link and under its account): the newest words have the place, and
@@ -138,7 +148,7 @@ function asgBack() {
 // Must every copy of this round go? The meet record says so, or, with no record, the round's own last day (core: withLastDay).
 function asgRoundGone(r) {
   const a = r && r.assigned;
-  return Boolean(a && a.meetId && (asgOutbox.isGone(a.meetId, a.panelId) || asgOutbox.pastLastDay(asgDated(r), a.meetId)));
+  return Boolean(a && a.meetId && (asgOutbox.isGone(a.meetId, a.panelId, r.id) || asgOutbox.pastLastDay(asgDated(r), a.meetId)));
 }
 // The round with its last day. Its own dates: opened (or opened again), words changed; a round of an older version has
 // only its clock's. The round can have a copy in each place, and a page that slept holds old dates: the newest dates of
@@ -816,18 +826,19 @@ function asgDrawBar() {
   const final = ASG.sentForGood(item); // the server's last word: nothing more goes
   // The list has other teams for this round than the ballot that went and the page: the judge opens it again, from My rounds.
   const listedNow = asgListedNow();
-  const reopen = Boolean(item) && ['sent', 'discarded'].includes(item.status) && Boolean(listedNow) && L.assignedCodesChanged(R, listedNow);
+  const left = Boolean(item && item.closed) && (edited || item.receipt.rev !== item.rev); // locked, with changes here that nobody can send any more
+  const reopen = Boolean(item) && !item.closed && ['sent', 'discarded'].includes(item.status) && Boolean(listedNow) && L.assignedCodesChanged(R, listedNow);
   const check = R.assigned.changed && !ASG.ballotDone(item, out); // the ballot on the page went as it is: nothing to check
-  const sent = Boolean(item) && !reopen && !check && ((item.status === 'sent' && Boolean(item.receipt) && !edited) || item.status === 'moved');
+  const sent = Boolean(item) && !reopen && !check && ((item.status === 'sent' && Boolean(item.receipt) && !edited) || (item.status === 'moved' && !left));
   const needed = out.err ? L.ballotStillNeeded(R.ballot, { range: ptsRuleNow(), format: FMT() }).needed : [];
   const missing = needed.length ? 'Still needed: ' + needed.join(', ').replace('RFD', 'reason') + '.' : out.err || '';
   const said = ASG.itemLine(item, R.assigned.listSeq);
   const text = reopen ? ASG.TEXT.changedAfter : check && ASG.changedLineShows(item, R.assigned.listSeq) ? ASG.TEXT.roundChanged // never over the server's own text
-    : final || !edited || item.status === 'discarded' ? said || missing : missing || (['sent', 'waiting', 'sending'].includes(item.status) ? ASG.TEXT.notSentChanges : said);
+    : left ? ASG.TEXT.notSentChanges : final || !edited || item.status === 'discarded' ? said || missing : missing || (['sent', 'waiting', 'sending'].includes(item.status) ? ASG.TEXT.notSentChanges : said);
   if (line.textContent !== text) line.textContent = text;
   const focus = document.activeElement;
   btn.textContent = item && item.receipt ? ASG.TEXT.fix : ASG.TEXT.submit;
-  btn.disabled = final; btn.hidden = sent || reopen; head.hidden = !sent; after.hidden = !sent && !reopen;
+  btn.disabled = final; btn.hidden = sent || reopen || left; head.hidden = !sent; after.hidden = !sent && !reopen;
   const go = document.getElementById('asg-go-next'), rounds = asgClient.rounds(), listed = rounds && R.assigned.meetId === asgMeet();
   go.textContent = reopen || listed && !ASG.nextRound(rounds, (r) => asgClient.itemOf(asgMeet(), r.panelId), Date.now(), asgUsable).next ? ASG.TEXT.myRounds : ASG.TEXT.nextRound;
   document.getElementById('asg-change').hidden = final || reopen;

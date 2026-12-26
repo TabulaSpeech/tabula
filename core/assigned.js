@@ -779,7 +779,7 @@ export function createOutbox(o) {
   // discarded: it has no receipt, nothing goes by itself, the words stay on the page, and the next submit makes a new one.
   // Its other ids (alt) stay noted for that new one. by: the discarded ids that this is about, when the device knows
   // them (its own); bySeq: a list asked for before this number is too old to say more.
-  const discarded = (x, by, bySeq = 0) => { const { receipt, refusedSeq, refusedCodes, refusedVersion, away, ...rest } = x; return { ...rest, status: 'discarded', receipt: null, error: '', tries: 0, nextAt: 0, by, bySeq }; };
+  const discarded = (x, by, bySeq = 0) => { const { receipt, refusedSeq, refusedCodes, refusedVersion, away, closed, ...rest } = x; return { ...rest, status: 'discarded', receipt: null, error: '', tries: 0, nextAt: 0, by, bySeq }; };
   // rounds: the list's, each with its discarded ids. Only a ballot this device has counts (or one that stood in its way), also one whose copy went when
   // the round was locked (goneIds): the round may be kept here again.
   // A list that has the field and no longer names those ids (or names none, when the device does not know them): another ballot of
@@ -840,7 +840,7 @@ export function createOutbox(o) {
     return n;
   }
   // The meet record, on the device only (o.meetsKey): { [meetId]: { ends, gone: [panelId], goneIds, seen, mine, row, seq } }.
-  // ends: when the meet ends (ms); gone: the rounds whose copies the device has deleted (goneIds: { panelId: the id of its ballot }); seen: its last list; mine: the
+  // ends: when the meet ends (ms); gone: the rounds whose copies the device has deleted (goneIds: { panelId: the id of its ballot }; kept: { panelId: the ids of other judges' copies, which stay }); seen: its last list; mine: the
   // meet has rounds of this app's kind; row: the judge row of its device token; seq: the meet's count (nextSeq). It lets the app delete every copy of a round, also one
   // with no ballot in the outbox (a round opened but never submitted), and refuse to save a deleted round again.
   const meets = () => { const v = o.meetsKey ? o.store.get(o.meetsKey, null) : null; return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; };
@@ -848,9 +848,10 @@ export function createOutbox(o) {
   // Over: 2 days after the meet's end; or, when the server never said when it ends, 30 days after its last list (seen).
   const meetOver = (m) => Boolean(m) && (Number.isFinite(m.ends) ? m.ends + KEEP_AFTER_MEET_MS <= o.now() : Number.isFinite(m.seen) && m.seen + NO_END_KEEP_MS <= o.now());
   // True when every copy of this round must be gone: the device deleted its ballot, or the meet ended 2 days ago.
-  function isGone(meetId, panelId) {
-    const m = meets()[meetId];
-    return Boolean(m && (meetOver(m) || (Array.isArray(m.gone) && m.gone.includes(panelId))));
+  // id: the app's own id of one copy: another judge's copy, with a ballot of its own or none sent, stays (prune).
+  function isGone(meetId, panelId, id) {
+    const m = meets()[meetId], kept = (m && m.kept && m.kept[panelId]) || [];
+    return Boolean(m && (meetOver(m) || (Array.isArray(m.gone) && m.gone.includes(panelId) && !(id && kept.includes(id)))));
   }
   // Can the meet record still say when the meet is over? A record goes some time after the meet (pruneMeets), and a list
   // call that failed can leave one with no date.
@@ -871,14 +872,18 @@ export function createOutbox(o) {
   const meetsOver = () => Object.keys(meets()).filter((id) => meetOver(meets()[id]));
 
   // Delete ballots the device no longer needs, and note each round as gone. o.dropped(items) lets the app delete its
-  // own copies of that round at once.
+  // own copies of that round at once. Another judge's copy of that round stays (kept).
   function drop(keep) {
     const all = items(); const gone = [];
     for (const id of Object.keys(all)) if (!keep(all[id])) { gone.push(all[id]); delete all[id]; }
     if (gone.length) {
       put(all);
       const m = meets();
-      for (const x of gone) { const e = m[x.meetId] || {}; m[x.meetId] = { ...e, gone: [...new Set([...(e.gone || []), x.panelId])], goneIds: { ...(e.goneIds || {}), [x.panelId]: x.id } }; }
+      for (const x of gone) {
+        const e = m[x.meetId] || {};
+        const others = o.copies ? o.copies(x.meetId, x.panelId).filter((c) => !gone.some((y) => y.meetId === x.meetId && y.panelId === x.panelId && y.owner === c.owner)).map((c) => c.id) : [];
+        m[x.meetId] = { ...e, gone: [...new Set([...(e.gone || []), x.panelId])], goneIds: { ...(e.goneIds || {}), [x.panelId]: x.id }, kept: { ...(e.kept || {}), [x.panelId]: others } };
+      }
       putMeets(m);
       if (o.dropped) o.dropped(gone); // once for the batch: the app sweeps its copies once
       changed();
@@ -887,8 +892,29 @@ export function createOutbox(o) {
   }
   // A round that is locked, with its receipt in: its ballot goes, also when the server refused a later fix. lockedPanels: the panel
   // ids of the meet's locked rounds. A ballot still waiting for a receipt stays, so it can still be sent.
-  const prune = (meetId, lockedPanels) => drop((x) => !(x.meetId === meetId && lockedPanels.includes(x.panelId)
-    && x.receipt && ((x.status === 'sent' && x.receipt.rev === x.rev) || x.status === 'final' || x.status === 'moved')));
+  // A round with words that the organiser does not have stays until its last day, with its ballot, so the page can say so.
+  // That ballot is closed: nothing more goes (sentForGood), until a list has the round open again (openPanels).
+  // o.copies(meetId, panelId) (optional): the app's copies of a round, [{ id, owner, at, differs(ballot) }]; at: when its words
+  // changed (0: only opened, so it holds nothing of the judge's). Of two copies of one owner the newest counts, as when the round opens.
+  // listSeq: the list's number (nextSeq). A ballot refused as final waits for a press again once a list asked for after that has the round open.
+  // confirmed: the open panels that the organiser has confirmed: a ballot refused as final stays so there.
+  function prune(meetId, lockedPanels, openPanels = [], listSeq, confirmed = []) {
+    const copies = (panelId) => (o.copies ? o.copies(meetId, panelId) : []);
+    const unsent = (x) => { const own = copies(x.panelId).filter((c) => c.owner === x.owner).sort((a, b) => b.at - a.at)[0]; return Boolean(own && own.at) && (x.receipt.rev !== x.rev || own.differs(x)); };
+    const all = items(), done = new Set(); let n = 0;
+    for (const x of Object.values(all)) {
+      if (x.meetId !== meetId) continue;
+      if (openPanels.includes(x.panelId)) {
+        const { closed, ...rest } = x, again = x.status === 'final' && x.error === 'ballot_final' && released(x, listSeq) && !confirmed.includes(x.panelId);
+        if (closed || again) { all[x.id] = again ? { ...rest, status: 'refused', tries: 0, nextAt: 0 } : rest; n++; }
+        continue;
+      }
+      if (!lockedPanels.includes(x.panelId) || !x.receipt || !((x.status === 'sent' && x.receipt.rev === x.rev) || x.status === 'final' || x.status === 'moved' || (x.status === 'refused' && x.error === 'ballot_final'))) continue;
+      if (!unsent(x)) done.add(x.id); else if (!x.closed) { all[x.id] = { ...x, closed: true }; n++; }
+    }
+    if (n) { put(all); changed(); }
+    return drop((x) => !done.has(x.id));
+  }
   // In any case every ballot of a meet goes 2 days after the meet (meetEnds: ms). Call with the meet's end when known.
   function setMeetEnd(meetId, meetEnds) {
     if (!Number.isFinite(meetEnds)) return;
@@ -965,7 +991,7 @@ export function createOutbox(o) {
     } else if (status === 409 && body && body.error === 'not_your_panel') {
       all[snap.id] = { ...cur, status: 'moved', error: 'not_your_panel' };
     } else if (status === 409 && body && body.error === 'ballot_final') {
-      all[snap.id] = { ...cur, status: 'final', error: 'ballot_final' };
+      all[snap.id] = { ...cur, status: 'final', error: 'ballot_final', refusedSeq: nextSeq(cur.meetId) };
     } else if (status === 409 && body && body.error === 'panel_changed') {
       // The organiser changed the round since it was opened: kept, not sent again with the same version and codes;
       // opening it again from My rounds takes the organiser's fields (the next submit sends them). The refusal keeps
@@ -1370,7 +1396,7 @@ export const stoppedBySignin = (item) => Boolean(item && item.status === 'refuse
 export const stoppedByStatement = (item) => Boolean(item && item.status === 'held' && item.error === 'statement_required');
 // True when the server answered this ballot for good: moved, final, or refused as the other app's kind (422
 // wrong_kind). Another tap sends nothing; the submit button is off.
-export const sentForGood = (item) => Boolean(item && (item.status === 'final' || item.status === 'moved' || (item.status === 'refused' && item.error === 'wrong_kind')));
+export const sentForGood = (item) => Boolean(item && (item.closed || item.status === 'final' || item.status === 'moved' || (item.status === 'refused' && item.error === 'wrong_kind')));
 // The line under the Submit button for one ballot on the device, or '' for none. listSeq: the round copy's list (above).
 export function itemLine(item, listSeq) {
   if (!item) return '';

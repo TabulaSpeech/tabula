@@ -1585,3 +1585,29 @@ test('a ballot refused in a locked round: the room stays after the next lists, a
     assert.equal(await ranks(), '[]', 'the last day'); assert.deepEqual(errors, []);
   }
 });
+
+// Why: a judge sent the ranks, wrote a comment without "Send the fix", and opened My rounds after the organizer locked the
+// round. The room and the comment were gone, with no message.
+test('words written after the send stay when the round is locked: "Changes not sent.", no button to send, and the words can be read', async (t) => {
+  let state = 'open', yes = false; const list = () => ({ ...ROUNDS, rounds: [{ ...ROUNDS.rounds[0], state }, ROUNDS.rounds[1]] });
+  const { page, calls, errors } = await fixture(t, { width: 390, over: { accept: () => { yes = true; return { status: 200, body: {} }; }, myrounds: () => (yes ? { status: 200, body: list() } : { status: 403, body: { error: 'statement_required', statement: STATEMENT } }), ballots: () => ({ status: 200, body: { state: 'submitted', ballot_id: 'b-1' } }) } });
+  await openRanked(page);
+  const review = await page.evaluate(() => location.hash), foot = page.locator('#review-submit');
+  await foot.getByRole('button', { name: 'Submit to organizer' }).click(); await foot.getByText('Ballot sent', { exact: true }).waitFor();
+  const key = await page.evaluate(() => Object.keys(localStorage).find((k) => /rooms/i.test(k) && localStorage.getItem(k).includes('panel-0001')));
+  // The sent round, with another comment; and another judge's room for the same round.
+  const words = (text) => page.evaluate(([k, w]) => { const all = JSON.parse(localStorage.getItem(k)), r = all.find((x) => x.assigned && x.assigned.panelId === 'panel-0001' && x.id !== 'other-judge-room'); r.reasonForRank = w; r.updatedAt = Date.now(); if (!all.some((x) => x.id === 'other-judge-room')) all.push({ ...JSON.parse(JSON.stringify(r)), id: 'other-judge-room', reasonForRank: 'Words of another judge.', assigned: { ...r.assigned, owner: 'someone-else' } }); localStorage.setItem(k, JSON.stringify(all)); }, [key, text]);
+  const reasons = () => page.evaluate((k) => JSON.parse(localStorage.getItem(k)).filter((r) => r.assigned && r.assigned.panelId === 'panel-0001').map((r) => r.reasonForRank).sort(), key);
+  const first = await page.evaluate((k) => JSON.parse(localStorage.getItem(k)).find((x) => x.assigned && x.assigned.panelId === 'panel-0001').reasonForRank || '', key);
+  await words('The long reason.'); state = 'locked';
+  const again = async () => { await page.evaluate(() => { location.hash = '#/meet'; }); await page.reload(); await page.waitForTimeout(1200); };
+  await again(); await page.locator('[data-asg-open="panel-0001"]').click(); await page.waitForFunction(() => /^#\/round\//.test(location.hash));
+  await page.evaluate((h) => { location.hash = h; }, review); await foot.getByText('Changes not sent.', { exact: true }).waitFor();
+  assert.deepEqual([await foot.locator('button, a').count(), await foot.getByText('Ballot sent', { exact: true }).count()], [0, 0]);
+  assert.match(await page.locator('body').innerText(), /The long reason\./);
+  await again(); assert.deepEqual(await reasons(), ['The long reason.', 'Words of another judge.']);
+  assert.equal(calls.filter((c) => c.path.endsWith('/ballots')).length, 1);
+  // As it was sent again: nothing is unsent, so the room goes, as before. The other judge's stays.
+  await words(first); await again(); assert.deepEqual(await reasons(), ['Words of another judge.']);
+  assert.deepEqual(errors, []);
+});
