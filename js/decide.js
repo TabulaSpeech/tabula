@@ -378,7 +378,7 @@ $('#restore-file').addEventListener('change', async (e) => {
   // One dialog (spec 2.4 #13, #14), with the large-file note in it.
   const ok = await ask({
     title: 'Restore the backup from ' + when + '?',
-    body: 'This replaces everything in this browser. Tabula downloads a copy of your current data first.',
+    body: 'This replaces all your Tabula Debate rounds, ballots and settings in this browser. We\'ll download a copy of what you have now first.',
     list: ['Round: ' + sum.round, 'Saved ballots: ' + sum.ballots, 'Documents: ' + sum.docs, L.restoreKeysLine(hasKeys, S.rememberKeys)],
     foot: file.size > 60 * 1024 * 1024 ? 'This file is large (' + Math.round(file.size / 1048576) + ' MB), so it may take a while.' : '',
     buttons: [{ label: 'Cancel', value: false, kind: 'plain' }, { label: 'Restore', value: true, kind: 'danger' }], cancelValue: false,
