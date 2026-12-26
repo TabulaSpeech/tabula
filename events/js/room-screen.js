@@ -419,7 +419,7 @@ export function createRoomScreen(env, parts) {
       const go = '<a class="b" id="go-rank"></a>';
       // Step S3 (EXPERIENCE.md §1.1) put the event pill here; the type page now opens from "About this event" in the
       // "Room options" menu, with Speaker view, Roster and Add entry.
-      env.el.innerHTML = `<div class="screen-head room-head"><a class="b quiet back" href="#/">${icon('chevron-left')}My day</a>
+      env.el.innerHTML = `<div class="screen-head room-head"><a class="b quiet back" href="#/">${icon('chevron-left')}<span class="back-word">My day</span></a>
           <h1 id="screen-title" tabindex="-1">${esc(roomTitle(r, event(r)))}</h1>
           ${iconButton('ellipsis', 'Room options', 'iconbtn room-more', 'id="room-more"')}
           ${go}</div>

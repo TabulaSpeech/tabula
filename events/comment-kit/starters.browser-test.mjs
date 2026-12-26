@@ -167,6 +167,15 @@ test('the first-room tips sit under Start: Start is in view on small phones, and
     const first = await at(), name = width + 'x' + height;
     assert.ok(first.bottom <= height, 'Start is in view at ' + name + ': ' + first.bottom);
     assert.ok(first.card > first.bottom && first.card < height, 'the card starts under Start, in view, at ' + name + ': ' + first.card);
+    // The arrow, the title and "..." share one row; a long title wraps with its end (the round) in view.
+    const head = await page.evaluate(() => {
+      const h = document.querySelector('#screen-title'), old = h.textContent; h.textContent = 'United States Extemporaneous Speaking · Round 12';
+      const box = (q) => document.querySelector(q).getBoundingClientRect(), back = box('.room-head > .back'), t = box('#screen-title'), more = box('#room-more');
+      const v = { row: back.right <= t.left && t.right <= more.left && t.top < back.bottom && back.top < more.bottom, back: [back.width, back.height], cut: h.scrollWidth > h.clientWidth || getComputedStyle(h).textOverflow === 'ellipsis' };
+      h.textContent = old; return v;
+    });
+    assert.deepEqual(head, { row: true, back: [44, 44], cut: false }, name);
+    assert.equal(await page.getByRole('link', { name: 'My day', exact: true }).and(page.locator('.back')).count(), 1);
     // Tab: Start, the card's two buttons, then Adjust.
     await page.locator('.timer-go').focus(); const order = [];
     for (let i = 0; i < 3; i++) { await page.keyboard.press('Tab'); order.push(await page.evaluate(() => document.activeElement.dataset.hact || document.activeElement.id)); }
