@@ -86,7 +86,10 @@ test('stage 2: one card per speaker, each comment on its own, never the private 
 // comment changed, would let a ballot go out unfinished.
 test('copy marks: ranks first, then every comment and the reason; an edit means copy again', () => {
   let r = judged('nsda-district');
-  assert.equal(statusText(r), 'Ranks not sent');
+  // CHANGED: this app does not send an ordinary round's ballot; the judge copies it. Old line:
+  //   assert.equal(statusText(r), 'Ranks not sent');
+  assert.equal(statusText(r), 'Ranks not copied');
+  for (const x of [{ assigned: {} }, { teamRound: {} }]) assert.equal(statusText({ ...r, ...x }), 'Ranks not sent', 'a round that is sent keeps its word');
   r = markCopied(r, 'ranks', 10);
   // CHANGED 2026-11-30 because the architect approved one word per state (state-words.js): the review stage reads "Comments open" on every screen. Old line:
   //   assert.equal(statusText(r), 'Ranks sent, comments open');

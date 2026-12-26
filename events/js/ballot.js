@@ -144,7 +144,8 @@ export function statusText(room) {
   const word = ranksShown(room.profile) ? 'Ranks' : 'Ratings';
   // The shared state word (state-words.js), the same for ranked and Rate rounds; the checklist shows what was copied.
   if (room.ranksCopiedAt) return ROOM_WORDS.review;
-  return word + ' not sent';
+  // The judge copies an ordinary round's ranks; only a team round or an assigned round is sent.
+  return word + (room.assigned || room.teamRound ? ' not sent' : ' not copied');
 }
 
 // After a copy: the room with its copy marks and state. what: 'ranks' | 'reason' | an entry id.

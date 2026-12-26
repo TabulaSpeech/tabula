@@ -78,7 +78,7 @@ export function ranksStageHtml(room, sent = null) {
     ? `<div class="problems caution" role="status"><h3>${statusPillHtml('caution', 'Not ready', 'circle-alert')} Fix these before you ${sends ? 'send' : 'copy the ' + word}</h3><ul>${problems.map((p) => `<li>${esc(p)}</li>`).join('')}</ul><a class="b primary" href="#/rank/${encodeURIComponent(room.id)}">${icon('chevron-left')}Back to ${back}</a></div>` : '';
   return `<section class="review-stage ballot-preview" aria-labelledby="stage1">
     <div class="preview-head"><h2 id="stage1">${sent ? (ranked ? 'Ranks' : 'Ratings') : `1. ${ranked ? 'Ranks' : 'Ratings'} to submit`}</h2>
-      ${team ? statusPillHtml(teamStatusTone(room), teamStatusText(room), teamStatusText(room) === 'Ballot sent' ? 'circle-check' : '', 'id="ranks-state"') : sent ? '' : copied ? statusPillHtml('ok', 'Copied', 'circle-check', 'id="ranks-state"') : statusPillHtml('caution', 'Not sent', 'circle', 'id="ranks-state"')}${copyBtn}</div>
+      ${team ? statusPillHtml(teamStatusTone(room), teamStatusText(room), teamStatusText(room) === 'Ballot sent' ? 'circle-check' : '', 'id="ranks-state"') : sent ? '' : copied ? statusPillHtml('ok', 'Copied', 'circle-check', 'id="ranks-state"') : statusPillHtml('caution', 'Not copied', 'circle', 'id="ranks-state"')}${copyBtn}</div>
     ${sent ? '' : `<p class="muted">${team ? esc(TEAM_RANKS_NOTE) : 'Enter ranks first. Ranks lock on submit. Comments stay open.'}</p>`}
     ${fix}${table}</section>`;
 }

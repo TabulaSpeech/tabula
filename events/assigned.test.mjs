@@ -68,7 +68,7 @@ test('Review: an assigned round names the organizer and its own state; an own ro
   const sent = sendState(r, { status: 'sent', rev: 1, receipt: { rev: 1 }, payload: assignedPayload(r).payload });
   const all = (rm, s) => summaryHtml(rm, s) + ranksStageHtml(rm, s) + saveStageHtml(rm, '', s);
   assert.doesNotMatch(all(r, sent), /Not sent|not sent|only on this device|lock on submit/);
-  assert.match(all(own, null), /Ranks not sent[^]*Not sent[^]*Enter ranks first\. Ranks lock on submit\.[^]*Your ballot is saved only on this device\./);
+  assert.match(all(own, null), /Ranks not copied[^]*Not copied[^]*Enter ranks first\. Ranks lock on submit\.[^]*Your ballot is saved only on this device\./); // CHANGED: was "not sent"; the judge copies an ordinary round's ranks
 });
 
 // Why: the rating field must use the round's own step, and a typed value off it must get a plain word before Submit.
