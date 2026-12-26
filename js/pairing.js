@@ -66,7 +66,7 @@ $('#paste-round-swap').addEventListener('click', async () => {
   if (b.winner || Object.values(b.pts || {}).some((v) => v !== '' && v != null)) {
     const ok = await ask({
       title: 'Swap the teams?',
-      body: 'The team codes and names change sides. The ballot points and the winner stay with the side, so check them after the swap.',
+      body: "Team codes and names switch sides. The points and the winner don't, so check them after.",
       buttons: [{ label: 'Cancel', value: false, kind: 'plain' }, { label: 'Swap', value: true, kind: 'primary' }], cancelValue: false,
     });
     if (!ok) return;
