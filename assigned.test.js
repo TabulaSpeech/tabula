@@ -136,12 +136,17 @@ test('page code: with the switch off, js/assigned.js sends nothing and adds no l
   assert.match(js, /\ntry \{ asgSweep\(\); \} catch \{\}\nif \(asgOn\) asgClient\.start\(\);/);
   // assert.match(client, /if \(env\.on && w\.addEventListener\) \{[\s\S]*w\.addEventListener\('online', \(\) => \{ outbox\.online\(\); pushQ\.flush\(\); \}\);/); // CHANGED: back online also checks the session first
   // CHANGED: while the server has no assigned rounds (shown), back online only asks for them again.
-  assert.match(client, /if \(env\.on && w\.addEventListener\) \{[\s\S]*w\.addEventListener\('online', \(\) => \{ if \(!shown\(\)\) \{ wake\(\); return; \} liveCheck\(\); outbox\.online\(\); pushQ\.flush\(\); \}\);/);
+  // CHANGED: back online the page asks at once, not at most once a minute. Old line:
+  // assert.match(client, /if \(env\.on && w\.addEventListener\) \{[\s\S]*w\.addEventListener\('online', \(\) => \{ if \(!shown\(\)\) \{ wake\(\); return; \} liveCheck\(\); outbox\.online\(\); pushQ\.flush\(\); \}\);/);
+  assert.match(client, /if \(env\.on && w\.addEventListener\) \{[\s\S]*w\.addEventListener\('online', \(\) => \{ if \(!shown\(\)\) \{ wake\(\{\}\); return; \} liveCheck\(\); outbox\.online\(\); pushQ\.flush\(\); \}\);/);
   assert.match(client, /\n {2}if \(env\.on\) outbox\.flush\(\);\n/);
   assert.match(client, /async function start\(\) \{\n {4}if \(!env\.on\) \{ worker\(\); return; \}/);
   // assert.match(js, /asgCloseNotices\(null\);\n {2}if \(!asgOn\) return;\n {2}asgOutbox\.release\(\);/, 'a session change sends nothing with the switch off'); // CHANGED: the session change is the client's sessionSeen
   // CHANGED: shown is false with the switch off, and also while the server has no assigned rounds.
-  assert.match(client, /const shown = \(\) => Boolean\(env\.on\) && /);
+  // CHANGED: shown goes through active (the switch, and a page that may still write). Old line:
+  // assert.match(client, /const shown = \(\) => Boolean\(env\.on\) && /);
+  assert.match(client, /const shown = \(\) => active\(\) && /);
+  assert.match(client, /const active = \(\) => Boolean\(env\.on\) && live\(\);/);
   assert.match(client, /closeNotices\(null\);\n {4}if \(!shown\(\)\) return true;\n {4}outbox\.release\(\);/, 'a session change sends nothing with the switch off');
   assert.match(js, /createAssignedClient\(\{\n {2}store, keys: ASG_KEYS, on: asgOn,/);
   // assert.match(js, /function asgWorker\(\) \{\n {2}if \(!asgOn\) return Promise\.resolve\(false\);/, 'no worker record with the switch off'); // CHANGED: with the switch off an old record is emptied (only where push was used)
