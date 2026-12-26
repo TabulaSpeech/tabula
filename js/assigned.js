@@ -697,7 +697,7 @@ async function asgOpenRound(panelId) {
   // The teams are again the ones of the ballot that went (a change was undone): the page shows that ballot.
   const went = asgClient.itemOf(asgMeet(), r.panelId);
   if (R.assigned && !newer && R.assigned.changed && went && Array.isArray(went.codes) && (went.status === 'sent' || ASG.queued(went)) && ASG.sameJudged(went, r) && back && L.assignedCodesChanged(back, r)) {
-    R = L.restoreSentBallot(R, went.payload);
+    R = L.restoreSentBallot(R, went.payload, went.names);
     if (ASG.ballotDone(went, L.assignedPayload(R, FMT()))) R.assigned = { ...R.assigned, changed: false };
   }
   if (R.assigned && !newer) R.assigned = { ...R.assigned, listSeq };

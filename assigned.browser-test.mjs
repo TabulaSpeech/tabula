@@ -1725,6 +1725,25 @@ test('prep runs out while the page sleeps: the clock is saved, not the older wor
   assert.deepEqual(errors, []);
 });
 
+// Why: the judge put the partners in the order they spoke. The server reads the ballot by its own order, so each student got
+// the other one's points, with no message. A swap after the send is a change too.
+test('partners in the other order: the server gets each student\'s own points, and a swap after the send asks for the fix', async (t) => {
+  const list = () => { const x = JSON.parse(JSON.stringify(ROUNDS)); Object.assign(x.rounds[0], { event: { id: 'pf', name: 'Public Forum' }, sides: { aff: { code: 'AB12', speakers: ['Ben Cole', 'Ana Diaz'] }, neg: { code: 'CD34', speakers: ['Cy Eck', 'Dee Fox'] } } }); return { status: 200, body: x }; };
+  const { page, calls, errors } = await open(t, { over: { myrounds: list, accept: () => ({ status: 200, body: {} }) } });
+  await page.goto(server.url + '?flags=assignedRounds:on' + LINK); await accept(page);
+  await Promise.all([page.waitForEvent('load'), page.locator('#asg-card [data-asg-open="panel-0001"]').click()]); await page.waitForFunction(() => typeof R !== 'undefined' && R.assigned && document.getElementById('asg-submit'));
+  const names = (a, b) => page.evaluate(([x, y]) => { for (const [k, v] of [['aff.d1', x], ['aff.d2', y]]) { const el = document.querySelector('[data-bind="' + k + '"]'); el.value = v; for (const e of ['input', 'change']) el.dispatchEvent(new Event(e, { bubbles: true })); } showTab('ballot'); }, [a, b]);
+  await page.evaluate(() => { R.ballot = { ...R.ballot, winner: 'aff', pts: { Pro1: 29, Pro2: 28, Con1: 27, Con2: 26 }, rfd: 'Clear.' }; save(); });
+  await names('Ana Diaz', 'Ben Cole'); await page.locator('#asg-submit').click(); await page.locator('#asg-sent').waitFor();
+  // The server's own order: Pro1 is Ben Cole, Pro2 is Ana Diaz.
+  const got = () => calls.filter((c) => c.path.endsWith('/ballots')).map((c) => c.body.payload.points);
+  assert.deepEqual(got(), [{ Pro1: 28, Pro2: 29, Con1: 27, Con2: 26 }]);
+  assert.match((await page.locator('#pts-body').innerText()), /Ana Diaz[\s\S]*Ben Cole/, 'the page keeps the judge\'s order');
+  await page.reload(); await page.waitForFunction(() => typeof R !== 'undefined' && asgReady); await page.evaluate(() => showTab('ballot')); await page.locator('#asg-sent').waitFor();
+  await names('Ben Cole', 'Ana Diaz'); const fix = page.locator('#asg-submit', { hasText: 'Send the fix' }); await fix.waitFor(); await fix.click(); await page.locator('#asg-sent').waitFor();
+  assert.deepEqual([got()[1], got().length, errors], [{ Pro1: 29, Pro2: 28, Con1: 27, Con2: 26 }, 2, []]);
+});
+
 // Why: the same flow entry was open for editing in two pages. Enter in the second page put its older text back.
 test('a flow entry open in two pages: the older box does not go over the newer text', async (t) => {
   const { one, two, errors } = await twoPages(t);

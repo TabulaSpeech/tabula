@@ -378,3 +378,46 @@ test('takeAssignedPlace: a name the organiser changed is taken, a name the judge
   assert.deepEqual(names(L.takeAssignedPlace(typed, at(2, ['Ann', 'Bo']), 2)), ['Anna', 'Bo', 'Cy'], 'only the room or the version changed');
   assert.deepEqual(names(L.takeAssignedPlace(typed, at(2, ['', '']), 2)), ['Anna', '', 'Cy'], 'names taken away: a typed one stays');
 });
+
+// Why: a judge put the two partners in the other order, because the other one spoke first. The page had the right name beside
+// each score, but the ballot goes by position and the server has its own order: each student got the partner's points.
+test('assignedPayload: partners in the other order: each number goes to the place of its own student at the server', () => {
+  const listed = (id, names = ['Ben Cole', 'Ana Díaz'], v = 1, neg = ['Cy Eck', 'Dee Fox']) => parsed({ panelVersion: v, event: { id, name: '' }, source: { room: '', sides: { aff: { code: 'AB12', speakers: names }, neg: { code: 'CD34', speakers: neg } } } });
+  const set = (r, side, d1, d2) => ({ ...r, [side]: { ...r[side], d1, d2 } });
+  for (const [id, [a1, a2, n1, n2], ranked] of [['pf', ['Pro1', 'Pro2', 'Con1', 'Con2'], false], ['policy-hs', ['1A', '2A', '1N', '2N'], true]]) {
+    const fmt = L.getFormat(id), ballot = { winner: 'aff', pts: { [a1]: 29, [a2]: 28, [n1]: 27.5, [n2]: 27 }, ranks: { [a1]: 1, [a2]: 2, [n1]: 3, [n2]: 4 }, rfd: 'Clear.' };
+    const base = { ...L.formatFields(fmt), ...L.assignedRoundFields(listed(id), 'meet-0001', 'me'), ballot };
+    const out = (r) => { const p = L.assignedPayload(r, fmt); assert.equal(p.err, undefined); return [a1, a2, n1, n2].map((k) => p.payload.points[k]).concat(ranked ? [a1, a2, n1, n2].map((k) => p.payload.ranks[k]) : []); };
+    const want = (points, ranks) => (ranked ? points.concat(ranks) : points), asIs = want([29, 28, 27.5, 27], [1, 2, 3, 4]), affOther = want([28, 29, 27.5, 27], [2, 1, 3, 4]);
+    assert.deepEqual(out(base), asIs);
+    const swapped = set(base, 'aff', 'Ana Díaz', 'Ben Cole'); assert.deepEqual(out(swapped), affOther);
+    assert.deepEqual(out(set(swapped, 'neg', 'Dee Fox', 'Cy Eck')), want([28, 29, 27, 27.5], [2, 1, 4, 3]), 'both sides');
+    assert.deepEqual([swapped.ballot, L.assignedPayload(swapped, fmt).payload.low_point_win], [ballot, false], 'the page keeps what the judge sees');
+    for (const [x, y] of [['Ana Díaz', 'Eli Gray'], ['Ana Díaz', 'Benjamin Cole'], ['Anna Díaz', 'Ben Cole'], ['Eli Gray', 'Ben Cole'], ['Ana Díaz', ''], ['', 'Ben Cole'], ['ana  DIAZ', ' ben cole '], ['Ana', 'Ben'], ['Díaz', 'Ben Cole'], ['Diaz, Ana', 'Cole, Ben']]) assert.deepEqual(out(set(base, 'aff', x, y)), affOther, x + ' / ' + y);
+    for (const [x, y] of [['Ben', 'Ana'], ['', ''], ['Ana Díaz', 'Ana Díaz'], ['Ben Cole', 'Eli Gray'], ['Eli Gray', 'Ana Díaz'], ['Ben Cole', ''], ['Anna', 'Benjamin']]) assert.deepEqual(out(set(base, 'aff', x, y)), asIs, 'by position: ' + x + ' / ' + y);
+    // A shared name says nothing alone, but the other name may; two names alike at the server say nothing.
+    const sis = { ...L.formatFields(fmt), ...L.assignedRoundFields(listed(id, ['Ben Cole', 'Ana Cole']), 'meet-0001', 'me'), ballot };
+    for (const [x, y, want2] of [['Cole', 'Ben', affOther], ['Ana', 'Ben', affOther], ['Ana', 'Cole', affOther], ['Cole', 'Ana', asIs], ['Ben', 'Cole', asIs], ['Cole', 'Cole', asIs], ['Cole', '', asIs]]) assert.deepEqual(out(set(sis, 'aff', x, y)), want2, x + ' / ' + y);
+    const same = { ...L.formatFields(fmt), ...L.assignedRoundFields(listed(id, ['Ben Cole', 'Ben Cole']), 'meet-0001', 'me'), ballot }; assert.deepEqual(out(same), asIs);
+    const old = JSON.parse(JSON.stringify(swapped)); delete old.assigned.names; assert.deepEqual(out(old), asIs, 'a round from before the names were kept');
+    // The organiser sends the names anew: every number stays with its student, in a new place, a new version and a new partner.
+    for (const take of [(r, l) => L.takeAssignedPlace(r, l, 5), (r, l) => L.refreshAssignedRound(r, l, 'meet-0001')]) {
+      const turned = take(base, listed(id, ['Ana Díaz', 'Ben Cole'], 2)); assert.deepEqual([turned.aff.d1, out(turned)], ['Ben Cole', affOther], 'the server turned them');
+      const room = take(swapped, listed(id, undefined, 2)); assert.deepEqual([room.aff.d1, out(room)], ['Ana Díaz', affOther], 'the judge turned them, then a new version');
+      const both = take(swapped, listed(id, ['Ana Díaz', 'Ben Cole'], 2)); assert.deepEqual([both.aff.d1, out(both)], ['Ana Díaz', asIs], 'both turned them');
+      const partner = take(swapped, listed(id, ['Ben Cole', 'Eli Gray'], 2)); assert.deepEqual([partner.aff.d1, partner.aff.d2, out(partner)], ['Eli Gray', 'Ben Cole', affOther], 'a new partner in the place of the old one');
+      // One partner is new and the other moved: the one who stays keeps the place on the page, and the number.
+      for (const [page, now, names, sent] of [[base, ['Ana Díaz', 'Eli Gray'], ['Eli Gray', 'Ana Díaz'], affOther], [base, ['Eli Gray', 'Ben Cole'], ['Ben Cole', 'Eli Gray'], affOther], [base, ['Ana Díaz', 'Benjamin Cole'], ['Benjamin Cole', 'Ana Díaz'], affOther],
+        [base, ['Ben Cole', 'Eli Gray'], ['Ben Cole', 'Eli Gray'], asIs], [swapped, ['Eli Gray', 'Ben Cole'], ['Eli Gray', 'Ben Cole'], asIs], [swapped, ['Ana Díaz', 'Eli Gray'], ['Ana Díaz', 'Eli Gray'], asIs]]) {
+        const r = take(page, listed(id, now, 2)); assert.deepEqual([r.aff.d1, r.aff.d2, ...out(r)], [...names, ...sent], page.aff.d1 + ' first, then ' + now);
+      }
+    }
+    // What went comes back to the page in the judge's order.
+    assert.deepEqual(L.restoreSentBallot(swapped, L.assignedPayload(swapped, fmt).payload).ballot.pts, ballot.pts);
+    // Also when the server turned its names after that ballot went: the names of then say whose numbers they are.
+    const later = L.takeAssignedPlace({ ...base, ballot: {} }, listed(id, ['Ana Díaz', 'Ben Cole'], 2), 5), went = L.assignedPayload(base, fmt).payload;
+    assert.deepEqual([later.aff.d1, L.restoreSentBallot(set(later, 'aff', 'Ben Cole', 'Ana Díaz'), went, L.assignedOutboxRound(base.assigned).names).ballot.pts], ['Ana Díaz', ballot.pts]);
+  }
+  const ld = { ...L.formatFields(LD), ...L.assignedRoundFields(parsed({ source: { room: '', sides: { aff: { code: 'AB12', speakers: ['Ann', 'Bo'] }, neg: { code: 'CD34', speakers: ['Cy'] } } } }), 'meet-0001', 'me'), ballot: { winner: 'aff', pts: { Aff: 29, Neg: 28 }, rfd: 'Clear.' } };
+  assert.deepEqual(L.assignedPayload(set(ld, 'aff', 'Bo', 'Ann'), LD).payload.points, { Aff: 29, Neg: 28 }, 'one debater on a side: nothing to turn');
+});

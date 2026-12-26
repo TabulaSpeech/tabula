@@ -53,6 +53,34 @@
     };
   }
 
+  // The judge may put the two partners of a team in the other order (the other one spoke first). The server keeps its own order
+  // and reads the ballot by position, so the numbers of that side then travel with the names (assignedPayload).
+  // A name fits a place when all its words are in the server's name there ("Ben" for "Ben Cole").
+  const nameWords = (v) => String(v || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  // shown: the two names on the page; names: the server's two. -> { own, other }: which of the two fit only their own place, or only the other one.
+  function namePlaces(shown, names) {
+    const page = shown.map(nameWords), list = (Array.isArray(names) ? names : []).slice(0, 2).map(nameWords);
+    const fits = (i, j) => page[i].length > 0 && Boolean(list[j]) && page[i].every((w) => list[j].includes(w));
+    return { own: [0, 1].filter((i) => fits(i, i) && !fits(i, 1 - i)), other: [0, 1].filter((i) => fits(i, 1 - i) && !fits(i, i)) };
+  }
+  // The partners are in the other order: one of the names fits only the other place, and none fits only its own. In every
+  // other case (new names, empty boxes, two names alike) the positions stand.
+  const partnersSwapped = (shown, names) => { const p = namePlaces(shown, names); return p.other.length > 0 && !p.own.length; };
+  const shownNames = (round, side) => [(round[side] || {}).d1, (round[side] || {}).d2];
+  // The names of a side when the organiser sends them anew. When the judge made the order on the page, or numbers stand beside the
+  // names, a student who is still on the list keeps their place on the page, and a new name takes the other place.
+  // pick(i, now): the name for the place of the server's name i.
+  function namesAnew(kept, side, now, pick) {
+    const shown = shownNames(kept, side), was = kept.assigned.names && kept.assigned.names[side];
+    const b = kept.ballot || {}, numbers = F.speakersOn(F.formatOf(kept), side).some((sp) => [b.pts, b.ranks].some((o) => String((o || {})[sp.id] ?? '') !== ''));
+    const swapped = partnersSwapped(shown, was);
+    const place = namePlaces(shown, now), stay = place.own.length > 0, moved = place.other.length > 0;
+    if (place.other.length === 2 && (swapped || numbers)) return { d1: shown[0], d2: shown[1] };
+    const other = (swapped || numbers) && (stay !== moved ? moved : swapped), out = { d1: shown[0], d2: shown[1] };
+    ['d1', 'd2'].forEach((d, i) => { const at = other ? (d === 'd1' ? 'd2' : 'd1') : d; out[at] = pick(now[i], was ? was[i] : '', out[at]); });
+    return out;
+  }
+
   // A kept round the organiser changed since it was opened (a new panel version, or other codes): the round takes the server's fields
   // again (round name, room, sides with their codes and names, points range, rules). If the aff or neg code changed, the
   // winner, the points and the speaker ranks go (they were for other teams), and so do the comments of a side whose code
@@ -65,9 +93,10 @@
     const b = kept.ballot || {};
     // A side whose team changed loses its comments too (they were for another team); the RFD stays.
     const fb = { ...(had.aff !== now.aff ? { affFb: '' } : {}), ...(had.neg !== now.neg ? { negFb: '' } : {}) };
+    const names = (s) => (codesChanged ? {} : namesAnew(kept, s, fresh.assigned.names[s], (n) => n)); // other teams: no numbers stand beside the names
     return Object.assign({}, kept, {
       roundName: fresh.roundName, room: fresh.room, meet_id: fresh.meet_id, panel_id: fresh.panel_id,
-      aff: Object.assign({}, kept.aff, fresh.aff), neg: Object.assign({}, kept.neg, fresh.neg), ptsRange: fresh.ptsRange,
+      aff: Object.assign({}, kept.aff, fresh.aff, names('aff')), neg: Object.assign({}, kept.neg, fresh.neg, names('neg')), ptsRange: fresh.ptsRange,
       assigned: Object.assign({}, fresh.assigned, { changed: true }),
       ballot: codesChanged ? Object.assign({}, b, { winner: '', pts: {}, ranks: {} }, fb) : b,
     });
@@ -83,9 +112,8 @@
     const one = !assignedCodesChanged(kept, round), rest = one && (a.panelVersion !== round.panelVersion || a.label !== fresh.assigned.label);
     if (!rest) return room === kept.room ? kept : Object.assign({}, kept, { room, assigned: Object.assign({}, a, { roomSeq: seq }) });
     const side = (s) => {
-      const out = Object.assign({}, kept[s]);
-      ['d1', 'd2'].forEach((d, i) => { const was = a.names ? a.names[s][i] : '', now = fresh[s][d]; if (now !== was && (now || out[d] === was)) out[d] = now; });
-      return out;
+      const names = fresh.assigned.names[s], named = !a.names || names.some((n, i) => n !== a.names[s][i]);
+      return Object.assign({}, kept[s], named ? namesAnew(kept, s, names, (now, was, shown) => (now !== was && (now || shown === was) ? now : shown)) : {});
     };
     return Object.assign({}, kept, { room, roundName: fresh.roundName, ptsRange: fresh.ptsRange, aff: side('aff'), neg: side('neg'),
       assigned: Object.assign({}, fresh.assigned, a.changed ? { changed: true } : {}, { listSeq: seq }) });
@@ -94,10 +122,24 @@
   // The organiser changed the teams and undid it, and the judge opened the round in between: the ballot that went is for this
   // round again, so the page shows it as it went. A comment or reason the page still has stays. payload: what went.
   // The caller takes "Check it" away only when the page is then the ballot that went.
-  function restoreSentBallot(kept, payload) {
+  // names: the server's names when it went ([aff, neg]), which say whose numbers they are.
+  function restoreSentBallot(kept, payload, names) {
     const b = kept.ballot || {}, c = payload.comments || {};
-    return Object.assign({}, kept, { ballot: Object.assign({}, b, { winner: payload.winner, pts: Object.assign({}, payload.points), ranks: Object.assign({}, payload.ranks),
+    const then = Array.isArray(names) ? { ...kept, assigned: { ...kept.assigned, names: { aff: names[0], neg: names[1] } } } : kept;
+    const own = byServerPlace(then, F.formatOf(kept)); // the page has the judge's order
+    return Object.assign({}, kept, { ballot: Object.assign({}, b, { winner: payload.winner, pts: own(payload.points || {}), ranks: own(payload.ranks || {}),
       affFb: b.affFb || c.aff || '', negFb: b.negFb || c.neg || '', rfd: b.rfd || payload.rfd || '' }) });
+  }
+
+  // Points or ranks by position id, between the page and the server: the two of a side change places when its partners are
+  // swapped on the page. The same call goes both ways.
+  function byServerPlace(round, fmt) {
+    const to = {};
+    for (const side of ['aff', 'neg']) {
+      const on = F.speakersOn(fmt, side), at = (slot) => on.find((sp) => sp.slot === slot);
+      if (on.length === 2 && at('d1') && at('d2') && partnersSwapped(shownNames(round, side), round.assigned.names && round.assigned.names[side])) { to[at('d1').id] = at('d2').id; to[at('d2').id] = at('d1').id; }
+    }
+    return (o) => Object.fromEntries(Object.entries(o).map(([id, v]) => [to[id] || id, v]));
   }
 
   // True when both sides of the round have a code the ballot can name (text, not blank).
@@ -118,7 +160,7 @@
   // The round as core/assigned.js outbox wants it.
   // codes: the codes the ballot names, so the outbox knows a refused version and codes (409 panel_changed) from new ones;
   // listSeq: the list call the round copy came from (a refusal before it no longer holds the ballot).
-  const assignedOutboxRound = (a) => ({ panelId: a.panelId, panelVersion: a.panelVersion, schemaVersion: a.schemaVersion, kind: a.kind, codes: a.codes ? [a.codes.aff, a.codes.neg] : null, listSeq: a.listSeq });
+  const assignedOutboxRound = (a) => ({ panelId: a.panelId, panelVersion: a.panelVersion, schemaVersion: a.schemaVersion, kind: a.kind, codes: a.codes ? [a.codes.aff, a.codes.neg] : null, listSeq: a.listSeq, ...(a.names ? { names: [a.names.aff, a.names.neg] } : {}) });
 
   // The ballot that leaves the device for an assigned round -> { payload } or { err }. Checks the round's own rules:
   // the points range and step, the low-point win (refused unless the round allows it), and ties in the ranks (refused
@@ -154,7 +196,8 @@
     if (!rfd) return { err: 'Write a reason for decision first.' };
     // The round's codes as the server sent them: the server refuses a ballot for other teams (409 panel_changed).
     const codes = a.codes || { aff: round.aff && round.aff.team, neg: round.neg && round.neg.team }; // the server's, as sent
-    return { payload: { aff_code: String(codes.aff || ''), neg_code: String(codes.neg || ''), winner: b.winner, low_point_win: lowPointWin, points, ranks: out, rfd, comments: { aff: String(b.affFb || ''), neg: String(b.negFb || '') } } };
+    const sent = byServerPlace(round, fmt);
+    return { payload: { aff_code: String(codes.aff || ''), neg_code: String(codes.neg || ''), winner: b.winner, low_point_win: lowPointWin, points: sent(points), ranks: sent(out), rfd, comments: { aff: String(b.affFb || ''), neg: String(b.negFb || '') } } };
   }
 
   const api = { assignedFormat, assignedRoomLabel, assignedRoundFields, refreshAssignedRound, takeAssignedPlace, restoreSentBallot, assignedCodesChanged, assignedRoundChanged, assignedCodesOk, assignedOutboxRound, assignedPayload };

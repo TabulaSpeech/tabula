@@ -3490,8 +3490,8 @@ each('a new link of the same judge: of two ballots for one round the newest word
 // 200 that says discarded; then the judge sends a new ballot, and nothing goes by itself.
 each('a discarded ballot: the round is to do again, nothing goes by itself, and the next submit is a new ballot', async (kind) => {
   const setup = async () => {
-    const s = { version: 1, code: 'A1', state: 'open', named: [], dead: new Set(), stored: null, how: '', log: [] };
-    const mine = kind === 'debate' ? () => ({ sides: { aff: { code: s.code }, neg: { code: 'B2' } } }) : () => ({ speakers: [{ code: s.code, order: 1 }, { code: 'B2', order: 2 }] });
+    const s = { version: 1, code: 'A1', state: 'open', names: ['Ben Cole', 'Ana Diaz'], named: [], dead: new Set(), stored: null, how: '', log: [] };
+    const mine = kind === 'debate' ? () => ({ sides: { aff: { code: s.code, speakers: s.names }, neg: { code: 'B2' } } }) : () => ({ speakers: [{ code: s.code, order: 1 }, { code: 'B2', order: 2 }] });
     const list = () => ({ status: 200, body: { ...ROUNDS, rounds: [{ ...ROUND('panel-0001'), panel_version: s.version, state: s.state, ...mine(), ...(s.named.length ? { discarded_ballots: s.named } : {}) }] } });
     const ballots = ({ body: b }) => {
       if (s.how === 'off') return { status: 503 };
@@ -3507,7 +3507,7 @@ each('a discarded ballot: the round is to do again, nothing goes by itself, and 
     client.startLink({ meetId: MEET, token: TOKEN }); await client.continueLink(); await settle(6); await client.accept(); await settle(6);
     s.client = client; s.item = () => client.itemOf(MEET, 'panel-0001'); s.round = () => client.listed('panel-0001');
     s.load = async () => { await client.load(); await settle(6); };
-    s.press = async (w) => { const r = s.round(), c = A.roundCodes(r); client.submit(MEET, { panelId: 'panel-0001', panelVersion: r.panelVersion, schemaVersion: 2, kind: r.kind, codes: c, listSeq: client.listSeq() }, { w, codes: c }); await settle(6); };
+    s.press = async (w) => { const r = s.round(), c = A.roundCodes(r); client.submit(MEET, { panelId: 'panel-0001', panelVersion: r.panelVersion, schemaVersion: 2, kind: r.kind, codes: c, listSeq: client.listSeq(), names: A.roundNames(r) }, { w, codes: c }); await settle(6); };
     s.again = async () => { for (let i = 0; i < 3; i++) { state.now += 60 * 60 * 1000; await client.outbox.flush({ now: true }); await settle(6); } };
     s.discard = (name = true) => { const id = Object.keys(client.outbox.items())[0]; s.dead.add(id); s.dead.rev = s.stored ? s.stored.rev : 1; s.stored = null; s.version++; s.how = ''; if (name) s.named = [id]; return id; };
     s.toDo = () => { const it = s.item(), r = s.round(); assert.deepEqual([it.status, it.receipt, A.itemLine(it), A.queued(it), A.sentForGood(it), A.ballotDone(it, { payload: it.payload })], ['discarded', null, A.TEXT.roundChanged, false, false, false]);
@@ -3543,6 +3543,10 @@ each('a discarded ballot: the round is to do again, nothing goes by itself, and 
     // Open again, and the change comes too late: the server has the first ballot, so this one reads as a fix that did not go.
     s.state = 'open'; await s.load(); s.how = 'final'; await s.press('late');
     const it = s.item(); assert.deepEqual([it.status, it.error, it.receipt && it.receipt.rev, it.rev, s.stored.w], ['final', 'ballot_final', 1, 2, 'old']); }
+  // A waiting ballot goes by itself under a new version, but not when a partner moved to the other place: its numbers would go to the other one.
+  if (kind === 'debate') for (const [names, goes] of [[['Ben Cole', 'Ana Diaz'], true], [['Ben Cole', 'Eli Gray'], true], [['Ana Diaz', 'Ben Cole'], false], [['ana díaz', 'Eli Gray'], false], [['Ana Diaz', ''], false], [['Ana Diaz'], false], [['Ana Maria Diaz', 'Benjamin Cole'], false], [['Diaz, Ana', 'Cole, Ben'], false], [['Benjamin Cole', 'Ana Maria Diaz'], true], [['', ''], true]]) {
+    const s = await setup(); s.how = 'off'; await s.press('waits'); s.version++; s.names = names; s.how = ''; await s.again(); await s.load(); await s.again();
+    assert.deepEqual([s.stored && s.stored.w, s.item().status], goes ? ['waits', 'sent'] : [null, 'refused'], names.join()); await s.press('checked'); assert.deepEqual([s.stored.w, s.item().status], ['checked', 'sent']); }
   for (const bad of [null, 'x', [5, null, {}, ''], {}]) { const s = await setup(); await s.press('old'); s.named = Array.isArray(bad) ? bad : []; await s.load(); assert.equal(s.item().status, 'sent', String(bad)); }
 });
 

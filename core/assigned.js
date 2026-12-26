@@ -650,6 +650,12 @@ export function roundCodes(round) {
   return (Array.isArray(src.speakers) ? src.speakers : []).filter((s) => code(s).trim())
     .map((s, i) => ({ code: s.code, at: Number.isFinite(s.order) ? s.order : i + 1 })).sort((a, b) => a.at - b.at).map((s) => s.code);
 }
+// The names on each side as the server has them, sides in the order of roundCodes. Undefined for a round without sides.
+export function roundNames(round) {
+  const sides = round && round.source && round.source.sides;
+  if (!sides || typeof sides !== 'object') return undefined;
+  return Object.keys(sides).sort().map((k) => (sides[k] && Array.isArray(sides[k].speakers) ? sides[k].speakers : []).slice(0, 2).map((n) => String(n || '')));
+}
 // Is x (a ballot of the outbox, or { kind, codes }) for what this round is now: the same kind, and the same codes on the same
 // sides, or (a round with no sides) the same codes in any order? An older one with no codes: yes, nothing says otherwise.
 export function sameJudged(x, round) {
@@ -759,18 +765,18 @@ export function createOutbox(o) {
       const had = dead ? undefined : sentAs.filter((s) => s.panelId === round.panelId && s.owner === owner).pop();
       item = { id: had ? had.id : o.newId(), meetId, panelId: round.panelId, panelVersion: round.panelVersion, schemaVersion: SCHEMA_VERSION, rev: had ? had.rev + 1 : 1, payload, status: 'waiting', tries: 0, nextAt: 0, receipt: had ? had.receipt : null, error: '', madeAt: o.now(),
         owner, kind: KINDS.includes(round.kind) ? round.kind : undefined, // the ballot kind comes from the round
-        codes: round.codes, ...alt, ...(Number.isFinite(ends) ? { deleteAt: ends + KEEP_AFTER_MEET_MS } : {}) };
+        codes: round.codes, ...(round.names ? { names: round.names } : {}), ...alt, ...(Number.isFinite(ends) ? { deleteAt: ends + KEEP_AFTER_MEET_MS } : {}) };
     } else if (item.status === 'held') {
       // Held until a session change (release): nothing is sent before that, also not a fixed ballot. A fix is kept as
       // the next rev, and goes after the release.
-      if (!same(item.payload, payload) || item.panelVersion !== round.panelVersion) { item = { ...item, rev: item.rev + 1, payload, panelVersion: round.panelVersion, schemaVersion: SCHEMA_VERSION, codes: round.codes, madeAt: o.now() }; all[item.id] = item; put(all); changed(); }
+      if (!same(item.payload, payload) || item.panelVersion !== round.panelVersion) { item = { ...item, rev: item.rev + 1, payload, panelVersion: round.panelVersion, schemaVersion: SCHEMA_VERSION, codes: round.codes, ...(round.names ? { names: round.names } : {}), madeAt: o.now() }; all[item.id] = item; put(all); changed(); }
       return item;
     } else if (!same(item.payload, payload) || item.panelVersion !== round.panelVersion || refusedChanged) {
       // (A new panel version is sent as the next rev too: the organiser changed the round. So is a ballot refused as
       // changed that may go again (see above), also when nothing in it differs.)
       // A fix: the next rev. Also while an earlier rev is still waiting, because the server may have it already.
       const { refusedSeq, refusedCodes, refusedVersion, away, ...rest } = item;
-      item = { ...rest, rev: item.rev + 1, payload, panelVersion: round.panelVersion, schemaVersion: SCHEMA_VERSION, codes: round.codes, status: 'waiting', tries: 0, nextAt: 0, error: '', madeAt: o.now() };
+      item = { ...rest, rev: item.rev + 1, payload, panelVersion: round.panelVersion, schemaVersion: SCHEMA_VERSION, codes: round.codes, ...(round.names ? { names: round.names } : {}), status: 'waiting', tries: 0, nextAt: 0, error: '', madeAt: o.now() };
     } else {
       item = { ...item, status: 'waiting', tries: 0, nextAt: 0, error: '' }; // the same ballot again: same id, same rev
     }
@@ -826,6 +832,14 @@ export function createOutbox(o) {
   // place, the time or the panel changed. It goes again under the new version, and the judge is asked nothing. The
   // refused version again: only when a list since then named another one (away): the organiser undid the change. That goes at the
   // next rev, so nothing goes round and round. -> how many went.
+  // A two-person side whose names moved to the other place (names: per side, as roundCodes orders the sides): the ballot goes by
+  // place, so its numbers would go to the other partner. It does not go by itself; the judge opens the round and sends it.
+  const nameWords = (v) => String(v || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const namesMoved = (was, now) => Array.isArray(was) && Array.isArray(now) && was.some((side, i) => {
+    const old = (side || []).map(nameWords), list = (now[i] || []).map(nameWords);
+    const has = (a, b) => a.every((w) => b.includes(w)), fits = (k, at) => Boolean(old[k] && list[at] && old[k].length && list[at].length) && (has(old[k], list[at]) || has(list[at], old[k]));
+    return [0, 1].some((k) => fits(k, 1 - k) && !fits(k, k));
+  });
   function retake(meetId, rounds, listSeq, owner) {
     const all = items(); let n = 0, saw = false;
     for (const x of Object.values(all)) {
@@ -835,9 +849,9 @@ export function createOutbox(o) {
     if (saw) put(all);
     for (const x of Object.values(items())) {
       const r = x.meetId === meetId && x.owner === owner && x.status === 'refused' && x.error === 'panel_changed' && released(x, listSeq) ? rounds.find((y) => y.panelId === x.panelId) : null;
-      if (!r || (r.panelVersion === x.refusedVersion && !x.away) || !Array.isArray(x.codes) || !sameJudged(x, r)) continue;
+      if (!r || (r.panelVersion === x.refusedVersion && !x.away) || !Array.isArray(x.codes) || !sameJudged(x, r) || namesMoved(x.names, roundNames(r))) continue;
       const codes = roundCodes(r);
-      submit(meetId, { panelId: r.panelId, panelVersion: r.panelVersion, schemaVersion: r.schemaVersion, kind: x.kind, codes, listSeq }, x.payload && Array.isArray(x.payload.codes) ? { ...x.payload, codes } : x.payload, owner);
+      submit(meetId, { panelId: r.panelId, panelVersion: r.panelVersion, schemaVersion: r.schemaVersion, kind: x.kind, codes, listSeq, ...(x.names ? { names: roundNames(r) } : {}) }, x.payload && Array.isArray(x.payload.codes) ? { ...x.payload, codes } : x.payload, owner);
       n++;
     }
     return n;
@@ -1429,4 +1443,4 @@ export function itemLine(item, listSeq) {
 
 (globalThis.TabulaCore = globalThis.TabulaCore || {}).assigned = Object.freeze({ SCHEMA_VERSION, schemaOk, KINDS, kindsFrom, meetKindsFrom, MARK_ACCOUNT, MARK_UNKNOWN, NO_END_KEEP_MS, API_BASE, DEVICE_HEADER, meetIdOk, tokenOk, TEXT,
   STATUS_LABEL, nextRound, receiptText, linkFromHash, hashHasLink, meetsOpen, deviceRequest, roundsRequest, acceptRequest, pushRequest, checkInRequest, serverText, deviceOutcome, acceptOutcome, checkInOutcome, freePushRequest, shortHash, sessionChanged, cacheableProfile, MEETS_TOKENS_MAX, MEETS_HEADER_MAX, pushTokenFrom, pushEndpoint, pushKeyRequest, pushKeyFrom, subscribePush, accountMarkOk, sessionMarkOf, retireRequest, meetsRequest, meetIdsFrom, renewRequest, noticeRequest, meetHash, linkUrl, pastedLink, TRY_AGAIN, createLinkPage, createPushQueue, createHideState, writeWorkerState, clearWorker, workerKey, closeMeetNotifications, ballotRequest, deviceTokenFrom, pointsRule, statementFrom, roundsOutcome, parseRounds, STANDBY_MAX, NO_DAY, zoneTime, dayFrom, dayHtml, ballotDone, createDayLines, createFocusKeeper, KEEP_AFTER_MEET_MS,
-  stoppedByStatement, roundStatus, roundCodes, sameJudged, sameBallot, RETRY_MS, retryDelay, createOutbox, APP_OF_KIND, otherApp, otherAppPlace, handoffLink, otherAppMeet, handoffOutcome, handoffText, handoffRequest, itemLine, sentForGood, stoppedBySignin, queued, changedLineShows, subscriptionKeyOk });
+  stoppedByStatement, roundStatus, roundCodes, roundNames, sameJudged, sameBallot, RETRY_MS, retryDelay, createOutbox, APP_OF_KIND, otherApp, otherAppPlace, handoffLink, otherAppMeet, handoffOutcome, handoffText, handoffRequest, itemLine, sentForGood, stoppedBySignin, queued, changedLineShows, subscriptionKeyOk });
