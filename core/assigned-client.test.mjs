@@ -25,7 +25,7 @@ function fakeWindow(route) {
     reg: { pushManager: { getSubscription: async () => w.sub, subscribe: async () => { w.sub = { endpoint: 'https://push.example/new', keys: { p256dh: 'p', auth: 'a' } }; return w.sub; } }, getNotifications: async () => [] },
     sub: { endpoint: 'https://push.example/one', keys: { p256dh: 'p', auth: 'a' } },
     document: { visibilityState: 'visible', addEventListener: (t, f) => { docListeners[t] = f; } },
-    addEventListener: (t, f) => { listeners[t] = f; },
+    addEventListener: (t, f) => { const before = listeners[t]; listeners[t] = before ? (e) => { before(e); f(e); } : f; }, // more than one, as in a browser
     setTimeout: (fn, ms) => { w.timers.push({ ms, fn }); return w.timers.length; }, clearTimeout: (id) => { if (w.timers[id - 1]) w.timers[id - 1].cleared = true; }, timers: [], // noted; a test may run one
     crypto: { randomUUID: () => 'cb-' + (++w.ids) }, ids: 0,
     fetch: async (url, init) => {
@@ -3841,6 +3841,40 @@ each('a question cut off before its answer is asked again after 20 seconds', asy
   store.set('x.open', { open: false, at: state.now - 5000, asking: true }); await client.start(); await settle(6);
   assert.deepEqual([asks(), client.shown()], [0, false], 'another page may still get its answer'); const [t] = w.timers.filter((x) => x.ms === 15000); assert.ok(t);
   state.now += 15000; t.fn(); await settle(12); assert.equal(client.shown(), true); assert.equal(store.get('x.open', {}).open, true);
+});
+
+// Why: a judge who loads the page again while it asks must not wait 20 seconds for My rounds. An answer that is there stays.
+each('a page that goes while it asks: the next page asks at once; an answer that came is kept', async (kind) => {
+  let answer; const { client, store, state, w } = rig(kind, { more: { keys: OPENS }, server: { '/api/v1/meets': () => new Promise((done) => { answer = done; }) } });
+  const go = client.start(); await settle(6); assert.equal(store.get('x.open', {}).asking, true); w.fire('pagehide');
+  assert.deepEqual(store.get('x.open', null), { open: false });
+  const next = rig(kind, { more: { keys: OPENS } }); next.store.set('x.open', store.get('x.open', null)); await next.client.start(); await settle(12);
+  assert.equal(next.client.shown(), true); next.w.fire('pagehide'); assert.equal(next.store.get('x.open', {}).open, true);
+  store.set('x.open', { open: true, at: state.now }); w.fire('pagehide'); assert.equal(store.get('x.open', {}).open, true, 'another page got its answer');
+  answer({ status: 401, body: { error: 'signed_out' } }); await go; await settle(6);
+});
+
+// Why: "Clear this device" must not take My rounds away until the next start, also on a page that never asked itself.
+each('the stored data goes: My rounds stays on a page that read the answer from the device', async (kind) => {
+  const { client, store, state } = rig(kind, { more: { keys: OPENS } }); store.set('x.open', { open: true, at: state.now });
+  await client.start(); await settle(6); assert.equal(client.shown(), true); store.del('x.open'); client.reset(); assert.equal(client.shown(), true);
+});
+
+// Why: two pages can ask one after the other. A late "not there" or no answer must not hide My rounds that the other page found.
+each('a late answer never goes over the open one of another page', async (kind) => {
+  for (const late of [CLOSED, { status: 503, body: null }]) {
+    let answer; const { client, store, state } = rig(kind, { more: { keys: OPENS }, server: { '/api/v1/meets': () => new Promise((done) => { answer = done; }) } });
+    const go = client.start(); await settle(6); store.set('x.open', { open: true, at: state.now }); answer(late); await settle(12);
+    assert.equal(store.get('x.open', {}).open, true, String(late.status)); assert.equal(client.shown(), true); void go;
+  }
+});
+
+// Why: a page that waited and was started by the other page's answer must not start a second time when its own wait ends.
+each('the wait for another page ends quietly when that page got its answer', async (kind) => {
+  const mine = P('Fictional'), { client, store, state, w } = rig(kind, { profile: { state: 'in', profile: mine }, more: { keys: OPENS }, server: { '/api/v1/meets': () => ({ status: 200, body: { meets: [{ id: 'meet-0007' }], signed_in: true } }) } });
+  store.set('x.open', { open: false, at: state.now - 5000, asking: true }); await client.start(); await settle(6); const [t] = w.timers.filter((x) => x.ms === 15000);
+  store.set('x.open', { open: true, at: state.now }); w.fire('storage', { key: 'x.open', newValue: '{}' }); await settle(12); assert.equal(client.shown(), true);
+  const n = w.calls.length; state.now += 15000; t.fn(); await settle(12); assert.equal(w.calls.length, n);
 });
 
 // Why: a judge who puts a good link away for now must still find My rounds.

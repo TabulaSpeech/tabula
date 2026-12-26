@@ -136,6 +136,7 @@ export function createAssignedClient(env) {
   const openRec = () => {
     if (!K.open) return { open: true };
     const v = store.get(K.open, null), s = plain(v) ? v : null;
+    if (s && s.open === true) held = s; // it stays when the stored data goes ("Clear this device")
     return held && (!s || (held.open === true && s.open !== true)) ? held : s || {};
   };
   function noteOpen(rec) { held = rec; if (env.keep) env.keep(K.open, rec); else store.set(K.open, rec); }
@@ -153,7 +154,7 @@ export function createAssignedClient(env) {
     if (asking) return asking;
     if (w.navigator && w.navigator.onLine === false) return Promise.resolve(false);
     if (!now && rec.asking && age < ASKING_MS) { // another page asks, or it was closed before its answer: then this one asks
-      if (askTimer == null) askTimer = w.setTimeout(() => { askTimer = null; wake(); }, ASKING_MS - age);
+      if (askTimer == null) askTimer = w.setTimeout(() => { askTimer = null; if (!started) wake(); }, ASKING_MS - age);
       return Promise.resolve(false);
     }
     if (!now && ((!rec.asking && age < OPEN_ASK_MS) || (look && t >= failedAt && t - failedAt < 60000))) return Promise.resolve(false);
@@ -163,6 +164,7 @@ export function createAssignedClient(env) {
       if (!live()) return false;
       const open = meetsOpen(r.status, r.body);
       if (open === true) isOpen();
+      else if (openRec().open === true) { /* another page or call got its answer first: that one stays */ }
       else if (open === false) noteOpen({ open: false, at: env.now() });
       else { held = null; store.del(K.open); failedAt = env.now(); } // no answer: asked again at the next start
       return openRec().open === true;
@@ -1024,6 +1026,9 @@ export function createAssignedClient(env) {
   }
   // The token never outlives the page (nor a back-forward restore), switch on or off.
   if (w.addEventListener) w.addEventListener('pagehide', () => { if (link) dropLink(false); });
+  // Closed or loaded again before the answer: the next page asks at once and does not wait for this one (capture: the Events page
+  // still holds its writer then).
+  if (w.addEventListener) w.addEventListener('pagehide', () => { if (asking && live() && openRec().asking) noteOpen({ open: false }); }, true); // no time: asked again now
   if (env.on) outbox.flush();
 
   // After "Clear this device": the page forgets what it holds in memory (the stored data is already gone).
