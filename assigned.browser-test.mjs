@@ -1766,6 +1766,37 @@ for (const [event, ids] of [['pf', ['Pro1', 'Pro2', 'Con1', 'Con2']], ['policy-h
   await page.locator('#asg-submit').click(); await page.locator('#asg-sent').waitFor(); const last = sent().at(-1).body; assert.deepEqual([last.panel_version, last.payload.points[a1], last.payload.points[a2], last.payload.rfd, errors], [version, 27.5, 28, 'Changed.', []]);
 });
 
+// Why: while the cursor is in the points, new names wait. A send or a reload in that moment must not put the number under the new name.
+test('new names wait while the cursor is in the points: a send from there takes them first, and a reload loses nothing', async (t) => {
+  let version = 1, aff = ['Ben Cole', 'Ana Diaz'];
+  const list = () => { const x = JSON.parse(JSON.stringify(ROUNDS)); Object.assign(x.rounds[0], { panel_version: version, event: { id: 'pf', name: 'Fictional' }, sides: { aff: { code: 'AB12', speakers: aff }, neg: { code: 'CD34', speakers: ['Cy Eck', 'Dee Fox'] } } }); return { status: 200, body: x }; };
+  const { page, calls, errors } = await open(t, { over: { myrounds: list, accept: () => ({ status: 200, body: {} }) }, ballot: (b) => (b.panel_version === version ? { status: 200, body: { state: 'submitted', ballot_id: 'b-1' } } : { status: 409, body: { error: 'panel_changed' } }) });
+  await page.goto(server.url + '?flags=assignedRounds:on' + LINK); await accept(page);
+  await Promise.all([page.waitForEvent('load'), page.locator('#asg-card [data-asg-open="panel-0001"]').click()]); await page.waitForFunction(() => typeof R !== 'undefined' && R.assigned && document.getElementById('asg-submit'));
+  await page.evaluate(() => { R.ballot = { ...R.ballot, winner: 'aff', pts: { Pro1: 29, Pro2: 28, Con1: 27, Con2: 26 }, rfd: 'Clear.' }; save(); showTab('ballot'); });
+  const box = page.locator('[data-bind="ballot.pts.Pro1"]'), sent = () => calls.filter((c) => c.path.endsWith('/ballots')), at = () => page.evaluate(() => document.activeElement.dataset.bind);
+  const rows = () => page.evaluate(() => ['Pro1', 'Pro2'].map((id) => [document.querySelector(`#pts-body tr[data-speaker="${id}"] .sp-cell .muted`).textContent, document.querySelector(`[data-bind="ballot.pts.${id}"]`).value]));
+  const change = async (names) => { aff = names; version++; await page.evaluate(() => asgClient.load()); await page.waitForTimeout(150); };
+  const wait = async (names) => { await box.focus(); await change(names); assert.equal(await at(), 'ballot.pts.Pro1'); };
+  const press = () => page.evaluate(() => document.getElementById('asg-submit').click()); // a press that leaves the cursor in the box
+  // Sent from the box: the names and the numbers come first, nothing goes, and the next press sends each student's own.
+  await wait(['Ana Diaz', 'Ben Cole']); await page.keyboard.press('Control+A'); await page.keyboard.type('29.5'); assert.deepEqual(await rows(), [['Ben Cole', '29.5'], ['Ana Diaz', '28']]);
+  await page.keyboard.press('Enter'); await page.waitForTimeout(200); assert.equal(sent().length, 0, 'Enter in the box sends nothing');
+  await press(); await page.waitForTimeout(200); assert.deepEqual([await rows(), sent().length], [[['Ana Diaz', '28'], ['Ben Cole', '29.5']], 0]);
+  await page.getByText('The organizer changed this round. Check it before you send.').waitFor();
+  await press(); await page.locator('#asg-sent').waitFor(); assert.deepEqual([sent().length, sent()[0].body.panel_version, sent()[0].body.payload.points.Pro1, sent()[0].body.payload.points.Pro2], [1, version, 28, 29.5]);
+  // The page has not heard of the names yet: the ballot goes under the old version, is refused, and does not go again by itself.
+  await box.focus(); await page.keyboard.press('Control+A'); await page.keyboard.type('27'); aff = ['New Kid', 'Ben Cole']; version++;
+  await press(); await page.waitForTimeout(500); assert.deepEqual([sent().length, sent()[1].body.panel_version, sent()[1].body.payload.points.Pro1], [2, version - 1, 27]);
+  await press(); await page.waitForTimeout(300); assert.deepEqual([await rows(), sent().length], [[['New Kid', ''], ['Ben Cole', '29.5']], 2], 'a student the judge has not rated has no number');
+  await press(); await page.waitForTimeout(300); assert.equal(sent().length, 2);
+  await box.fill('28.5'); await press(); await page.locator('#asg-sent').waitFor(); assert.deepEqual([sent().at(-1).body.payload.points.Pro1, sent().at(-1).body.payload.points.Pro2], [28.5, 29.5]);
+  // A reload while the names wait: the number typed last is kept, and stays with its student.
+  await box.focus(); await page.keyboard.press('Control+A'); await page.keyboard.type('26'); await wait(['Ben Cole', 'New Kid']);
+  await page.reload(); await page.waitForFunction(() => typeof R !== 'undefined' && asgReady); await page.evaluate(() => { showTab('ballot'); return asgClient.load(); }); await page.waitForFunction(() => R.aff.d1 === 'Ben Cole');
+  assert.deepEqual([await rows(), errors], [[['Ben Cole', '29.5'], ['New Kid', '26']], []]);
+});
+
 // Why: the same flow entry was open for editing in two pages. Enter in the second page put its older text back.
 test('a flow entry open in two pages: the older box does not go over the newer text', async (t) => {
   const { one, two, errors } = await twoPages(t);
