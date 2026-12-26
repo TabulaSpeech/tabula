@@ -401,6 +401,11 @@ test('outcomes: device message and check-in text only for their own answers', ()
   // Why: "Try again" is wrong before the first day. The server's own text says when; without it the old line stays.
   assert.deepEqual(A.checkInOutcome(409, { error: 'check_in_too_early', text: 'You can check in on Friday.' }), { text: 'You can check in on Friday.' });
   assert.equal(A.checkInOutcome(409, { error: 'check_in_too_early' }), 'failed');
+  // The server names its words message.
+  assert.deepEqual(A.checkInOutcome(409, { error: 'check_in_too_early', message: ' You can check in on Friday. ' }), { text: 'You can check in on Friday.' });
+  assert.equal(A.checkInOutcome(409, { error: 'check_in_too_early', message: 'x'.repeat(300) }).text.length, 200);
+  for (const message of ['', '  ', 7, null, { a: 1 }]) assert.equal(A.checkInOutcome(409, { error: 'check_in_too_early', message }), 'failed');
+  assert.equal(A.checkInOutcome(409, { error: 'other', message: 'Placeholder server text.' }), 'failed');
   assert.equal(A.checkInOutcome(409, { error: 'other', text: 'Placeholder server text.' }), 'failed');
   assert.equal(A.checkInOutcome(401, {}), 'signin');
   assert.equal(A.checkInOutcome(0, null), 'offline');

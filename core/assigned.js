@@ -450,7 +450,10 @@ export function checkInOutcome(status, body) {
   if (status >= 200 && status < 300) return 'ok';
   if (status === 403 && body && body.error === 'not_available') return { gated: true, text: serverText(body) };
   if (status === 401 && body && body.error === 'device_invalid') return 'device'; // the device token is dead
-  if (status === 409 && body && body.error === 'check_in_too_early' && serverText(body)) return { text: serverText(body) }; // not yet: the meet stays
+  if (status === 409 && body && body.error === 'check_in_too_early') { // not yet: the meet stays. The server names its words message
+    const text = (serverText(body) || serverText({ text: body.message })).slice(0, 200);
+    if (text) return { text };
+  }
   if (status === 401) return 'signin';
   return status === 0 ? 'offline' : 'failed';
 }

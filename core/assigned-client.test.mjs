@@ -2965,7 +2965,7 @@ each('a check-in answered after another judge\'s link was opened does not say "c
 // Why: before the first day "Try again" sends the judge round in circles. They read when they can check in, and keep their meet.
 each('a check-in that is too early: the text of the server shows, the meet stays, and nothing is sent again', async (kind) => {
   const early = { error: 'check_in_too_early', text: 'You can check in on Friday.' };
-  for (const [body, want] of [[early, early.text], [{ error: early.error }, A.TEXT.checkInFailed], [{ error: 'other', text: 'Placeholder server text.' }, A.TEXT.checkInFailed]]) {
+  for (const [body, want] of [[early, early.text], [{ error: early.error, message: early.text }, early.text], [{ error: early.error }, A.TEXT.checkInFailed], [{ error: 'other', text: 'Placeholder server text.' }, A.TEXT.checkInFailed]]) {
     const r = await freeRig(kind, { '/check-in': () => ({ status: 409, body }) }); await r.client.checkIn(); await r.rest();
     assert.deepEqual([r.client.message(), r.client.note(), r.client.checkedIn()], [want, '', false]);
     assert.ok(r.client.allMeets().includes(MEET)); assert.equal(r.client.meet(), MEET); assert.equal(r.client.isHidden(MEET), false);
