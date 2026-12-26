@@ -116,7 +116,7 @@ export function rankHelpLines(room) {
   const over = g > 0 ? 'more than ' + g + ' seconds over the time limit' : 'over the time limit';
   const eff = overtimeEffect(p);
   if (eff === 'noFirst') lines.push('A speaker ' + over + ' cannot get rank 1.');
-  else if (eff === 'flagOnly') lines.push(FLAG_ONLY_LINE);
+  else if (eff === 'flagOnly') lines.push(g > 0 ? 'Speakers get ' + g + ' seconds of grace after the time limit.' : 'These rules give no grace time.', FLAG_ONLY_LINE);
   else lines.push('Going over time does not change the rank.');
   if (ratingScale(p).kind !== 'none') {
     const what = ratingScale(p).kind === 'words' ? 'rating' : 'points';
