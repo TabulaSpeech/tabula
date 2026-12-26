@@ -9,7 +9,7 @@ const BETA_LINKS = [{hash:'#/', name:'myday', label:'My day'}, {hash:'#/season',
 // frame: how far the sample round has come when the chapter shows (scenario.js sampleRoom).
 // ai: the chapter shows an AI tool, so it is left out while the sample's AI is off (ai-chapter.js).
 const CHAPTERS = [
-  {id:'setup', frame:0, tryLabel:'Begin', title:'Set the room', stage:'type', text:'Pick the event and its rules, then start the room.', try:'Choose the event and rules. Enter A12 and B07 on separate lines.', detail:'This sample Original Oratory room runs NSDA district rules with a 10-minute limit. Maya Chen speaks on a repair table. Jordan Ellis speaks on a quiet bench.'},
+  {id:'setup', frame:0, tryLabel:'Begin', title:'Set the room', stage:'type', text:'Pick the event and its rules, then start the round.', try:'Choose the event and rules. Enter A12 and B07 on separate lines.', detail:'This sample Original Oratory room runs NSDA district rules with a 10-minute limit. Maya Chen speaks on a repair table. Jordan Ellis speaks on a quiet bench.'},
   {id:'speech', frame:1, tryLabel:'Try the timer', title:'Follow a speech', stage:'room', text:'Follow Maya’s speech, then run the timer.', try:'Start and stop the timer. Select another speaker to see their sheet.', detail:'The timer tracks speech time, grace and overtime against the event rules. Speaker view, in Room options, turns a full-screen clock toward the speaker. The captions here let you follow the sample speech.'},
   {id:'notes', frame:2, tryLabel:'Try notes', title:'Write useful notes', stage:'room', text:'Read the sample observation below. Try writing your own feedback.', try:'Edit the comment. Mark a tag as a strength, then open Speaker details for the private note.', detail:'Comments go on the ballot. Private notes and rule flags stay with you. Sentence starters for the event help you write feedback a student can act on: one observation, one next step.'},
   {id:'polish', frame:3, ai:true, tryLabel:'Try review', title:'Polish your words with AI', stage:'review', text:'See AI clarify the judge’s own comment.', try:'Open the AI edit beside the sample comment and compare both versions.', detail:'AI clean-up tightens your wording and keeps your judgment. Compare Original and Suggested, then choose Use this or Keep mine. Use this never overwrites a comment you changed after the draft opened. It runs on your own AI key. In this sample, Clarify works on the whole sample comment.'},
@@ -70,7 +70,7 @@ export function mountDemo(env) {
     if (message) return message;
     if (mode === 'watch' && playing) return `Maya’s speech, part ${caption+1} of ${speech.length}. Pause or skip ahead at any time.`;
     if (mode === 'watch') return chapters[chapter].text;
-    if (is('setup') && next?.id === 'setup-start') return 'Check the roster preview, then start the room.';
+    if (is('setup') && next?.id === 'setup-start') return 'Check the roster preview, then start the round.';
     if (is('setup') && practiceId) return 'Your room is ready. Continue to the timer.';
     if (is('polish') && first('[data-clean-panel] [role="status"]')) return 'Drafting a clearer version…';
     if (is('polish') && first('[data-clean-panel]')) return first('[data-vact="clean-original"]') ? 'Compare Original and Suggested. Choose Use this or Keep mine.' : 'The sample clarifies only its own comment. Keep your words as written.';

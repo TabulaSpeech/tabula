@@ -276,7 +276,7 @@ Sources: [STOA-PR] Persuasive Rules (rev 2025-07-14); [STOA-JR] Judging Reminder
 
 ## 16. Ready profiles for ranks with points
 
-Many tournaments ask for ranks plus speaker points. There is no screen to type a range. The judge picks one of these profiles in the setup **Rules** list (New room, Round details), under "Other ballot shapes". They are Tabula presets, not league rules, so each `source` says "not verified".
+Many tournaments ask for ranks plus speaker points. There is no screen to type a range. The judge picks one of these profiles in the setup **Rules** list (New round, Round details), under "Other ballot shapes". They are Tabula presets, not league rules, so each `source` says "not verified".
 
 | Profile id | Name in the list | Ranks | Points | Step | Points follow ranks |
 |---|---|---|---|---|---|

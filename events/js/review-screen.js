@@ -503,7 +503,7 @@ export function createReviewScreen(env) {
     scope: 'review',
     show(id) {
       const r = findRoom(env.rooms(), id);
-      if (!r) { env.ui.toast('That room is not on this device.', { key: 'noroom' }); env.go('rooms'); return; }
+      if (!r) { env.ui.toast("This round isn't on this device.", { key: 'noroom' }); env.go('rooms'); return; }
       roomId = id; view = { order: 'rank', editing: null };
       if (cleanup) cleanup.reset();
       if (comparison) comparison.reset();

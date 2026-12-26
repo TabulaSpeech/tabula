@@ -325,7 +325,7 @@ function boot(data) {
     // Step S6: a Congress session lives in its own key (tabulaEvents.congress.v1), never in rooms.v1.
     const room = findRoom(env.rooms(), target.id);
     const round = room || findCongressRound(store, target.id);
-    if (!round) { env.ui.toast('That room is not on this device.', { key: 'noroom' }); env.go('rooms'); return; }
+    if (!round) { env.ui.toast("This round isn't on this device.", { key: 'noroom' }); env.go('rooms'); return; }
     const ws = await loadWorkspace(room ? roundFamily(data.events, round) : 'congress');
     if (no !== routeNo || !writer.isHeld()) return;
     const stage = target.stage || ws.stages(round)[0];

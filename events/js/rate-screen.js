@@ -260,7 +260,7 @@ export function createRateScreen(env) {
     scope: 'rank',
     show(id) {
       const r = findRoom(env.rooms(), id);
-      if (!r) { env.ui.toast('That room is not on this device.', { key: 'noroom' }); env.go('rooms'); return; }
+      if (!r) { env.ui.toast("This round isn't on this device.", { key: 'noroom' }); env.go('rooms'); return; }
       roomId = id;
       const ev = event(r);
       const readers = reasonReaders(r, 'reason-readers');

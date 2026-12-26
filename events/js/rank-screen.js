@@ -323,7 +323,7 @@ export function createRankScreen(env) {
     scope: 'rank',
     show(id) {
       const r0 = findRoom(env.rooms(), id);
-      if (!r0) { env.ui.toast('That room is not on this device.', { key: 'noroom' }); env.go('rooms'); return; }
+      if (!r0) { env.ui.toast("This round isn't on this device.", { key: 'noroom' }); env.go('rooms'); return; }
       roomId = id; tapMode = false;
       const opened = openBoard(r0, env.now());
       if (opened.room !== r0) save(opened.room);

@@ -410,7 +410,7 @@ export function createRoomScreen(env, parts) {
     ctx,
     show(id) {
       const r = findRoom(env.rooms(), id);
-      if (!r) { env.ui.toast('That room is not on this device.', { key: 'noroom' }); env.go('rooms'); return; }
+      if (!r) { env.ui.toast("This round isn't on this device.", { key: 'noroom' }); env.go('rooms'); return; }
       roomId = id; menuFor = null; rosterOpen = false; detailsOpen = null; numbers.reset();
       // A placeholder: draw() below fills it once the views are shown (a view may hold the primary; it needs its
       // context). draw() must always follow, or the header keeps an empty button.

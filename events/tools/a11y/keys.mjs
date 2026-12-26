@@ -101,7 +101,7 @@ async function oneFamily(page, base, fam, problems, notes) {
   report('setup', setupWalk, bad, say);
   await page.focus('#setup-paste');
   await page.keyboard.type(fam.event === 'duo' ? '1. A12 Ann & Bo\n2. B07 Cy & Di\n3. C33 Ed & Flo' : '1. A12 Ann Lee\n2. B07 Bo Chan\n3. C33 Cy Diaz');
-  if (!(await tabTo(page, '#setup-start', 40))) bad('setup: Tab never reached Start room');
+  if (!(await tabTo(page, '#setup-start', 40))) bad('setup: Tab never reached Start round');
   await page.keyboard.press('Enter');
   await page.waitForSelector('#stage');
   say('room opens with focus on ' + await activeName(page));
