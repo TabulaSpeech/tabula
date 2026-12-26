@@ -836,9 +836,9 @@ export function createOutbox(o) {
   // The names of a two-person side changed (names: per side, as roundCodes orders the sides): the ballot goes by place, so a number
   // could go to a student the judge did not rate. It does not go by itself; the judge opens the round and sends it.
   const nameKey = (v) => String(v || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean).join(' ');
-  const namesChanged = (was, now) => Array.isArray(was) && Array.isArray(now) && was.some((side, i) => {
+  const namesChanged = (was, now, two) => Array.isArray(was) && Array.isArray(now) && was.some((side, i) => {
     const a = [0, 1].map((k) => nameKey((side || [])[k])), b = [0, 1].map((k) => nameKey((now[i] || [])[k]));
-    return Boolean(a[1] || b[1]) && (a[0] !== b[0] || a[1] !== b[1]);
+    return Boolean(two || a[1] || b[1]) && (a[0] !== b[0] || a[1] !== b[1]);
   });
   function retake(meetId, rounds, listSeq, owner) {
     const all = items(); let n = 0, saw = false;
@@ -849,7 +849,7 @@ export function createOutbox(o) {
     if (saw) put(all);
     for (const x of Object.values(items())) {
       const r = x.meetId === meetId && x.owner === owner && x.status === 'refused' && x.error === 'panel_changed' && released(x, listSeq) ? rounds.find((y) => y.panelId === x.panelId) : null;
-      if (!r || (r.panelVersion === x.refusedVersion && !x.away) || !Array.isArray(x.codes) || !sameJudged(x, r) || namesChanged(x.names, roundNames(r))) continue;
+      if (!r || (r.panelVersion === x.refusedVersion && !x.away) || !Array.isArray(x.codes) || !sameJudged(x, r) || namesChanged(x.names, roundNames(r), Object.keys((x.payload && x.payload.points) || {}).length > x.codes.length)) continue; // more numbers than sides: two students on a side, also when only one is named
       const codes = roundCodes(r);
       submit(meetId, { panelId: r.panelId, panelVersion: r.panelVersion, schemaVersion: r.schemaVersion, kind: x.kind, codes, listSeq, ...(x.names ? { names: roundNames(r) } : {}) }, x.payload && Array.isArray(x.payload.codes) ? { ...x.payload, codes } : x.payload, owner);
       n++;

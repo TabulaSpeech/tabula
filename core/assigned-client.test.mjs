@@ -3547,6 +3547,11 @@ each('a discarded ballot: the round is to do again, nothing goes by itself, and 
   if (kind === 'debate') for (const [names, goes] of [[['Ben Cole', 'Ana Diaz'], true], [['BEN  Cole', 'Ana Díaz'], true], [['Ben Cole', 'Eli Gray'], false], [['Ana Diaz', 'Ben Cole'], false], [['Ana Diaz', ''], false], [['Ana Diaz'], false], [['Benjamin Cole', 'Ana Diaz'], false], [['', ''], false]]) {
     const s = await setup(); s.how = 'off'; await s.press('waits'); s.version++; s.names = names; s.how = ''; await s.again(); await s.load(); await s.again();
     assert.deepEqual([s.stored && s.stored.w, s.item().status], goes ? ['waits', 'sent'] : [null, 'refused'], names.join()); await s.press('checked'); assert.deepEqual([s.stored.w, s.item().status], ['checked', 'sent']); }
+  // Two students on a side and only one is named: the numbers of the ballot say so. One student on a side: it goes, as before.
+  if (kind === 'debate') for (const [points, goes] of [[{ a: 29, b: 28, c: 27, d: 26 }, false], [{ a: 29, c: 27 }, true]]) {
+    const s = await setup(); s.names = ['Ben Cole', '']; s.version++; await s.load(); s.how = 'off'; const r = s.round(), c = A.roundCodes(r);
+    s.client.submit(MEET, { panelId: 'panel-0001', panelVersion: r.panelVersion, schemaVersion: 2, kind: r.kind, codes: c, listSeq: s.client.listSeq(), names: A.roundNames(r) }, { w: 'one', codes: c, points }); await settle(6);
+    s.version++; s.names = ['Dana Cole', '']; s.how = ''; await s.again(); await s.load(); await s.again(); assert.deepEqual([s.stored && s.stored.w, s.item().status], goes ? ['one', 'sent'] : [null, 'refused']); }
   for (const bad of [null, 'x', [5, null, {}, ''], {}]) { const s = await setup(); await s.press('old'); s.named = Array.isArray(bad) ? bad : []; await s.load(); assert.equal(s.item().status, 'sent', String(bad)); }
 });
 
