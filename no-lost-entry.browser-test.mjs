@@ -44,3 +44,13 @@ test('the wheel over a points box scrolls the page and leaves the points', async
   await page.waitForFunction((n) => scrollY > n, from);
   assert.deepEqual([await box.inputValue(), await page.evaluate(() => Object.values(R.ballot.pts)), errors], ['27.9', ['27.9'], []]);
 });
+
+// Why: a judge wrote only on the ballot, with no winner yet, and picked another format. Everything went, with no question.
+test('points, ranks or words on the ballot count as work: another format asks first', async (t) => {
+  for (const ballot of [{ pts: { '1A': '28' } }, { ranks: { '1A': 1 } }, { rfd: 'Clear.' }, { negFb: 'Good.' }]) {
+    const { page, errors } = await open(t, { started: false }); await page.evaluate((b) => { Object.assign(R.ballot, b); save(); showTab('setup'); }, ballot);
+    const kept = await page.evaluate(() => JSON.stringify(R.ballot)), id = await page.evaluate(() => R.id);
+    await page.locator('input[name="format"][value="ld"]').evaluate((el) => el.click()); await page.getByText('Start a new').first().waitFor({ timeout: 5000 });
+    await page.keyboard.press('Escape'); assert.deepEqual([await page.evaluate(() => JSON.stringify(R.ballot)), await page.evaluate(() => R.id), errors], [kept, id, []]);
+  }
+});

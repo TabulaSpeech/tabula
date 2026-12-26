@@ -729,6 +729,8 @@ test('isRoundEmpty is true only for a round nobody has touched', () => {
   assert.equal(L.isRoundEmpty({ ...r, transcripts: { '1AC': '   ' } }), true);
   assert.equal(L.isRoundEmpty({ ...r, flows: [{ name: 'Case', cells: { '0:0': 'Adv 1' } }] }), false);
   assert.equal(L.isRoundEmpty({ ...r, timeLeft: { '1AC': 300 } }), false);
+  for (const b of [{ winner: 'aff' }, { pts: { '1A': '28' } }, { ranks: { '1A': 1 } }, { rfd: 'Clear.' }, { affFb: 'Good.' }, { negFb: 'Good.' }]) assert.equal(L.isRoundEmpty({ ...r, ballot: { ...r.ballot, ...b } }), false, JSON.stringify(b));
+  assert.equal(L.isRoundEmpty({ ...r, ballot: { winner: '', pts: { '1A': '' }, ranks: { '1A': null }, rfd: ' ', touched: { rfd: true }, aiFilled: {} } }), true);
 });
 
 // Why: a .tab file is how a judge moves a round to another computer or reopens it later; anything lost or mixed up in the trip loses the flow.
