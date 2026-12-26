@@ -693,7 +693,7 @@ async function asgOpenRound(panelId) {
   const listSeq = asgClient.listSeq();
   const newer = back && back.assigned && Number.isFinite(back.assigned.listSeq) && !(listSeq >= back.assigned.listSeq);
   // Only the room, the time or the panel changed: it takes that, and there is nothing to check.
-  if (back && back.assigned && !newer) R = asgClient.refusedChanged(asgMeet(), r.panelId) || L.assignedCodesChanged(R, r) ? L.refreshAssignedRound(R, r, asgMeet()) : L.takeAssignedPlace(R, r, listSeq);
+  if (back && back.assigned && !newer) R = asgClient.refusedChanged(asgMeet(), r.panelId) || L.assignedCodesChanged(R, r) ? L.refreshAssignedRound(R, r, asgMeet()) : L.takeAssignedPlace(R, r, listSeq, asgSentAsShown(R));
   // The teams are again the ones of the ballot that went (a change was undone): the page shows that ballot.
   const went = asgClient.itemOf(asgMeet(), r.panelId);
   if (R.assigned && !newer && R.assigned.changed && went && Array.isArray(went.codes) && (went.status === 'sent' || ASG.queued(went)) && ASG.sameJudged(went, r) && back && L.assignedCodesChanged(back, r)) {
@@ -737,12 +737,17 @@ function asgListedNow() {
   const a = R.assigned, seq = asgClient.listSeq();
   return a && !resetting && a.meetId === asgMeet() && a.owner === asgClient.ownerFor(a.meetId) && Number.isFinite(seq) && seq >= asgSeqOf(a) ? asgClient.listed(a.panelId) : null;
 }
+// The ballot went as it is on the page: other names do not change it by themselves. When the judge changes it, the names come with the next list.
+function asgSentAsShown(round) { const a = round.assigned; return ASG.ballotDone(asgClient.itemOf(a.meetId, a.panelId), L.assignedPayload(round, L.formatOf(round))); }
+// The cursor is in the points or the ranks: other names, and the numbers that go with them, wait until it leaves.
+const asgInPoints = () => Boolean(document.activeElement && document.activeElement.closest('#pts-body'));
 function asgTakePlace() {
-  const r = asgListedNow(), next = r ? L.takeAssignedPlace(R, r, asgClient.listSeq()) : R;
+  const r = asgListedNow(), next = r ? L.takeAssignedPlace(R, r, asgClient.listSeq(), asgInPoints() || asgSentAsShown(R)) : R;
   if (next === R) return;
   Object.assign(R, next); save(); // the same object: an Undo, an open box or a file that loads holds it
-  for (const el of document.querySelectorAll('[data-bind="room"], [data-bind="roundName"], [data-bind$=".d1"], [data-bind$=".d2"]')) el.value = getPath(R, el.dataset.bind) ?? '';
+  for (const el of document.querySelectorAll('[data-bind="room"], [data-bind="roundName"], [data-bind$=".d1"], [data-bind$=".d2"], [data-bind^="ballot.pts."]')) el.value = getPath(R, el.dataset.bind) ?? '';
   const title = document.getElementById('ballot-title'); if (title) title.textContent = 'Ballot' + (R.roundName ? ' · ' + R.roundName : '');
+  renderSpeakerNames(); syncRanks(); renderBallotCheck(true); if (!$('#copy-sheet').hidden) fillCopySheet();
 }
 // One line on the flow (round, room, codes) and one on the ballot (the room: the round and the codes stand there already).
 function asgDrawPlace() {
@@ -855,6 +860,8 @@ function renderAssigned() {
   // The teams of an assigned round are the organiser's: the team codes cannot be typed over, and Paste and Swap are
   // gone (the ballot names the server's codes; a change comes only from My rounds).
   for (const el of document.querySelectorAll('[data-bind="aff.team"], [data-bind="neg.team"]')) el.readOnly = Boolean(R.assigned);
+  // So are the names of a side when the organiser gives both: the ballot goes by their order.
+  for (const side of ['aff', 'neg']) for (const el of document.querySelectorAll(`[data-bind="${side}.d1"], [data-bind="${side}.d2"]`)) el.readOnly = L.namesFixed(R, side);
   const paste = document.getElementById('paste-round');
   if (paste) paste.style.display = R.assigned ? 'none' : '';
   // An assigned round is kept, so with one open the button says nothing about clearing. An ordinary round keeps its words.
@@ -873,6 +880,7 @@ function renderAssigned() {
 }
 
 if (asgOn) asgFreeBarWhileTyping();
+if (asgOn) document.getElementById('pts-body').addEventListener('focusout', () => setTimeout(() => { if (R.assigned && !asgInPoints()) { asgTakePlace(); renderAssigned(); } }, 0));
 asgReady = true; // every const above is set: the hooks may run now
 if (asgOn) {
   document.addEventListener('click', (e) => {

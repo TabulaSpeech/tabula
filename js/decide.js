@@ -525,17 +525,19 @@ function renderBallot() {
   document.querySelectorAll('.pts-table .rank-h').forEach((th, i) => { th.hidden = !ranks || i >= ids.length; });
   $('#pts-body').innerHTML = FMT().speakers.map((sp) => {
     const s = sp.id, side = sp.side, lab = sp.label;
-    const nm = L.speakerName(R, sp);
     const rankCells = ranks ? ids.map((_, i) => `<td class="rank-cell"><input type="radio" name="rank-${s}" value="${i + 1}" data-rank="${s}" aria-label="${lab}, rank ${i + 1}"></td>`).join('')
       + `<td class="rank-sel-cell"><label class="sr-only" for="rank-sel-${s}">${lab} rank</label><select id="rank-sel-${s}" data-rank-sel="${s}"><option value="">Rank</option>${ids.map((_, i) => `<option value="${i + 1}">${i + 1}${i ? '' : ' (best)'}</option>`).join('')}</select></td>` : '';
     return `<tr data-speaker="${s}">
-    <th scope="row" class="sp-cell ${side}"><strong>${lab}</strong>${nm ? ' <span class="muted">' + escapeHtml(nm) + '</span>' : ''}</th>
+    <th scope="row" class="sp-cell ${side}">${spNameHtml(sp)}</th>
     <td class="pts-cell"><div class="stepper"><button type="button" class="step" data-step="-1" data-sp="${s}" aria-label="Lower ${lab} points by ${step}">−</button><input type="number" inputmode="decimal" min="${r.min}" max="${r.max}" step="${step}" data-bind="ballot.pts.${s}" aria-label="${lab} points"><button type="button" class="step" data-step="1" data-sp="${s}" aria-label="Raise ${lab} points by ${step}">+</button></div></td>
     ${rankCells}
   </tr>`;
   }).join('');
   bindAll(); syncRanks(); renderBallotTags(); renderBallotCheck(true); renderSaveStatus();
 }
+// The names beside the points and ranks, in place: the boxes and what stands in them stay.
+const spNameHtml = (sp) => { const nm = L.speakerName(R, sp); return `<strong>${sp.label}</strong>${nm ? ' <span class="muted">' + escapeHtml(nm) + '</span>' : ''}`; };
+function renderSpeakerNames() { for (const sp of FMT().speakers) { const th = document.querySelector(`#pts-body tr[data-speaker="${sp.id}"] .sp-cell`); if (th) th.innerHTML = spNameHtml(sp); } }
 function syncRanks() {
   const rk = R.ballot.ranks || {};
   document.querySelectorAll('[data-rank]').forEach((x) => { x.checked = String(rk[x.dataset.rank] ?? '') === x.value; });
@@ -702,12 +704,15 @@ function focusBallotArrival() {
 // ----- Copy for the tournament ballot (spec 4.11) -----
 const copyDlg = modalDialog($('#copy-sheet'), $('#copy-card'), { name: 'copy', rank: 85 });
 let copyBlocks = [];
-function openCopySheet() {
+function fillCopySheet() {
   copyBlocks = L.tournamentBlocks(R, { tips: flagOn('copyTips') });
   const n = L.checkBallot(R.ballot, { range: ptsRuleNow(), format: FMT() }).length;
   $('#copy-warn').hidden = !n;
   $('#copy-warn').textContent = n ? 'This ballot has ' + n + (n === 1 ? ' problem' : ' problems') + '. Fix them first, or copy anyway.' : '';
   $('#copy-blocks').innerHTML = window.TabulaCore.sheets.copyBlocksHtml(copyBlocks); // the shared copy sheet (core/sheets.js)
+}
+function openCopySheet() {
+  fillCopySheet();
   copyDlg.open($('#copy-blocks [data-copy-block]') || $('#copy-done'));
 }
 $('#copy-btn').addEventListener('click', openCopySheet);

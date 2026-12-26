@@ -832,13 +832,12 @@ export function createOutbox(o) {
   // place, the time or the panel changed. It goes again under the new version, and the judge is asked nothing. The
   // refused version again: only when a list since then named another one (away): the organiser undid the change. That goes at the
   // next rev, so nothing goes round and round. -> how many went.
-  // A two-person side whose names moved to the other place (names: per side, as roundCodes orders the sides): the ballot goes by
-  // place, so its numbers would go to the other partner. It does not go by itself; the judge opens the round and sends it.
-  const nameWords = (v) => String(v || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-  const namesMoved = (was, now) => Array.isArray(was) && Array.isArray(now) && was.some((side, i) => {
-    const old = (side || []).map(nameWords), list = (now[i] || []).map(nameWords);
-    const has = (a, b) => a.every((w) => b.includes(w)), fits = (k, at) => Boolean(old[k] && list[at] && old[k].length && list[at].length) && (has(old[k], list[at]) || has(list[at], old[k]));
-    return [0, 1].some((k) => fits(k, 1 - k) && !fits(k, k));
+  // The names of a two-person side changed (names: per side, as roundCodes orders the sides): the ballot goes by place, so a number
+  // could go to a student the judge did not rate. It does not go by itself; the judge opens the round and sends it.
+  const nameKey = (v) => String(v || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean).join(' ');
+  const namesChanged = (was, now) => Array.isArray(was) && Array.isArray(now) && was.some((side, i) => {
+    const a = [0, 1].map((k) => nameKey((side || [])[k])), b = [0, 1].map((k) => nameKey((now[i] || [])[k]));
+    return Boolean(a[1] || b[1]) && (a[0] !== b[0] || a[1] !== b[1]);
   });
   function retake(meetId, rounds, listSeq, owner) {
     const all = items(); let n = 0, saw = false;
@@ -849,7 +848,7 @@ export function createOutbox(o) {
     if (saw) put(all);
     for (const x of Object.values(items())) {
       const r = x.meetId === meetId && x.owner === owner && x.status === 'refused' && x.error === 'panel_changed' && released(x, listSeq) ? rounds.find((y) => y.panelId === x.panelId) : null;
-      if (!r || (r.panelVersion === x.refusedVersion && !x.away) || !Array.isArray(x.codes) || !sameJudged(x, r) || namesMoved(x.names, roundNames(r))) continue;
+      if (!r || (r.panelVersion === x.refusedVersion && !x.away) || !Array.isArray(x.codes) || !sameJudged(x, r) || namesChanged(x.names, roundNames(r))) continue;
       const codes = roundCodes(r);
       submit(meetId, { panelId: r.panelId, panelVersion: r.panelVersion, schemaVersion: r.schemaVersion, kind: x.kind, codes, listSeq, ...(x.names ? { names: roundNames(r) } : {}) }, x.payload && Array.isArray(x.payload.codes) ? { ...x.payload, codes } : x.payload, owner);
       n++;

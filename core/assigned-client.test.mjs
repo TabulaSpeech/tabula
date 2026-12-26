@@ -3543,8 +3543,8 @@ each('a discarded ballot: the round is to do again, nothing goes by itself, and 
     // Open again, and the change comes too late: the server has the first ballot, so this one reads as a fix that did not go.
     s.state = 'open'; await s.load(); s.how = 'final'; await s.press('late');
     const it = s.item(); assert.deepEqual([it.status, it.error, it.receipt && it.receipt.rev, it.rev, s.stored.w], ['final', 'ballot_final', 1, 2, 'old']); }
-  // A waiting ballot goes by itself under a new version, but not when a partner moved to the other place: its numbers would go to the other one.
-  if (kind === 'debate') for (const [names, goes] of [[['Ben Cole', 'Ana Diaz'], true], [['Ben Cole', 'Eli Gray'], true], [['Ana Diaz', 'Ben Cole'], false], [['ana díaz', 'Eli Gray'], false], [['Ana Diaz', ''], false], [['Ana Diaz'], false], [['Ana Maria Diaz', 'Benjamin Cole'], false], [['Diaz, Ana', 'Cole, Ben'], false], [['Benjamin Cole', 'Ana Maria Diaz'], true], [['', ''], true]]) {
+  // A waiting ballot goes by itself under a new version, but not when a name of a two-person side changed: a number would go to another student.
+  if (kind === 'debate') for (const [names, goes] of [[['Ben Cole', 'Ana Diaz'], true], [['BEN  Cole', 'Ana Díaz'], true], [['Ben Cole', 'Eli Gray'], false], [['Ana Diaz', 'Ben Cole'], false], [['Ana Diaz', ''], false], [['Ana Diaz'], false], [['Benjamin Cole', 'Ana Diaz'], false], [['', ''], false]]) {
     const s = await setup(); s.how = 'off'; await s.press('waits'); s.version++; s.names = names; s.how = ''; await s.again(); await s.load(); await s.again();
     assert.deepEqual([s.stored && s.stored.w, s.item().status], goes ? ['waits', 'sent'] : [null, 'refused'], names.join()); await s.press('checked'); assert.deepEqual([s.stored.w, s.item().status], ['checked', 'sent']); }
   for (const bad of [null, 'x', [5, null, {}, ''], {}]) { const s = await setup(); await s.press('old'); s.named = Array.isArray(bad) ? bad : []; await s.load(); assert.equal(s.item().status, 'sent', String(bad)); }

@@ -1725,23 +1725,45 @@ test('prep runs out while the page sleeps: the clock is saved, not the older wor
   assert.deepEqual(errors, []);
 });
 
-// Why: the judge put the partners in the order they spoke. The server reads the ballot by its own order, so each student got
-// the other one's points, with no message. A swap after the send is a change too.
-test('partners in the other order: the server gets each student\'s own points, and a swap after the send asks for the fix', async (t) => {
-  const list = () => { const x = JSON.parse(JSON.stringify(ROUNDS)); Object.assign(x.rounds[0], { event: { id: 'pf', name: 'Public Forum' }, sides: { aff: { code: 'AB12', speakers: ['Ben Cole', 'Ana Diaz'] }, neg: { code: 'CD34', speakers: ['Cy Eck', 'Dee Fox'] } } }); return { status: 200, body: x }; };
-  const { page, calls, errors } = await open(t, { over: { myrounds: list, accept: () => ({ status: 200, body: {} }) } });
+// Why: the organizer changed the names of a team while the ballot was open. The names beside the points stayed the old ones, so
+// 29 beside Ben went to Ana, or to a student the judge had never heard, with no message.
+for (const [event, ids] of [['pf', ['Pro1', 'Pro2', 'Con1', 'Con2']], ['policy-hs', ['1A', '2A', '1N', '2N']]]) for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) test(`new names from the organizer on an open ballot: ${event}, ${viewport.width} px`, async (t) => {
+  let version = 1, aff = ['Ben Cole', 'Ana Diaz'];
+  const list = () => { const x = JSON.parse(JSON.stringify(ROUNDS)); Object.assign(x.rounds[0], { panel_version: version, event: { id: event, name: 'Fictional' }, sides: { aff: { code: 'AB12', speakers: aff }, neg: { code: 'CD34', speakers: ['Cy Eck', 'Dee Fox'] } } }); return { status: 200, body: x }; };
+  const { page, calls, errors } = await open(t, { viewport, over: { myrounds: list, accept: () => ({ status: 200, body: {} }) }, ballot: (b) => (b.panel_version === version ? { status: 200, body: { state: 'submitted', ballot_id: 'b-1' } } : { status: 409, body: { error: 'panel_changed' } }) });
   await page.goto(server.url + '?flags=assignedRounds:on' + LINK); await accept(page);
   await Promise.all([page.waitForEvent('load'), page.locator('#asg-card [data-asg-open="panel-0001"]').click()]); await page.waitForFunction(() => typeof R !== 'undefined' && R.assigned && document.getElementById('asg-submit'));
-  const names = (a, b) => page.evaluate(([x, y]) => { for (const [k, v] of [['aff.d1', x], ['aff.d2', y]]) { const el = document.querySelector('[data-bind="' + k + '"]'); el.value = v; for (const e of ['input', 'change']) el.dispatchEvent(new Event(e, { bubbles: true })); } showTab('ballot'); }, [a, b]);
-  await page.evaluate(() => { R.ballot = { ...R.ballot, winner: 'aff', pts: { Pro1: 29, Pro2: 28, Con1: 27, Con2: 26 }, rfd: 'Clear.' }; save(); });
-  await names('Ana Diaz', 'Ben Cole'); await page.locator('#asg-submit').click(); await page.locator('#asg-sent').waitFor();
-  // The server's own order: Pro1 is Ben Cole, Pro2 is Ana Diaz.
-  const got = () => calls.filter((c) => c.path.endsWith('/ballots')).map((c) => c.body.payload.points);
-  assert.deepEqual(got(), [{ Pro1: 28, Pro2: 29, Con1: 27, Con2: 26 }]);
-  assert.match((await page.locator('#pts-body').innerText()), /Ana Diaz[\s\S]*Ben Cole/, 'the page keeps the judge\'s order');
-  await page.reload(); await page.waitForFunction(() => typeof R !== 'undefined' && asgReady); await page.evaluate(() => showTab('ballot')); await page.locator('#asg-sent').waitFor();
-  await names('Ben Cole', 'Ana Diaz'); const fix = page.locator('#asg-submit', { hasText: 'Send the fix' }); await fix.waitFor(); await fix.click(); await page.locator('#asg-sent').waitFor();
-  assert.deepEqual([got()[1], got().length, errors], [{ Pro1: 29, Pro2: 28, Con1: 27, Con2: 26 }, 2, []]);
+  const [a1, a2] = ids, box = (id) => page.locator(`[data-bind="ballot.pts.${id}"]`), ranked = event !== 'pf';
+  const rows = () => page.evaluate((k) => k.map((id) => [document.querySelector(`#pts-body tr[data-speaker="${id}"] .sp-cell .muted`).textContent, document.querySelector(`[data-bind="ballot.pts.${id}"]`).value, (document.querySelector(`#rank-sel-${CSS.escape(id)}`) || {}).value || '']), [a1, a2]);
+  const change = async (names) => { aff = names; version++; await page.evaluate(() => asgClient.load()); await page.waitForTimeout(150); };
+  const rk = (a, b) => (ranked ? [String(a || ''), String(b || '')] : ['', '']), sent = () => calls.filter((c) => c.path.endsWith('/ballots'));
+  // The organizer gives both names: they cannot be typed over. The rest of the setup can.
+  await page.evaluate(() => showTab('setup')); assert.deepEqual(await page.evaluate(() => ['aff.team', 'aff.d1', 'aff.d2', 'neg.d2', 'room'].map((k) => document.querySelector(`[data-bind="${k}"]`).readOnly)), [true, true, true, true, false]);
+  await page.evaluate(() => showTab('ballot'));
+  // No points yet: the rows take the new order at once.
+  await change(['Ana Diaz', 'Ben Cole']); assert.deepEqual(await rows(), [['Ana Diaz', '', ''], ['Ben Cole', '', '']]); assert.equal(await page.getByText('Check it before you send').count(), 0);
+  await change(['Ben Cole', 'Ana Diaz']);
+  await page.evaluate(([w, k, r]) => { R.ballot = { ...R.ballot, winner: 'aff', pts: { [k[0]]: 29, [k[1]]: 28, [k[2]]: 27, [k[3]]: 26 }, ranks: r ? { [k[0]]: 1, [k[1]]: 2, [k[2]]: 3, [k[3]]: 4 } : {}, rfd: w }; save(); showTab('setup'); showTab('ballot'); }, ['Clear.', ids, ranked]);
+  await page.locator('#b-rfd').focus(); await page.keyboard.press('End'); // the judge is writing
+  await change(['Ana Diaz', 'Ben Cole']); await page.keyboard.type(' More.');
+  assert.deepEqual(await rows(), [['Ana Diaz', '28', rk(2, 1)[0]], ['Ben Cole', '29', rk(2, 1)[1]]]); assert.equal(await page.locator('#b-rfd').inputValue(), 'Clear. More.');
+  await page.getByText('The organizer changed this round. Check it before you send.').waitFor();
+  // In a points box the names wait until the cursor leaves it: the number the judge types is for the name they see.
+  await box(a1).fill('27'); await box(a1).focus(); await change(['Ben Cole', 'Ana Diaz']); assert.deepEqual((await rows()).map((r) => r[0]), ['Ana Diaz', 'Ben Cole']); await page.keyboard.press('Control+A'); await page.keyboard.type('27.5');
+  await page.locator('#b-rfd').focus(); await page.waitForFunction((id) => document.querySelector(`#pts-body tr[data-speaker="${id}"] .sp-cell`).textContent.includes('Ben Cole'), a1);
+  assert.deepEqual((await rows()).map((r) => r.slice(0, 2)), [['Ben Cole', '29'], ['Ana Diaz', '27.5']]);
+  // Another student in Ben's place: the place is empty, and the ballot cannot go.
+  await change(['New Kid', 'Ana Diaz']); assert.deepEqual((await rows()).map((r) => r.slice(0, 2)), [['New Kid', ''], ['Ana Diaz', '27.5']]);
+  if (await page.locator('#asg-submit').isEnabled()) await page.locator('#asg-submit').click(); assert.equal(sent().length, 0);
+  await page.evaluate(([id, r]) => { R.ballot.pts[id] = 28; if (r) R.ballot.ranks[id] = 1; save(); showTab('setup'); showTab('ballot'); }, [a1, ranked]);
+  await page.locator('#asg-submit').click(); await page.locator('#asg-sent').waitFor(); assert.deepEqual([sent().at(-1).body.payload.points[a1], sent().at(-1).body.payload.points[a2]], [28, 27.5]);
+  // The ballot went as it is on the page: new names change nothing by themselves, and nothing goes.
+  const n = sent().length; await change(['Ana Diaz', 'New Kid']); assert.deepEqual([(await rows()).map((r) => r.slice(0, 2)), sent().length, await page.locator('#asg-sent').isVisible()], [[['New Kid', '28'], ['Ana Diaz', '27.5']], n, true]);
+  await page.reload(); await page.waitForFunction(() => typeof R !== 'undefined' && asgReady); await page.evaluate(() => showTab('ballot')); await page.waitForTimeout(400); assert.deepEqual([(await rows())[0][0], sent().length], ['New Kid', n]);
+  // The judge changes it: the names and their numbers come before it goes, and each student gets their own.
+  await page.locator('#b-rfd').fill('Changed.'); await page.locator('#asg-submit').click(); await page.waitForFunction((id) => document.querySelector(`#pts-body tr[data-speaker="${id}"] .sp-cell`).textContent.includes('Ana Diaz'), a1);
+  assert.deepEqual((await rows()).map((r) => r.slice(0, 2)), [['Ana Diaz', '27.5'], ['New Kid', '28']]); await page.waitForTimeout(300);
+  await page.locator('#asg-submit').click(); await page.locator('#asg-sent').waitFor(); const last = sent().at(-1).body; assert.deepEqual([last.panel_version, last.payload.points[a1], last.payload.points[a2], last.payload.rfd, errors], [version, 27.5, 28, 'Changed.', []]);
 });
 
 // Why: the same flow entry was open for editing in two pages. Enter in the second page put its older text back.
