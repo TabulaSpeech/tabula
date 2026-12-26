@@ -1449,7 +1449,9 @@ test('a new link: the page comes back when the sheet is closed during any call',
     await x.go(); await h.here();
     await x.page.locator('#asg-card .ask-x').click();
     await h.free();
-    await x.page.waitForFunction(() => !document.body.classList.contains('asg-away') && document.querySelector('header').checkVisibility({ visibilityProperty: true }), null, { timeout: 8000 }).catch(() => assert.fail(name + ': the page stayed blank'));
+    // CHANGED: because the page loads again here, and a look before it had a body threw an error instead of waiting on. Old line:
+    // await x.page.waitForFunction(() => !document.body.classList.contains('asg-away') && document.querySelector('header').checkVisibility({ visibilityProperty: true }), null, { timeout: 8000 }).catch(() => assert.fail(name + ': the page stayed blank'));
+    await x.page.waitForFunction(() => document.body && document.querySelector('header') && !document.body.classList.contains('asg-away') && document.querySelector('header').checkVisibility({ visibilityProperty: true }), null, { timeout: 8000 }).catch(() => assert.fail(name + ': the page stayed blank'));
     assert.deepEqual(x.errors, [], name);
     await x.page.context().close();
   }
