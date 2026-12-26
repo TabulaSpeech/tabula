@@ -108,3 +108,11 @@ test('tour and offline tip use the shared clock word and lock line', () => {
   const shell = readFileSync(new URL('logic/shell.js', import.meta.url), 'utf8');
   assert.match(shell, /'No internet\. Clock, flow and ballot still work\./);
 });
+
+// Why: a judge who reads that the flow and ballot are cleared must not think that an assigned round is lost, and the other way round.
+test('a new round says what is cleared; for an assigned round, that it stays', () => {
+  const src = readFileSync(new URL('./js/core.js', import.meta.url), 'utf8').match(/const newRoundBody = \(\) => ([\s\S]*?);\n/)[1];
+  const body = (R) => Function('R', 'return ' + src)(R);
+  assert.equal(body({}), "This clears the flow, clocks, docs, ballot and any audio that isn't transcribed yet. Saved ballots stay in History.");
+  assert.equal(body({ assigned: true }), 'The assigned round stays on this device, in My rounds.');
+});

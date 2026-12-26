@@ -17,7 +17,7 @@ async function switchFormat(id) {
   if (!(L.isRoundEmpty(R) && !R.started && !docs.length)) {
     const ok = await ask({
       title: 'Start a new ' + L.labelOf(fmt) + ' round?',
-      body: 'A round keeps the format it started with. ' + NEW_ROUND_BODY,
+      body: 'A round keeps the format it started with. ' + newRoundBody(),
       buttons: [{ label: 'Cancel', value: false, kind: 'plain' }, { label: 'Clear and start new', value: true, kind: 'danger' }], cancelValue: false,
     });
     if (!ok) return renderFormatSetup();

@@ -487,13 +487,15 @@ function startNewRound(fmt) {
   save();
   (kept ? Promise.resolve() : docStore.clearRound(oldId)).finally(() => location.reload());
 }
-const NEW_ROUND_BODY = 'This clears the flow, clocks, docs and any audio not yet transcribed. Saved ballots stay in History.';
+// An assigned round is not cleared: it is kept (asgKeepRound).
+const newRoundBody = () => (R.assigned ? 'The assigned round stays on this device, in My rounds.'
+  : "This clears the flow, clocks, docs, ballot and any audio that isn't transcribed yet. Saved ballots stay in History.");
 // "New round" is where a judge resets the format for a new tournament or event (docs/design/FORMAT-PICK.md §3): the
 // dialog shows every format with this round's already picked, so carrying it over is one click and changing it is two.
 $('#new-round').addEventListener('click', async () => {
   const res = await ask({
     title: 'Start a new round?',
-    body: NEW_ROUND_BODY,
+    body: newRoundBody(),
     radios: { legend: 'Format for the new round', name: 'new-round-format', value: FMT().id,
       options: L.FORMAT_IDS.map((id) => ({ value: id, label: L.labelOf(L.getFormat(id)) })) },
     buttons: [{ label: 'Cancel', value: false, kind: 'plain' }, { label: 'Clear and start new', value: true, kind: 'danger' }], cancelValue: false,
