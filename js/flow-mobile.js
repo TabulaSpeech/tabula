@@ -24,7 +24,7 @@ const FlowMobile = (() => {
   // -> does the flow now show another speech than the one drawn?
   function clockMoved() {
     const s = state();
-    if (s.adding && !Object.values(draftFor(s.adding + ':' + s.group)).some(v => typeof v === 'string' && v.trim())) { delete s.adding; save(); }
+    if (s.adding && !Object.values(draftFor(s.adding + ':' + s.group)).some(v => typeof v === 'string' && v.trim())) { s.adding = undefined; if (s.composing === true) s.adding = speech(); save(); } // the first word typed holds it there
     return speech() !== $('#mobile-speech').value;
   }
   const matches = (e, id) => id === 'unspecified' ? e.speech == null : e.speech === id;
