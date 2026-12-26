@@ -78,6 +78,8 @@ const errColor = (msg) => (msg === L.aiErrorText('offline') ? 'quiet' : 'error')
 const busyHtml = (text) => '<span class="is-quiet"><span class="spin" aria-hidden="true"></span>' + escapeHtml(text) + '</span>';
 // An Undo toast (spec 2.4, 4.3). The change is already made; Undo puts it back. The button is named "Undo: {what}".
 // undo() returns false when it could not put the change back (it shows its own toast then).
+// forRound(undo): an Undo of the round that is open now. When another round is open by then, it changes and says nothing.
+const forRound = (undo) => { const id = R.id; return () => (R.id === id ? undo() : false); };
 function undoToast(msg, what, undo, doneMsg) {
   toast(msg, { action: { label: 'Undo', name: 'Undo: ' + what, run: () => { if (undo() !== false) toast(doneMsg || 'Restored.'); } } });
 }

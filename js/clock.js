@@ -182,11 +182,11 @@ $('#cv-reset').addEventListener('click', () => {
   const s = runSp();
   const before = R.run ? L.leftAt(R.run.endAt, Date.now()) : R.timeLeft[s.id];
   resetSpeechClock();
-  undoToast(L.shortSpeech(s.id) + ' clock reset.', 'reset ' + L.shortSpeech(s.id) + ' clock', () => {
+  undoToast(L.shortSpeech(s.id) + ' clock reset.', 'reset ' + L.shortSpeech(s.id) + ' clock', forRound(() => {
     if (R.run && R.run.id === s.id) return false;
     if (before == null) delete R.timeLeft[s.id]; else R.timeLeft[s.id] = before;
     saveClocks(); renderClock(); renderSpeeches();
-  }, L.shortSpeech(s.id) + ' clock restored.');
+  }), L.shortSpeech(s.id) + ' clock restored.');
 });
 // The device slept or the tab was hidden: the wall clock moved on, so redraw at once.
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { renderClock(); renderPrep(); } });

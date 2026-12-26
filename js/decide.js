@@ -187,7 +187,7 @@ function undoLastInsert() {
 }
 $('#dp-undo').addEventListener('click', () => { if (undoLastInsert() !== false) toast('Ballot put back.'); });
 function insertedToast(n) {
-  undoToast('AI text added to ' + n + (n === 1 ? ' field.' : ' fields.'), 'AI text added', undoLastInsert, 'Ballot put back.');
+  undoToast('AI text added to ' + n + (n === 1 ? ' field.' : ' fields.'), 'AI text added', forRound(undoLastInsert), 'Ballot put back.');
 }
 
 // ----- the review (spec 4.4) -----
@@ -263,7 +263,7 @@ $('#dp-review').addEventListener('click', async (e) => {
   if (t.id === 'rv-discard') {
     const before = R.ballotReview;
     R.ballotReview = null; save(); renderDraftPanel(); $('#draft-title').focus();
-    undoToast('Draft discarded. The ballot did not change.', 'discard draft', () => { R.ballotReview = before; save(); renderDraftPanel(); }, 'Draft back for review.');
+    undoToast('Draft discarded. The ballot did not change.', 'discard draft', forRound(() => { R.ballotReview = before; save(); renderDraftPanel(); }), 'Draft back for review.');
     return;
   }
   if (t.id === 'rv-redo-all') {
@@ -476,7 +476,7 @@ function toggleBallotProtection(key) {
   save(); renderBallotTags();
   const label = tagLabel(key);
   undoToast(locked ? 'The AI may now change ' + label + '.' : 'The AI cannot change ' + label + '.',
-    (locked ? 'allow AI changes to ' : 'protect ') + label, () => {
+    (locked ? 'allow AI changes to ' : 'protect ') + label, forRound(() => {
       if (fields.some((f, i) => L.fieldValue(R.ballot, f) !== values[i])) {
         toast('Kept your newer edits protected.');
         return false;
@@ -488,7 +488,7 @@ function toggleBallotProtection(key) {
       if (R.ballotReview === reviewAfter && JSON.stringify(R.ballotReview) === reviewSnapshot) R.ballotReview = reviewBefore;
       if (R.ballotReview) R.ballotReview = L.staleReviewCards(R.ballotReview, R.ballot);
       save(); renderBallotTags();
-    }, locked ? 'Protected from AI again.' : 'AI changes allowed again.');
+    }), locked ? 'Protected from AI again.' : 'AI changes allowed again.');
 }
 document.addEventListener('click', (e) => {
   const b = e.target.closest && e.target.closest('[data-protect]'); if (!b) return;
@@ -633,6 +633,7 @@ $('#b-save').addEventListener('click', async () => {
   const log = store.get(LOG, []);
   const entry = L.savedBallotEntry(R, new Date().toLocaleString(), ptsRangeNow());
   const last = log[log.length - 1];
+  const roundId = R.id; // the button prints this ballot, also when another round is open by then
   if (last && JSON.stringify(last.slice(1)) === JSON.stringify(entry.slice(1))) return toast('Already in History.');
   log.push(entry);
   const err = storeLog(log);
@@ -642,7 +643,7 @@ $('#b-save').addEventListener('click', async () => {
   afterBallotSaved().catch(() => {}); // js/keep.js: ask the browser to keep the data; the Home Screen sheet the first time
   // Offer a backup when there is none from the last 2 hours (spec 2.4 #16); else the round's end: a PDF of the ballot.
   if (!S.lastBackupAt || Date.now() - S.lastBackupAt > 2 * 3600 * 1000) toast('Saved to History. Your data lives only in this browser.', { action: { label: 'Download backup', run: () => downloadBackup(false) } });
-  else toast('Saved to History.', { action: { label: 'Save as PDF', name: 'Save as PDF: this ballot', run: () => openPrintDialog() } });
+  else toast('Saved to History.', { action: { label: 'Save as PDF', name: 'Save as PDF: this ballot', run: () => openPrintDialog(R.id === roundId ? undefined : L.savedBallotView(entry)) } });
 });
 // The first ballot field with a problem: the winner, then points, then ranks, then the RFD.
 function focusBallotProblem() {

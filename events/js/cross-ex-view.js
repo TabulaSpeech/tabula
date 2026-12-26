@@ -18,6 +18,7 @@ import { waitingLine } from './draw-gap.js';
 import { createBackToText } from './back-to-text.js';
 import { phasesHtml } from './phase-bar.js';
 import { drawGapOf } from './settings.js';
+import { undoInRound } from './round-undo.js';
 
 const secs = (ms) => Math.floor(ms / 1000);
 
@@ -131,11 +132,9 @@ export function createCrossExView() {
     if (b.dataset.cxact === 'reset') {
       const before = entryOf(r, r.current);
       ctx.save(resetCx(r, r.current, now));
-      env().ui.toast('Cross-ex time reset.', { action: { label: 'Undo', name: 'Undo: reset cross-ex', run: () => {
-        const cur = ctx.room(); if (!cur) return;
-        ctx.save(Object.assign({}, cur, { entries: cur.entries.map((x) => (x.id === before.id ? Object.assign({}, x, { cx: before.cx }) : x)) }));
-        ctx.drawStage();
-      } } });
+      env().ui.toast('Cross-ex time reset.', { action: { label: 'Undo', name: 'Undo: reset cross-ex', run: () => undoInRound(env(), r.id,
+        (cur) => Object.assign({}, cur, { entries: cur.entries.map((x) => (x.id === before.id ? Object.assign({}, x, { cx: before.cx }) : x)) }),
+        ctx.drawStage, () => (ctx.room() || {}).id) } });
     }
     ctx.drawStage();
     if (b.dataset.cxact === 'startstop') text.back(ev);

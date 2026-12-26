@@ -283,7 +283,9 @@ export function undoCleanup(room, before, id, cleanText, now) {
   const e = room && room.entries.find((x) => x.id === id);
   const old = before && before.entries.find((x) => x.id === id);
   if (!e || !old || e.comment !== cleanText) return null;
-  return Object.assign({}, room, { state: before.state, copiedAt: before.copiedAt, updatedAt: now, entries: room.entries.map((x) => (x.id === id ? old : x)) });
+  // Only the comment goes back: a time, a rank or a tag from the seconds since then stays.
+  const back = (x) => { const n = Object.assign({}, x); for (const k of ['comment', 'commentSource', 'commentHadAi', 'commentCopiedAt']) if (k in old) n[k] = old[k]; else delete n[k]; return n; };
+  return Object.assign({}, room, { state: before.state, copiedAt: before.copiedAt, updatedAt: now, entries: room.entries.map((x) => (x.id === id ? back(x) : x)) });
 }
 
 (globalThis.TabulaEvents = globalThis.TabulaEvents || {}).cleanup = Object.freeze({ FEATURE, TASK, editDefaults, editTarget, selectionDraft, levelOf, hostedAllowed,

@@ -69,6 +69,9 @@ export function mountSession(el, env, sessionId, stage) {
     watchOpen();
   }
 
+  // After an Undo: the toast outlives this screen, so another screen that shows this session is drawn again.
+  const drawUndone = (focusKey) => { if (gone) { if (env.redrawRound) env.redrawRound(sessionId); } else draw(focusKey); };
+
   // The sticky timer bar (phones) shows while the "Open" button of the live speech is scrolled out of view above, as
   // the room's timer bar does (timer-view.js). One observer at a time; a draw makes a new button, so it watches the
   // new one, and keeps the bar on when it was on. No live speech: no bar, no observer.
@@ -129,7 +132,7 @@ export function mountSession(el, env, sessionId, stage) {
         if (at == null) return;
         env.ui.toast('Time reset.', { key: 'cg-undo', action: { label: 'Undo', name: 'Undo: reset time', run: () => {
           const cur = parts().s;
-          if (cur && cur.live && cur.live.speechId === before.live.speechId) { save(Object.assign({}, cur, { live: Object.assign({}, cur.live, { at }) })); draw(); if (speechSheet) speechSheet.paint(env.now()); }
+          if (cur && cur.live && cur.live.speechId === before.live.speechId) { save(Object.assign({}, cur, { live: Object.assign({}, cur.live, { at }) })); drawUndone(); if (speechSheet && !gone) speechSheet.paint(env.now()); }
         } } });
       },
       onError: (msg) => env.ui.toast(msg, { kind: 'error', key: 'cg-adjust' }),
@@ -262,7 +265,7 @@ export function mountSession(el, env, sessionId, stage) {
           const cur = parts().s;
           // A live speech comes back live, its timer still counting from when it started, unless another is live now.
           if (cur && was && !cur.speeches.some((x) => x.id === id)) { const speeches = cur.speeches.slice(); speeches.splice(Math.min(at, speeches.length), 0, was); save(Object.assign({}, cur, { speeches }, wasLive && !cur.live ? { live: wasLive } : {})); }
-          openSpeech(id, null);
+          if (gone) drawUndone(); else openSpeech(id, null);
         } } });
         return undefined;
       }
@@ -276,7 +279,7 @@ export function mountSession(el, env, sessionId, stage) {
         env.ui.toast(item ? 'Next item: ' + item.title : 'No items left on the docket.', { key: 'cg-undo', action: before ? { label: 'Undo', name: 'Undo: next item', run: () => {
           const cur = parts();
           if (cur.s && cur.c) { const back = reopenItem(cur.c, cur.s, before); save(back.session, back.chamber); }
-          draw('next-item');
+          drawUndone('next-item');
         } } : undefined });
         return undefined;
       }
@@ -291,7 +294,7 @@ export function mountSession(el, env, sessionId, stage) {
           const cur = parts().s;
           if (cur && cur.poTerms.length === count) save(reopenTerm(cur));
           else env.ui.announce('Cannot undo: a new PO term has started.');
-          draw('po-end');
+          drawUndone('po-end');
         } } });
         return undefined;
       }
@@ -305,7 +308,7 @@ export function mountSession(el, env, sessionId, stage) {
         // Submitted: the session keeps the statuses it has now, so a later absence never changes this ballot.
         save(setSubmitted(s, c, !was, now, latest()));
         draw('submitted');
-        if (!was) env.ui.toast('Marked as submitted.', { key: 'cg-undo', action: { label: 'Undo', name: 'Undo: submitted', run: () => { const cur = parts(); if (cur.s && cur.c) save(setSubmitted(cur.s, cur.c, false, env.now(), latest())); draw('submitted'); } } });
+        if (!was) env.ui.toast('Marked as submitted.', { key: 'cg-undo', action: { label: 'Undo', name: 'Undo: submitted', run: () => { const cur = parts(); if (cur.s && cur.c) save(setSubmitted(cur.s, cur.c, false, env.now(), latest())); drawUndone('submitted'); } } });
         return undefined;
       }
       default: return undefined;

@@ -15,6 +15,7 @@ import { entryOf, updateEntry, roomEvent } from './room.js';
 import { createTimerView } from './timer-view.js';
 import { createBackToText } from './back-to-text.js';
 import { eventRuns, runsAt, syncRuns, syncAll, labelOf, resetRunFields, markNextRun, unmarkLastRun, runsPhase, runsBarModel, runsLine } from './runs.js';
+import { undoInRound } from './round-undo.js';
 
 // The run cards and the "<next> started" button for one entry ('' for a no show).
 export function runCardsHtml(entry, event, now, limit) {
@@ -115,12 +116,11 @@ export function createRunsParts() {
     // The focus goes to the button that stops the clock (Space stops it; it never marks another run).
     const b = $('#timer-box [data-key="startstop"]'); if (b && !b.closest('[inert]')) b.focus({ preventScroll: true });
     const msg = label + ' started for ' + e.code + '.';
-    env().ui.toast(msg, { action: { label: 'Undo', name: 'Undo: ' + msg, run: () => {
-      const cur = room();
-      if (!entryOf(cur, e.id)) return;
-      ctx.save(updateEntry(cur, e.id, (x) => unmarkLastRun(x, event(), env().now(), limit()), env().now()));
-      ctx.draw();
-    } } });
+    env().ui.toast(msg, { action: { label: 'Undo', name: 'Undo: ' + msg, run: () => undoInRound(env(), r.id, (cur) => {
+      if (!entryOf(cur, e.id)) return null;
+      const ev = roomEvent(env().data.events, cur);
+      return updateEntry(cur, e.id, (x) => unmarkLastRun(x, ev, env().now(), limitOf(ev)), env().now());
+    }, ctx.draw, () => (room() || {}).id) } });
   }
 
   const text = createBackToText();

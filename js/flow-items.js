@@ -158,7 +158,7 @@ const FlowItems = (() => {
         if (!ref) return;
         closeDetail(); R.flowIdx = f.sheets.indexOf(A.sheetOf(f, destination.id)); FlowMobile.reveal(entry);
         commit(`[data-reference="${CSS.escape(ref.id)}"] [data-item-action="open-reference"]`);
-        if (!existed) undoToast('Linked reference added.', 'cross-apply argument', () => { if (!sameRound(round)) return false; ref.removed = true; save(); render(); }, 'Cross-application undone.');
+        if (!existed) undoToast('Linked reference added.', 'cross-apply argument', () => { if (!sameFlow(round)) return false; ref.removed = true; save(); render(); }, 'Cross-application undone.');
       } else if (later.includes(speech.value)) {
         const selected = speech.value; closeDetail(); finishMove(entry, destination, selected, null, 'extend');
       }
@@ -178,6 +178,8 @@ const FlowItems = (() => {
   }
   function clearDraft(draft) { if (draft && R.flowDrafts) delete R.flowDrafts[draftKey(draft)]; }
   const sameRound = (round) => R === round;
+  // For an Undo: news of an assigned round makes a new object of the same round with the same flow.
+  const sameFlow = (round) => sameRound(round) || (R.id === round.id && Boolean(R.itemFlow) && R.itemFlow === round.itemFlow);
   const control = (label, action, name, extra = '', tip = name) =>
     `<button type="button" data-item-action="${action}"${name ? ` aria-label="${esc(name)}" data-tip="${esc(tip)}"` : ''} ${extra}>${label}</button>`;
   const commit = (selector) => { save(); render(selector); };
@@ -696,7 +698,7 @@ const FlowItems = (() => {
     const tokens = Array.isArray(matches) ? matches : [matches];
     const label = tokens.length === 1 ? 'Transcript match' : tokens.length + ' transcript matches';
     undoToast(label + ' applied.', label.toLowerCase(), () => {
-      if (!sameRound(round)) return false;
+      if (!sameFlow(round)) return false;
       const undone = tokens.map((token) => AI.undoMatch(flow(), token));
       if (!undone.some(Boolean)) { toast('The entries have changed.'); return false; }
       save(); if (R.tab === 'flow') render('[data-item-action="review"]');
@@ -855,7 +857,7 @@ const FlowItems = (() => {
     if (!A.removeItem(entry)) return;
     commit(focus);
     undoToast('Entry removed.', 'remove ' + entry.title, () => {
-      if (!sameRound(round) || !A.restoreItem(entry)) return false;
+      if (!sameFlow(round) || !A.restoreItem(entry)) return false;
       save();
       if (R.tab === 'flow') {
         R.flowIdx = flow().sheets.indexOf(A.sheetOf(flow(), entry.group));
@@ -909,7 +911,7 @@ const FlowItems = (() => {
       if (!ref) return;
       if (action === 'open-reference') return showDetail(A.byId(A.live(f), ref.target));
       const round = R; ref.removed = true; commit();
-      undoToast('Reference removed.', 'remove linked reference', () => { if (!sameRound(round) || !A.groupOf(f, ref.group)) return false; delete ref.removed; save(); render(); }, 'Reference restored.');
+      undoToast('Reference removed.', 'remove linked reference', () => { if (!sameFlow(round) || !A.groupOf(f, ref.group)) return false; delete ref.removed; save(); render(); }, 'Reference restored.');
       return;
     }
     if (action === 'close-review') return review(false);

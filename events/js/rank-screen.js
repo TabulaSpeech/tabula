@@ -28,6 +28,7 @@ import { patchHtml, createPressGate } from './score-patch.js';
 import { overtimeNote } from './round-frame.js';
 import { rankHelpHtml } from './help/help.js';
 import { mountReasonKit } from '../comment-kit/kit-view.js';
+import { undoInRound } from './round-undo.js';
 
 // What a row shows of the judge's words: the piece (F1: "“Title” by Author") and the comment's first sentence
 // (comments.js firstSentence). A tap on the comment line opens the whole comment in a sheet.
@@ -296,7 +297,7 @@ export function createRankScreen(env) {
     tapMode = true;
     save(withRanks(before, {}, env.now()));
     draw();
-    env.ui.toast('Tap the speakers from best to last.', { action: { label: 'Undo', name: 'Undo: tap in order', run: () => { tapMode = false; save(restoreRanks(room(), before, env.now())); draw(); } } });
+    env.ui.toast('Tap the speakers from best to last.', { action: { label: 'Undo', name: 'Undo: tap in order', run: () => undoRanks(before, () => { tapMode = false; }) } });
   }
   // The end of "Tap in order" decides the flag once: set when at least one speaker has a rank from a tap (taken
   // before fillRest), not set with no tap (or every tap cleared).
@@ -319,14 +320,21 @@ export function createRankScreen(env) {
     $('#tap-toggle').focus();
   }
 
+  // Undo of the two: the ranks go back in the round they came from, on any screen. here(): only when Rank still shows it.
+  const undoRanks = (before, here) => {
+    if (here && roomId === before.id) here();
+    undoInRound(env, before.id, (cur) => restoreRanks(cur, before, env.now()), draw, () => roomId);
+  };
+
   async function restart() {
+    const at = roomId;
     const ok = await env.ui.ask({ title: 'Start the ranks again?', body: 'Every speaker goes back to speaking order, 1 to ' + boardCtx(room()).ids.length + '. Ratings stay.', buttons: [{ label: 'Cancel', value: false }, { label: 'Start again', value: true, kind: 'danger' }], cancelValue: false });
-    if (!ok) return;
+    if (!ok || roomId !== at) return; // or the judge left this round while the question was open
     const before = room();
     const cleared = withRanks(before, {}, env.now());
     save(openBoard(cleared, env.now()).room);
     draw();
-    env.ui.toast('Ranks back in speaking order.', { action: { label: 'Undo', name: 'Undo: start the ranks again', run: () => { save(restoreRanks(room(), before, env.now())); draw(); } } });
+    env.ui.toast('Ranks back in speaking order.', { action: { label: 'Undo', name: 'Undo: start the ranks again', run: () => undoRanks(before) } });
   }
 
   return {

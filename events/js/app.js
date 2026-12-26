@@ -254,6 +254,8 @@ function boot(data) {
     deleteRound: createDeleteRound({ get: () => store.get(ROOMS_KEY, []), set: (list) => store.set(ROOMS_KEY, list), ui,
       refresh: () => { if (current && current.refresh) current.refresh(); focusIfLost(document, ['#screen-title', '#main']); } }),
     refresh: () => { if (current && current.refresh) current.refresh(); }, // the screen that shows redraws (card-change.js Undo from another screen)
+    // An Undo changed this round from another screen: the round's screen that shows is drawn again (js/round-undo.js).
+    redrawRound: (id) => { const t = roundTarget(parseRoute(location.hash)); if (t && t.id === id) route(); else if (!t) { env.refresh(); focusIfLost(document, ['#screen-title', '#main']); } },
     // After assigned content was hidden (a session change or a gated answer; events/js/assigned.js): a round on screen
     // that is now hidden leaves the screen at once (the route sends it home); else the screen redraws.
     leaveHidden: () => {

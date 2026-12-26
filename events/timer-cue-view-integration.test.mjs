@@ -21,7 +21,7 @@ function roomRig() {
         for (const fn of listeners) fn({ target: { closest: () => button } });
       } };
   };
-  const env = { now: () => now, settings: () => ({}), data: { events: null },
+  const env = { now: () => now, rooms: () => [room], saveRoom: (next) => { room = next; return true; }, settings: () => ({}), data: { events: null },
     el: { querySelector: (selector) => selector === '#timer-box' ? box : null },
     ui: { announce: (text) => said.push(text), toast: (text, opts) => toasts.push({ text, opts }), ask: async () => '0:00' } };
   const draw = () => { draws++; box = makeBox(); view.mounted(); };

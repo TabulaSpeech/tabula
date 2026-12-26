@@ -8,6 +8,7 @@ import { iconButton } from './icons.js';
 import { cleanupPath, cleanableEntries, cleanupMessages, cleanupReview, acceptCleanup, undoCleanup, EDIT_MODES, editDefaults, editTarget, selectionDraft, sourceText } from './cleanup.js';
 import { findRoom } from './room.js';
 import { askConnectKey } from './ai-connect.js';
+import { undoInRound } from './round-undo.js';
 
 const label = (mode) => EDIT_MODES.find((m) => m.id === mode)?.label || 'Clarify';
 export const diffHtml = (diff) => (diff || []).map((d) => d.op === 'del' ? `<del><span class="sr-only">removed: </span>${esc(d.text)}</del>` : d.op === 'ins' ? `<ins><span class="sr-only">added: </span>${esc(d.text)}</ins>` : esc(d.text)).join('');
@@ -117,9 +118,11 @@ export function createCleanup(env, hooks) {
     const inText = sourceText(out.room.entries.find((e) => e.id === id));
     cancel(); st = null; selection = null; changed('copy-' + id);
     env.ui.toast('Edit applied. Copy it again before you paste.', { key: 'clean', action: { label: 'Undo', name: 'Undo: AI edit', run: () => {
-      const back = undoCleanup(room(), r, id, inText, env.now());
+      const cur = findRoom(env.rooms(), r.id);
+      if (!cur) return;
+      const back = undoCleanup(cur, r, id, inText, env.now());
       if (!back) { env.ui.toast('The comment changed since, so it was not put back.', { key: 'clean' }); return; }
-      env.saveRoom(back); changed(); env.ui.toast('Your words are back.', { key: 'clean' });
+      if (undoInRound(env, r.id, () => back, () => changed(), () => hooks.roomId())) env.ui.toast('Your words are back.', { key: 'clean' });
     } } });
   }
   function position() {

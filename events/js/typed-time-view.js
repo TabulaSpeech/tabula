@@ -24,6 +24,7 @@ import { entryOf, updateEntry, roomEvent } from './room.js';
 import {
   deliveryOf, isRecorded, deliveryLabel, parseTypedTime, withTypedTime, withTypedRuns, typedRunSecs, fieldText, setDelivery, typedBefore, restoreTyped, withTypedCx, cxMax,
 } from './typed-time.js';
+import { undoInRound } from './round-undo.js';
 
 // The result pill under the fields (the same words and tints as the timer card after a stop).
 const RESULT = { inside: ['', 'circle-check', () => 'Inside time'], grace: ['caution', 'info', (p) => 'Grace +' + clockText(p)], over: ['err', 'circle-alert', (p) => 'Over grace +' + clockText(p)] };
@@ -164,12 +165,7 @@ export function createTypedTimeView() {
     ctx.draw();
     const used = Math.round(next.timing.usedMs / 1000);
     const msg = used > 0 ? 'Time saved for ' + e.code + ': ' + clockText(used) + '.' : 'Time cleared for ' + e.code + '.';
-    env().ui.toast(msg, { key: 'typed', action: { label: 'Undo', name: 'Undo: ' + msg, run: () => {
-      const cur = room();
-      if (!cur || !entryOf(cur, e.id)) return;
-      ctx.save(updateEntry(cur, e.id, (x) => restoreTyped(x, before), env().now()));
-      ctx.draw();
-    } } });
+    env().ui.toast(msg, { key: 'typed', action: { label: 'Undo', name: 'Undo: ' + msg, run: () => undoInRound(env(), r.id, (cur) => (entryOf(cur, e.id) ? updateEntry(cur, e.id, (x) => restoreTyped(x, before), env().now()) : null), ctx.draw, () => (room() || {}).id) } });
     return true;
   }
 

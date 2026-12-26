@@ -34,6 +34,7 @@ import {
   hasSharedPrep, prepUsedAt, speechLimit, totalUsedAt, prepPhase, prepStartLeft, stoppedPrep, adjustPrep, resetAll, sharedFace,
   restoreSharedRoom,
 } from './prep.js';
+import { undoInRound } from './round-undo.js';
 
 // The card's signal track, updated in place each tick (cleanup 2026-11-25, accessibility). A rebuild of the track
 // (outerHTML) made a new role="img" node with its long aria-label once a second, so a screen reader on the card lost
@@ -384,7 +385,7 @@ export function createTimerView(opts) {
     const all = shared() && target === 'prep';
     if (runId === e.id) driver.stop();
     if (prepId === e.id && (all || !shared())) prepDriver.stop(); // a speech reset leaves a running prep alone
-    const cur = entryOf(room(), e.id);
+    const r = room(), cur = entryOf(r, e.id);
     if (!cur) return;
     const extra = o.resetFields ? o.resetFields(cur) : {};
     const before = Object.assign({ timing: cur.timing, status: cur.status }, Object.fromEntries(Object.keys(extra).map((k) => [k, cur[k]])));
@@ -394,7 +395,12 @@ export function createTimerView(opts) {
     });
     const undoCues = resetSpeechCues(room(), cur);
     ctx.draw();
-    env().ui.toast('Time reset for ' + cur.code + '.', { action: { label: 'Undo', name: 'Undo: reset time for ' + cur.code, run: () => { change(cur.id, (x) => Object.assign({}, x, before)); undoCues(); ctx.draw(); } } });
+    env().ui.toast('Time reset for ' + cur.code + '.', { action: { label: 'Undo', name: 'Undo: reset time for ' + cur.code, run: () => undoInRound(env(), r.id, (now) => {
+      if (!entryOf(now, cur.id)) return null;
+      undoCues();
+      const ev = roomEvent(env().data.events, now), t = env().now();
+      return updateEntry(now, cur.id, (x) => { const back = Object.assign({}, x, before); return o.syncEntry ? o.syncEntry(back, ev, t, limitOf(ev)) : back; }, t);
+    }, ctx.draw, () => (room() || {}).id) } });
   };
 
   // The sheet's default target: prep before the speech on a prep event, else the speech (the by-name fixes use it).

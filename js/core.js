@@ -374,7 +374,7 @@ $('#prep-min').addEventListener('change', (e) => {
   const before = { prepSeconds: R.prepSeconds, prepLeft: { ...R.prepLeft }, prepMin: prepMinSaved(S, FMT()) };
   setPrep(m * 60, L.fullPrep(FMT(), m * 60), m);
   // Prep already in use: the change is made, and Undo gives each team its time back (spec 2.4 #1).
-  if (used) undoToast('Prep set to ' + m + ' min for ' + prepWho() + '.', 'prep time change', () => setPrep(before.prepSeconds, before.prepLeft, before.prepMin), 'Prep time restored.');
+  if (used) undoToast('Prep set to ' + m + ' min for ' + prepWho() + '.', 'prep time change', forRound(() => setPrep(before.prepSeconds, before.prepLeft, before.prepMin)), 'Prep time restored.');
 });
 function setPrep(seconds, left, min) {
   stopPrep(); R.prepSeconds = seconds; R.prepLeft = left; saveClocks(); renderPrep();

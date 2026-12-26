@@ -19,6 +19,7 @@ function setup(ballot = {}, format = 'policy-hs') {
     L, R: { ballot: { pts: {}, ranks: {}, ...ballot } }, FMT: () => L.getFormat(format, 1),
     escapeHtml: (s) => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;'),
     save() {}, renderDraftPanel() {}, toast(message) { ctx.notice = message; },
+    forRound: (undo) => undo, // js/ai.js: one round here
     undoToast(message, action, undo, restored) { ctx.undoNotice = { message, action, undo, restored }; },
     document: {
       activeElement: { dataset: {} },

@@ -287,6 +287,10 @@ test('undoCleanup restores the entry and copy state, but not over a newer edit',
   assert.deepEqual([back.state, back.copiedAt, back.updatedAt], ['done', 5, 100]);
   const typed = Object.assign({}, after, { entries: after.entries.map((e) => (e.id === 'e1' ? Object.assign({}, e, { comment: 'Clean words, plus mine.' }) : e)) });
   assert.equal(C.undoCleanup(typed, before, 'e1', 'Clean words.', 100), null);
+  // Undo works from the next screen too, so what the judge did there in the same seconds (a rank, a time) stays.
+  const ranked = Object.assign({}, after, { entries: after.entries.map((e) => (e.id === 'e1' ? Object.assign({}, e, { rank: '2' }) : e)) });
+  const one = C.undoCleanup(ranked, before, 'e1', 'Clean words.', 100).entries.find((e) => e.id === 'e1');
+  assert.deepEqual([one.rank, one.comment], ['2', before.entries.find((e) => e.id === 'e1').comment]);
 });
 
 // Why: new operations may adjust wording, but must not supply judgments about students.

@@ -28,6 +28,7 @@ import { frameHtml } from './round-frame.js';
 import { mountRoomHelp, keepRoomHelp, openListenSheet } from './help/help-view.js';
 import { typedTimeParts } from './typed-time-view.js';
 import { clockRunning } from './update-gate.js';
+import { undoInRound } from './round-undo.js';
 
 // The status pill in words (DESIGN.md §4.1) with a shape (§5.3) and a tint (D2-A): Waiting is plain words with an
 // empty circle, Speaking a quiet tint with a play circle, Done green with a check. A Done speech over grace keeps a
@@ -326,13 +327,13 @@ export function createRoomScreen(env, parts) {
       if (!res.undo) return;
       if (action !== 'up' && action !== 'down') menuFor = null;
       save(res.room); draw();
-      env.ui.toast(res.message, { action: { label: 'Undo', name: 'Undo: ' + res.message, run: () => { const cur = room(); if (cur) { save(res.undo(cur, env.now())); draw(); } } } });
+      env.ui.toast(res.message, { action: { label: 'Undo', name: 'Undo: ' + res.message, run: () => undoInRound(env, r.id, (cur) => res.undo(cur, env.now()), draw, () => roomId) } });
       return;
     }
     if (action === 'cross' || action === 'uncross') return crossEntryAction(action, id, { env, room, save, draw, closeMenu: () => { menuFor = null; } });
     if (action === 'add') {
       const code = await env.ui.ask({ title: 'Add an entry', input: { label: 'Entry code', placeholder: 'A12', required: true, emptyError: 'Type the entry code.' }, buttons: [{ label: 'Cancel', value: null }, { label: 'Add', value: 'add', kind: 'primary' }] });
-      if (!code) return;
+      if (!code || roomId !== r.id) return; // the judge left this round while the question was open
       const res = addEntry(room(), code, '', env.now());
       if (res.error) { env.ui.toast(res.error, { kind: 'error', key: 'add' }); return; }
       save(res.room); draw();
