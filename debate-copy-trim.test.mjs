@@ -116,3 +116,13 @@ test('a new round says what is cleared; for an assigned round, that it stays', (
   assert.equal(body({}), "This clears the flow, clocks, docs, ballot and any audio that isn't transcribed yet. Saved ballots stay in History.");
   assert.equal(body({ assigned: true }), 'The assigned round stays on this device, in My rounds.');
 });
+
+// Why: a judge whose browser stopped saving follows this line at once. For an assigned round it must not name a file that round does not have.
+test('the line for a browser that is not saving names the round file only where there is one', () => {
+  const src = readFileSync(new URL('./js/core.js', import.meta.url), 'utf8').match(/function notSavingText[\s\S]*?\n\}/)[0];
+  const text = Function(src + '; return notSavingText;')();
+  assert.equal(text('blocked', false), "This browser isn't saving your work. Don't refresh, or you'll lose the clock and your flow. To keep a copy, go to Round and choose Save round file (.tab).");
+  assert.equal(text('blocked', true), "This browser isn't saving your work. Don't refresh, or you'll lose the clock and your flow.");
+  assert.match(text('full', false), /in History, or go to Round and use Save round file \(\.tab\)\.$/);
+  assert.match(text('full', true), /Delete old saved ballots in History\.$/);
+});

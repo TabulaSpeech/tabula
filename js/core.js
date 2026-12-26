@@ -29,9 +29,14 @@ function storageFailed(err) {
   const kind = L.storageErrorKind(err);
   if (storageWarned === kind) return;
   storageWarned = kind;
-  toast(kind === 'full'
-    ? "This browser's storage for Tabula is full, so new changes are not saved. Delete old saved ballots in History, or go to Round and use Save round file (.tab)."
-    : 'This browser is not saving. A refresh will lose the clock and your flow. To keep a copy, go to Round and use Save round file (.tab).', { kind: 'error', key: 'storage' });
+  toast(notSavingText(kind, assignedOpen()), { kind: 'error', key: 'storage' });
+}
+// The first save can fail before the round is read.
+const assignedOpen = () => { try { return Boolean(R.assigned); } catch { return false; } };
+// An assigned round has no round file, so its text does not name one.
+function notSavingText(kind, assigned) {
+  if (kind === 'full') return "This browser's storage for Tabula is full, so new changes are not saved. Delete old saved ballots in History" + (assigned ? '.' : ', or go to Round and use Save round file (.tab).');
+  return "This browser isn't saving your work. Don't refresh, or you'll lose the clock and your flow." + (assigned ? '' : ' To keep a copy, go to Round and choose Save round file (.tab).');
 }
 
 // The shared toast, dialog, Esc stack and announcer live in ui.js (spec Slice 0).
