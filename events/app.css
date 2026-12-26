@@ -114,7 +114,7 @@ main:has(.room-grid) { max-width: 1120px; }
   .room-grid { grid-template-columns: minmax(0, 1fr); gap: var(--s3); }
   /* The arrow, the title and "..." share one row, so Start stays in view. A long title wraps and is never cut: the round
      stands at its end. The word "My day" stays for screen readers. */
-  .room-head { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; gap: var(--s2) var(--s1); }
+  .room-head { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; gap: var(--s1); margin: calc(var(--s2) - var(--s4)) 0 var(--s2); } /* 8 px under the header line: main has 16 */
   .room-head h1 { font-size: var(--fs-3); line-height: 1.25; }
   .screen-head.room-head > .back { width: 44px; padding: 0; justify-content: center; }
   .room-head .back-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
