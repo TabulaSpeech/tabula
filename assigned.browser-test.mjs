@@ -3100,6 +3100,18 @@ for (const names of [undefined, ['Ana Diaz', 'Ben Cole']]) test('a mouse press o
   assert.deepEqual([sent().length, sent()[0].body.payload.points.Pro1, sent()[0].body.payload.points.Pro2, errors], [1, ...(names ? [28, 29] : [29, 28]), []]);
 });
 
+// Why: at the end of the page the line "Also check" came as the points box was left, and pushed Submit away from under the mouse.
+test('a mouse press on Submit holds when a line comes over the bar, and a press moved off the button sends nothing', async (t) => {
+  const list = () => { const x = JSON.parse(JSON.stringify(ROUNDS)); Object.assign(x.rounds[0], { event: { id: 'policy-hs', name: 'Fictional' }, rules: { points: { min: 0, max: 100, step: 0.1 }, lowPointWin: true } }); return { status: 200, body: x }; };
+  const { page, calls, errors } = await open(t, { viewport: { width: 1280, height: 800 }, over: { myrounds: list, accept: () => ({ status: 200, body: {} }) } });
+  await page.goto(server.url + '?flags=assignedRounds:on' + LINK); await accept(page); await openPanel(page, 'panel-0001');
+  await page.evaluate(() => { R.ballot = { ...R.ballot, winner: 'aff', pts: { '1A': 29, '2A': 28, '1N': 2, '2N': 1 }, ranks: { '1A': 1, '2A': 2, '1N': 3, '2N': 4 }, rfd: 'Clear.' }; save(); showTab('ballot'); });
+  const box = page.locator('[data-bind="ballot.pts.1A"]'), submit = page.locator('#asg-submit'), sent = () => calls.filter((c) => c.path.endsWith('/ballots')).length, check = page.getByText('1A ranks above 2A but has fewer points');
+  const start = async (v) => { await box.focus(); await page.keyboard.press('Control+A'); await page.keyboard.type(v); await page.evaluate(() => scrollTo(0, 1e6)); await page.waitForTimeout(100); const at = await submit.boundingBox(); await page.mouse.move(at.x + at.width / 2, at.y + 4); await page.mouse.down(); await page.waitForTimeout(100); return at; };
+  await start('28.5'); await page.mouse.move(200, 200); await page.mouse.up(); await page.waitForTimeout(200); assert.equal(sent(), 0, 'moved off the button');
+  const at = await start('20'); await check.waitFor(); assert.notEqual((await submit.boundingBox()).y, at.y, 'the page moved, so this test looks at the right thing'); await page.mouse.up(); await page.locator('#asg-sent').waitFor(); assert.deepEqual([sent(), errors], [1, []]);
+});
+
 // Why: each repair of the names found a next order of steps that sent a number for the wrong student. This walks at random, with a
 // fixed seed. What the server gets has for each student the number and the rank that stood beside that name when the press began.
 // NAME_WALK=seed,steps runs another or a longer walk.

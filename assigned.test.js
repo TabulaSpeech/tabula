@@ -438,6 +438,9 @@ test('new names from the organizer: every number stays with its student, and a n
     // Where the server has no name it may say so in words. That is no student: no number goes away, and the judge can type the name.
     for (const none of ['TBA', 'tba ', 'Speaker 1', 'Speaker 2', 'ab12']) { const r = L.takeAssignedPlace(base, listed(id, [none, none], 2), 5); assert.deepEqual([r.ballot.pts[a1], r.ballot.pts[a2], r.assigned.names.aff, L.nameFixed(r, 'aff', 0)], [29, 28, ['', ''], false], none);
       const back = L.takeAssignedPlace(r, listed(id, ['Ana Díaz', 'Ben Cole'], 3), 6); assert.deepEqual([back.ballot.pts[a1], back.ballot.pts[a2]], [28, 29], none); }
+    // An older version kept those words as names: the numbers stay when the real names come, and the words leave the boxes.
+    for (const stored of [true, false]) for (const via of [false, true]) { const old = start(['', '']); old.aff = { ...old.aff, d1: 'TBA', d2: 'Speaker 2' }; if (stored) old.assigned = { ...old.assigned, names: { ...old.assigned.names, aff: ['TBA', 'Speaker 2'] }, whose: { aff: ['TBA', 'Speaker 2'], neg: ['Cy Eck', 'Dee Fox'] } }; else { old.assigned = { ...old.assigned }; delete old.assigned.names; }
+      let r = old; if (via) { r = L.takeAssignedPlace(r, listed(id, ['TBA', 'TBA'], 1), 5); assert.deepEqual([r.aff.d1, r.aff.d2], stored ? ['', ''] : ['TBA', 'Speaker 2']); } r = L.takeAssignedPlace(r, listed(id, both, 2), 6); assert.deepEqual([r.ballot.pts[a1], r.ballot.pts[a2], r.aff.d1], [29, 28, 'Ben Cole'], stored + ' ' + via); }
     // With no number yet there is nothing to check. On hold the names wait, and the room does not.
     assert.equal(take(start(both, {}), ['Ana Díaz', 'Ben Cole']).assigned.changed, undefined);
     assert.equal(take(base, ['Ana Díaz', 'Ben Cole'], true), base); assert.equal(take(base, both, true).assigned.panelVersion, 2);

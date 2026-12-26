@@ -90,7 +90,7 @@
   // The new names on the page, and the numbers with them. asked: the judge has to look, because a rated side has other names now.
   // whose: the last names given for each place. When the organiser takes a name away and gives it again, the number still finds its student.
   function withNames(kept, now) {
-    const fmt = F.formatOf(kept), b = kept.ballot || {}, shown = shownNames(kept), old = kept.assigned.whose || {}, whose = {}, was = {}; let asked = false;
+    const fmt = F.formatOf(kept), b = kept.ballot || {}, shown = shownNames(kept), old = realNames(kept.assigned.whose || {}), whose = {}, was = {}; let asked = false;
     for (const side of ['aff', 'neg']) {
       was[side] = [0, 1].map((i) => shown[side][i] || (old[side] || [])[i] || '');
       const from = namePlaces(was[side], now[side]), ids = placeIds(fmt, side);
@@ -99,7 +99,9 @@
     }
     return { ballot: carryNumbers(fmt, b, was, now), whose, asked };
   }
-  const shownNames = (round) => ({ aff: [(round.aff || {}).d1, (round.aff || {}).d2], neg: [(round.neg || {}).d1, (round.neg || {}).d2] });
+  // An older version kept words such as "TBA" as names: they name no student.
+  const realNames = (n, codes = {}) => ({ aff: (n.aff || []).map((x) => (noName(x, codes.aff) ? '' : x)), neg: (n.neg || []).map((x) => (noName(x, codes.neg) ? '' : x)) });
+  const shownNames = (round) => realNames({ aff: [(round.aff || {}).d1, (round.aff || {}).d2], neg: [(round.neg || {}).d1, (round.neg || {}).d2] }, (round.assigned || {}).codes);
   // A name on a two-person side that the server gives stands as the organiser has it (js/assigned.js: its box cannot be typed over). i: 0 or 1.
   const nameFixed = (round, side, i) => { const n = round && round.assigned && round.assigned.names && round.assigned.names[side]; return Boolean(n && nameKey(n[i]) && placeIds(F.formatOf(round), side)); };
 
@@ -160,9 +162,9 @@
   // The caller takes "Check it" away only when the page is then the ballot that went.
   // names: the server's names when it went ([aff, neg]), which say whose numbers they are.
   function restoreSentBallot(kept, payload, names) {
-    const b = kept.ballot || {}, c = payload.comments || {};
+    const b = kept.ballot || {}, c = payload.comments || {}, a = kept.assigned || {};
     const sent = { pts: payload.points || {}, ranks: payload.ranks || {} };
-    const own = Array.isArray(names) ? carryNumbers(F.formatOf(kept), sent, { aff: names[0], neg: names[1] }, shownNames(kept)) : sent;
+    const own = Array.isArray(names) ? carryNumbers(F.formatOf(kept), sent, realNames({ aff: names[0], neg: names[1] }, a.codes), shownNames(kept)) : sent;
     return Object.assign({}, kept, { ballot: Object.assign({}, b, { winner: payload.winner, pts: Object.assign({}, own.pts), ranks: Object.assign({}, own.ranks),
       affFb: b.affFb || c.aff || '', negFb: b.negFb || c.neg || '', rfd: b.rfd || payload.rfd || '' }) });
   }

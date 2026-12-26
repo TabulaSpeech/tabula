@@ -822,6 +822,9 @@ function asgDrawBar() {
   if (!R.assigned) { if (asgMenu) asgMenu.destroy(); asgMenu = null; asgLiftToasts(); for (const el of [btn, head, line, after, more]) if (el) el.remove(); return; }
   if (!btn) {
     btn = document.createElement('button'); btn.className = 'b primary'; btn.id = 'asg-submit'; btn.type = 'button';
+    // A mouse press that began here ends here, also when the page moves under it (a check line comes as the points box is left). Moved off the button, it is no press.
+    btn.addEventListener('pointerdown', (e) => { if (e.pointerType !== 'mouse' || e.button) return; const r = btn.getBoundingClientRect(); btn.setPointerCapture(e.pointerId);
+      btn.onpointermove = (m) => { if ((m.clientX < r.left || m.clientX > r.right || m.clientY < r.top || m.clientY > r.bottom) && btn.hasPointerCapture(m.pointerId)) btn.releasePointerCapture(m.pointerId); }; });
     head = document.createElement('p'); head.id = 'asg-sent'; head.innerHTML = `<span class="asg-check" aria-hidden="true">✓</span><strong>${ASG.TEXT.ballotSent}</strong>`;
     line = document.createElement('p'); line.className = 'bar-status'; line.id = 'asg-line'; line.setAttribute('role', 'status');
     after = document.createElement('div'); after.id = 'asg-after';

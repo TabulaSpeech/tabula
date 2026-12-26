@@ -839,7 +839,7 @@ export function createOutbox(o) {
   // could go to a student the judge did not rate. It does not go by itself; the judge opens the round and sends it.
   const nameKey = (v) => String(v || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean).join(' ');
   const namesChanged = (was, now, two) => Array.isArray(was) && Array.isArray(now) && was.some((side, i) => {
-    const a = [0, 1].map((k) => nameKey((side || [])[k])), b = [0, 1].map((k) => nameKey((now[i] || [])[k]));
+    const a = [0, 1].map((k) => (noName((side || [])[k]) ? '' : nameKey(side[k]))), b = [0, 1].map((k) => nameKey((now[i] || [])[k]));
     return Boolean(two || a[1] || b[1]) && (a[0] !== b[0] || a[1] !== b[1]);
   });
   function retake(meetId, rounds, listSeq, owner) {
