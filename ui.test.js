@@ -28,6 +28,15 @@ test('toastPlan: the same key or the same text reuses that toast and closes noth
   assert.deepEqual(L.toastPlan(list, { key: '', msg: 'Saved', action: false }), { reuse: 1, close: [] });
 });
 
+// Why: two deletes within 10 seconds shared one message that kept the first Undo, so the second one was gone for good.
+test('toastPlan: a button never stands under the text of another message', () => {
+  const undo = { key: 'k', msg: 'Entry removed.', action: true }, plain = { key: 'k', msg: 'Saved.', action: false };
+  assert.deepEqual(L.toastPlan([undo], { key: '', msg: 'Entry removed.', action: true }), { reuse: 0, close: [] }, 'the new Undo takes the place of the old one');
+  assert.deepEqual(L.toastPlan([undo], { key: 'k', msg: 'other', action: false }), { reuse: -1, close: [] }, 'a plain message stands beside an Undo');
+  assert.deepEqual(L.toastPlan([plain], { key: 'k', msg: 'Entry removed.', action: true }), { reuse: -1, close: [0] }, 'an Undo takes the place of a plain message');
+  assert.deepEqual(L.toastPlan([plain, undo], { key: 'k', msg: 'Entry removed.', action: true }), { reuse: 1, close: [] });
+});
+
 // Why: more than 3 toasts cover the round bar; the oldest must go first so the newest news shows.
 test('toastPlan: at most 3 toasts, so a fourth closes the oldest', () => {
   const list = [{ msg: 'a' }, { msg: 'b' }, { msg: 'c' }];

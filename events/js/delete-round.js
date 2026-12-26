@@ -1,10 +1,8 @@
 // Speech Events step S2 (docs/events/EXPERIENCE.md §7): delete a round, with Undo in a toast that puts it back in the
 // same place. No DOM here: app.js passes the store and the toast, so Node tests can drive a delete and its Undo.
 //
-// The toast rules live in core/ui (toastPlan): an open toast with the same key OR the same text is reused, and a reused
-// toast keeps its FIRST action. Only one Undo waits at a time. So each delete first closes any earlier delete toast, then
-// shows a fresh one with its own Undo. Without that, two deletes with the same text (or a delete just after an Undo's
-// "The round is back." toast) would keep the old action, and the round just deleted would have no working Undo.
+// The toast rules live in core/ui (toastPlan): an open toast with the same key OR the same text is reused with the
+// new action. Only one Undo waits at a time. Each delete first closes any earlier delete toast, then shows a fresh one.
 import { removeRoom, restoreRoom } from './room.js';
 
 export const DELETE_TOAST_KEY = 'del-round';

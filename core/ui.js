@@ -20,10 +20,13 @@ export function escTop(layers) {
 export const TOAST_MAX = 3;
 export function toastPlan(list, t) {
   const l = list || [];
-  const reuse = l.findIndex((x) => (t.key && x.key === t.key) || x.msg === t.msg);
+  const same = (x) => (t.key && x.key === t.key) || x.msg === t.msg;
+  // A button belongs to its own message: a message without one never goes over a message with one, nor the other way.
+  const reuse = l.findIndex((x) => same(x) && Boolean(x.action) === Boolean(t.action));
   if (reuse >= 0) return { reuse, close: [] };
   const close = [];
-  if (t.action && !t.stay) l.forEach((x, i) => { if (x.action && !x.stay) close.push(i); });
+  if (t.action) l.forEach((x, i) => { if (same(x)) close.push(i); }); // the plain message it takes the place of
+  if (t.action && !t.stay) l.forEach((x, i) => { if (x.action && !x.stay && !close.includes(i)) close.push(i); });
   let left = l.length - close.length;
   for (let i = 0; i < l.length && left >= TOAST_MAX; i++) if (!close.includes(i) && !l[i].stay) { close.push(i); left--; }
   return { reuse: -1, close: close.sort((a, b) => a - b) };
@@ -102,7 +105,7 @@ export function createUI({ behind }) {
 
   // ---------- toasts (spec 4.3) ----------
   // toast(msg, { kind: 'info' | 'error', action: { label, name (the button's accessible name, e.g. "Undo: delete sheet"), run }, key, stay }). Info toasts time out (toastMs), but not with stay;
-  // errors stay until closed. The same key or text restarts the timer instead of adding a copy. At most 3.
+  // errors stay until closed. The same key or text restarts the timer instead of adding a copy, with the new action. At most 3.
   // Screen readers hear info politely and errors at once, through two permanent live regions.
   const toastList = [];
   function toast(msg, opts) {
@@ -116,6 +119,12 @@ export function createUI({ behind }) {
     if (plan.reuse >= 0) {
       const same = toastList[plan.reuse];
       same.msg = text; same.el.querySelector('.toast-msg').textContent = text;
+      if (o.action) { // the button does what this message says, not what the one before it said
+        same.action = o.action; const b = same.el.querySelector('.toast-act'); b.textContent = o.action.label;
+        if (o.action.name) b.setAttribute('aria-label', o.action.name); else b.removeAttribute('aria-label');
+        if (!same.el.contains(document.activeElement)) { same.origin = document.activeElement || null; same.visited = false; same.jumped = false; }
+        toastsChanged();
+      }
       same.ms = same.stay ? 0 : toastMs(text, same.kind, Boolean(same.action)); toastArm(same);
       return same;
     }

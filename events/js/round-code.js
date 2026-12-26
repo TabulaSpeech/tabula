@@ -21,8 +21,7 @@ import { foldHtml, lineHtml as lineViewHtml, sheetBodyHtml, sheetFootHtml } from
 import { openSheet } from '../../core/sheet.js';
 
 export const CODES_KEY = ROUND_CODES_KEY;
-// Toast keys. core/ui.js reuses a toast with the same key and keeps its first action, so the Undo of "Round opened."
-// has a key of its own: no other message can show that Undo.
+// Toast keys. The Undo of "Round opened." has a key of its own.
 export const UNDO_KEY = 'round-code-undo';
 export const NOTE_KEY = 'round-code-note';
 // The stored value: { [roomId]: { code, uncertain } }, plus MARK_FIELD: the session mark last read on this device, so a
