@@ -161,7 +161,7 @@ export function removedText(rounds, chambers) {
  * the device clock, so auto-delete waits; the line then says so. */
 export function autoDeleteHelp(days, clockOk = true) {
   if (!days) return 'Off. Rounds stay on this device until you delete them.';
-  const rule = 'When the app starts, it removes rounds ' + days + ' days after the round. It keeps a round not yet marked submitted, a round with comments open, and a Congress chamber still open.';
+  const rule = 'Rounds are deleted ' + days + ' days after your last change, the next time you open the app. It keeps rounds that aren\'t marked submitted or still have open comments, and open Congress chambers.';
   return clockOk ? rule : rule + ' Paused now: a saved round has a time later than this device\'s clock. Check the date and time on this device.';
 }
 
