@@ -828,7 +828,9 @@ test('the server refuses an AI call for the round\'s school: the call is not sen
   assert.equal(await page.evaluate(() => capsGate.mode), 'none', 'the drawn page shows no AI either');
   await page.waitForTimeout(300);
   assert.deepEqual(sent, [TEAM], 'one call, with the school');
-  assert.equal(aiRequests(requests).length, 1, 'and none to another AI service');
+  // CHANGED: because a late question about the limits of the round counted as a second call at times. It is no AI call; the next test leaves it out too. Old line:
+  // assert.equal(aiRequests(requests).length, 1, 'and none to another AI service');
+  assert.equal(aiRequests(requests).filter((u) => !u.includes('/limits')).length, 1, 'and none to another AI service');
   assert.deepEqual(asked, [], 'no new question for an own round');
 });
 
