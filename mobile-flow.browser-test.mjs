@@ -994,6 +994,15 @@ test('Add saves to the speech it names when the clock moves on, and the list and
     await page.locator('#mobile-analytic').press('Enter'); assert.equal(await speechOf('Third'),'1AC');
     // Closed: the flow shows the speech of the clock again.
     await page.locator('#mobile-compose-close').click(); assert.deepEqual(await seen(),['1NC','Add an entry to 1NC','1NC']);
+    // Add is open and EMPTY, as after every Save: it goes on with the clock, and the next entry is saved in that speech.
+    await page.evaluate(()=>selectSpeech(speechIdx('1AC'))); await page.locator('#mobile-compose-toggle').click();
+    await page.locator('#mobile-analytic').fill('First one'); await page.keyboard.press('Enter'); assert.equal(await speechOf('First one'),'1AC');
+    await page.evaluate(()=>selectSpeech(speechIdx('1NC'))); assert.deepEqual(await seen(),['1NC','Add an entry to 1NC','1NC']);
+    await page.reload(); await page.evaluate(()=>acctBoot); await page.locator('#flow-mobile-compose').waitFor(); assert.deepEqual(await seen(),['1NC','Add an entry to 1NC','1NC']);
+    await page.locator('#mobile-analytic').fill('An answer'); await page.keyboard.press('Enter'); assert.equal(await speechOf('An answer'),'1NC');
+    // A pause in the same speech closes nothing that is open.
+    await page.locator('#mobile-tools').click(); await page.evaluate(()=>{startSpeech();FlowMobile.showRelated(R.itemFlow.items.find(i=>i.title==='An answer').id);}); assert.equal(await page.evaluate(()=>FlowMobile.panelOpen()),'related');
+    await page.evaluate(()=>pauseSpeech()); assert.equal(await page.evaluate(()=>FlowMobile.panelOpen()),'related'); await page.evaluate(()=>FlowMobile.panel(null));
     // An edit that is open stays with its entry when the speech changes.
     await page.locator(`[data-entry="${fixture.reply}"] [data-item-action="menu"]`).click(); await page.locator(`[data-entry="${fixture.reply}"] [data-item-action="edit"]`).click();
     await page.locator('.item-editor [name="title"]').fill('Edited reply'); await page.evaluate(()=>selectSpeech(speechIdx('2AC')));

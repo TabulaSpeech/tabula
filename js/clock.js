@@ -114,7 +114,7 @@ function selectSpeech(i) {
   renderSpeeches(); renderClock(); renderTranscript();
   phoneFlowFollows();
 }
-const phoneFlowFollows = () => { if (typeof FlowMobile !== 'undefined' && FlowMobile.active()) FlowItems.redraw(); }; // it shows one speech
+const phoneFlowFollows = () => { if (typeof FlowMobile !== 'undefined' && FlowMobile.active() && FlowMobile.clockMoved()) FlowItems.redraw(); }; // it shows one speech
 function backToRunning() { if (R.run) selectSpeech(speechIdx(R.run.id)); }
 function startSpeech() {
   stopPrep();

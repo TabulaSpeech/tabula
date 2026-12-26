@@ -20,6 +20,13 @@ const FlowMobile = (() => {
     if (state().composing === true && f.flowSpeeches.includes(state().adding)) return state().adding; // Add is open: it stays on its speech
     return f.speeches.slice(0, R.cur + 1).reverse().find(s => f.flowSpeeches.includes(s.id))?.id || f.flowSpeeches[0];
   }
+  // The speech of the clock or in view changed. An open Add form with no words follows it; with words it stays on its speech.
+  // -> does the flow now show another speech than the one drawn?
+  function clockMoved() {
+    const s = state();
+    if (s.adding && !Object.values(draftFor(s.adding + ':' + s.group)).some(v => typeof v === 'string' && v.trim())) { delete s.adding; save(); }
+    return speech() !== $('#mobile-speech').value;
+  }
   const matches = (e, id) => id === 'unspecified' ? e.speech == null : e.speech === id;
   const name = (id) => id === 'unspecified' ? 'Speech unspecified' : L.shortSpeech(id);
   function resetRound() { if (round !== R) { form.removeAttribute('data-target'); round = R; compare = related = null; open = state().composing === true ? 'add' : null; } }
@@ -264,5 +271,5 @@ const FlowMobile = (() => {
   document.addEventListener('focusout',() => setTimeout(() => { if (!inEntryForm(document.activeElement)) document.body.classList.remove('mobile-typing'); viewport(); },0));
   new ResizeObserver(() => document.documentElement.style.setProperty('--mobile-compose-h', Math.ceil($('#flow-mobile-compose').getBoundingClientRect().height)+'px')).observe($('#flow-mobile-compose'));
   viewport();
-  return { active, speech, controls, html, reveal, relatedItems, showRelated, panel, panelOpen: () => open, clockLabel };
+  return { active, speech, controls, html, reveal, relatedItems, showRelated, panel, panelOpen: () => open, clockLabel, clockMoved };
 })();
