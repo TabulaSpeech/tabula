@@ -108,6 +108,7 @@ document.addEventListener('click', (e) => {
 // in the sheet's footer and in Settings.
 function renderSingleKeys() {
   const on = S.singleKeys !== false;
+  document.querySelectorAll('[data-enter-key]').forEach((el) => { el.textContent = K.formatKeys(IS_MAC ? 'Meta+Enter' : 'Control+Enter', IS_MAC); }); // Ctrl+Enter on Windows and Chromebook
   document.querySelectorAll('[data-single-keys]').forEach((b) => { b.checked = on; });
   $('#t-start').dataset.tip = K.startTip(IS_MAC, on);
   $('#speeches-btn').dataset.tip = K.speechesTip(IS_MAC, on);

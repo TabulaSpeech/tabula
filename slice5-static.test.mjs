@@ -74,7 +74,10 @@ test('5.5 shortcut sheet: title, search, no-match copy and the single-key switch
   assert.match(APP, /'No shortcut matches\. Try the palette: '/);
   const label = 'Single-key shortcuts (Space, [, ], \\, ?)';
   assert.equal(HTML.split(label).length - 1, 2, 'the switch is in the sheet and in Settings');
-  assert.equal(HTML.split('Turn off if you use voice control or the keys get in your way. ⌘ Enter still starts and pauses the clock.').length - 1, 2);
+  // CHANGED: the key is a span that js/shell.js fills for the device: ⌘ Enter on a Mac, Ctrl+Enter elsewhere. Old line:
+  //   assert.equal(HTML.split('Turn off if you use voice control or the keys get in your way. ⌘ Enter still starts and pauses the clock.').length - 1, 2);
+  assert.equal(HTML.split('Turn off if you use voice control or the keys get in your way. <span data-enter-key>⌘ Enter</span> still starts and pauses the clock.').length - 1, 2);
+  assert.match(APP, /querySelectorAll\('\[data-enter-key\]'\)\.forEach\(\(el\) => \{ el\.textContent = K\.formatKeys\(IS_MAC \? 'Meta\+Enter' : 'Control\+Enter', IS_MAC\); \}\);/);
   assert.match(STYLE, /\.keys-sheet \{[^}]*z-index: var\(--z-drawer\);/);
 });
 
