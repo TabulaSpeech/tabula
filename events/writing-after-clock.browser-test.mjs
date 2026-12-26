@@ -120,3 +120,33 @@ test('the clock bar at the top of a long page: after a mouse click on Stop the j
   await page.keyboard.type(' and 1');
   assert.deepEqual([await text('#notes'), errors], ['Clear and 1 start.', []]);
 });
+
+test('cross-ex: after a mouse click on Start and Stop cross-ex the judge writes on, and Space does not start the speech clock', { timeout: 60000 }, async (t) => {
+  const { page, errors, rooms, judge, text, word } = await fixture(t);
+  await judge(rooms.crossEx);
+  await page.locator('#timer-box .timer-go').click(); await page.waitForTimeout(1100); await page.locator('#timer-box [data-key="startstop"]').click();
+  await write(page, '#notes'); const before = await word();
+  await page.locator('[data-cxact="startstop"]').click();
+  await page.keyboard.type(' and 1');
+  assert.deepEqual([await text('#notes'), await word()], ['Clear and 1 start.', before]);
+  await page.waitForTimeout(1100);
+  await page.locator('[data-cxact="startstop"]', { hasText: 'Stop cross-ex' }).click();
+  await page.keyboard.type(' 2');
+  assert.deepEqual([await text('#notes'), await word()], ['Clear and 1 2 start.', before]);
+  await page.locator('[data-cxact="startstop"]', { hasText: 'Resume cross-ex' }).waitFor();
+  // Refused while the speech clock runs: the judge writes on all the same.
+  await page.locator('#timer-box button:visible', { hasText: 'Resume' }).first().click();
+  await page.locator('[data-cxact="startstop"]').click(); await page.getByText('Stop the speech clock first').first().waitFor();
+  await page.keyboard.type(' 3');
+  assert.deepEqual([await text('#notes'), await word()], ['Clear and 1 2 3 start.', 'Speaking']);
+  assert.deepEqual(errors, []);
+});
+
+test('cross-ex: a touch does not put the cursor back into the text', { timeout: 60000 }, async (t) => {
+  const { page, errors, rooms, judge } = await fixture(t, { hasTouch: true });
+  await judge(rooms.crossEx);
+  await page.locator('#timer-box .timer-go').click(); await page.waitForTimeout(1100); await page.locator('#timer-box [data-key="startstop"]').click();
+  await write(page, '#notes'); await page.locator('[data-cxact="startstop"]').tap();
+  await page.locator('[data-cxact="startstop"]', { hasText: 'Stop cross-ex' }).waitFor();
+  assert.deepEqual([await inText(page), errors], [false, []]);
+});
