@@ -180,3 +180,10 @@ test('every "Open" link on the About page names Tabula Debate and comes from the
 test('the help menu item reads "About Tabula Debate" from the brand template', () => {
   assert.match(index, /<a role="menuitem" href="about\.html"[^>]*aria-label="About Tabula Debate \(opens a new tab\)" data-brand-aria="About \{name\} \(opens a new tab\)" data-brand-text="About \{name\}">About Tabula Debate<\/a>/);
 });
+
+// Why: the app and its About page must describe the same three formats.
+test('the description of the app is the one of the About page', () => {
+  const of = (f) => fs.readFileSync(path.join(__dirname, f), 'utf8').match(/<meta name="description" content="([^"]+)">/)[1];
+  assert.equal(of('index.html'), of('about.html'));
+  assert.match(of('index.html'), /Policy, Lincoln-Douglas and Public Forum/);
+});
