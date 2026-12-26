@@ -995,9 +995,10 @@ test('Add saves to the speech it names when the clock moves on, and the list and
     // Closed: the flow shows the speech of the clock again.
     await page.locator('#mobile-compose-close').click(); assert.deepEqual(await seen(),['1NC','Add an entry to 1NC','1NC']);
     // Add is open and EMPTY, as after every Save: it goes on with the clock, and the next entry is saved in that speech.
-    await page.evaluate(()=>selectSpeech(speechIdx('1AC'))); await page.locator('#mobile-compose-toggle').click();
+    await page.evaluate(()=>{R.transcripts['1NC']='Words of 1NC';selectSpeech(speechIdx('1AC'));}); await page.locator('#mobile-compose-toggle').click();
     await page.locator('#mobile-analytic').fill('First one'); await page.keyboard.press('Enter'); assert.equal(await speechOf('First one'),'1AC');
     await page.evaluate(()=>selectSpeech(speechIdx('1NC'))); assert.deepEqual(await seen(),['1NC','Add an entry to 1NC','1NC']);
+    assert.deepEqual(await page.evaluate(()=>[document.querySelector('#tr-drawer-label').textContent===FMT().speeches[speechIdx('1NC')].label,document.querySelector('#transcript-big').value]),[true,'Words of 1NC'],'the transcript is of that speech too');
     await page.reload(); await page.evaluate(()=>acctBoot); await page.locator('#flow-mobile-compose').waitFor(); assert.deepEqual(await seen(),['1NC','Add an entry to 1NC','1NC']);
     await page.locator('#mobile-analytic').fill('An answer'); await page.keyboard.press('Enter'); assert.equal(await speechOf('An answer'),'1NC');
     // A pause in the same speech closes nothing that is open.
