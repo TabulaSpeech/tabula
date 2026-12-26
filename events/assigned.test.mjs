@@ -80,14 +80,16 @@ test('ratings: the round\'s step rules the field, and a value off it is named', 
   assert.equal(ratingError('83', scale), 'Use steps of 5 from 80.');
 });
 
-// Why: the switch must be off until the owner turns it on; with it off, #/meet is My day and no screen is made for it.
-test('switch: off by default; #/meet is My day while off and My rounds while on', () => {
-  assert.equal(ASSIGNED_ROUNDS_ON, false);
-  assert.equal(SCREENS.includes('meet'), false);
-  assert.deepEqual(parseRoute('#/meet'), { screen: 'rooms', id: null });
+// Why: assigned rounds are part of the app now; in a build with the switch off (scripts/rounds-off.mjs) #/meet is My day.
+// CHANGED: the switch is on (it was off until the owner turned it on). While the server is not ready, the page shows and
+// calls nothing of it: core/assigned-client.js shown, and its tests.
+test('switch: on; #/meet is My rounds while on and My day while off', () => {
+  assert.equal(ASSIGNED_ROUNDS_ON, true);
+  assert.equal(SCREENS.includes('meet'), true);
+  assert.deepEqual(parseRoute('#/meet', { assignedOn: false }), { screen: 'rooms', id: null });
   assert.deepEqual(parseRoute('#/meet', { assignedOn: true }), { screen: 'meet', id: null });
   assert.deepEqual(parseRoute('#/meet/meet-0001', { assignedOn: true }), { screen: 'meet', id: 'meet-0001' }, 'the link page once the token left the address');
-  assert.deepEqual(parseRoute('#/meet/meet-0001'), { screen: 'rooms', id: null });
+  assert.deepEqual(parseRoute('#/meet/meet-0001', { assignedOn: false }), { screen: 'rooms', id: null });
 });
 
 // Why: the one-time token must never stay in the address, with the switch on or off.

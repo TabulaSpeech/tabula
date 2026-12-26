@@ -10,7 +10,7 @@
 //
 // Staging (the server's deploy notes, "Staging site"): debate.tabulaspeech.dev, behind Cloudflare Access.
 // Deploy: npx wrangler deploy -c wrangler.app.jsonc --env staging
-// Its build (--mode=staging) has assigned rounds on; the production build does not (scripts/staging-switch.mjs).
+// Assigned rounds are on in both builds. The way back, a build with them off: scripts/rounds-off.mjs.
 // It is a custom domain, so the deploy makes its DNS record and certificate. The staging server Worker's route
 // debate.tabulaspeech.dev/api/v1/* still wins for the API (a route beats a custom domain, as on tabulaspeech.com).
 {

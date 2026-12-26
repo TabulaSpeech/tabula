@@ -79,11 +79,11 @@ async function accept(page) {
 }
 const visible = (page, sel) => page.locator(sel).evaluateAll((els) => els.filter((e) => e.offsetParent !== null || getComputedStyle(e).position === 'fixed').length);
 
-// Why: the switch is off until the owner turns it on.
+// Why: a build with the switch off is the way back.
 // With it off, a link must change nothing on the page and call nothing; only the token leaves the address.
 test('switch off: no "My rounds", no Submit, no call to the meet server, and the link leaves the address', async (t) => {
   const { page, calls, errors } = await open(t);
-  await page.goto(server.url + LINK);
+  await page.goto(server.url + '?flags=assignedRounds:off' + LINK); // CHANGED: the switch is on now, so this page turns it off
   await page.waitForFunction(() => typeof R !== 'undefined');
   await page.waitForTimeout(300);
   assert.equal(await page.evaluate(() => location.hash), '');
@@ -215,7 +215,7 @@ test('first visit by a meet link: the meet first and no Welcome; with no link th
   assert.equal(await welcome(byLink.page).count(), 0, 'not after a reload in the same visit');
   const plain = await first('?flags=assignedRounds:on');
   await welcome(plain.page).first().waitFor();
-  const off = await first(LINK); // the switch is off: the link means nothing, and the start is the usual one
+  const off = await first('?flags=assignedRounds:off' + LINK); // CHANGED: this page turns the switch off (it was off): the link means nothing, and the start is the usual one
   await welcome(off.page).first().waitFor();
   assert.deepEqual([byLink.errors, plain.errors, off.errors], [[], [], []]);
 });
@@ -314,7 +314,7 @@ test('switching between assigned rounds keeps each round', async (t) => {
 // And a backup must never hold an assigned round or its docs.
 test('sweep at page start: an ended meet\'s open round and kept rounds go; backups leave assigned rounds out', async (t) => {
   const { page, calls, errors } = await open(t);
-  await page.goto(server.url);
+  await page.goto(server.url + '?flags=assignedRounds:off');
   await page.waitForFunction(() => typeof R !== 'undefined');
   // A kept round and an open round of a meet that ended 3 days ago, as the switch-on page left them.
   await page.evaluate(() => {
@@ -842,7 +842,7 @@ test('round files: Save says the assigned round stays; opening a file keeps the 
 test('switch off: another open page hides the meet, and this page puts its round away', async (t) => {
   const { page, calls, errors } = await open(t);
   await openAndFill(page, 'Seen with the switch off.');
-  await page.goto(server.url); // the same round, now with the switch off
+  await page.goto(server.url + '?flags=assignedRounds:off'); // the same round, now with the switch off
   await page.waitForFunction(() => typeof R !== 'undefined' && R.assigned);
   const before = calls.length;
   const other = await page.context().newPage();
@@ -980,7 +980,7 @@ test('reown for one meet; a backup before the page part is ready; a final ballot
 // Why: a device not opened for weeks after a meet ended must still delete the open assigned round, also when the same sweep prunes the meet record that says the meet is over.
 test('a long gap: the open round of a meet that ended long ago goes, and is not kept', async (t) => {
   const { page, calls, errors } = await open(t);
-  await page.goto(server.url);
+  await page.goto(server.url + '?flags=assignedRounds:off');
   await page.waitForFunction(() => typeof R !== 'undefined');
   await page.evaluate(() => {
     const a = { meetId: 'meet-0001', panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2, rules: { points: { min: 25, max: 30, step: 0.5 } }, recordingAllowed: false, owner: 'device:meet-0001' };
@@ -2050,7 +2050,7 @@ test('a round that is gone for good does not come back from the old copy of a pa
 // Why: when the page cannot tell which rounds are kept (damaged storage, a script that did not load), a doc that goes is lost for good.
 test('the docs of older rounds stay while the page cannot tell which rounds are kept', async (t) => {
   const { page } = await open(t);
-  await page.goto(server.url); await page.waitForFunction(() => typeof R !== 'undefined' && document.readyState === 'complete');
+  await page.goto(server.url + '?flags=assignedRounds:off'); await page.waitForFunction(() => typeof R !== 'undefined' && document.readyState === 'complete');
   await page.evaluate(() => docStore.put({ id: 'doc-a', roundId: 'some-round', name: 'a.txt', side: 'aff', kind: 'text', data: 'Words.', addedAt: 1 }));
   const asked = await page.evaluate(() => { const out = [asgDocRounds() instanceof Set]; asgReady = false; out.push(asgDocRounds()); asgReady = true; resetting = true; out.push(asgDocRounds()); resetting = false; localStorage.setItem('tabula.assignedDrafts.v1', '{damaged'); out.push(asgDocRounds()); return out; });
   assert.deepEqual(asked, [true, null, null, null]);
@@ -2155,7 +2155,7 @@ test('a round put away by another page: the judge reads that it is put away, onc
 test('another page saves the round while this page loads: this page takes it before its own clocks start', async (t) => {
   for (const how of ['time left', 'pause']) {
     const { page: one, errors } = await open(t);
-    await one.goto(server.url); await one.waitForFunction(() => typeof R !== 'undefined' && document.readyState === 'complete');
+    await one.goto(server.url + '?flags=assignedRounds:off'); await one.waitForFunction(() => typeof R !== 'undefined' && document.readyState === 'complete');
     await one.evaluate((x) => { if (x === 'pause') R.run = { id: '1AC', endAt: Date.now() + 480000, beeped: false, rec: false }; saveClocks(); }, how);
     const two = await one.context().newPage(); two.on('pageerror', (e) => errors.push(e.message));
     let free; const gate = new Promise((r) => { free = r; });
@@ -2882,7 +2882,7 @@ test('a ballot refused in a locked round: the words stay after the next lists, a
     await page.reload(); await page.waitForFunction(() => typeof R !== 'undefined' && asgReady); assert.deepEqual(await see(), ['panel-0001', 'Words nobody got.', 0], error);
     assert.equal(calls.filter((c) => c.path.endsWith('/ballots')).length, 1);
     await page.evaluate(() => { const k = 'tabula.assignedMeets.v1', m = JSON.parse(localStorage.getItem(k)); m['meet-0001'].ends = Date.now() - 2 * 24 * 60 * 60 * 1000 - 1000; localStorage.setItem(k, JSON.stringify(m)); });
-    await page.goto(server.url); await page.waitForFunction(() => typeof R !== 'undefined' && !R.assigned);
+    await page.goto(server.url + '?flags=assignedRounds:off'); await page.waitForFunction(() => typeof R !== 'undefined' && !R.assigned);
     assert.equal(await page.evaluate(() => Object.values(localStorage).join('').includes('Words nobody got.')), false, 'the last day'); assert.deepEqual(errors, []);
   }
 });

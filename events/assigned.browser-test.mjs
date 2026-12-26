@@ -31,13 +31,9 @@ let temp = null, outOff = null, outOn = null;
 function builds() {
   if (outOff) return;
   temp = mkdtempSync(join(tmpdir(), 'events-assigned-'));
-  outOff = build(join(temp, 'off'));
-  outOn = join(temp, 'on');
-  cpSync(outOff, outOn, { recursive: true });
-  const flags = join(outOn, 'js', 'assigned-flags.js');
-  const src = readFileSync(flags, 'utf8');
-  assert.match(src, /export const ASSIGNED_ROUNDS_ON = false;/);
-  writeFileSync(flags, src.replace('export const ASSIGNED_ROUNDS_ON = false;', 'export const ASSIGNED_ROUNDS_ON = true;'));
+  // CHANGED: the app as built has the switch on; the way back (scripts/rounds-off.mjs) builds it off.
+  outOn = build(join(temp, 'on'));
+  outOff = build(join(temp, 'off'), undefined, { ...process.env, ASSIGNED_ROUNDS: 'off' });
 }
 test.after(() => { if (temp) rmSync(temp, { recursive: true, force: true }); });
 
@@ -97,7 +93,7 @@ async function accept(page) {
   await page.locator('[data-asg-accept]').click();
 }
 
-// Why: the switch is off until the owner turns it on.
+// Why: a build with the switch off is the way back.
 // With it off, a link must add nothing to the page and call nothing; the token only leaves the address.
 test('switch off: a link adds no My rounds and calls nothing; the token leaves the address', async (t) => {
   const { page, calls, errors } = await fixture(t, { on: false });

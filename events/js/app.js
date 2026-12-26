@@ -41,7 +41,7 @@ import { createReviewScreen } from './review-screen.js';
 import { createPracticeFeedbackScreen, createPracticeFeedbackLink, takePracticeLink } from './practice-feedback.js';
 import { SCHOOL_ACCOUNT_ON } from './account-flags.js';
 import { ASSIGNED_ROUNDS_ON } from './assigned-flags.js';
-import { createAssigned, takeLink, takeEarlyLink, sweepAssigned, assignedGone, clearAssignedWorker } from './assigned.js';
+import { createAssigned, takeLink, takeEarlyLink, linkIsBad, sweepAssigned, assignedGone, clearAssignedWorker } from './assigned.js';
 import { createAssignedScreen } from './assigned-screen.js';
 import { createRoundCode, sweepRoundCodes, takeProgram } from './round-code.js';
 import { SPEECH_SEND_ON } from './round-code-flags.js';
@@ -90,9 +90,12 @@ const launchProgram = SPEECH_SEND_ON ? takeProgram() : null; // ?program=<id> le
 // switch on or off. With it on, boot() exchanges it once (events/js/assigned.js).
 // The link left the address in <head> already (assets/link-boot.js); this takes it from there, or from the address.
 const earlyLink = globalThis.TabulaLinkBoot ? globalThis.TabulaLinkBoot.take() : null;
+const badLink = ASSIGNED_ROUNDS_ON && linkIsBad(earlyLink || location.hash);
 let pendingLink = earlyLink ? takeEarlyLink(ASSIGNED_ROUNDS_ON, earlyLink) : takeLink(ASSIGNED_ROUNDS_ON);
 // Until boot() takes it, leaving the page or the meet address drops it too (the route listener is added in boot).
 window.addEventListener('hashchange', () => { pendingLink = null; });
+// A link that is not whole or not right opens nothing, and the judge reads why.
+const sayBadLink = () => ui.toast(ASSIGNED_TEXT.notLink, { kind: 'error', key: 'assigned' });
 mountAccountNavigation({ el: $('#account-navigation') });
 mountSprite(document); // the Lucide sprite (icons.js): every icon on every screen points into it
 const store = isDemo ? createEventsStore(ui, undefined, { writer }) : createEventsStore(ui);
@@ -287,9 +290,16 @@ function boot(data) {
   if (ASSIGNED_ROUNDS_ON) {
     env.assigned = createAssigned(env);
     screens.meet = createAssignedScreen(env);
-    const nav = $('#nav-myday');
-    if (nav && !$('#nav-meet')) nav.insertAdjacentHTML('afterend', `<a class="b quiet" id="nav-meet" href="#/meet">${ASSIGNED_TEXT.myRounds}</a>`);
+    // My rounds is in the header only once the server answers for it, or while a link or a meet is here (shown).
+    const drawMeetNav = () => {
+      const nav = $('#nav-myday'), have = $('#nav-meet'), on = env.assigned.shown();
+      if (have && !on) have.remove();
+      if (nav && !have && on) { nav.insertAdjacentHTML('afterend', `<a class="b quiet" id="nav-meet" href="#/meet">${ASSIGNED_TEXT.myRounds}</a>`); if (parseRoute(location.hash).screen === 'meet') $('#nav-meet').setAttribute('aria-current', 'page'); }
+    };
+    env.assigned.onChange(drawMeetNav);
     if (pendingLink) { const link = pendingLink; pendingLink = null; env.assigned.startLink(link); } // the link page: nothing is sent before Continue
+    if (badLink) sayBadLink();
+    drawMeetNav();
   }
   screens.start = { scope: 'setup', show: (cardId) => screens.setup.show(null, { cardId }), run: (a) => screens.setup.run(a) }; // #/start/<cardId>: setup filled from the card
   // The room workspace's stages are the shipped screens, made once here (only app.js makes screens).
@@ -353,6 +363,7 @@ function boot(data) {
     // The same for an old link opened while the page is already open.
     if (SCHOOL_ACCOUNT_ON) takePracticeLink(); else dropOldPracticeLink();
     // And for a link to assigned rounds: out of the address, then exchanged once (switch on only).
+    if (env.assigned && linkIsBad(location.hash)) sayBadLink();
     { const link = takeLink(ASSIGNED_ROUNDS_ON); if (link && env.assigned) env.assigned.startLink(link); }
     // Leaving the link page (any other address) drops the token.
     if (env.assigned && env.assigned.link() && location.hash !== '#/meet/' + env.assigned.link().meetId) {

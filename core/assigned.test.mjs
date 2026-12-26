@@ -1558,3 +1558,11 @@ test('outbox: a ballot not sent, with no meet record, goes 30 days after its las
     now = end; o.expire(); assert.deepEqual(o.items(), {}, 'dated: ' + dated);
   }
 });
+
+// Why: the app goes out before the server is ready, and shows My rounds only once the server answers for it. A page in place
+// of data is no such answer, and no answer is not a "no".
+test('meetsOpen: a list or a refusal of its own is open; an unknown address or a page is not; no answer is not known', () => {
+  for (const [status, body, want] of [[200, { meets: [] }, true], [200, { meets: [{ id: 'meet-0001' }], signed_in: true }, true], [401, { error: 'signed_out' }, true], [403, { error: 'not_available' }, true],
+    [200, null, false], [200, {}, false], [204, null, false], [404, { error: 'not_found' }, false], [405, null, false], [401, null, false], [403, null, false],
+    [0, null, null], [408, null, null], [429, { error: 'slow_down' }, null], [500, null, null], [503, {}, null]]) assert.equal(A.meetsOpen(status, body), want, status + ' ' + JSON.stringify(body));
+});

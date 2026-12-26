@@ -21,9 +21,10 @@ A deploy build names its mode and is strict: `node build-events.mjs --strict --m
 `node build-events.mjs --strict --mode=staging`. Strict stops the build when the files are not exactly one commit, or
 when there is no mode. `version.json` holds the commit, the build time and the mode.
 
-Assigned rounds are off in the source, in the production build and in a build with no mode. Only the staging build turns
-them on, in its built copy (`scripts/staging-switch.mjs`; the debate build does the same with `node build-app.mjs --strict
---mode=staging`). The worker's release name then ends in `-staging`.
+Assigned rounds are on in the source and in every build. A page shows My rounds only once the server answers for it, so a
+build may go out before the server is ready. If they must go off at once, deploy the same commit with `ASSIGNED_ROUNDS=off`
+in front of the command (both apps; `scripts/rounds-off.mjs`). It changes only the built copy, and the worker's release name
+then ends in `-off`. The next deploy without it turns them on again.
 
 `events/_headers` holds the security headers (CSP, HSTS, nosniff, no referrer, microphone off, no framing) and
 no-cache for the page, `sw.js` and `sw-files.js`.

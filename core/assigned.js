@@ -33,8 +33,9 @@
 // A judge reached by a link sends the device token in a header (never in a cookie). The token and the link never go to a
 // log.
 //
-// The switch for each app is off by default (Debate: logic/flags.js assignedRounds; Speech Events:
-// events/js/assigned-flags.js ASSIGNED_ROUNDS_ON). While it is off, nothing is sent and no My rounds, link page or
+// The switch for each app is on (Debate: logic/flags.js assignedRounds; Speech Events: events/js/assigned-flags.js
+// ASSIGNED_ROUNDS_ON); scripts/rounds-off.mjs builds an app with it off. With it on, My rounds shows only once the server
+// answers for it, or for a link (core/assigned-client.js shown). While it is off, nothing is sent and no My rounds, link page or
 // Submit to organiser shows; only the local clean-up runs (expiry, hiding on a session change in Debate, push off
 // where it was used). An assigned round already on the device keeps its own rules (the codes reminder, no History).
 
@@ -377,6 +378,15 @@ export function meetsRequest(deviceTokens) {
   return { url: '/api/v1/meets', init: { ...jsonInit('GET', null, out.join(',')), credentials: 'same-origin' } };
 }
 // The answer to GET /api/v1/meets: the meet ids it lists (a meet left out is gated or unknown).
+// Does the server have assigned rounds? From the answer to GET /api/v1/meets: true (a list, or a refusal of its own: signed
+// out, not allowed), false (it does not know the address: 404 or 405, or it has nothing to say: 204, or a page in place of data, as an address with no
+// server behind it gives), null (no answer, or a server error: not known).
+export function meetsOpen(status, body) {
+  const data = Boolean(body) && typeof body === 'object';
+  if (status === 200) return data && Array.isArray(body.meets);
+  if (status === 401 || status === 403) return data && typeof body.error === 'string';
+  return [204, 404, 405].includes(status) ? false : null;
+}
 export const meetIdsFrom = (status, body) => (status === 200 && body && Array.isArray(body.meets) ? body.meets.map((m) => m && (m.id || m.meet_id)).filter(meetIdOk) : null);
 // "Ask for a new link": only the token, in the body.
 export const renewRequest = (meetId, token) => ({ url: base(meetId) + 'links/renew', init: jsonInit('POST', { token }) });
@@ -429,7 +439,8 @@ export function deviceOutcome(status, body) {
   const text = status === 403 && body && body.error !== 'link_invalid' ? serverText(body) : '';
   if (text) return { text };
   // No answer, a server error or too many calls: the link may still work, so the line says the server was not reached.
-  return { invalid: true, offline: status === 0 || status === 408 || status === 429 || status >= 500, renewable: Boolean(body && body.error === 'link_invalid') };
+  // none: the server does not know the address of this call at all (no assigned rounds there): no use to try again.
+  return { invalid: true, ...(status === 405 || (status === 404 && body && body.error === 'not_found') ? { none: true } : {}), offline: status === 0 || status === 408 || status === 429 || status >= 500, renewable: Boolean(body && body.error === 'link_invalid') };
 }
 
 // What the answer to POST check-in means: 'ok' | { gated, text } (403 not_available: a gated answer for the meet, with
@@ -1372,5 +1383,5 @@ export function itemLine(item, listSeq) {
 }
 
 (globalThis.TabulaCore = globalThis.TabulaCore || {}).assigned = Object.freeze({ SCHEMA_VERSION, schemaOk, KINDS, kindsFrom, meetKindsFrom, MARK_ACCOUNT, MARK_UNKNOWN, NO_END_KEEP_MS, API_BASE, DEVICE_HEADER, meetIdOk, tokenOk, TEXT,
-  STATUS_LABEL, nextRound, receiptText, linkFromHash, hashHasLink, deviceRequest, roundsRequest, acceptRequest, pushRequest, checkInRequest, serverText, deviceOutcome, acceptOutcome, checkInOutcome, freePushRequest, shortHash, sessionChanged, cacheableProfile, MEETS_TOKENS_MAX, MEETS_HEADER_MAX, pushTokenFrom, pushEndpoint, pushKeyRequest, pushKeyFrom, subscribePush, accountMarkOk, sessionMarkOf, retireRequest, meetsRequest, meetIdsFrom, renewRequest, noticeRequest, meetHash, linkUrl, pastedLink, TRY_AGAIN, createLinkPage, createPushQueue, createHideState, writeWorkerState, clearWorker, workerKey, closeMeetNotifications, ballotRequest, deviceTokenFrom, pointsRule, statementFrom, roundsOutcome, parseRounds, STANDBY_MAX, NO_DAY, zoneTime, dayFrom, dayHtml, ballotDone, createDayLines, createFocusKeeper, KEEP_AFTER_MEET_MS,
+  STATUS_LABEL, nextRound, receiptText, linkFromHash, hashHasLink, meetsOpen, deviceRequest, roundsRequest, acceptRequest, pushRequest, checkInRequest, serverText, deviceOutcome, acceptOutcome, checkInOutcome, freePushRequest, shortHash, sessionChanged, cacheableProfile, MEETS_TOKENS_MAX, MEETS_HEADER_MAX, pushTokenFrom, pushEndpoint, pushKeyRequest, pushKeyFrom, subscribePush, accountMarkOk, sessionMarkOf, retireRequest, meetsRequest, meetIdsFrom, renewRequest, noticeRequest, meetHash, linkUrl, pastedLink, TRY_AGAIN, createLinkPage, createPushQueue, createHideState, writeWorkerState, clearWorker, workerKey, closeMeetNotifications, ballotRequest, deviceTokenFrom, pointsRule, statementFrom, roundsOutcome, parseRounds, STANDBY_MAX, NO_DAY, zoneTime, dayFrom, dayHtml, ballotDone, createDayLines, createFocusKeeper, KEEP_AFTER_MEET_MS,
   stoppedByStatement, roundStatus, roundCodes, sameJudged, sameBallot, RETRY_MS, retryDelay, createOutbox, APP_OF_KIND, otherApp, otherAppPlace, handoffLink, otherAppMeet, handoffOutcome, handoffText, handoffRequest, itemLine, sentForGood, stoppedBySignin, queued, changedLineShows, subscriptionKeyOk });

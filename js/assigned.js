@@ -2,7 +2,7 @@
 // link page, the round list, the session, push, hide and show) is core/assigned-client.js, the same in both apps; the
 // rules are core/assigned.js; the Debate fields are logic/assigned.js. This file keeps only what is Debate's own: the
 // adapter, the sheet, opening a round into the judging screen, the kept rounds, and backups and restores.
-// The switch is the assignedRounds flag (logic/flags.js), off by default. While it is off, this file adds no My rounds,
+// The switch is the assignedRounds flag (logic/flags.js). On, My rounds shows once the server answers for it, or for a link. While it is off, this file adds no My rounds,
 // link page or Submit, and calls no meet server; it only takes a one-time link out of the address, deletes old local
 // copies, hides on a session change (so no other account's round stays readable on a shared device), and turns push
 // off once where it was used. An assigned round already on the device keeps its rules (the codes reminder, no Save to
@@ -31,6 +31,7 @@ const ASG_KEYS = Object.freeze({
   push: 'tabula.assignedPush.v1', // core/assigned.js createPushQueue: the registration queue (intents only)
   hidden: 'tabula.assignedHidden.v1', // core/assigned.js createHideState
   session: 'tabula.assignedSession.v1', // { mark }: the signed-in state this device last saw (a hash of account_mark)
+  open: 'tabula.assignedOpen.v1', // { open, at }: does the server have assigned rounds, and when this device asked
   listed: 'tabula.assignedListed.v1', // the meets GET /meets lists for the signed-in account
 });
 const ASG_LOST = 'tabula.assignedLost.v1'; // [{ id, meetId }]: hidden assigned rounds that could not be kept (docs out of backups, gone with the meet)
@@ -307,10 +308,12 @@ function asgMeetFirst(on) {
 // calls out, and lives only in memory. Nothing is sent until the judge taps Continue. With the switch off the link
 // is only dropped.
 // early: the link text assets/link-boot.js took out of the address in <head> (once, at page start).
+// A link that is not whole or not right opens nothing, and the judge reads why.
+function asgBadLink() { if (asgOn) toast(ASG.TEXT.notLink, { kind: 'error', key: 'assigned' }); }
 function asgTakeLink(early) {
   if (typeof early === 'string' && ASG.hashHasLink(early)) {
     const link = ASG.linkFromHash(early);
-    if (!asgOn || !link) { asgClearMeetHash(); return; }
+    if (!asgOn || !link) { asgClearMeetHash(); asgBadLink(); return; }
     asgMeetFirst(true);
     asgClient.startLink(link);
     openAssignedSheet();
@@ -330,7 +333,7 @@ function asgTakeLink(early) {
   }
   const link = ASG.linkFromHash(location.hash);
   history.replaceState(null, '', location.pathname + location.search + (asgOn && link ? ASG.meetHash(link.meetId) : ''));
-  if (!asgOn || !link) return;
+  if (!asgOn || !link) { asgBadLink(); return; }
   asgMeetFirst(true);
   asgClient.startLink(link);
   openAssignedSheet();
@@ -844,7 +847,8 @@ function renderAssigned() {
   if (paste) paste.style.display = R.assigned ? 'none' : '';
   if (!asgOn) return;
   const pill = document.getElementById('asg-pill');
-  if (!pill) {
+  if (pill && !asgClient.shown()) pill.remove();
+  if (!pill && asgClient.shown()) {
     const b = document.createElement('button');
     b.className = 'clock-chip asg-pill-btn'; b.id = 'asg-pill'; b.type = 'button'; b.textContent = ASG.TEXT.myRounds;
     const at = document.getElementById('signin-link');

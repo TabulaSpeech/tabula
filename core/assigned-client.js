@@ -33,7 +33,7 @@
 import { meetIdOk, tokenOk, TEXT, TRY_AGAIN, roundsRequest, acceptRequest, checkInRequest, acceptOutcome, checkInOutcome, roundsOutcome,
   createOutbox, createPushQueue, createHideState, createLinkPage, meetsRequest, meetIdsFrom, meetHash, pastedLink, writeWorkerState,
   closeMeetNotifications, subscribePush, subscriptionKeyOk, pushTokenFrom, pushEndpoint, sessionMarkOf, sessionChanged, clearWorker, DEVICE_HEADER, meetKindsFrom, MARK_ACCOUNT, shortHash,
-  otherApp, handoffLink, otherAppMeet, handoffOutcome, handoffText, handoffRequest, queued, stoppedBySignin, stoppedByStatement, dayFrom, NO_DAY } from './assigned.js';
+  meetsOpen, otherApp, handoffLink, otherAppMeet, handoffOutcome, handoffText, handoffRequest, queued, stoppedBySignin, stoppedByStatement, dayFrom, NO_DAY } from './assigned.js';
 
 // The one profile route both apps read (GET /api/v1/me/profile, same origin): only a 401 is signed out; any other
 // answer but a 200 with an object is unknown. -> { state, profile }
@@ -45,6 +45,7 @@ export async function readProfile(fetch) {
 // For each meet that ended 2 days ago (outbox.meetsOver), the client's own keys forget it: its device token, its
 // statement answer, its hide record, and the current meet when it is that one. -> true when a device token went.
 // A stored value that is a plain object (a damaged or older record may hold anything).
+const OPEN_ASK_MS = 60 * 60 * 1000; // how often a page may ask a server that has no assigned rounds yet
 const plain = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 export function dropEndedMeets(store, keys, outbox) {
   let tokensGone = false;
@@ -125,6 +126,28 @@ export function createAssignedClient(env) {
   const listedMeets = () => { const v = K.listed ? store.get(K.listed, null) : null; return Array.isArray(v) ? v.filter(meetIdOk) : []; };
   const allMeets = () => [...new Set([meet(), ...Object.keys(devices()), ...(env.keptMeets() || []), ...listedMeets(),
     ...Object.values(store.get(K.outbox, null) || {}).map((x) => x && x.meetId)].filter(meetIdOk))];
+  // Assigned rounds are open here once the server answered for them (K.open: { open, at }, kept on the device). Until then,
+  // and with no link and nothing of a meet here, the app shows no My rounds and calls nothing but askOpen. (No K.open: open.)
+  const openRec = () => { const v = K.open ? store.get(K.open, null) : { open: true }; return plain(v) ? v : {}; };
+  const shown = () => Boolean(env.on) && (openRec().open === true || Boolean(link) || allMeets().length > 0);
+  // One light question, at most once an hour for all pages of the device, and none while offline. -> open?
+  let asking = null;
+  function askOpen(now = false) {
+    const { at } = openRec(), t = env.now();
+    if (openRec().open === true) return Promise.resolve(true);
+    if (asking) return asking;
+    if (!active() || (w.navigator && w.navigator.onLine === false) || (!now && t >= at && t - at < OPEN_ASK_MS)) return Promise.resolve(false);
+    store.set(K.open, { open: false, at: t }); // before the call: another page does not ask too
+    return (asking = (async () => {
+      const req = meetsRequest([]), r = await getJson({ url: req.url, init: { ...req.init, priority: 'low' } });
+      if (!live()) return false;
+      const open = meetsOpen(r.status, r.body);
+      if (open === null) store.del(K.open); else store.set(K.open, { open, at: env.now() }); // no answer: asked again at the next start
+      return open === true;
+    })().finally(() => { asking = null; }));
+  }
+  // The server opened while a page was there: it starts as at a page start.
+  const wake = () => { askOpen().then((open) => { if (open && live()) { tell(); start(); } }); };
   const sessionRec = () => store.get(K.session, null) || {};
   const lastMark = () => sessionRec().mark;
   // The owner of what the device makes for a meet (a ballot, a draft, a round on screen). A meet reached by a link (this
@@ -400,7 +423,8 @@ export function createAssignedClient(env) {
     const mark = sessionMarkOf(profile);
     const was = lastMark();
     // With the switch off, a device that holds nothing of the feature keeps no mark either.
-    if (!env.on && was === undefined && !allMeets().length && !hide.hiddenMeets().length) return false;
+    // The same while assigned rounds are not open here (shown).
+    if (!shown() && was === undefined && !allMeets().length && !hide.hiddenMeets().length) return false;
     const changed = changedFrom(profile);
     if (changed || was !== mark) store.set(K.session, { mark });
     // A new mark: no live session counts until a check sees it (a live check sets it again right after this call), so
@@ -409,14 +433,14 @@ export function createAssignedClient(env) {
     worker();
     // First sight on this device, signed in to an account: its meets and the meet-free call, as after a sign-in.
     // A list the page could not load yet (no owner before this answer) loads now.
-    if (was === undefined && env.on && account()) { pushQ.changedSession(mineOnly(allMeets())); adoptSubscription(); meetsCall({ hideMissing: false }); if (meet() && !rounds && !statement) load(); }
+    if (was === undefined && shown() && account()) { pushQ.changedSession(mineOnly(allMeets())); adoptSubscription(); meetsCall({ hideMissing: false }); if (meet() && !rounds && !statement) load(); }
     if (!changed) return false;
     // Only meets with no device token here hide: a link meet is the device's, the same whoever signs in or out.
     const held = allMeets().filter((m) => !token(m));
     if (K.listed) store.del(K.listed); // the old account's meets
     hideMeets(held);
     closeNotices(null);
-    if (!env.on) return true;
+    if (!shown()) return true;
     outbox.release(); // held ballots go again with the new session
     pushQ.changedSession(mineOnly(Object.keys(devices())));
     adoptSubscription();
@@ -591,6 +615,7 @@ export function createAssignedClient(env) {
       pushMeets([l.meetId]); // once a list showed a round of this app's kind (load registers it then)
       if (env.linked && !newer) env.linked(l.meetId);
       rounds = null; tell(); await load();
+      if (!started) start();
       // On the page itself, not in a toast: on a phone a toast covers the buttons under the statement.
       if (!link && !statement && meet() === l.meetId && token(l.meetId)) { note = TEXT.linked; tell(); } // not over a statement: that one is read alone
       return;
@@ -598,6 +623,7 @@ export function createAssignedClient(env) {
     if (newer) { tell(); return; }
     if (out.text) { linkMsg = out.text + ' ' + TRY_AGAIN; link = null; }
     else if (out.renewable) linkMsg = TEXT.linkDead + ' ' + TEXT.linkFromApp;
+    else if (out.none) { linkMsg = TEXT.linkDead; link = null; }
     else { linkMsg = (out.offline ? TEXT.noServer : TEXT.linkDead) + ' ' + TRY_AGAIN; link = null; }
     tell();
   }
@@ -867,6 +893,8 @@ export function createAssignedClient(env) {
     if (useMeet(meetId)) { linkMsg = ''; return true; }
     if (!active() || !meetIdOk(meetId)) return false;
     const call = ++findCall;
+    // Not open here: the meet's address is an old or wrong one. No answer is not that.
+    if (!shown() && !(await askOpen(true))) { if (call !== findCall || link) return null; linkMsg = openRec().open === false && !(w.navigator && w.navigator.onLine === false) ? TEXT.linkDead : TEXT.noServer; tell(); return false; }
     await recentCheck();
     const ids = call === findCall && account() ? await meetsCall({ hideMissing: false }) : null;
     if (call !== findCall || link) return null;
@@ -892,8 +920,11 @@ export function createAssignedClient(env) {
     pushMeets(daily ? allMeets() : pushQ.unregistered(allMeets()));
     if (daily) pushQ.stamp('fullAt', env.now());
   }
+  let started = false; // this page did its start in full: a page that waits for the server does it later (wake, or a link that worked)
   async function start() {
     if (!env.on) { worker(); return; }
+    if (!shown()) { if (!(await askOpen()) || !live()) return; tell(); }
+    started = true;
     const calls = meetsCalls; // from the top: a first view signed in may make its call during the waits below
     const reg = await swReg();
     canPush = Boolean(reg && reg.pushManager);
@@ -911,7 +942,7 @@ export function createAssignedClient(env) {
     // The session is checked again each time the page shows (at least 5 seconds apart): a sign-out and another
     // sign-in in another page is seen at once.
     let shownAt = env.now();
-    if (w.document) w.document.addEventListener('visibilitychange', () => { if (w.document.visibilityState === 'visible' && Math.abs(env.now() - shownAt) >= 5000) { shownAt = env.now(); showAgain(); if (dailyDue()) registerHeld(); } });
+    if (w.document) w.document.addEventListener('visibilitychange', () => { if (w.document.visibilityState === 'visible' && Math.abs(env.now() - shownAt) >= 5000) { shownAt = env.now(); if (!shown()) { wake(); return; } showAgain(); if (dailyDue()) registerHeld(); } });
     // The list on screen is loaded again too, at most once a minute: an old "free to go" must not stand. The session check
     // goes first, so the list goes with the session as it is.
     function showAgain() {
@@ -933,7 +964,7 @@ export function createAssignedClient(env) {
       else if (useMeet(d.meetId)) { if (link) dropLink(); linkMsg = ''; loadChecked(); }
     });
     // Back online: a fresh session check (the state may have changed while offline), then the queues go.
-    w.addEventListener('online', () => { liveCheck(); outbox.online(); pushQ.flush(); });
+    w.addEventListener('online', () => { if (!shown()) { wake(); return; } liveCheck(); outbox.online(); pushQ.flush(); });
   }
   if (w.addEventListener) {
     // With the switch on or off (these send nothing). Another open page saw a session change or a gated answer: this
@@ -941,12 +972,13 @@ export function createAssignedClient(env) {
     // compares the stored session mark.
     // Also the current meet, the meet record (a round deleted for good) and the outbox: the app sweeps again.
     w.addEventListener('storage', (e) => {
+      if (K.open && e.key === K.open) { tell(); return; } // another page asked: My rounds shows here too
       if (![K.hidden, K.session, K.meet, K.meets, K.outbox, K.device].includes(e.key)) return;
       // Another page's new mark is not this page's check: the send gate closes until a check here sees it.
       if (e.key === K.session) { sessionOk = false; liveMark = null; checkedLast = -Infinity; }
       // The meet record changes on every list (its keep time): the list stays; the app sweeps (a round gone for good).
       if (e.key !== K.outbox && e.key !== K.meets && e.key !== K.device) { rounds = null; roundsMeet = null; }
-      if (e.key === K.session && env.on) liveCheck(); // another page saw a new session: this page checks it too
+      if (e.key === K.session && shown()) liveCheck(); // another page saw a new session: this page checks it too
       checkList(); linkWorks();
       env.hidden([]);
       tell();
@@ -957,7 +989,7 @@ export function createAssignedClient(env) {
       checkList(); // a statement of another meet or owner goes
       gen++; rounds = null; dropOther();
       if (env.resumed) env.resumed();
-      if (env.on) liveCheck();
+      if (shown()) liveCheck(); else if (env.on) wake();
       tell();
     });
   }
@@ -977,7 +1009,7 @@ export function createAssignedClient(env) {
   return Object.freeze({
     on: Boolean(env.on), meet, allMeets, token, outbox, hide, pushQ, start, worker, sessionSeen, liveCheck, meetsCall, hideMeets,
     load, loadChecked, checkAgain, accept, checkIn, checkedIn, listed, useMeet, findMeet, other, openOther, dropOther: () => { findCall++; dropOther(); tell(); }, alertsOffer, turnOnAlerts, reset,
-    startLink, dropLink, continueLink, linkCall: () => exchanging, statementLine: dueLine, renewLink, copyLink, usePasted, clearLinkMsg: () => { linkMsg = ''; tell(); },
+    shown, startLink, badLink: () => { linkMsg = TEXT.notLink; tell(); }, dropLink, continueLink, linkCall: () => exchanging, statementLine: dueLine, renewLink, copyLink, usePasted, clearLinkMsg: () => { linkMsg = ''; tell(); },
     // A ballot to the outbox: round { panelId, panelVersion, schemaVersion, kind }, payload the app's own fields. It is
     // this account's (owner); another account's ballot for the same round is never shown or reused.
     // No owner (signed out or an unknown session, and no device token for the meet): nothing is made or found.

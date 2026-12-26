@@ -1,7 +1,7 @@
 // Speech Events: assigned rounds. "My rounds" (#/meet) lists the judge's assigned rounds;
 // opening one makes a normal round from the round's codes and speaking order; on the Review screen, "Submit to
 // organiser" sends the ranks and comments. The shared rules (the link, the list, the status and the outbox) are in
-// core/assigned.js. The switch is ASSIGNED_ROUNDS_ON (assigned-flags.js), off by default: while it is off, app.js never
+// core/assigned.js. The switch is ASSIGNED_ROUNDS_ON (assigned-flags.js): while it is off, app.js never
 // calls createAssigned and the page calls no meet server; it only takes a one-time link out of the address, deletes old
 // local copies (sweepAssigned), and turns push off where it was used (clearAssignedWorker). The client (the
 // link page, the list, the session, push, hide and show) is core/assigned-client.js, the same in both apps.
@@ -10,7 +10,7 @@
 import { createRoom, roomEvent, present, makeEntry, newId, normCode, entryCap, MAX_ENTRIES_LIMIT, DEFAULT_PROFILE } from './room.js';
 import { rangeError } from '../../core/points.js';
 import { ballotComment } from './comments.js';
-import { ASSIGNED_DEVICE_KEY, ASSIGNED_OUTBOX_KEY, ASSIGNED_MEET_KEY, ASSIGNED_ACCEPTED_KEY, ASSIGNED_MEETS_KEY, ASSIGNED_PUSH_KEY, ASSIGNED_HIDDEN_KEY, ASSIGNED_SESSION_KEY, ASSIGNED_LISTED_KEY, ROOMS_KEY } from './store.js';
+import { ASSIGNED_DEVICE_KEY, ASSIGNED_OUTBOX_KEY, ASSIGNED_MEET_KEY, ASSIGNED_ACCEPTED_KEY, ASSIGNED_MEETS_KEY, ASSIGNED_PUSH_KEY, ASSIGNED_HIDDEN_KEY, ASSIGNED_SESSION_KEY, ASSIGNED_LISTED_KEY, ASSIGNED_OPEN_KEY, ROOMS_KEY } from './store.js';
 import { ranksProblems, noShows } from './ballot.js';
 import { createOutbox, linkFromHash, hashHasLink, itemLine, meetHash, sentForGood, stoppedBySignin, queued, ballotDone, nextRound, sameJudged, sameBallot, changedLineShows, sessionMarkOf, TEXT } from '../../core/assigned.js';
 import { createAssignedClient, readProfile, dropEndedMeets, turnOffPush, pushOffOnce } from '../../core/assigned-client.js';
@@ -24,7 +24,7 @@ export const DEVICE_KEY = ASSIGNED_DEVICE_KEY; // { [meetId]: { token, row } } (
 export const ACCEPTED_KEY = ASSIGNED_ACCEPTED_KEY;
 // The client's storage keys (core/assigned-client.js).
 export const KEYS = Object.freeze({ meet: ASSIGNED_MEET_KEY, outbox: ASSIGNED_OUTBOX_KEY, device: ASSIGNED_DEVICE_KEY, accepted: ASSIGNED_ACCEPTED_KEY,
-  meets: ASSIGNED_MEETS_KEY, push: ASSIGNED_PUSH_KEY, hidden: ASSIGNED_HIDDEN_KEY, session: ASSIGNED_SESSION_KEY, listed: ASSIGNED_LISTED_KEY });
+  meets: ASSIGNED_MEETS_KEY, push: ASSIGNED_PUSH_KEY, hidden: ASSIGNED_HIDDEN_KEY, session: ASSIGNED_SESSION_KEY, listed: ASSIGNED_LISTED_KEY, open: ASSIGNED_OPEN_KEY });
 // The fixed reminder above the comments on an assigned round.
 export const CODES_NOTE = 'Use entry codes, not names.';
 const str = (v, max = 80) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
@@ -379,7 +379,7 @@ export function createAssigned(env) {
       if (next !== r) env.saveRoom(next);
     }
   });
-  client.start();
+  queueMicrotask(client.start); // after app.js handed over a link the page was opened with
   return Object.freeze({
     setListOpen: (on) => { listOpen = on; },
     ...client, open, submitRoom, itemOfRoom, mustCheck, listedRoom, usable, noneLeft, unsentRoom, checkSession: client.liveCheck,
@@ -415,6 +415,7 @@ export function takeEarlyLink(on, early, loc = location, hist = history) {
   if (!link) hist.replaceState(null, '', loc.pathname + loc.search + '#/');
   return link;
 }
+export const linkIsBad = (hash) => typeof hash === 'string' && hashHasLink(hash) && !linkFromHash(hash);
 export function takeLink(on, loc = location, hist = history) {
   if (!hashHasLink(loc.hash)) return null;
   const link = on ? linkFromHash(loc.hash) : null;

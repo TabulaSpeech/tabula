@@ -3774,3 +3774,36 @@ each('a ballot refused with no receipt: its round stays after the lock until the
     state.now = end + 2 * DAY; client.outbox.expire(); assert.equal(gone(), true, 'the last day, also for an app that was closed until then');
   }
 });
+
+// Why: until the server has assigned rounds, a page may show and call nothing of them but one light question an hour. A link
+// must work at once all the same, and the page then does all it does at a start (the push setup too).
+each('the server has no assigned rounds yet: one question an hour, no profile call, nothing kept; a link starts the page in full', async (kind) => {
+  const OPEN = { ...KEYS, open: 'x.open' }; let answer = { status: 404, body: { error: 'not_found' } };
+  const { client, store, state, w, extra } = rig(kind, { server: { '/api/v1/meets': () => answer }, more: { keys: OPEN } }); let told = 0; client.onChange(() => told++);
+  const asks = () => w.calls.filter((c) => c.path === '/api/v1/meets').length, others = () => w.calls.filter((c) => c.path !== '/api/v1/meets').length;
+  await client.start(); await settle(6); assert.deepEqual([client.shown(), asks(), others(), told], [false, 1, 0, 0]);
+  await client.start(); await settle(6); assert.equal(asks(), 1);
+  // The account answer of the app's own profile call changes nothing here.
+  client.sessionSeen(P('Fictional Judge')); await settle(6); assert.deepEqual([asks(), others(), store.get(KEYS.session, null)], [1, 0, null]);
+  state.now += 60 * 60 * 1000 - 1; await client.start(); assert.equal(asks(), 1);
+  state.now += 1; await client.start(); await settle(6); assert.deepEqual([asks(), others(), client.shown()], [2, 0, false]);
+  state.now -= 5 * 60 * 60 * 1000; await client.start(); await settle(6); assert.equal(asks(), 3, 'a clock set back does not stop the question');
+  // No answer: nothing is noted, and the next start asks again.
+  state.now += 24 * 60 * 60 * 1000; answer = { status: 503 }; await client.start(); await settle(6); assert.deepEqual([asks(), store.get('x.open', null), client.shown()], [4, null, false]);
+  answer = { status: 404, body: { error: 'not_found' } }; await client.start(); await settle(6); assert.equal(asks(), 5);
+  // A link: it is shown, and the page starts in full once it worked.
+  client.startLink({ meetId: MEET, token: TOKEN }); assert.equal(client.shown(), true); assert.equal(others(), 0, 'nothing before Continue');
+  await client.continueLink(); await settle(10); assert.deepEqual([client.shown(), Boolean(client.statement()), extra.linked], [true, true, [MEET]]);
+  assert.ok(Number.isFinite(client.pushQ.state().fullAt), 'the start ran in full');
+});
+
+// Why: a dead link, or the address of a meet nobody here knows, must not ask the judge to try again where nothing can work.
+each('the server has no assigned rounds yet: a dead link and an old address say so, and My rounds does not stay', async (kind) => {
+  for (const [status, body] of [[404, { error: 'not_found' }], [405, null]]) {
+    const { client, w } = rig(kind, { server: { '/api/v1/meets': () => ({ status: 404, body: { error: 'not_found' } }), '/device': () => ({ status, body }) }, more: { keys: { ...KEYS, open: 'x.open' } } });
+    client.startLink({ meetId: MEET, token: TOKEN }); await client.continueLink(); await settle(6);
+    assert.deepEqual([client.linkMsg(), client.link(), client.shown()], [A.TEXT.linkDead, null, false]); client.clearLinkMsg();
+    const n = w.calls.filter((c) => c.path.endsWith('/profile')).length;
+    assert.equal(await client.findMeet('meet-0009'), false); assert.equal(client.linkMsg(), A.TEXT.linkDead); assert.equal(w.calls.filter((c) => c.path.endsWith('/profile')).length, n);
+  }
+});

@@ -1,3 +1,4 @@
-// Speech Events: the switch for assigned rounds. Off: "My rounds" (the judge's assigned rounds) and Submit to
-// organiser (events/js/assigned.js) stay hidden, and the page calls nothing new. Off until the server is ready.
-export const ASSIGNED_ROUNDS_ON = false;
+// Speech Events: the switch for assigned rounds. On: "My rounds" (the judge's assigned rounds) and Submit to organiser
+// (events/js/assigned.js) show once the server answers for them, or for a link (core/assigned-client.js shown). Off: they
+// stay hidden, and the page calls nothing new. scripts/rounds-off.mjs builds the app with it off.
+export const ASSIGNED_ROUNDS_ON = true;

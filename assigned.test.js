@@ -17,13 +17,16 @@ const parsed = (o = {}) => ({ panelId: 'panel-0001', panelVersion: 2, schemaVers
   source: { room: 'B-114', sides: { aff: { code: 'AB12', speakers: ['Avery Bell'] }, neg: { code: 'CD34', speakers: ['Casey Diaz'] } } }, ...o });
 const round = (ballot, r = rules(), fmt = LD) => ({ ...L.formatFields(fmt), aff: { team: 'AB12', d1: '', d2: '' }, neg: { team: 'CD34', d1: '', d2: '' }, assigned: { meetId: 'meet-0001', panelId: 'panel-0001', panelVersion: 2, schemaVersion: 2, rules: r, recordingAllowed: false }, ballot });
 
-// Why: the switch must be off until the owner turns it on.
-// If it shipped on, judges would see "My rounds" and the app would call a server that is not ready.
-test('flags: assignedRounds is off by default and cannot be turned on from a link on the website', () => {
-  assert.equal(L.FLAGS.assignedRounds, false);
-  assert.equal(L.flagOn('assignedRounds', {}), false);
-  assert.equal(L.flagOn('assignedRounds', { search: '?flags=assignedRounds:on', local: false }), false);
-  assert.equal(L.flagOn('assignedRounds', { search: '?flags=assignedRounds:on', local: true }), true);
+// Why: assigned rounds are part of the app now. A link may turn them off for one page, and on again only on this computer.
+// CHANGED: the switch is on (it was off until the owner turned it on). While the server is not ready, the page shows and
+// calls nothing of it: core/assigned-client.js shown, and its tests.
+test('flags: assignedRounds is on, and a link on the website can only turn it off', () => {
+  assert.equal(L.FLAGS.assignedRounds, true);
+  assert.equal(L.flagOn('assignedRounds', {}), true);
+  assert.equal(L.flagOn('assignedRounds', { search: '?flags=assignedRounds:off', local: false }), false);
+  const off = { ...L.FLAGS, assignedRounds: false };
+  assert.equal(L.flagOn('assignedRounds', { flags: off, search: '?flags=assignedRounds:on', local: false }), false);
+  assert.equal(L.flagOn('assignedRounds', { flags: off, search: '?flags=assignedRounds:on', local: true }), true);
 });
 
 // Why: opening a round must fill the judging screen with the round's codes, room and points range, and mark the round, so the AI, practice and record rules apply to it.
@@ -132,11 +135,14 @@ test('page code: with the switch off, js/assigned.js sends nothing and adds no l
   // assert.match(js, /\nasgSweep\(\);[^\n]*\nif \(asgOn\) asgClient\.start\(\);/); // CHANGED: the sweep is guarded (a failure never stops the page)
   assert.match(js, /\ntry \{ asgSweep\(\); \} catch \{\}\nif \(asgOn\) asgClient\.start\(\);/);
   // assert.match(client, /if \(env\.on && w\.addEventListener\) \{[\s\S]*w\.addEventListener\('online', \(\) => \{ outbox\.online\(\); pushQ\.flush\(\); \}\);/); // CHANGED: back online also checks the session first
-  assert.match(client, /if \(env\.on && w\.addEventListener\) \{[\s\S]*w\.addEventListener\('online', \(\) => \{ liveCheck\(\); outbox\.online\(\); pushQ\.flush\(\); \}\);/);
+  // CHANGED: while the server has no assigned rounds (shown), back online only asks for them again.
+  assert.match(client, /if \(env\.on && w\.addEventListener\) \{[\s\S]*w\.addEventListener\('online', \(\) => \{ if \(!shown\(\)\) \{ wake\(\); return; \} liveCheck\(\); outbox\.online\(\); pushQ\.flush\(\); \}\);/);
   assert.match(client, /\n {2}if \(env\.on\) outbox\.flush\(\);\n/);
   assert.match(client, /async function start\(\) \{\n {4}if \(!env\.on\) \{ worker\(\); return; \}/);
   // assert.match(js, /asgCloseNotices\(null\);\n {2}if \(!asgOn\) return;\n {2}asgOutbox\.release\(\);/, 'a session change sends nothing with the switch off'); // CHANGED: the session change is the client's sessionSeen
-  assert.match(client, /closeNotices\(null\);\n {4}if \(!env\.on\) return true;\n {4}outbox\.release\(\);/, 'a session change sends nothing with the switch off');
+  // CHANGED: shown is false with the switch off, and also while the server has no assigned rounds.
+  assert.match(client, /const shown = \(\) => Boolean\(env\.on\) && /);
+  assert.match(client, /closeNotices\(null\);\n {4}if \(!shown\(\)\) return true;\n {4}outbox\.release\(\);/, 'a session change sends nothing with the switch off');
   assert.match(js, /createAssignedClient\(\{\n {2}store, keys: ASG_KEYS, on: asgOn,/);
   // assert.match(js, /function asgWorker\(\) \{\n {2}if \(!asgOn\) return Promise\.resolve\(false\);/, 'no worker record with the switch off'); // CHANGED: with the switch off an old record is emptied (only where push was used)
   // assert.match(js, /if \(!asgOn\) return store\.get\(ASG_PUSH, null\) == null \? Promise\.resolve\(false\) : ASG\.writeWorkerState\(\{\}, /, 'with the switch off: no record, or an emptied one'); // CHANGED: the worker record is the client's
@@ -154,7 +160,8 @@ test('page code: with the switch off, js/assigned.js sends nothing and adds no l
   // assert.equal((client.match(/outbox\.flush\(/g) || []).length, 1, 'the only flush is behind env.on'); // CHANGED: a second flush after a live check, also behind env.on
   assert.equal((client.match(/outbox\.flush\(/g) || []).length, 2, 'two flushes, each behind env.on');
   assert.equal((client.match(/if \(env\.on[^\n]*\) outbox\.flush\(\);/g) || []).length, 2, 'each one is behind env.on');
-  assert.match(js, /history\.replaceState\(null, '', location\.pathname \+ location\.search \+ \(asgOn && link \? ASG\.meetHash\(link\.meetId\) : ''\)\);\n {2}if \(!asgOn \|\| !link\) return;/);
+  assert.match(js, /history\.replaceState\(null, '', location\.pathname \+ location\.search \+ \(asgOn && link \? ASG\.meetHash\(link\.meetId\) : ''\)\);\n {2}if \(!asgOn \|\| !link\) \{ asgBadLink\(\); return; \}/); // CHANGED: a link that is not right says so (only with the switch on)
+  assert.match(js, /function asgBadLink\(\) \{ if \(asgOn\) toast\(/);
   // assert.match(js, /function renderAssigned\(\) \{\n(?: {2}.*\n){6} {2}if \(!asgOn\) return;/); // CHANGED: the code-field locks also hold with the switch off
   assert.match(js, /function renderAssigned\(\) \{\n(?: {2}.*\n){11} {2}if \(!asgOn\) return;/);
   assert.doesNotMatch(js, /console\./, 'nothing here writes to the console, so a token never reaches a log');
