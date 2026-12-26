@@ -412,7 +412,7 @@ export function mountTagRow(root, opts) {
         });
         draw(body);
       },
-      onClose() { for (const c of unbind.splice(0)) { const m = menus.get(c); if (m) m.destroy(); menus.delete(c); } sheet = null; },
+      onClose() { for (const c of unbind.splice(0)) { const m = menus.get(c); if (m) m.destroy(); menus.delete(c); } sheet = null; if (o.sheetClosed) o.sheetClosed(); },
     });
   }
 

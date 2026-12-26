@@ -14,7 +14,7 @@ import { barHtml, logHtml, rankHtml, reviewHtml, sessionClock, enterPick, picker
 import { createSpeechSheet } from './speech-sheet.js';
 import { congressKeymap, buttonFor, CONGRESS_SCOPE } from './keys.js';
 import { createWakeLock } from '../js/wake-lock.js';
-import { createBackToText } from '../js/back-to-text.js';
+import { createBackToText, createBackFromMenu } from '../js/back-to-text.js';
 import { keyOf } from '../js/keys.js';
 import { singleKeysOn } from '../js/settings.js';
 import { focusKind } from '../../core/keys.js';
@@ -316,12 +316,15 @@ export function mountSession(el, env, sessionId, stage) {
   }
 
   const inScreen = (n) => el.contains(n) || Boolean(speechSheet && speechSheet.contains(n));
-  const text = createBackToText(); // a mouse click on Start questions or End speech leaves the cursor in the comment
+  const text = createBackToText(); // a mouse click on Start questions or End speech leaves the cursor in the comment, and so does a press on the points
+  // The same after a choice from the item, side and type menus and from the "…" menu: a letter typed there would end the speech.
+  const fromMenu = createBackFromMenu({ trigger: '.cg-sheet [aria-haspopup="menu"]', box: () => document.getElementById('cg-comment') });
   const onClick = (ev) => {
     const b = ev.target.closest('[data-cact]');
     if (!b || !inScreen(b) || b.disabled) return;
     act(b);
     if (b.dataset.cact === 'questions' || b.dataset.cact === 'end') text.back(ev);
+    if (b.dataset.cact === 'points') text.back(ev, { finger: true });
   };
   const onInput = (ev) => {
     const t = ev.target;
@@ -400,11 +403,12 @@ export function mountSession(el, env, sessionId, stage) {
   window.addEventListener('pagehide', onHide);
   if (keys) document.addEventListener('keydown', onPageKey);
   if (stage === 'log') {
+    fromMenu.start();
     speechSheet = createSpeechSheet({
       env, parts, now: () => env.now(),
       on: { pointerdown: text.down, click: onClick, input: onInput, change: onChange, focusout: onBlur },
-      choose: (field, value) => { const { s } = parts(); if (s && view.selectedId) { save(updateSpeech(s, view.selectedId, { [field]: value })); after('chip-' + field); } },
-      menu: (it) => act({ dataset: it.value === 'penalty' ? { cact: 'penalty', value: it.key, key: 'more' } : { cact: it.value } }),
+      choose: (field, value) => { const { s } = parts(); if (s && view.selectedId) { save(updateSpeech(s, view.selectedId, { [field]: value })); after('chip-' + field); fromMenu.back(); } },
+      menu: (it) => { act({ dataset: it.value === 'penalty' ? { cact: 'penalty', value: it.key, key: 'more' } : { cact: it.value } }); if (it.value !== 'remove') fromMenu.back(); },
       opener: openerEl,
       moved: (id) => { flushComment(); view.selectedId = id; draw(); },
       closed: sheetClosed,
@@ -418,6 +422,7 @@ export function mountSession(el, env, sessionId, stage) {
   wake.request();
   return function unmount() {
     gone = true;
+    fromMenu.stop();
     if (speechSheet) speechSheet.destroy();
     unwatch();
     wake.dispose();

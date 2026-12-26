@@ -176,3 +176,71 @@ test('Congress: a touch on Start questions does not put the cursor back into the
   await page.locator('.cg-sheet [data-key="go"]', { hasText: 'End speech' }).waitFor();
   assert.deepEqual([await inText(page), errors], [false, []]);
 });
+
+// Why: the same loss after a mouse click on a tag: the next words went nowhere, and a space opened the tag's menu again.
+// A scroll closes a menu, so the page stands still before the press.
+const still = async (page, loc) => { await loc.scrollIntoViewIfNeeded(); await page.waitForTimeout(150); return loc; };
+const pickTag = async (page, press = 'click') => { await (await still(page, page.locator('#sheet .tag-chip:visible').first()))[press](); await page.locator('.menu[role="menu"] [role^="menuitem"]').first()[press](); };
+test('a tag: after a mouse click the judge writes on after its sentence, also from the sheet with more tags', { timeout: 60000 }, async (t) => {
+  const { page, errors, rooms, judge, text } = await fixture(t);
+  await judge(rooms.plain); await write(page, '#notes');
+  await pickTag(page); const tagged = await text('#notes'), at = await page.locator('#notes').evaluate((el) => el.selectionStart);
+  assert.ok(tagged.length > 'Clear start.'.length);
+  await page.keyboard.type(' and 1');
+  assert.equal(await text('#notes'), tagged.slice(0, at) + ' and 1' + tagged.slice(at));
+  await page.reload(); await page.locator('#notes').waitFor(); assert.match(await text('#notes'), / and 1/, 'saved');
+  await page.setViewportSize({ width: 320, height: 800 }); // narrow: some tags are behind "More"
+  const more = page.locator('#sheet .tag-more'); await more.waitFor();
+  await page.locator('#notes').click(); await page.keyboard.press('Control+End');
+  await (await still(page, more)).click(); await (await still(page, page.locator('.tag-sheet .tag-chip').last())).click(); await page.locator('.menu[role="menu"] [role^="menuitem"]').first().click();
+  assert.equal(await page.evaluate(() => Boolean(document.activeElement.closest('.tag-sheet'))), true, 'the open sheet keeps the focus');
+  await page.locator('.tag-sheet').getByRole('button', { name: 'Close' }).click();
+  await page.keyboard.type(' and 2');
+  assert.match(await text('#notes'), / and 2/); assert.deepEqual(errors, []);
+});
+test('a tag: a finger press goes back to the text, a key press and a press with no cursor in the text do not', { timeout: 60000 }, async (t) => {
+  const { page, errors, rooms, judge } = await fixture(t, { hasTouch: true });
+  const chip = () => page.evaluate(() => document.activeElement.classList.contains('tag-chip'));
+  await judge(rooms.plain); await write(page, '#notes');
+  await pickTag(page, 'tap'); assert.equal(await inText(page), true);
+  await page.locator('#sheet .tag-chip:visible').first().focus(); await page.keyboard.press('Enter'); await page.keyboard.press('Enter');
+  assert.equal(await chip(), true, 'keys only');
+  await pickTag(page); assert.equal(await chip(), true, 'no cursor in the text before the click');
+  await page.locator('#notes').click(); await page.locator('#sheet .tag-chip:visible').first().click(); await page.keyboard.press('Escape');
+  assert.deepEqual([await chip(), errors], [true, []], 'Esc closes the menu');
+});
+
+// Why: the same loss after a click on the points beside the comment.
+for (const press of ['click', 'tap']) test('Congress: after a ' + press + ' on the points the judge writes on in the comment', { timeout: 60000 }, async (t) => {
+  const { page, errors, seed, open, text } = await fixture(t, { hasTouch: press === 'tap' });
+  const log = seed.screens.find((s) => s.name === 'congress');
+  await open(log.hash, log.ready);
+  await page.locator('[data-cact="next"]').click(); await page.locator('.cg-pick').first().click();
+  await page.locator('#cg-comment').waitFor(); await write(page, '#cg-comment');
+  const on = () => page.locator('.cg-sheet .cg-pt.on').getAttribute('data-value');
+  await page.locator('.cg-sheet .cg-pt').nth(2)[press](); const first = await on();
+  await page.keyboard.type(' and 1');
+  assert.deepEqual([await text('#cg-comment'), await on()], ['Clear and 1 start.', first], 'the space did not take the points away');
+  await page.locator('.cg-sheet .cg-pt').nth(3).focus(); await page.keyboard.press('Enter');
+  assert.deepEqual([await inText(page), errors], [false, []], 'a key press stays on the points');
+});
+
+// Why: after a choice from the item, side or type menu the focus stayed on that button: the next letters were lost, Q started
+// the questions and E ended the speech.
+for (const press of ['click', 'tap']) test('Congress: after a ' + press + ' in the item, side, type and "…" menus the judge writes on, and no letter works the speech', { timeout: 60000 }, async (t) => {
+  const { page, errors, seed, open, text } = await fixture(t, { hasTouch: press === 'tap' });
+  const log = seed.screens.find((s) => s.name === 'congress');
+  await open(log.hash, log.ready);
+  await page.locator('[data-cact="next"]').click(); await page.locator('.cg-pick').first().click();
+  await page.locator('#cg-comment').waitFor(); await write(page, '#cg-comment');
+  const go = page.locator('.cg-sheet [data-key="go"]'), item = (name) => page.locator('.menu[role="menu"] [role^="menuitem"]', name ? { hasText: name } : {}).last();
+  let want = 'Clear';
+  for (const [key, name] of [['chip-itemId'], ['chip-side'], ['chip-type'], ['more', 'Wrong side'], ['more', 'Wrong side']]) {
+    await (await still(page, page.locator(`.cg-sheet [data-key="${key}"]`)))[press](); await item(name)[press]();
+    await page.keyboard.type('qen'); want += 'qen';
+    assert.deepEqual([await text('#cg-comment'), await go.textContent()], [want + ' start.', 'Start questions'], key);
+  }
+  // Keys only: the focus stays on the button.
+  await page.locator('.cg-sheet [data-key="chip-side"]').focus(); await page.keyboard.press('Enter'); await page.keyboard.press('Enter');
+  assert.deepEqual([await page.evaluate(() => document.activeElement.dataset.key), errors], ['chip-side', []]);
+});

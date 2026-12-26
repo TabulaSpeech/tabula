@@ -8,6 +8,7 @@ import { entryOf, updateEntry, roomEvent } from './room.js';
 import { icon } from './icons.js';
 import { foldSummaryHtml, foldValueHtml } from './fold.js';
 import { ranksShown } from './profile-layer.js';
+import { createBackFromMenu } from './back-to-text.js';
 import { mountCommentKit, mountRoomReasonKit, tagRowHtml } from '../comment-kit/kit-view.js';
 import { tagKeyKind } from './keys.js';
 import { singleKeysOn } from './settings.js';
@@ -152,6 +153,11 @@ export function createCommentView() {
   // Remember where the cursor was in the notes box, for the chips (a chip tap moves the focus to the chip).
   const keepCursor = (ev) => { if (ev.target.id === 'notes') ev.target.dataset.cursor = String(ev.target.selectionStart); };
 
+  // The judge was writing, pressed a tag with the mouse or a finger and chose from its menu: the cursor goes back into the
+  // text, after the tag's sentence. Without this the next words are lost. After a key press the focus stays on the tag.
+  const fromTag = createBackFromMenu({ trigger: '.tag-row button', box: () => $('#notes') });
+  const backToNotes = () => { const box = $('#notes'); if (box) fromTag.back(box.dataset.cursor === undefined ? undefined : Number(box.dataset.cursor)); };
+
   let tagRow = null; // the Tags row's menus and sheet (kit-view.js mountTagRow)
   return {
     stageHtml: (r, e) => sheetHtml(r, e, event(r), { promptsAll, narrow: typeof matchMedia === 'function' && matchMedia('(max-width: 820px)').matches }),
@@ -177,13 +183,14 @@ export function createCommentView() {
         tags: (ev0 && ev0.tags) || [],
         marks: () => { const r = room(); const e = r && entryOf(r, r.current); return (e && e.tags) || []; },
         used: () => new Set(((room() || {}).entries || []).flatMap((e) => (e.tags || []).map((k) => k.slice(k.indexOf(':') + 1)))),
-        choose: chooseTag,
+        choose: (...a) => { const done = chooseTag(...a); backToNotes(); return done; },
+        sheetClosed: backToNotes,
         keyKind: (ev) => (singleKeysOn(env().settings()) ? tagKeyKind(ev) : null),
         escLayer: env().ui && env().ui.escLayer,
         announce: (t) => env().ui && env().ui.announce && env().ui.announce(t),
       });
     },
-    show(c) { ctx = c; promptsAll = false; reasonOpen = false; },
-    hide() { if (tagRow) { tagRow.destroy(); tagRow = null; } },
+    show(c) { ctx = c; promptsAll = false; reasonOpen = false; fromTag.start(); },
+    hide() { fromTag.stop(); if (tagRow) { tagRow.destroy(); tagRow = null; } },
   };
 }
