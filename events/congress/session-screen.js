@@ -14,6 +14,7 @@ import { barHtml, logHtml, rankHtml, reviewHtml, sessionClock, enterPick, picker
 import { createSpeechSheet } from './speech-sheet.js';
 import { congressKeymap, buttonFor, CONGRESS_SCOPE } from './keys.js';
 import { createWakeLock } from '../js/wake-lock.js';
+import { copyMark } from '../js/comments.js';
 import { createBackToText, createBackFromMenu } from '../js/back-to-text.js';
 import { keyOf } from '../js/keys.js';
 import { singleKeysOn } from '../js/settings.js';
@@ -197,8 +198,8 @@ export function mountSession(el, env, sessionId, stage) {
     if (!(await copyText(b.text))) { env.ui.toast('This browser blocked copying. Select the text and press Ctrl+C (⌘C on Mac).', { kind: 'error', key: 'copy' }); return; }
     const fresh = parts().s;
     // Copying the ranks hands the ballot in: the session keeps the statuses it has now (chamber.js closeSession).
-    if (id === 'ranks') save(Object.assign({}, closeSession(fresh, parts().c), { copiedAt: env.now() }));
-    else if (b.kind === 'speech') save(Object.assign({}, fresh, { speeches: fresh.speeches.map((x) => (x.id === id ? Object.assign({}, x, { copiedAt: env.now() }) : x)) }));
+    if (id === 'ranks') save(Object.assign({}, closeSession(fresh, parts().c), { copiedAt: env.now(), copiedMark: copyMark(b.text) }));
+    else if (b.kind === 'speech') save(Object.assign({}, fresh, { speeches: fresh.speeches.map((x) => (x.id === id ? Object.assign({}, x, { copiedAt: env.now(), copiedMark: copyMark(b.text) }) : x)) }));
     draw('copy-' + id);
     env.ui.announce(id === 'ranks' ? 'Ranks copied. Paste them into the online ballot.' : 'Copied.');
   }

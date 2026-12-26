@@ -7,7 +7,7 @@
 // Room state (ARCHITECTURE.md §6.3): 'review' once the ranks are copied or there are none ("Comments open", state-words.js), 'done' only
 // when every speaker in the room has a comment and it is copied, and the reason for rank (when written) is copied
 // too. A speaker with no comment keeps the room open: a ballot with an empty comment is not finished.
-import { ballotComment, reopened, setReason } from './comments.js';
+import { ballotComment, reopened, setReason, copyMark } from './comments.js';
 import { present, entryOf, STATUS_LABEL } from './room.js';
 import { orderOf, ratingScale, ratingsWanted } from './rank.js';
 import { boardCtx, ranksOf, isOverGrace, orderSet } from './board.js';
@@ -151,16 +151,35 @@ export function statusText(room) {
 // After a copy: the room with its copy marks and state. what: 'ranks' | 'reason' | an entry id.
 export function markCopied(room, what, now) {
   let r = Object.assign({}, room, { updatedAt: now });
-  if (what === 'ranks') r.ranksCopiedAt = now;
+  if (what === 'ranks') { r.ranksCopiedAt = now; delete r.ranksWas; }
   else if (what === 'reason') r.reasonCopiedAt = now;
   else r.entries = room.entries.map((e) => (e.id === what ? Object.assign({}, e, { commentCopiedAt: now }) : e));
-  const allComments = present(r).every((e) => e.commentCopiedAt && ballotComment(e).trim());
-  const reasonDone = Boolean(r.reasonCopiedAt) || !String(r.reasonForRank || '').trim();
   const ranksDone = Boolean(r.ranksCopiedAt) || !hasRanksStage(r); // critiqueOnly: there are no ranks to copy
-  if (ranksDone && allComments && reasonDone) { r.state = 'done'; r.copiedAt = r.copiedAt || now; }
+  if (ranksDone && allCopied(r)) { r.state = 'done'; r.copiedAt = r.copiedAt || now; }
   else if (ranksDone) r.state = 'review';
   return r;
 }
+
+// The ranks or ratings that were copied changed since (any screen, a no-show or the time too: whatever the copy holds):
+// they must be copied again. A mark of the copied text is kept (comments.js copyMark), so an Undo, or the same numbers again, bring the mark back.
+// app.js saveRoom calls it with the stored room (before) and the one to save.
+export function ranksMark(before, room) {
+  if (!before || room.assigned || room.teamRound || !hasRanksStage(room)) return room;
+  const mark = (r) => copyMark(ranksBlock(r).text.split('\n').sort().join('\n')); // the speaking order may change
+  // A room from before the mark went never brings it back with other ranks.
+  if (before.ranksWas && !room.ranksWas && room.ranksCopiedAt === before.ranksWas.at) return mark(room) === before.ranksWas.mark ? room : Object.assign({}, room, { ranksCopiedAt: null, ranksWas: before.ranksWas }, reopened(room));
+  if (room.ranksWas) {
+    if (room.ranksCopiedAt || mark(room) !== room.ranksWas.mark) return room;
+    const { ranksWas, ...rest } = room;
+    return Object.assign(rest, { ranksCopiedAt: ranksWas.at }, allCopied(rest) ? { state: 'done', copiedAt: rest.copiedAt || rest.updatedAt } : {});
+  }
+  if (!before.ranksCopiedAt || room.ranksCopiedAt !== before.ranksCopiedAt) return room;
+  const was = mark(before);
+  if (was === mark(room)) return room;
+  return Object.assign({}, room, { ranksCopiedAt: null, ranksWas: { mark: was, at: before.ranksCopiedAt } }, reopened(room));
+}
+// Every comment that must be copied is, and so is the reason when there is one.
+const allCopied = (r) => present(r).every((e) => e.commentCopiedAt && ballotComment(e).trim()) && (Boolean(r.reasonCopiedAt) || !String(r.reasonForRank || '').trim());
 
 // The judge edits a comment on its card. A changed comment must be copied again, so its copy mark goes (and a room
 // that was 'done' is back to 'review').
@@ -245,6 +264,6 @@ export function printModel(room, event, limit) {
 }
 
 (globalThis.TabulaEvents = globalThis.TabulaEvents || {}).ballot = Object.freeze({
-  overTime, NO_SHOW, noShows, entriesIn, ranksBlock, rubricLine, ranksProblems, critique, cards, checklist, hasRanksStage, statusText, markCopied, setComment, setRoomComment, setReasonReview,
+  overTime, NO_SHOW, noShows, entriesIn, ranksBlock, rubricLine, ranksProblems, critique, cards, checklist, hasRanksStage, statusText, markCopied, ranksMark, setComment, setRoomComment, setReasonReview,
   copyAllText, printModel,
 });

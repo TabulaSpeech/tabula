@@ -65,3 +65,20 @@ test('a comment edited on Review is the text of the room, Rank, Review, the copy
   await pick(2); await box.fill('Plain notes.'); assert.deepEqual([(await entry(2)).notes, (await entry(2)).comment], ['Plain notes.', null]);
   assert.deepEqual(errors, []);
 });
+
+// Why: a judge copied the ranks and then moved a speaker: Review still said "Copied".
+test('a speaker moved after the ranks were copied: Review asks for the copy again, and Undo of the move does not', { timeout: 60000 }, async (t) => {
+  const temp = mkdtempSync(join(tmpdir(), 'ranks-again-')), server = await serve(build(join(temp, 'build'))), browser = await chromium.launch();
+  t.after(async () => { await browser.close(); await server.close(); rmSync(temp, { recursive: true, force: true }); });
+  let n = 0; const room = createRoom({ event: DATA.events.get('oo'), profile: DATA.profiles.get('nsda-district'), level: 'prelim', tournament: 'Example Invitational', round: 'One', entries: ['A12', 'B07', 'C31'].map((code) => ({ code, name: '' })), now: Date.now(), makeId: (p) => p + 'ra' + (++n) });
+  Object.assign(room, { orderSet: true, state: 'ranking' }); room.entries.forEach((e, i) => Object.assign(e, { status: 'done', rank: String(i + 1) }));
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, serviceWorkers: 'block' }); await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await context.addInitScript(([k, v]) => { if (!localStorage.getItem(k)) localStorage.setItem(k, v); }, [ROOMS_KEY, JSON.stringify([room])]);
+  const page = await context.newPage(); const go = async (stage, ready) => { await page.goto(server.url + '/#/round/' + room.id + '/' + stage); await page.locator(ready).first().waitFor(); };
+  const button = page.locator('[data-key="copy-ranks"]'), said = async () => (await button.textContent()).trim();
+  await go('review', '#review-comments'); await button.click(); await page.locator('[data-key="copy-ranks"]', { hasText: 'again' }).waitFor();
+  await go('rank', '.board-row'); await page.locator('[data-key="down-' + room.entries[0].id + '"]').click();
+  await go('review', '#review-comments'); assert.equal(await said(), 'Copy ranks'); assert.doesNotMatch(await page.locator('#review-ranks').textContent(), /Copied/);
+  await go('rank', '.board-row'); await page.locator('[data-key="up-' + room.entries[0].id + '"]').click();
+  await go('review', '#review-comments'); assert.equal(await said(), 'Copy ranks again');
+});

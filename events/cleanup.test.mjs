@@ -296,6 +296,8 @@ test('undoCleanup restores the entry and copy state, but not over a newer edit',
   const ranked = Object.assign({}, after, { entries: after.entries.map((e) => (e.id === 'e1' ? Object.assign({}, e, { rank: '2' }) : e)) });
   const one = C.undoCleanup(ranked, before, 'e1', 'Clean words.', 100).entries.find((e) => e.id === 'e1');
   assert.deepEqual([one.rank, one.comment], ['2', before.entries.find((e) => e.id === 'e1').comment]);
+  // The ranks changed after the clean text was used, so they must be copied again: Undo does not say done.
+  assert.equal(C.undoCleanup(Object.assign({}, accepted, { ranksCopiedAt: null }), Object.assign({}, before, { ranksCopiedAt: 5 }), 'e1', 'Clean words.', 100).state, 'review');
   // The round became done after the clean text was copied: the old text is not copied, so the round is open again.
   const open = Object.assign({}, before, { state: 'review', copiedAt: null, entries: before.entries.map((e) => (e.id === 'e1' ? Object.assign({}, e, { commentCopiedAt: null }) : e)) });
   const finished = C.undoCleanup(Object.assign({}, accepted, { state: 'done', copiedAt: 50, entries: accepted.entries.map((e) => (e.id === 'e1' ? Object.assign({}, e, { commentCopiedAt: 50 }) : e)) }), open, 'e1', 'Clean words.', 100);

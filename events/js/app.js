@@ -23,6 +23,7 @@ import { loadEventData } from './data.js';
 import { groupRoomsByDay } from './rooms.js';
 import { parseRoute, routeHash, roundTarget } from './routes.js';
 import { upsertRoom, findRoom } from './room.js';
+import { ranksMark } from './ballot.js';
 import { createDeleteRound } from './delete-round.js';
 import { migrateRooms, migrateSettings } from './migrate.js';
 import { keymap, keyOf } from './keys.js';
@@ -243,8 +244,9 @@ function boot(data) {
     rooms: () => readRooms().filter((r) => !r.assigned || Boolean(env.assigned && env.assigned.visible(r.assigned.meetId, r.assigned.panelId, r.assigned.owner))).filter((r) => !r.teamRound || Boolean(env.roundCode && env.roundCode.visible(r))),
     // False once this page lost the writer (or was frozen): its outbox and push queue stop.
     live: () => !stalePage && writer.isHeld(),
+    // Ranks that changed after their copy lose the copy mark here, for every screen (events/js/ballot.js ranksMark).
     // An assigned round the device no longer keeps is never written back (events/js/assigned.js assignedGone).
-    saveRoom: (room) => (assignedGone(store, env.now, room) ? false : store.set(ROOMS_KEY, upsertRoom(store.get(ROOMS_KEY, []), room))),
+    saveRoom: (room) => (assignedGone(store, env.now, room) ? false : store.set(ROOMS_KEY, upsertRoom(store.get(ROOMS_KEY, []), ranksMark(findRoom(store.get(ROOMS_KEY, []), room.id), room)))),
     go: (screen, id) => { location.hash = routeHash(screen, id); },
     ai: pageAI(), // step E13: the AI gate and the judge's own key (Review screen clean-up, Settings)
     settings: readSettings,

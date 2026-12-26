@@ -13,7 +13,7 @@
 // The text that goes on the ballot is ballotComment(entry): the comment, or the notes. Nothing else ever reaches it.
 
 // The plain label of each rule check (EVENTS.md §7). An event file lists the ids it uses.
-import { TEXT } from '../../core/assigned.js';
+import { TEXT, shortHash } from '../../core/assigned.js';
 export const CHECK_LABELS = Object.freeze({
   titleAuthor: 'Named the title and author',
   noProps: 'No props or costume',
@@ -136,6 +136,9 @@ export const setPrivateNote = (entry, text) => Object.assign({}, entry, { privat
 // An assigned round: the organiser may give the reason to the students, and the judge reads that at every box for it.
 // -> { html (the line above the box), attr (it describes the box) }, both '' for a judge's own round.
 export const reasonReaders = (room, id) => (room.assigned ? { html: `<p class="muted" id="${id}">${TEXT.studentsRead}</p>`, attr: ` aria-describedby="${id}"` } : { html: '', attr: '' });
+// A short mark of a copied text, to see later whether the text is still the same. The words are not kept: a judge may delete
+// them after the copy.
+export const copyMark = (text) => shortHash(String(text));
 // A copied round is open again after a change ('done' -> 'review'). Not a team round that was sent: it has nothing to copy.
 export const reopened = (room) => (room.state !== 'done' || (room.teamRound && room.teamRound.sent) ? {} : { state: 'review', copiedAt: null });
 // A reason that was copied before must be copied again after a change, on every screen that has its box. An empty reason

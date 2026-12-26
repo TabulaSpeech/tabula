@@ -39,10 +39,10 @@ export const validate = (round, chamber, now = Date.now()) => (chamber ? rankPro
 
 export function summary(round, chamber) {
   const next = chamber ? precedenceOrder(chamber, round)[0] : null;
-  return { status: sessionStatus(round), done: round.speeches.length, total: chamber ? chamber.legislators.filter((l) => statusIn(round, l) === 'present').length : 0, next: next ? next.code : null };
+  return { status: sessionStatus(round, chamber), done: round.speeches.length, total: chamber ? chamber.legislators.filter((l) => statusIn(round, l) === 'present').length : 0, next: next ? next.code : null };
 }
 
 export const rankModel = (round, chamber) => (chamber ? rankOf(chamber, round) : null);
-export const reviewModel = (round, chamber) => (chamber ? { status: sessionStatus(round), blocks: reviewBlocks(chamber, round) } : null);
+export const reviewModel = (round, chamber) => (chamber ? { status: sessionStatus(round, chamber), blocks: reviewBlocks(chamber, round) } : null);
 
 (globalThis.TabulaEvents = globalThis.TabulaEvents || {}).congressWorkspace = Object.freeze({ family, families, newRound, stages, mount, keys, validate, summary, rankModel, reviewModel, findRound, chamberOf });

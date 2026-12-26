@@ -286,7 +286,8 @@ export function undoCleanup(room, before, id, cleanText, now) {
   // Only the comment goes back: a time, a rank or a tag from the seconds since then stays.
   const back = (x) => { const n = Object.assign({}, x); for (const k of ['comment', 'commentSource', 'commentHadAi', 'commentCopiedAt']) if (k in old) n[k] = old[k]; else delete n[k]; return n; };
   // A done round is done again only when nothing else lost its copy mark since then.
-  const lost = (String(room.reasonForRank || '') !== String(before.reasonForRank || '') && String(room.reasonForRank || '').trim() && !room.reasonCopiedAt)
+  const lost = (before.ranksCopiedAt && !room.ranksCopiedAt)
+    || (String(room.reasonForRank || '') !== String(before.reasonForRank || '') && String(room.reasonForRank || '').trim() && !room.reasonCopiedAt)
     || before.entries.some((b) => b.id !== id && b.status !== 'noShow' && b.commentCopiedAt && !(room.entries.find((x) => x.id === b.id) || b).commentCopiedAt);
   // A round that became done since then is open again: the comment that comes back is not copied.
   const state = before.state === 'done' && !lost ? { state: 'done', copiedAt: before.copiedAt }

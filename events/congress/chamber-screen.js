@@ -118,7 +118,7 @@ export const outPill = (status) => (status === 'absent' || status === 'left' ? s
 // A session's status as a pill in words (color review §6 Chamber overview): green once submitted, a quiet tint while
 // in progress, plain before it starts.
 const SESSION_TONE = Object.freeze({ Submitted: ['ok', 'circle-check'], 'Ranks copied': ['live', 'copy'], Ranking: ['live', 'list-ordered'], Scoring: ['live', 'circle-dashed'], 'Not started': ['', 'circle'] });
-export const sessionPill = (s) => { const w = sessionStatus(s); const [tone, ic] = SESSION_TONE[w] || ['', '']; return statusPillHtml(tone, w, ic); };
+export const sessionPill = (s, chamber) => { const w = sessionStatus(s, chamber); const [tone, ic] = SESSION_TONE[w] || ['', '']; return statusPillHtml(tone, w, ic); };
 
 export function overviewHtml(state, chamber) {
   const sessions = chamberSessions(state, chamber.id);
@@ -132,7 +132,7 @@ export function overviewHtml(state, chamber) {
   const head = open ? `<div class="cg-row"><a class="b primary" href="#/round/${esc(open.id)}/log">Open session ${esc(open.number)}</a>${startBtn}</div>` : startBtn;
   const picked = (p.picked || []).map((f) => (f === 'poScale' ? 'PO points ' + scaleText(p.poScale) : 'who can be ranked: ' + RANK_POOL_WORDS[p.rankPool].toLowerCase()));
   const srows = sessions.map((s) => `<li><a class="room-link" href="#/round/${esc(s.id)}/log"><span class="room-name">Session ${esc(s.number)}</span>
-      ${sessionPill(s)}<span class="room-meta">${s.speeches.length} ${s.speeches.length === 1 ? 'speech' : 'speeches'}</span>${icon('chevron-right')}</a></li>`).join('');
+      ${sessionPill(s, chamber)}<span class="room-meta">${s.speeches.length} ${s.speeches.length === 1 ? 'speech' : 'speeches'}</span>${icon('chevron-right')}</a></li>`).join('');
   const lrows = chamber.legislators.map((l) => `<li class="cg-leg"><span class="code">${esc(l.code)}</span>${outPill(l.status)}<span class="muted">${esc(l.name || '')}</span>
       <label class="sr-only" for="st-${esc(l.id)}">Status of ${esc(l.code)}</label>
       <select id="st-${esc(l.id)}" data-status="${esc(l.id)}">${Object.keys(STATUS_WORDS).map((k) => `<option value="${k}"${l.status === k ? ' selected' : ''}>${STATUS_WORDS[k]}</option>`).join('')}</select></li>`).join('');

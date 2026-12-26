@@ -9,7 +9,7 @@ import { openBoard, withRating, withRanks, withOrderSet } from './js/board.js';
 import { setNotes, setPrivateNote, toggleCheck, ballotComment, applyInput } from './js/comments.js';
 import { migrateRoom } from './js/migrate.js';
 import {
-  ranksBlock, ranksProblems, critique, cards, checklist, statusText, markCopied, setComment, setRoomComment, setReasonReview, copyAllText, printModel,
+  ranksBlock, ranksProblems, critique, cards, checklist, statusText, markCopied, ranksMark, setComment, setRoomComment, setReasonReview, copyAllText, printModel,
 } from './js/ballot.js';
 import { ranksStageHtml, cardHtml, commentsStageHtml, summaryHtml, reasonCardHtml, menuItems } from './js/review-screen.js';
 import { printSheetHtml } from '../core/sheets.js';
@@ -207,4 +207,29 @@ test('a change in the room after Copy takes the "Copied" mark away, as an edit o
   assert.equal(applyInput(old, 'reason', 'More.', 6).state, 'done', 'a done round from before the copy marks');
   const plain = { id: 'r', state: 'judging', reasonForRank: '', entries: [] };
   assert.deepEqual(applyInput(plain, 'reason', 'Why.', 6), { id: 'r', state: 'judging', reasonForRank: 'Why.', updatedAt: 6, entries: [] }, 'nothing copied: only the words change');
+});
+
+// Why: a judge copied the ranks, then moved a speaker. Review still said "Copied", so the old ranks stayed on the ballot.
+test('a changed rank or rating after Copy asks for the copy again, and the same numbers again bring the mark back', () => {
+  let r = judged('nsda-invitational'); const id = (code) => idOf(r, code), swap = (x, a, b, now) => withRanks(x, { [id('D41')]: a, [id('A12')]: b, [id('C33')]: '3', [id('B07')]: '4' }, now);
+  for (const code of ['A12', 'B07', 'C33', 'D41']) r = withRating(r, id(code), '90', 7);
+  const marks = (x) => [x.state, x.ranksCopiedAt, x.copiedAt];
+  const ranks = markCopied(r, 'ranks', 10); assert.deepEqual(marks(ranks).slice(0, 2), ['review', 10]);
+  const done = ['reason', ...r.entries.map((e) => e.id)].reduce((x, what) => markCopied(x, what, 11), ranks); assert.deepEqual(marks(done), ['done', 10, 11]);
+  assert.equal(ranksMark(done, done), done);
+  const moved = ranksMark(done, swap(done, '2', '1', 12)); assert.deepEqual(marks(moved), ['review', null, null]);
+  assert.match(ranksStageHtml(moved), />Copy ranks</); assert.doesNotMatch(ranksStageHtml(moved), /Copied/);
+  assert.deepEqual(marks(ranksMark(moved, swap(moved, '1', '2', 13))).slice(0, 2), ['done', 10], 'back to what was copied');
+  const again = ranksMark(moved, markCopied(moved, 'ranks', 14)); assert.deepEqual([...marks(again).slice(0, 2), again.ranksWas], ['done', 14, undefined]);
+  assert.equal(ranksMark(again, swap(again, '1', '2', 15)).ranksCopiedAt, null, 'the older copy does not count any more');
+  assert.equal(ranksMark(done, withRating(done, id('A12'), '91', 12)).ranksCopiedAt, null, 'a rating is part of the copy');
+  // A rating that the copied text does not hold, a comment and a tag change nothing.
+  const plain = markCopied(judged('nsda-district'), 'ranks', 10); assert.equal(ranksMark(plain, withRating(plain, idOf(plain, 'A12'), '91', 12)).ranksCopiedAt, 10);
+  assert.equal(ranksMark(done, setComment(done, id('A12'), 'Other words.', 12)).ranksCopiedAt, 10);
+  const team = Object.assign({}, done, { teamRound: { sent: { n: 1, of: 1 } } }), sent = swap(team, '2', '1', 12); assert.equal(ranksMark(team, sent), sent, 'nothing to copy');
+  assert.equal(ranksMark(null, r), r);
+  // The copied words are not kept; the speaking order alone changes nothing; an older room never brings the mark back.
+  assert.doesNotMatch(JSON.stringify(moved.ranksWas), /A12|Rank/);
+  assert.equal(ranksMark(done, Object.assign({}, done, { entries: [...done.entries].reverse() })).ranksCopiedAt, 10);
+  const older = ranksMark(moved, swap(done, '3', '1', 16)); assert.deepEqual([older.ranksCopiedAt, older.state, older.ranksWas.at], [null, 'review', 10]);
 });
