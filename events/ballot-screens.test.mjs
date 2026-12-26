@@ -298,3 +298,11 @@ test('Review words match the ballot: a Rate round says ratings, and top-N rows p
   assert.equal((html.match(/class="muted preview-out">Not in top 3</g) || []).length, 2);
   assert.doesNotMatch(html, /class="preview-rank">–</);
 });
+
+// Why: nobody types an assigned round into another site. The line about the tournament site must never show there, also before the first send.
+test('the line about the tournament site shows on a round the judge copies, with its own word, and never on an assigned round', () => {
+  const line = (word) => 'On the tournament site, enter the ' + word + ' first. They lock when you submit. You can still add comments after.';
+  const own = ranked(mk('oo', 'nsda-district', 2));
+  assert.ok(ranksStageHtml(own).includes(line('ranks')));
+  assert.doesNotMatch(ranksStageHtml(Object.assign({}, own, { assigned: { meetId: 'm1', panelId: 'p1', owner: 'o1' } })), /tournament site|lock when/);
+});

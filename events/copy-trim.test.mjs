@@ -41,7 +41,9 @@ test('rank help keeps the top-N rule and the Alt keys in short sentences', () =>
 
 // Why: the lock rule is what stops a judge from submitting ranks before checking them; the shorter line must keep it (E30).
 test('review keeps the lock rule in three short facts', () => {
-  assert.match(read('js/review-screen.js'), /Enter ranks first\. Ranks lock on submit\. Comments stay open\./);
+  // CHANGED: the line says where the ranks go. Old line:
+  // assert.match(read('js/review-screen.js'), /Enter ranks first\. Ranks lock on submit\. Comments stay open\./);
+  assert.match(read('js/review-screen.js'), /On the tournament site, enter the \$\{word\} first\. They lock when you submit\. You can still add comments after\./);
 });
 
 // Why: the room toast and My day lines are read at a glance between rounds; a vendor name breaks DESIGN.md rule 9 (E9, E36-E38).

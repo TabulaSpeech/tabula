@@ -79,7 +79,7 @@ export function ranksStageHtml(room, sent = null) {
   return `<section class="review-stage ballot-preview" aria-labelledby="stage1">
     <div class="preview-head"><h2 id="stage1">${sent ? (ranked ? 'Ranks' : 'Ratings') : `1. ${ranked ? 'Ranks' : 'Ratings'} to submit`}</h2>
       ${team ? statusPillHtml(teamStatusTone(room), teamStatusText(room), teamStatusText(room) === 'Ballot sent' ? 'circle-check' : '', 'id="ranks-state"') : sent ? '' : copied ? statusPillHtml('ok', 'Copied', 'circle-check', 'id="ranks-state"') : statusPillHtml('caution', 'Not copied', 'circle', 'id="ranks-state"')}${copyBtn}</div>
-    ${sent ? '' : `<p class="muted">${team ? esc(TEAM_RANKS_NOTE) : 'Enter ranks first. Ranks lock on submit. Comments stay open.'}</p>`}
+    ${sent || room.assigned ? '' : `<p class="muted">${team ? esc(TEAM_RANKS_NOTE) : `On the tournament site, enter the ${word} first. They lock when you submit. You can still add comments after.`}</p>`}
     ${fix}${table}</section>`;
 }
 
