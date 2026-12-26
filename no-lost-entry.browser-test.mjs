@@ -68,6 +68,29 @@ test('a mouse press on Start, Pause or a prep clock leaves the cursor in the ope
   assert.deepEqual(errors, []);
 });
 
+// Why: below 820 px the same press took the cursor out of the open Add form, and the next space started or stopped the clock.
+test('a narrow window: a mouse press on Start or Pause leaves the cursor in the open Add form', async (t) => {
+  const { page, errors } = await open(t, { viewport: { width: 700, height: 800 } }); await page.evaluate(() => { showTab('flow'); FlowMobile.panel('add'); });
+  const title = page.locator('#mobile-analytic'), run = () => page.evaluate(() => Boolean(R.run)); await title.click(); await page.keyboard.type('one');
+  await page.locator('#t-start').click(); assert.equal(await run(), true); await page.keyboard.type(' two'); assert.equal(await run(), true, 'a space types');
+  await page.locator('#t-start').click(); assert.equal(await run(), false); await page.keyboard.type(' three');
+  assert.deepEqual([await title.inputValue(), await run(), errors], ['one two three', false, []]);
+});
+
+// Why: after a pick with the mouse in a rank list, or in "Speaks first", an arrow key to scroll picked another one, with no message.
+test('after a mouse pick in a rank list or in "Speaks first", an arrow key changes nothing; the keyboard still picks', async (t) => {
+  const { page, errors } = await open(t, { viewport: { width: 390, height: 800 } }); await page.evaluate(() => showTab('ballot'));
+  const rank = page.locator('[data-rank-sel]').first(), value = () => rank.inputValue();
+  await rank.waitFor(); await rank.click(); await rank.selectOption('2'); await page.waitForTimeout(50);
+  await page.keyboard.press('ArrowDown'); await page.waitForTimeout(50); assert.equal(await value(), '2');
+  await rank.focus(); await page.keyboard.press('Tab'); await rank.focus(); await rank.selectOption('3'); await page.waitForTimeout(50);
+  assert.equal(await page.evaluate(() => 'rankSel' in document.activeElement.dataset), true, 'picked with the keyboard: the focus stays');
+  const pf = await open(t, { started: false }); await Promise.all([pf.page.waitForEvent('load'), pf.page.evaluate(() => { showTab('setup'); switchFormat('pf'); })]); await pf.page.evaluate(() => acctBoot); await pf.page.evaluate(() => showTab('setup'));
+  const first = pf.page.locator('#first-side'); await first.waitFor(); const other = (await first.inputValue()) === 'aff' ? 'neg' : 'aff';
+  await first.click(); await first.selectOption(other); await pf.page.waitForTimeout(50); for (const k of ['ArrowDown', 'ArrowUp']) await pf.page.keyboard.press(k);
+  assert.deepEqual([await first.inputValue(), await pf.page.evaluate(() => document.activeElement.id === 'first-side'), errors, pf.errors], [other, false, [], []]);
+});
+
 // Why: an entry needs a title. With notes and no title, Save closed the box and the notes were gone, with no message.
 test('Save with notes and no title keeps the box open at Title; every other way out keeps the words too', async (t) => {
   const { page, errors } = await open(t); await page.evaluate(() => { showTab('flow'); FlowItems.startEntry(); });

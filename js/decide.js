@@ -560,6 +560,8 @@ document.addEventListener('click', () => {
   const letGo = () => { const a = document.activeElement; if (a && a.matches('input[type="radio"][name="winner"], input[type="radio"][data-rank]')) a.blur(); };
   letGo(); setTimeout(() => { if (pickMouse) letGo(); }, 0); // a click on the words beside it moves the focus after this; a key pressed since keeps it
 });
+// The same for a pick in a rank list (phone width) or in "Speaks first".
+document.addEventListener('change', (e) => { const t = e.target; if (pickMouse && t.matches('[data-rank-sel], #first-side')) setTimeout(() => { if (pickMouse && document.activeElement === t) t.blur(); }, 0); });
 document.addEventListener('change', (e) => {
   const t = e.target;
   if (t.name === 'winner') { R.ballot.winner = t.value; markTouched('winner'); save(); renderBallotCheck(); return; }
