@@ -1611,3 +1611,23 @@ test('words written after the send stay when the round is locked: "Changes not s
   await words(first); await again(); assert.deepEqual(await reasons(), ['Words of another judge.']);
   assert.deepEqual(errors, []);
 });
+
+// Why: a locked round came back as open, and "Open" said that the round is not on this device.
+test('a locked round is opened again: the judge opens it, the draft is kept, and the fix replaces the first ballot', async (t) => {
+  let state = 'open', yes = false, stored = null, n = 0; const list = () => ({ ...ROUNDS, rounds: [{ ...ROUNDS.rounds[0], state }, ROUNDS.rounds[1]] });
+  const { page, calls, errors } = await fixture(t, { width: 390, over: { accept: () => { yes = true; return { status: 200, body: {} }; }, myrounds: () => (yes ? { status: 200, body: list() } : { status: 403, body: { error: 'statement_required', statement: STATEMENT } }),
+    ballots: () => { const b = calls.filter((c) => c.path.endsWith('/ballots')).at(-1).body; n++; if (stored && stored.client_ballot_id !== b.client_ballot_id) return { status: 409, body: { error: 'ballot_exists' } }; stored = b; return { status: 200, body: { state: 'submitted', ballot_id: 'b-1' } }; } } });
+  const foot = page.locator('#review-submit'), again = async () => { await page.evaluate(() => { location.hash = '#/meet'; }); await page.reload(); await page.waitForTimeout(1200); };
+  const rooms = () => page.evaluate(() => Object.keys(localStorage).filter((k) => /rooms/i.test(k)).flatMap((k) => JSON.parse(localStorage.getItem(k))).filter((r) => r.assigned && r.assigned.panelId === 'panel-0001').map((r) => r.reasonForRank || ''));
+  await openRanked(page); await foot.getByRole('button', { name: 'Submit to organizer' }).click(); await foot.getByText('Ballot sent', { exact: true }).waitFor();
+  const first = stored; state = 'locked'; await again(); assert.deepEqual(await rooms(), [], 'locked, nothing unsent: the round goes');
+  state = 'open'; await again(); await page.locator('[data-asg-open="panel-0001"]').click(); await page.waitForFunction(() => /^#\/round\//.test(location.hash));
+  const id = (await page.evaluate(() => location.hash)).split('/')[2], go = (stage) => page.evaluate((h) => { location.hash = h; }, '#/round/' + id + '/' + stage);
+  // The server gives no ballot back: the round is empty, not "Ballot sent", and nothing went.
+  await go('review'); await foot.waitFor({ state: 'attached' }); assert.deepEqual([await foot.getByText('Ballot sent', { exact: true }).count(), n], [0, 1]);
+  await go('rank'); await page.locator('.board-row').first().waitFor(); await page.locator('#rank-reason').fill('Changed.'); await page.reload(); await page.locator('.board-row').first().waitFor();
+  assert.deepEqual(await rooms(), ['Changed.'], 'the draft is kept');
+  await page.getByRole('button', { name: 'Keep this order' }).click(); await go('review'); await foot.getByRole('button', { name: 'Submit to organizer' }).click(); await foot.getByText('Ballot sent', { exact: true }).waitFor();
+  assert.deepEqual([stored.client_ballot_id === first.client_ballot_id, stored.rev, stored.payload.reason], [true, first.rev + 1, 'Changed.']);
+  state = 'locked'; await again(); assert.deepEqual([await rooms(), n, errors], [[], 2, []]);
+});

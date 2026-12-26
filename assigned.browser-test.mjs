@@ -2943,3 +2943,24 @@ test('words written after the send stay when the round is locked: "Changes not s
   assert.deepEqual(await page.evaluate(() => [Boolean(R.assigned && R.assigned.panelId === 'panel-0001'), Object.values(store.get(ASG_DRAFTS, null) || {}).filter((r) => r.assigned.panelId === 'panel-0001').map((r) => [r.id, r.ballot.rfd])]), [false, [['other-judge-round', 'Words of another judge.']]]);
   assert.deepEqual(errors, []);
 });
+
+// Why: a locked round came back as open. The page showed an ordinary empty round, so the judge could not change
+// the ballot, and what they wrote belonged to no round.
+test('a locked round is opened again: the judge opens it, the draft is kept, and the fix replaces the first ballot', async (t) => {
+  let state = 'open', stored = null; const list = () => { const x = JSON.parse(JSON.stringify(ROUNDS)); x.rounds[0].state = state; return { status: 200, body: x }; };
+  const ballot = (b) => { if (stored && stored.client_ballot_id !== b.client_ballot_id) return { status: 409, body: { error: 'ballot_exists' } }; if (state === 'locked') return { status: 409, body: { error: 'ballot_final' } }; if (!stored || b.rev > stored.rev) stored = b; return { status: 200, body: { state: 'submitted', ballot_id: 'b-1' } }; };
+  const { page, calls, errors } = await open(t, { ballot, over: { myrounds: list, accept: () => ({ status: 200, body: {} }) } });
+  const ballots = () => calls.filter((c) => c.path.endsWith('/ballots')).length, ready = () => page.waitForFunction(() => typeof R !== 'undefined' && asgReady);
+  const goes = async () => { state = 'locked'; await Promise.all([page.waitForEvent('load'), page.evaluate(() => { asgClient.load(); })]); await ready(); assert.equal(await page.evaluate(() => Boolean(R.assigned)), false, 'locked, nothing unsent: the round goes'); };
+  await openAndFill(page, 'First.'); await page.locator('#asg-submit').click(); await page.locator('#asg-sent').waitFor(); await goes();
+  state = 'open'; await openFromList(page, 'panel-0001'); await page.evaluate(() => showTab('ballot'));
+  // The server gives no ballot back, so the page is empty. An empty ballot cannot go.
+  assert.deepEqual([await rfdOf(page), await page.locator('#asg-sent').isVisible()], ['panel-0001: ', false]);
+  if (await page.locator('#asg-submit').isEnabled()) await page.locator('#asg-submit').click();
+  assert.deepEqual([ballots(), stored.payload.rfd], [1, 'First.']);
+  await typeRfd(page, 'Changed.'); await page.reload(); await ready(); assert.equal(await rfdOf(page), 'panel-0001: Changed.', 'the draft is kept');
+  await page.evaluate(() => { R.ballot = { ...R.ballot, winner: 'neg', pts: { Aff: 27, Neg: 28 } }; save(); showTab('ballot'); });
+  await page.locator('#asg-submit').click(); await page.locator('#asg-sent').waitFor(); assert.deepEqual([stored.payload.rfd, stored.payload.winner, stored.rev], ['Changed.', 'neg', 2]);
+  await typeRfd(page, 'Changed again.'); await page.locator('#asg-submit', { hasText: 'Send the fix' }).click(); await page.locator('#asg-sent').waitFor(); assert.deepEqual([stored.payload.rfd, stored.rev], ['Changed again.', 3]);
+  await goes(); assert.deepEqual([ballots(), errors], [3, []]);
+});

@@ -3495,6 +3495,7 @@ each('a discarded ballot: the round is to do again, nothing goes by itself, and 
     const list = () => ({ status: 200, body: { ...ROUNDS, rounds: [{ ...ROUND('panel-0001'), panel_version: s.version, state: s.state, ...mine(), ...(s.named.length ? { discarded_ballots: s.named } : {}) }] } });
     const ballots = ({ body: b }) => {
       if (s.how === 'off') return { status: 503 };
+      if (s.how === 'final') return { status: 409, body: { error: 'ballot_final' } };
       const id = b.client_ballot_id; let r;
       if (s.dead.has(id)) r = b.rev > s.dead.rev ? { status: 409, body: { error: 'ballot_discarded', ballot_id: 'b-1', state: 'discarded', rev: s.dead.rev } } : { status: 200, body: { ballot_id: 'b-1', state: 'discarded', rev: s.dead.rev } };
       else if (b.panel_version !== s.version) r = { status: 409, body: { error: 'panel_changed' } };
@@ -3526,9 +3527,22 @@ each('a discarded ballot: the round is to do again, nothing goes by itself, and 
   { const s = await setup(); s.how = 'off'; await s.press('offline'); s.version++; s.named = ['an-id-of-another-device']; s.how = ''; await s.load(); await s.again(); // an id this device does not have
     assert.deepEqual([s.stored.w, s.item().status], ['offline', 'sent']); }
   { const s = await setup(); await s.press('old'); s.state = 'locked'; await s.load(); assert.equal(s.client.outbox.isGone(MEET, 'panel-0001'), true); // locked first: its copy went
-    s.state = 'open'; await s.load(); assert.equal(s.client.outbox.isGone(MEET, 'panel-0001'), true, 'only a discard brings it back');
+    // CHANGED: because a locked round can come back as open; the judge could not open it then. Old line:
+    // s.state = 'open'; await s.load(); assert.equal(s.client.outbox.isGone(MEET, 'panel-0001'), true, 'only a discard brings it back');
+    s.state = 'open'; await s.load(); assert.equal(s.client.outbox.isGone(MEET, 'panel-0001'), false, 'open again: it may be kept here');
+    s.state = 'locked'; await s.load();
     s.named = [s.stored.id]; s.stored = null; s.version++; await s.load(); assert.equal(s.client.outbox.isGone(MEET, 'panel-0001'), false);
     await s.press('new'); assert.equal(s.stored.w, 'new'); s.state = 'locked'; await s.load(); await s.load(); assert.equal(s.client.outbox.isGone(MEET, 'panel-0001'), true, 'locked again: it goes again'); }
+  { const s = await setup(); await s.press('old'); const { id, rev } = s.item(); s.state = 'locked'; await s.load(); assert.equal(s.item(), null); // locked, then open again: a change is the next rev of the same ballot
+    s.state = 'open'; await s.load(); const n = s.log.length; await s.again(); assert.equal(s.log.length, n, 'nothing goes by itself');
+    await s.press('changed'); assert.deepEqual([s.stored.w, s.stored.id, s.item().id, s.item().rev, s.item().status], ['changed', id, id, rev + 1, 'sent']);
+    await s.press('fix'); assert.deepEqual([s.stored.w, s.item().rev], ['fix', rev + 2]); s.state = 'locked'; await s.load(); assert.deepEqual([s.item(), s.client.outbox.isGone(MEET, 'panel-0001')], [null, true]);
+    // Open again, and that ballot was discarded meanwhile: with the list's word, or without it, the next one is a new ballot.
+    s.state = 'open'; s.dead.add(id); s.dead.rev = rev + 2; s.stored = null; await s.load(); await s.press('after'); assert.equal(s.item().status, 'discarded'); await s.press('after'); assert.deepEqual([s.stored.w, s.item().rev, s.item().id === id], ['after', 1, false]); }
+  { const s = await setup(); await s.press('old'); s.state = 'locked'; await s.load(); s.state = 'confirmed'; await s.load(); assert.equal(s.client.outbox.isGone(MEET, 'panel-0001'), true, 'confirmed is not open');
+    // Open again, and the change comes too late: the server has the first ballot, so this one reads as a fix that did not go.
+    s.state = 'open'; await s.load(); s.how = 'final'; await s.press('late');
+    const it = s.item(); assert.deepEqual([it.status, it.error, it.receipt && it.receipt.rev, it.rev, s.stored.w], ['final', 'ballot_final', 1, 2, 'old']); }
   for (const bad of [null, 'x', [5, null, {}, ''], {}]) { const s = await setup(); await s.press('old'); s.named = Array.isArray(bad) ? bad : []; await s.load(); assert.equal(s.item().status, 'sent', String(bad)); }
 });
 
