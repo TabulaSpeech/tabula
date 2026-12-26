@@ -548,6 +548,16 @@ function applyRank(speaker, value) {
   markTouched('ranks.' + speaker); save(); syncRanks(); renderBallotCheck();
   if (m.message) toast(m.message, { key: 'rank-moved' });
 }
+// After a mouse click on a winner or a rank, the button gives the focus back: an arrow key then scrolls the page, and does not
+// pick another one. A key, touch and a pen leave the focus where it is.
+let pickMouse = false;
+document.addEventListener('pointerdown', (e) => { pickMouse = e.pointerType === 'mouse'; }, true);
+document.addEventListener('keydown', () => { pickMouse = false; }, true);
+document.addEventListener('click', () => {
+  if (!pickMouse) return;
+  const letGo = () => { const a = document.activeElement; if (a && a.matches('input[type="radio"][name="winner"], input[type="radio"][data-rank]')) a.blur(); };
+  letGo(); setTimeout(() => { if (pickMouse) letGo(); }, 0); // a click on the words beside it moves the focus after this; a key pressed since keeps it
+});
 document.addEventListener('change', (e) => {
   const t = e.target;
   if (t.name === 'winner') { R.ballot.winner = t.value; markTouched('winner'); save(); renderBallotCheck(); return; }
