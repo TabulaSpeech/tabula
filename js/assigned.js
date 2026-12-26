@@ -746,6 +746,9 @@ function asgDrawPlace() {
     const html = parts.filter(Boolean).map((x) => (x === place ? `<strong>${escapeHtml(x)}</strong>` : escapeHtml(x))).join(' · ');
     if (el.innerHTML !== html) el.innerHTML = html;
   }
+  // The assigned round stays in My rounds, so there the button says nothing about clearing. An ordinary round keeps its words.
+  const fresh = document.getElementById('new-round'), words = R.assigned ? 'New round' : 'New round (clear all)';
+  if (fresh && fresh.textContent !== words) fresh.textContent = words;
 }
 
 // ---------- the bar under the ballot ----------

@@ -1976,6 +1976,15 @@ test('a question and then the list from a meet address: after both close the pag
 });
 
 const putDoc = (page, id) => page.evaluate((x) => docStore.put({ id: x, roundId: R.id, name: x + '.txt', side: 'aff', kind: 'text', data: 'Words.', addedAt: 1 }), id);
+// Why: "New round (clear all)" was not true with an assigned round open. That round stays in My rounds.
+test('the button for a new round says "clear all" only with an ordinary round open', async (t) => {
+  const { one, two, errors } = await twoPages(t); await two.close();
+  const words = () => one.locator('#new-round').textContent();
+  assert.deepEqual([await one.evaluate(() => Boolean(R.assigned)), await words()], [true, 'New round']);
+  await loadNew(one);
+  assert.deepEqual([await words(), errors], ['New round (clear all)', []]);
+});
+
 const docIds = (page) => page.evaluate(async () => (await docStore.tx('readonly', (st) => st.getAll())).map((d) => d.id).sort());
 const loadNew = async (page) => { await Promise.all([page.waitForEvent('load'), page.evaluate(() => startNewRound())]); await page.waitForFunction(() => typeof R !== 'undefined' && !R.assigned && document.readyState === 'complete'); await page.waitForTimeout(400); };
 
