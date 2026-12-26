@@ -119,6 +119,8 @@ test('a new round says what is cleared; for an assigned round, that it stays', (
   const go = (R) => { const b = Function('R', 'return ' + made)(R); return [b[0].label, b[1].label, b[1].kind]; };
   assert.deepEqual(go({}), ['Cancel', 'Clear and start new', 'danger']);
   assert.deepEqual(go({ assigned: true }), ['Cancel', 'Start new round', 'primary']);
+  // A held Enter on "New round" must not answer the question: the focus stands on Cancel, for both kinds of round.
+  for (const f of ['core', 'formatsetup']) assert.match(readFileSync(new URL('./js/' + f + '.js', import.meta.url), 'utf8'), /buttons: newRoundButtons\(\), cancelValue: false, focus: false,/);
 });
 
 // Why: a judge whose browser stopped saving follows this line at once. For an assigned round it must not name a file that round does not have.

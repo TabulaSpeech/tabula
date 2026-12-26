@@ -505,7 +505,7 @@ $('#new-round').addEventListener('click', async () => {
     body: newRoundBody(),
     radios: { legend: 'Format for the new round', name: 'new-round-format', value: FMT().id,
       options: L.FORMAT_IDS.map((id) => ({ value: id, label: L.labelOf(L.getFormat(id)) })) },
-    buttons: newRoundButtons(), cancelValue: false,
+    buttons: newRoundButtons(), cancelValue: false, focus: false, // Cancel: a held Enter never starts the round
   });
   if (!res || !res.value) return;
   startNewRound(L.getFormat(res.choice) || undefined);

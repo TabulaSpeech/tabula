@@ -18,7 +18,7 @@ async function switchFormat(id) {
     const ok = await ask({
       title: 'Start a new ' + L.labelOf(fmt) + ' round?',
       body: 'A round keeps the format it started with. ' + newRoundBody(),
-      buttons: newRoundButtons(), cancelValue: false,
+      buttons: newRoundButtons(), cancelValue: false, focus: false,
     });
     if (!ok) return renderFormatSetup();
   }
