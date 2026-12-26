@@ -15,7 +15,7 @@ import {
 } from './rank.js';
 import { boardCtx, ranksOf, ratingsOf, withRanks, withRating, openBoard, fillRest, restoreRanks, orderSet, withOrderSet, ORDER_LINE } from './board.js';
 import { attachDrag } from './rank-drag.js';
-import { entryOf, findRoom, roomEvent, present } from './room.js';
+import { entryOf, selectEntry, findRoom, roomEvent, present } from './room.js';
 import { roundLine } from './rooms.js';
 import { limitOf, clockText, graceOf } from './timer.js';
 import { rowTrackHtml } from './time-track.js';
@@ -244,7 +244,17 @@ export function createRankScreen(env) {
     acts.innerHTML = `<a class="b" href="#/room/${encodeURIComponent(roomId)}">${icon('pencil')}Edit comment</a>`
       + (tapMode ? '' : `<button class="b" type="button" data-dmove="up"${at <= 0 ? ' disabled' : ''}>${icon('chevron-up')}Move up</button>`
       + `<button class="b" type="button" data-dmove="down"${at >= order.length - 1 ? ' disabled' : ''}>${icon('chevron-down')}Move down</button>`);
+    // The room opens at the speaker used last (room.current), so the press makes this one the current speaker first. A press
+    // with the middle button opens a new tab and is no click. A speaker who left the round meanwhile has no place there.
+    const pick = (ev) => {
+      if (!ev.target.closest('a') || (ev.type === 'auxclick' && ev.button !== 1)) return;
+      const now = room();
+      if (!now || !entryOf(now, eid)) { ev.preventDefault(); if (detail) detail.close(); draw(); }
+      else if (now.current !== eid) { save(selectEntry(now, eid, env.now())); if ((room() || {}).current !== eid) ev.preventDefault(); } // not saved: never open another speaker
+    };
+    acts.addEventListener('auxclick', pick);
     acts.addEventListener('click', (ev) => {
+      pick(ev);
       const b = ev.target.closest('[data-dmove]');
       if (!b || !detail) return;
       const kind = b.dataset.dmove;
