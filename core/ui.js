@@ -242,6 +242,7 @@ export function createUI({ behind }) {
   function ask(opts) { const p = askChain.then(() => askOpen(opts || {})); askChain = p.catch(() => {}); return p; }
   function askOpen(o) {
     return new Promise((resolve) => {
+      freeSpot();
       const wrap = $('#ask'), card = $('#ask-card'), x = $('#ask-x');
       const opener = document.activeElement;
       const buttons = o.buttons && o.buttons.length ? o.buttons.slice(0, 3) : [{ label: 'OK', value: true, kind: 'primary' }];
@@ -388,12 +389,36 @@ export function createUI({ behind }) {
   const focusedToast = () => toastList.find((t) => t.el.contains(document.activeElement)) || null;
   escLayer('toast', 1, () => Boolean(focusedToast()), () => { const t = focusedToast(); if (t) toastClose(t); });
 
+  // ---------- the second tap of a double tap ----------
+  // A press that closes a modalDialog leaves the page behind under the finger. For a moment that one spot takes no press,
+  // so the second tap of a double tap never presses what stands there. The rest of the page, the keyboard and a press
+  // that a program makes (a click with detail 0) work at once, and a new dialog ends it.
+  // performance.now(): a device clock that is set back must not keep the spot blocked.
+  const SPOT_MS = 600, SPOT_PX = 24;
+  let spot = null; // { x, y, until, eat }: eat is true while a press that began in the spot goes on
+  const PRESS = ['pointerdown', 'pointercancel', 'mousedown', 'mouseup', 'click'];
+  function onSpot(e) {
+    if (e.type === 'pointerdown') {
+      if (performance.now() >= spot.until) return freeSpot();
+      spot.eat = Math.hypot(e.clientX - spot.x, e.clientY - spot.y) <= SPOT_PX;
+    }
+    if (performance.now() >= spot.until + 2 * SPOT_MS) return freeSpot(); // a press that never ended blocks nothing later
+    if (!spot.eat || (e.type === 'click' && !e.detail)) return;
+    if (e.type === 'click' || e.type === 'pointercancel') spot.eat = false; // the press is over
+    if (e.type === 'pointercancel') return;
+    e.preventDefault(); e.stopImmediatePropagation();
+  }
+  function freeSpot() { if (!spot) return; spot = null; for (const k of PRESS) document.removeEventListener(k, onSpot, true); }
+  function holdSpot(x, y) { spot = { x, y, until: performance.now() + SPOT_MS, eat: false }; for (const k of PRESS) document.addEventListener(k, onSpot, true); }
+
   // ---------- a dialog with its own markup (Slice 4: Print / PDF and Copy for the tournament ballot) ----------
   // The same rules as ask(): the page behind is inert, Tab stays inside, Esc / × / the dim layer close it, and focus
   // goes back to the opener. modalDialog(wrap, card, { rank, onClose }) -> { open(focusEl), close(), isOpen() }.
   function modalDialog(wrap, card, opts) {
     const o = opts || {};
     let opener = null, wasInert = [], behindEls = [];
+    let press = null; // the last press by touch, pen or mouse in this dialog; a key clears it
+    const notePress = (e) => { press = e.type === 'pointerdown' ? { x: e.clientX, y: e.clientY, at: performance.now() } : null; };
     const isOpen = () => !wrap.hidden;
     // A radio group is one Tab stop (arrow keys move inside it): keep only its checked radio, or its first when none is.
     const oneStop = (el) => el.type !== 'radio' || !el.name || (() => {
@@ -413,12 +438,14 @@ export function createUI({ behind }) {
     const onBackdrop = (e) => { if (e.target === wrap) close(); };
     function open(focusEl) {
       if (isOpen()) return;
+      freeSpot(); press = null;
       opener = document.activeElement;
       behindEls = [...document.querySelectorAll(behind)];
       wasInert = behindEls.map((el) => el.inert);
       behindEls.forEach((el) => { el.inert = true; });
       wrap.hidden = false;
       card.addEventListener('keydown', trap); wrap.addEventListener('mousedown', onBackdrop);
+      wrap.addEventListener('pointerdown', notePress, true); wrap.addEventListener('keydown', notePress, true);
       const first = focusEl || focusables()[0];
       if (first) first.focus();
     }
@@ -426,11 +453,13 @@ export function createUI({ behind }) {
       if (!isOpen()) return;
       wrap.hidden = true;
       card.removeEventListener('keydown', trap); wrap.removeEventListener('mousedown', onBackdrop);
+      wrap.removeEventListener('pointerdown', notePress, true); wrap.removeEventListener('keydown', notePress, true);
+      if (press && performance.now() - press.at < 2 * SPOT_MS) holdSpot(press.x, press.y);
       behindEls.forEach((el, i) => { el.inert = wasInert[i]; });
       if (o.onClose) o.onClose();
       if (opener && opener.focus && document.contains(opener)) opener.focus();
     }
-    escLayer(o.name || 'modal', o.rank || 85, isOpen, close);
+    escLayer(o.name || 'modal', o.rank || 85, isOpen, () => { press = null; close(); }); // Esc: no press closed it
     return { open, close, isOpen };
   }
 
