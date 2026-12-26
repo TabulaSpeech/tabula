@@ -362,7 +362,7 @@ export function createUI({ behind }) {
       card.addEventListener('keydown', trap); wrap.addEventListener('click', onBackdrop); x.addEventListener('click', onX);
       if (inp) { input.addEventListener('input', onInput); input.addEventListener('keydown', onEnter); }
       check();
-      wrap.hidden = false;
+      wrap.hidden = false; holdOpening();
       askState = { close: () => done(cancelValue) };
       if (inp) { input.focus(); input.select(); }
       else els[askFirstFocus(buttons, { focus: o.focus, hasFocus: 'focus' in o, cancelValue })].focus();
@@ -370,7 +370,7 @@ export function createUI({ behind }) {
         if (!askState) return;
         card.removeEventListener('keydown', trap); wrap.removeEventListener('click', onBackdrop); x.removeEventListener('click', onX);
         input.removeEventListener('input', onInput); input.removeEventListener('keydown', onEnter);
-        wrap.hidden = true; askState = null;
+        wrap.hidden = true; askState = null; freeSpot(); // the page behind takes every press at once
         behindEls.forEach((el, i) => { el.inert = wasInert[i]; });
         if (opener && opener.focus && document.contains(opener)) opener.focus();
         resolve(v);
@@ -389,7 +389,7 @@ export function createUI({ behind }) {
     if (e.key !== 'Escape' || e.isComposing) return;
     const top = escTop(ESC_LAYERS.map((l) => { let open = false; try { open = Boolean(l.isOpen()); } catch {} return { rank: typeof l.rank === 'function' ? l.rank() : l.rank, open }; }));
     if (top < 0) return;
-    e.preventDefault(); e.stopImmediatePropagation();
+    e.preventDefault(); e.stopImmediatePropagation(); lastPress = null; // the listener below never sees this key
     ESC_LAYERS[top].close();
   }, true);
   escLayer('ask', 90, askIsOpen, () => askState.close());
@@ -399,26 +399,40 @@ export function createUI({ behind }) {
   escLayer('toast', 1, () => Boolean(focusedToast()), () => { const t = focusedToast(); if (t) toastClose(t); });
 
   // ---------- the second tap of a double tap ----------
-  // A press that closes a modalDialog leaves the page behind under the finger. For a moment that one spot takes no press,
-  // so the second tap of a double tap never presses what stands there. The rest of the page, the keyboard and a press
-  // that a program makes (a click with detail 0) work at once, and a new dialog ends it.
+  // A press that opens a dialog can put one of its buttons under the finger, and a press that closes a modalDialog leaves
+  // the page behind there. For a moment that one spot takes no press, so the second tap of a double tap never presses
+  // what stands there. The rest of the page, the keyboard and a press that a program makes (a click with detail 0) work
+  // at once. A new dialog moves the spot to the press that opened it, and a dialog that closes ends it.
+  // After an opening the spot is as wide as a finger that taps twice in a hurry (OPEN_PX): the wrong button can delete.
+  // There each tap that was held keeps the spot for TAP_MS more, so a row of quick taps never gets through.
   // performance.now(): a device clock that is set back must not keep the spot blocked.
-  const SPOT_MS = 600, SPOT_PX = 24;
-  let spot = null; // { x, y, until, eat }: eat is true while a press that began in the spot goes on
+  const SPOT_MS = 600, TAP_MS = 400, SPOT_PX = 24, OPEN_PX = 48;
+  let spot = null; // { x, y, r, until, eat }: eat is true while a press that began in the spot goes on
   const PRESS = ['pointerdown', 'pointercancel', 'mousedown', 'mouseup', 'click'];
+  // The time of the press itself (timeStamp), not of its handling: on a busy page a second tap waits and comes late. The
+  // click is measured too: on a busy page its pointerdown can come before the dialog opens.
   function onSpot(e) {
+    const at = e.timeStamp, near = at < spot.until && Math.hypot(e.clientX - spot.x, e.clientY - spot.y) <= spot.r;
     if (e.type === 'pointerdown') {
-      if (performance.now() >= spot.until) return freeSpot();
-      spot.eat = Math.hypot(e.clientX - spot.x, e.clientY - spot.y) <= SPOT_PX;
+      if (at >= spot.until) return freeSpot();
+      spot.eat = near; if (near && spot.r === OPEN_PX) spot.until = Math.max(spot.until, at + TAP_MS);
     }
-    if (performance.now() >= spot.until + 2 * SPOT_MS) return freeSpot(); // a press that never ended blocks nothing later
-    if (!spot.eat || (e.type === 'click' && !e.detail)) return;
+    if (at >= spot.until + 2 * SPOT_MS) return freeSpot(); // a press that never ended blocks nothing later
+    if (!(spot.eat || near) || (e.type === 'click' && !e.detail)) return;
     if (e.type === 'click' || e.type === 'pointercancel') spot.eat = false; // the press is over
     if (e.type === 'pointercancel') return;
+    lastPress = null; // a press that was held opens nothing
     e.preventDefault(); e.stopImmediatePropagation();
   }
   function freeSpot() { if (!spot) return; spot = null; for (const k of PRESS) document.removeEventListener(k, onSpot, true); }
-  function holdSpot(x, y) { spot = { x, y, until: performance.now() + SPOT_MS, eat: false }; for (const k of PRESS) document.addEventListener(k, onSpot, true); }
+  function holdSpot(x, y, r = SPOT_PX) { spot = { x, y, r, until: performance.now() + SPOT_MS, eat: false }; for (const k of PRESS) document.addEventListener(k, onSpot, true); }
+  // The last press by touch, pen or mouse on the page; a key clears it, so a dialog opened by a key holds nothing. Its time
+  // is taken again at the click, which opens the dialog: after a long press, or on a page that stalls, the click comes late.
+  let lastPress = null;
+  document.addEventListener('pointerdown', (e) => { lastPress = { x: e.clientX, y: e.clientY, at: performance.now() }; }, true);
+  document.addEventListener('click', (e) => { if (e.detail && lastPress) lastPress.at = performance.now(); }, true);
+  document.addEventListener('keydown', () => { lastPress = null; }, true);
+  function holdOpening() { if (lastPress && performance.now() - lastPress.at < 2 * SPOT_MS) holdSpot(lastPress.x, lastPress.y, OPEN_PX); }
 
   // ---------- a dialog with its own markup (Slice 4: Print / PDF and Copy for the tournament ballot) ----------
   // The same rules as ask(): the page behind is inert, Tab stays inside, Esc / × / the dim layer close it, and focus
@@ -452,7 +466,7 @@ export function createUI({ behind }) {
       behindEls = [...document.querySelectorAll(behind)];
       wasInert = behindEls.map((el) => el.inert);
       behindEls.forEach((el) => { el.inert = true; });
-      wrap.hidden = false;
+      wrap.hidden = false; holdOpening();
       card.addEventListener('keydown', trap); wrap.addEventListener('mousedown', onBackdrop);
       wrap.addEventListener('pointerdown', notePress, true); wrap.addEventListener('keydown', notePress, true);
       const first = focusEl || focusables()[0];
@@ -463,7 +477,7 @@ export function createUI({ behind }) {
       wrap.hidden = true;
       card.removeEventListener('keydown', trap); wrap.removeEventListener('mousedown', onBackdrop);
       wrap.removeEventListener('pointerdown', notePress, true); wrap.removeEventListener('keydown', notePress, true);
-      if (press && performance.now() - press.at < 2 * SPOT_MS) holdSpot(press.x, press.y);
+      freeSpot(); if (press && performance.now() - press.at < 2 * SPOT_MS) holdSpot(press.x, press.y);
       behindEls.forEach((el, i) => { el.inert = wasInert[i]; });
       if (o.onClose) o.onClose();
       if (opener && opener.focus && document.contains(opener)) opener.focus();

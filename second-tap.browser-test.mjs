@@ -73,17 +73,22 @@ test('after the sheet closes everything else works at once, and the spot too aft
   assert.deepEqual(errors, []);
 });
 
-test('a dialog that opens at once takes a press in the same spot, and a dialog closed with a key leaves no guard', { timeout: 60000 }, async (t) => {
+// CHANGED: a dialog that opens under the finger holds that spot for 0.6 s too. The second tap of a double tap on "Clear
+// this device" deleted every round (events/opening-tap.browser-test.mjs). Every other place in the new dialog works at once.
+test('a dialog that opens at once holds the same spot for 0.6 s and takes a press elsewhere, and a dialog closed with a key leaves no guard', { timeout: 60000 }, async (t) => {
   const { page, errors, openCopy, middle, tap } = await ballot(t);
   await openCopy(); let x = await middle('#copy-card .ask-x');
   await tap(x); await page.evaluate(() => printDlg.open());
   await page.evaluate(([a, b]) => { const b2 = document.createElement('button'); b2.id = 'here'; b2.style.cssText = `position:fixed;z-index:9;left:${a - 20}px;top:${b - 20}px;width:40px;height:40px`; b2.onclick = () => { window.pressed = true; }; document.querySelector('#print-card').append(b2); }, x);
-  await tap(x); assert.equal(await page.evaluate(() => window.pressed), true, 'modalDialog');
+  await tap(x); assert.equal(await page.evaluate(() => window.pressed), undefined, 'the second tap');
+  await page.waitForTimeout(650); await tap(x); assert.equal(await page.evaluate(() => window.pressed), true, 'modalDialog');
   await page.evaluate(() => { document.querySelector('#here').remove(); printDlg.close(); });
-  // ask() after the sheet: its × is at once ready.
-  await openCopy(); await tap(await middle('#copy-card .ask-x'));
+  // ask() after the sheet: a button away from the finger is at once ready. Its × stands under the finger, so it waits too.
+  await page.waitForTimeout(1300); await openCopy(); x = await middle('#copy-card .ask-x'); await tap(x); // the copy sheet is opened by the test, not by a press
   await page.evaluate(() => { ask({ title: 'Placeholder?', body: 'Placeholder.' }).then(() => { window.answered = true; }); });
-  await page.locator('#ask-x').waitFor(); await tap(await middle('#ask-x')); await page.waitForFunction(() => window.answered);
+  await page.locator('#ask-x').waitFor(); const ok = await middle('#ask-btns button'); assert.ok(Math.hypot(ok[0] - x[0], ok[1] - x[1]) > 48);
+  const x2 = await middle('#ask-x'); assert.ok(Math.hypot(x2[0] - x[0], x2[1] - x[1]) < 24); await tap(x2); assert.equal(await page.evaluate(() => window.answered), undefined, 'the × under the finger');
+  await tap(ok); await page.waitForFunction(() => window.answered, null, { timeout: 5000 });
   // A tap in the sheet and then Esc: the key closed it, so the next press in the same spot counts.
   await openCopy(); x = await middle('#copy-title');
   await tap(x); await page.keyboard.press('Escape'); await page.locator('#copy-card').waitFor({ state: 'hidden' });
