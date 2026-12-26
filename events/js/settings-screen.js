@@ -482,13 +482,13 @@ export function createSettingsScreen(env) {
   }
 
   // Restore the checked backup, after one confirm (it replaces everything, like Clear this device). Undo in the toast
-  // puts this device back as it was while the tab is open.
+  // puts this device back as it was, for as long as the toast shows (about 10 seconds).
   async function restoreChecked() {
     const b = checked && checked.backup;
     if (!b || recovery || env.store.journal.state().blocked) return;
     const ok = await env.ui.ask({
       title: 'Restore this backup?',
-      body: ['It replaces every round and setting on this device (now: ' + hereText() + ').', 'You can undo it while this tab is open.'],
+      body: ['This replaces every round and setting in Speech Events on this device (now: ' + hereText() + '). To keep them, cancel and download a backup first.'],
       buttons: [{ label: 'Cancel', value: false }, { label: 'Replace my data', value: true, kind: 'danger' }],
       cancelValue: false,
     });

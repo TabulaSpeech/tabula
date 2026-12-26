@@ -360,6 +360,8 @@ test('Check a backup shows the contents and changes nothing until Restore; Undo 
   rig.ui.answers.push(false); // Cancel in the confirm
   await rig.click('set-check-restore');
   assert.equal(rig.ui.asks.at(-1).title, 'Restore this backup?');
+  // CHANGED: added. The Undo shows for about 10 seconds, so the dialog no longer says "You can undo it while this tab is open."
+  assert.match(rig.ui.asks.at(-1).body.join(' '), /^This replaces every round and setting in Speech Events on this device \(now: [^)]+\)\. To keep them, cancel and download a backup first\.$/);
   assert.deepEqual(rig.ui.asks.at(-1).buttons.map((x) => [x.value, x.kind]), [[false, undefined], [true, 'danger']]);
   assert.match(rig.ui.asks.at(-1).body.join(' '), /now: 1 round/);
   assert.deepEqual(local.dump(), before, 'Cancel changes nothing');
