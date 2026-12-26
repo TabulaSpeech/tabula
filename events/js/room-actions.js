@@ -6,6 +6,7 @@
 import { entryOf } from './room.js';
 import { digitOf, pressDigit, pressEnter } from './number-pick.js';
 import { markCrossEntered, clearCrossEntered } from './cross-entry.js';
+import { undoInRound } from './round-undo.js';
 
 // A small state holder for the typed digits. run(action, count) returns { mine, handled, pick, hint, error }:
 //   mine: the action is one of the number keys (the screen tries nothing else for it);
@@ -35,16 +36,18 @@ export function createNumberPicker() {
 }
 
 export async function crossEntryAction(action, id, ctx) {
-  const { env } = ctx;
+  const { env } = ctx, at = ctx.room();
+  if (!at) return;
+  const undo = (change) => undoInRound(env, at.id, change, ctx.draw, () => (ctx.room() || {}).id);
   if (action === 'cross') {
     const note = await env.ui.ask({ title: 'Cross-entered', body: 'Speaks here later. Stays on the ballot.', input: { label: 'Note', placeholder: 'Room 204, IX', required: false, maxLength: 120 }, buttons: [{ label: 'Cancel', value: null }, { label: 'Mark cross-entered', value: 'ok', kind: 'primary' }] });
-    if (note == null) return;
+    if (note == null || (ctx.room() || {}).id !== at.id) return; // or the judge left this round while the question was open
     const res = markCrossEntered(ctx.room(), id, note, env.now());
     if (res.refused) { env.ui.toast(res.refused, { kind: 'error', key: 'roster' }); return; }
     if (!res.prev) return;
     ctx.closeMenu(); ctx.save(res.room); ctx.draw();
     const code = entryOf(ctx.room(), id).code;
-    env.ui.toast(code + ' marked cross-entered.', { action: { label: 'Undo', name: 'Undo: ' + code + ' cross-entered', run: () => { const cur = ctx.room(); if (cur) { ctx.save(clearCrossEntered(cur, id, env.now(), res.prev)); ctx.draw(); } } } });
+    env.ui.toast(code + ' marked cross-entered.', { action: { label: 'Undo', name: 'Undo: ' + code + ' cross-entered', run: () => undo((cur) => clearCrossEntered(cur, id, env.now(), res.prev)) } });
     return;
   }
   if (action === 'uncross') {
@@ -52,6 +55,6 @@ export async function crossEntryAction(action, id, ctx) {
     if (!before) return;
     const was = before.crossEntry || {};
     ctx.closeMenu(); ctx.save(clearCrossEntered(ctx.room(), id, env.now())); ctx.draw();
-    env.ui.toast(before.code + ' is back in the room.', { action: { label: 'Undo', name: 'Undo: ' + before.code + ' back in the room', run: () => { const cur = ctx.room(); if (cur) { ctx.save(markCrossEntered(cur, id, was.note, env.now(), was.expectedAt).room); ctx.draw(); } } } });
+    env.ui.toast(before.code + ' is back in the room.', { action: { label: 'Undo', name: 'Undo: ' + before.code + ' back in the room', run: () => undo((cur) => markCrossEntered(cur, id, was.note, env.now(), was.expectedAt).room) } });
   }
 }

@@ -242,17 +242,20 @@ export function removeEntry(room, id, now) {
   const list = room.entries.filter((e) => e.id !== id);
   const next = withEntries(room, list, now);
   if (room.current === id) next.current = list.length ? list[Math.min(at, list.length - 1)].id : null;
-  return { room: next, removed: { entry, place: at + 1, wasCurrent: room.current === id } };
+  return { room: next, removed: { entry, place: at + 1, wasCurrent: room.current === id, then: workOf(next) } };
 }
+// The current entry with all its work, but not its place on the list.
+const workOf = (room) => JSON.stringify(Object.assign({}, entryOf(room, room.current), { order: 0 }));
 // Undo a remove: put the entry back at its old place (or the end, if the list is shorter now). A code someone has
-// added again since is not doubled: the restore is refused and the room stays as it is.
+// added again since is not doubled: the restore is refused and the room stays as it is. An entry that was on screen comes
+// back on screen, but not when the judge has worked on the next one since: their words must not land on another student.
 export function restoreEntry(room, removed, now) {
   if (!removed || !removed.entry || entryOf(room, removed.entry.id)) return room;
   if (room.entries.some((e) => e.code === removed.entry.code)) return room;
   const list = room.entries.slice();
   list.splice(Math.min(removed.place - 1, list.length), 0, removed.entry);
   const next = withEntries(room, list, now);
-  return next.current && !removed.wasCurrent ? next : Object.assign(next, { current: removed.entry.id });
+  return next.current && (!removed.wasCurrent || workOf(room) !== removed.then) ? next : Object.assign(next, { current: removed.entry.id });
 }
 
 // One roster action from the row menu, with its Undo (DESIGN.md §4.1, §1 rule 6). action: 'up' | 'down' | 'end' |

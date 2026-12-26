@@ -219,7 +219,7 @@ test('Review stage 1 is a ballot preview: Over grace pill only when true, copy b
   assert.match(head, /data-what="ranks"/);
   // CHANGED 2026-11-24 because the owner approved EVENTS-COLOR-ICON-REVIEW.md (D2-A status tints with words and icons; top 10 #4: no solid status pills). Old line:
   //   assert.match(head, /id="ranks-state">Not sent</);
-  assert.match(head, /id="ranks-state"><svg class="i i-14" aria-hidden="true" focusable="false"><use href="#i-circle"\/><\/svg>Not sent</);
+  assert.match(head, /id="ranks-state"><svg class="i i-14" aria-hidden="true" focusable="false"><use href="#i-circle"\/><\/svg>Not copied</); // CHANGED: was "Not sent"; the judge copies these ranks
   assert.equal((html.match(/class="pill err">Over grace</g) || []).length, 1);
   assert.equal((html.match(/<span class="sr-only">No<\/span>/g) || []).length, 2);
   const sent = ranksStageHtml(Object.assign({}, r, { ranksCopiedAt: 9 }));
@@ -285,12 +285,24 @@ test('the critique check counts a "Make the … clearer" sentence as a thing to 
 // top N; a judge reads the first as a missing step that does not exist, and the second as a rank they forgot to give.
 test('Review words match the ballot: a Rate round says ratings, and top-N rows past N say "Not in top N"', () => {
   const rate = mk('hi', 'rate-only', 2);
-  assert.equal(statusText(rate), 'Ratings not sent');
+  // CHANGED: this app does not send an ordinary round's ballot; the judge copies it. Old line:
+  //   assert.equal(statusText(rate), 'Ratings not sent');
+  assert.equal(statusText(rate), 'Ratings not copied');
   // CHANGED 2026-11-30 because the architect approved one word per state (state-words.js): the review stage reads "Comments open" for every round type; the checklist still says ratings. Old line:
   //   assert.equal(statusText(Object.assign({}, rate, { ranksCopiedAt: 5 })), 'Ratings sent, comments open');
   assert.equal(statusText(Object.assign({}, rate, { ranksCopiedAt: 5 })), 'Comments open');
-  assert.equal(statusText(ranked(mk('oo', 'nsda-district', 2))), 'Ranks not sent', 'a ranked round keeps its words');
+  // CHANGED: this app does not send an ordinary round's ballot; the judge copies it. Old line:
+  //   assert.equal(statusText(ranked(mk('oo', 'nsda-district', 2))), 'Ranks not sent', 'a ranked round keeps its words');
+  assert.equal(statusText(ranked(mk('oo', 'nsda-district', 2))), 'Ranks not copied', 'a ranked round says ranks');
   const html = ranksStageHtml(ranked(mk('oo', 'top-three', 5)));
   assert.equal((html.match(/class="muted preview-out">Not in top 3</g) || []).length, 2);
   assert.doesNotMatch(html, /class="preview-rank">–</);
+});
+
+// Why: nobody types an assigned round into another site. The line about the tournament site must never show there, also before the first send.
+test('the line about the tournament site shows on a round the judge copies, with its own word, and never on an assigned round', () => {
+  const line = (word) => 'On the tournament site, enter the ' + word + ' first. They lock when you submit. You can still add comments after.';
+  const own = ranked(mk('oo', 'nsda-district', 2));
+  assert.ok(ranksStageHtml(own).includes(line('ranks')));
+  assert.doesNotMatch(ranksStageHtml(Object.assign({}, own, { assigned: { meetId: 'm1', panelId: 'p1', owner: 'o1' } })), /tournament site|lock when/);
 });

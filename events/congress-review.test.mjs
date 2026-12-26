@@ -13,6 +13,7 @@ import { startTerm, endTerm, reopenTerm, setHourScore, HOUR_MS } from './congres
 import { summary } from './congress/workspace.js';
 import { rankPool, toggleRank, rankModel } from './congress/rank.js';
 import { reviewBlocks, unscoredSpeeches, unscoredLine } from './congress/review.js';
+import { copyMark } from './js/comments.js';
 import { BETA_LINE, CHECK_RULE, barHtml, rankHtml, reviewHtml, poCardHtml, gridHtml, statsText, enterPick } from './congress/views.js';
 import { setupHtml, listHtml, overviewHtml, openFactsHtml, profileNote, statusChange } from './congress/chamber-screen.js';
 import { migrateCongress, withChamber, withSession, findChamber, findSession } from './congress/store.js';
@@ -320,10 +321,25 @@ test('the session page wires Undo, the Enter pick and the submitted copy to the 
   assert.match(src, /save\(reopenTerm\(cur\)\)/);
   assert.match(src, /enterPick\(c, s, q\)/);
   assert.match(src, /save\(setSubmitted\(s, c, !was, now, latest\(\)\)\)/);
-  assert.match(src, /if \(id === 'ranks'\) save\(Object\.assign\(\{\}, closeSession\(fresh, parts\(\)\.c\), \{ copiedAt: env\.now\(\) \}\)\);/);
+  // CHANGED: because a mark of the copied text is kept, so that a later change shows. Old line:
+  // assert.match(src, /if \(id === 'ranks'\) save\(Object\.assign\(\{\}, closeSession\(fresh, parts\(\)\.c\), \{ copiedAt: env\.now\(\) \}\)\);/);
+  assert.match(src, /if \(id === 'ranks'\) save\(Object\.assign\(\{\}, closeSession\(fresh, parts\(\)\.c\), \{ copiedAt: env\.now\(\), copiedMark: copyMark\(b\.text\) \}\)\);/);
   assert.match(src, /save\(setSubmitted\(cur\.s, cur\.c, false, env\.now\(\), latest\(\)\)\)/);
   const cs = read('./congress/chamber-screen.js');
   assert.match(cs, /io\.write\(statusChange\(io\.read\(\), id, sel\.dataset\.status, sel\.value, env\.now\(\)\)\)/);
   assert.match(cs, /for \(const old of earlier\) next = withSession\(next, closeSession\(old, c\)\);/);
   assert.match(read('./congress/congress.css'), /\.cg-cell \{ min-width: 2\.75rem; min-height: 2\.75rem;/, 'speech boxes are 44 px tap targets');
+});
+
+// Why: points or a rank changed after Copy, and Review still said "Copied": the old number stayed on the ballot.
+test('Review: a change after Copy asks for the copy again, and the session keeps what the copy did to it', () => {
+  const c = chamberOf(8); let s = speak(newSession(c, [], { now: 0, makeId }).session, c, 0, 0, { points: 5 });
+  s = toggleRank(c, s, c.legislators[0].id);
+  const find = (x, kind) => reviewBlocks(c, x).find((b) => b.kind === kind), text = (kind) => find(s, kind).text, sp = s.speeches[0].id;
+  s = Object.assign({}, s, { copiedAt: 5, copiedMark: copyMark(text('ranks')), speeches: s.speeches.map((x) => Object.assign({}, x, { copiedAt: 5, copiedMark: copyMark(text('speech')) })) });
+  assert.deepEqual([find(s, 'speech').copied, find(s, 'ranks').copied, summary(s, c).status], [true, true, 'Ranks copied']);
+  const points = updateSpeech(s, sp, { points: 6 }); assert.deepEqual([find(points, 'speech').copied, find(points, 'ranks').copied], [false, true]);
+  assert.equal(find(updateSpeech(points, sp, { points: 5 }), 'speech').copied, true, 'the copied points again');
+  const ranks = toggleRank(c, s, c.legislators[1].id); assert.deepEqual([find(ranks, 'speech').copied, find(ranks, 'ranks').copied, summary(ranks, c).status, handedIn(ranks)], [true, false, 'Ranking', true]);
+  const old = Object.assign({}, ranks); delete old.copiedMark; assert.equal(find(old, 'ranks').copied, true, 'copied before the mark was kept');
 });

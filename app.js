@@ -15,6 +15,7 @@ document.addEventListener('change', (e) => {
 });
 
 // ---------- start ----------
+takeHeldRounds(); // what another page saved while this one loaded
 restoreClocksOnLoad();
 bindAll(); renderSpeeches(); renderClock(); renderPrep(); renderTranscript(); renderRecStrip(); renderRecNotice(); renderTheme();
 renderSingleKeys(); renderNetNote(); // the Start and Speeches tips follow the single-key switch (5.5); the offline note (5.1)

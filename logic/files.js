@@ -86,7 +86,7 @@
   // One round in one file: setup, timers, transcripts, flows, analysis, ballot, and its docs.
   // A .tab file is JSON; the name tells people (and their computer) it is a Tabula round.
   const ROUND_FILE_KIND = 'tabula-round';
-  // A round with nothing in it yet: no names, no transcript, no flow notes, no clock used.
+  // A round with nothing in it yet: no names, no transcript, no flow notes, no clock used, nothing on the ballot.
   function isRoundEmpty(r) {
     if (!r) return true;
     const people = [r.tournament, r.roundName, r.aff && r.aff.team, r.aff && r.aff.d1, r.aff && r.aff.d2, r.neg && r.neg.team, r.neg && r.neg.d1, r.neg && r.neg.d2];
@@ -99,8 +99,8 @@
       if ((r.flows || []).some((f) => Object.values(f.cells || {}).some((c) => String(c || '').trim()))) return false;
     }
     if (Object.keys(r.timeLeft || {}).length) return false;
-    if (r.ballot && r.ballot.winner) return false;
-    return true;
+    const b = r.ballot || {}, words = (v) => (v && typeof v === 'object' ? Object.values(v).some(words) : v != null && String(v).trim() !== '');
+    return ![b.winner, b.pts, b.ranks, b.rfd, b.affFb, b.negFb].some(words);
   }
   // The round already has speech work tied to the speaking order: a transcript, flow notes, an AI flow, or a speech
   // clock used or running. Changing who speaks first (a coin-flip format) would move that work to the other side.

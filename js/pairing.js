@@ -55,7 +55,7 @@ pasteFill.addEventListener('click', () => {
   for (const c of picked) setPath(R, c.path, c.value);
   afterPasteChange();
   pasteBox.value = ''; renderPasteFound();
-  undoToast('Filled ' + n + (n === 1 ? ' field' : ' fields') + ' from the pasted round.', 'fill the round', () => { Object.assign(R, before); afterPasteChange(); });
+  undoToast('Filled ' + n + (n === 1 ? ' field' : ' fields') + ' from the pasted round.', 'fill the round', forRound(() => { Object.assign(R, before); afterPasteChange(); }));
 });
 
 $('#paste-round-swap').addEventListener('click', async () => {
@@ -66,12 +66,12 @@ $('#paste-round-swap').addEventListener('click', async () => {
   if (b.winner || Object.values(b.pts || {}).some((v) => v !== '' && v != null)) {
     const ok = await ask({
       title: 'Swap the teams?',
-      body: 'The team codes and names change sides. The ballot points and the winner stay with the side, so check them after the swap.',
+      body: "Team codes and names switch sides. The points and the winner don't, so check them after.",
       buttons: [{ label: 'Cancel', value: false, kind: 'plain' }, { label: 'Swap', value: true, kind: 'primary' }], cancelValue: false,
     });
     if (!ok) return;
   }
   R = L.swapSides(R);
   afterPasteChange();
-  undoToast('Swapped ' + words.aff.label + ' and ' + words.neg.label + '.', 'swap sides', () => { R = L.swapSides(R); afterPasteChange(); }, 'Sides swapped back.');
+  undoToast('Swapped ' + words.aff.label + ' and ' + words.neg.label + '.', 'swap sides', forRound(() => { R = L.swapSides(R); afterPasteChange(); }), 'Sides swapped back.');
 });

@@ -58,7 +58,7 @@ cache holds **no user data**. A new version of the app deletes the old cache by 
 
 - **Settings → Data → Download backup**: a file with everything Speech Events saved in this browser. Your AI key is
   left out unless you tick "Include my AI key". Keep the file safe: it holds names and comments.
-- **Settings → Data → Check a backup**: shows what a Speech Events backup holds before any change. Restore then asks before replacing saved data. It keeps this device's auto-delete choice and offers Undo while the tab stays open.
+- **Settings → Data → Restore a backup**: shows what a Speech Events backup holds before any change. Restore then asks before replacing saved data. It keeps this device's auto-delete choice and offers Undo while the tab stays open.
 - **History → Copy as TSV / Download CSV**: date, tournament, round, flight, level, event, state, order, code, status,
   rank. Names and comments only if you tick "Include names and comments".
 - **Review → Copy all** and **Print / PDF**: the ballot for one round. No private notes or rule-check flags.

@@ -2,6 +2,7 @@
 // for both: the judge opens a link in one app, reads that the round is in the other one, and one button takes them there,
 // signed in. Both ways, on a phone (390 px, touch) and a laptop (1280 px, keyboard only). Fictional data only.
 // Set SHOT=<path prefix> to keep the pictures.
+// CHANGED: the words on screen say "organizer" (they said "organiser"): the rest of both apps is in US spelling.
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -155,7 +156,7 @@ for (const from of ['debate', 'speech']) {
     await shot(both.page, `${from}-390-both`);
     const none = await open(t, { width: 390, rounds: [] });
     await arrive(none.page, from, act(none.page, 390));
-    await none.page.getByText('The organiser has not assigned you a round yet.').waitFor();
+    await none.page.getByText('The organizer has not assigned you a round yet.').waitFor();
     assert.equal(await none.page.locator('[data-asg-other] strong').textContent(), 'The ' + to + ' rounds of this meet show in ' + NAME[to] + '.');
     await shot(none.page, `${from}-390-none`);
     const single = await open(t, { width: 390, rounds: [ROUND[from]], kinds: [from] });

@@ -108,3 +108,27 @@ test('tour and offline tip use the shared clock word and lock line', () => {
   const shell = readFileSync(new URL('logic/shell.js', import.meta.url), 'utf8');
   assert.match(shell, /'No internet\. Clock, flow and ballot still work\./);
 });
+
+// Why: a judge who reads that the flow and ballot are cleared must not think that an assigned round is lost, and the other way round.
+test('a new round says what is cleared; for an assigned round, that it stays', () => {
+  const src = readFileSync(new URL('./js/core.js', import.meta.url), 'utf8').match(/const newRoundBody = \(\) => ([\s\S]*?);\n/)[1];
+  const body = (R) => Function('R', 'return ' + src)(R);
+  assert.equal(body({}), "This clears the flow, clocks, docs, ballot and any audio that isn't transcribed yet. Saved ballots stay in History.");
+  assert.equal(body({ assigned: true }), 'The assigned round stays on this device, in My rounds.');
+  const made = readFileSync(new URL('./js/core.js', import.meta.url), 'utf8').match(/const newRoundButtons = \(\) => (.*);\n/)[1];
+  const go = (R) => { const b = Function('R', 'return ' + made)(R); return [b[0].label, b[1].label, b[1].kind]; };
+  assert.deepEqual(go({}), ['Cancel', 'Clear and start new', 'danger']);
+  assert.deepEqual(go({ assigned: true }), ['Cancel', 'Start new round', 'primary']);
+  // A held Enter on "New round" must not answer the question: the focus stands on Cancel, for both kinds of round.
+  for (const f of ['core', 'formatsetup']) assert.match(readFileSync(new URL('./js/' + f + '.js', import.meta.url), 'utf8'), /buttons: newRoundButtons\(\), cancelValue: false, focus: false,/);
+});
+
+// Why: a judge whose browser stopped saving follows this line at once. For an assigned round it must not name a file that round does not have.
+test('the line for a browser that is not saving names the round file only where there is one', () => {
+  const src = readFileSync(new URL('./js/core.js', import.meta.url), 'utf8').match(/function notSavingText[\s\S]*?\n\}/)[0];
+  const text = Function(src + '; return notSavingText;')();
+  assert.equal(text('blocked', false), "This browser isn't saving your work. Don't refresh, or you'll lose the clock and your flow. To keep a copy, go to Round and choose Save round file (.tab).");
+  assert.equal(text('blocked', true), "This browser isn't saving your work. Don't refresh, or you'll lose the clock and your flow.");
+  assert.match(text('full', false), /in History, or go to Round and use Save round file \(\.tab\)\.$/);
+  assert.match(text('full', true), /Delete old saved ballots in History\.$/);
+});

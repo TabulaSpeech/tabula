@@ -91,6 +91,8 @@ test('the new toast buttons keep their visible words at the start of their names
 // Why: the end of a round is when a judge wants a copy of the ballot; Save to History must offer the PDF step right there (the print dialog says how to save a PDF).
 test('Save to History offers Save as PDF, which opens the print dialog', () => {
   const js = read('js/decide.js');
-  assert.match(js, /toast\('Saved to History\.', \{ action: \{ label: 'Save as PDF', name: 'Save as PDF: this ballot', run: \(\) => openPrintDialog\(\) \} \}\)/);
+  // CHANGED 2026-12-26 because with another round open by then the button prints the ballot that was saved, not that round. Old line:
+  // assert.match(js, /toast\('Saved to History\.', \{ action: \{ label: 'Save as PDF', name: 'Save as PDF: this ballot', run: \(\) => openPrintDialog\(\) \} \}\)/);
+  assert.match(js, /toast\('Saved to History\.', \{ action: \{ label: 'Save as PDF', name: 'Save as PDF: this ballot', run: \(\) => openPrintDialog\(R\.id === roundId \? undefined : L\.savedBallotView\(entry\)\) \} \}\)/);
   assert.match(read('index.html'), /id="print-help">To get a PDF, choose "Save as PDF" in the print window\.<\/p>/);
 });

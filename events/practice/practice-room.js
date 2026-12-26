@@ -288,6 +288,7 @@ export function createPracticeRoom(shared) {
     save(Object.assign({}, draft, { timing: resetTiming(draft.timing), marks: [], startedAt: null }));
     cue = null; prevLeft = null;
     drawStage(false);
+    if (!before.timing.run && !before.timing.usedMs && !before.marks.length) return; // nothing to bring back: an Undo that waits stays
     // Undo only puts the time back on the same event's draft, and only while that draft has no new time.
     env.ui.toast('Time reset.', { key: 'pr-reset', action: { label: 'Undo', name: 'Undo: reset time', run: () => {
       const d = drafts.draft();

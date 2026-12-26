@@ -21,12 +21,14 @@ import { statusPillHtml } from './status-pill.js';
 import { roomPrimary, goRankHtml } from './room-primary.js';
 import { STATUS_LABEL, entryOf, selectEntry, entryAtNumber, nextWaiting, addEntry, rosterAction, findRoom, present, roomEvent } from './room.js';
 import { roundLine } from './rooms.js';
+import { roomLabel } from './assigned.js';
 import { crossNote } from './cross-entry.js';
 import { createNumberPicker, crossEntryAction } from './room-actions.js';
 import { frameHtml } from './round-frame.js';
-import { mountRoomHelp, openListenSheet } from './help/help-view.js';
+import { mountRoomHelp, keepRoomHelp, openListenSheet } from './help/help-view.js';
 import { typedTimeParts } from './typed-time-view.js';
 import { clockRunning } from './update-gate.js';
+import { undoInRound } from './round-undo.js';
 
 // The status pill in words (DESIGN.md §4.1) with a shape (§5.3) and a tint (D2-A): Waiting is plain words with an
 // empty circle, Speaking a quiet tint with a play circle, Done green with a check. A Done speech over grace keeps a
@@ -40,7 +42,7 @@ export const statusPill = (e) => {
 
 // The room's title line: event short name and round.
 export function roomTitle(room, event) {
-  return [event ? event.name : 'Custom event', roundLine(room, false)].filter(Boolean).join(' · ');
+  return [event ? event.name : 'Custom event', roundLine(room, false), room.assigned ? roomLabel(room.assigned.room) : ''].filter(Boolean).join(' · ');
 }
 
 // The items of a roster row's "⋯" menu (pure; Node tests call it). 2026-11-30: a core/menu.js menu, built the same
@@ -225,6 +227,7 @@ export function createRoomScreen(env, parts) {
     const stage = $('#stage');
     const had = stage.contains(document.activeElement) && document.activeElement.id ? document.activeElement : null;
     const keep = had && { id: had.id, a: had.selectionStart, b: had.selectionEnd };
+    const putHelpBack = keepRoomHelp(stage);
     stage.innerHTML = e ? `<div class="stage-head"><h2 class="stage-code" id="stage-code">${esc(e.code)}</h2><span class="muted stage-name" id="stage-name">${esc(e.name || '')}</span>${statusPill(e)}</div>`
       + (crossNote(e) ? `<p class="muted cross-note">${esc(crossNote(e))}</p>` : '')
       + views.map((v) => (v.stageHtml ? v.stageHtml(r, e) : '')).join('')
@@ -232,8 +235,9 @@ export function createRoomScreen(env, parts) {
       + (roomPrimary(r, e) === 'next' ? '' : `<div class="stage-foot"><button class="b" type="button" data-act="next" data-key="next">Next speaker${icon('arrow-right')}</button></div>`)
       // An empty room: "Add entry" also sits in the "Room options" menu; here it is the one next step. An assigned
       // round's entries are the organiser's: none is added here.
-      : r.assigned ? '<p class="muted">This round has no entries. Ask the organiser.</p>'
+      : r.assigned ? '<p class="muted">This round has no entries. Ask the organizer.</p>'
         : `<p class="muted">Add an entry to start.</p><p><button class="b" type="button" data-act="add" data-key="add-entry">${icon('plus')}Add entry</button></p>`;
+    putHelpBack();
     for (const v of views) if (v.mounted) v.mounted(ctx);
     foldDetails(r, e);
     linkComments(stage);
@@ -323,13 +327,13 @@ export function createRoomScreen(env, parts) {
       if (!res.undo) return;
       if (action !== 'up' && action !== 'down') menuFor = null;
       save(res.room); draw();
-      env.ui.toast(res.message, { action: { label: 'Undo', name: 'Undo: ' + res.message, run: () => { const cur = room(); if (cur) { save(res.undo(cur, env.now())); draw(); } } } });
+      env.ui.toast(res.message, { action: { label: 'Undo', name: 'Undo: ' + res.message, run: () => undoInRound(env, r.id, (cur) => res.undo(cur, env.now()), draw, () => roomId) } });
       return;
     }
     if (action === 'cross' || action === 'uncross') return crossEntryAction(action, id, { env, room, save, draw, closeMenu: () => { menuFor = null; } });
     if (action === 'add') {
       const code = await env.ui.ask({ title: 'Add an entry', input: { label: 'Entry code', placeholder: 'A12', required: true, emptyError: 'Type the entry code.' }, buttons: [{ label: 'Cancel', value: null }, { label: 'Add', value: 'add', kind: 'primary' }] });
-      if (!code) return;
+      if (!code || roomId !== r.id) return; // the judge left this round while the question was open
       const res = addEntry(room(), code, '', env.now());
       if (res.error) { env.ui.toast(res.error, { kind: 'error', key: 'add' }); return; }
       save(res.room); draw();
@@ -409,14 +413,14 @@ export function createRoomScreen(env, parts) {
     ctx,
     show(id) {
       const r = findRoom(env.rooms(), id);
-      if (!r) { env.ui.toast('That room is not on this device.', { key: 'noroom' }); env.go('rooms'); return; }
+      if (!r) { env.ui.toast("This round isn't on this device.", { key: 'noroom' }); env.go('rooms'); return; }
       roomId = id; menuFor = null; rosterOpen = false; detailsOpen = null; numbers.reset();
       // A placeholder: draw() below fills it once the views are shown (a view may hold the primary; it needs its
       // context). draw() must always follow, or the header keeps an empty button.
       const go = '<a class="b" id="go-rank"></a>';
       // Step S3 (EXPERIENCE.md §1.1) put the event pill here; the type page now opens from "About this event" in the
       // "Room options" menu, with Speaker view, Roster and Add entry.
-      env.el.innerHTML = `<div class="screen-head room-head"><a class="b quiet back" href="#/">${icon('chevron-left')}My day</a>
+      env.el.innerHTML = `<div class="screen-head room-head"><a class="b quiet back" href="#/">${icon('chevron-left')}<span class="back-word">My day</span></a>
           <h1 id="screen-title" tabindex="-1">${esc(roomTitle(r, event(r)))}</h1>
           ${iconButton('ellipsis', 'Room options', 'iconbtn room-more', 'id="room-more"')}
           ${go}</div>

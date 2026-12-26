@@ -6,9 +6,10 @@ import { readFileSync } from 'node:fs';
 import { loadEventData } from './js/data.js';
 import { createRoom, rosterAction, updateEntry } from './js/room.js';
 import { openBoard, withRating, withRanks, withOrderSet } from './js/board.js';
-import { setNotes, setPrivateNote, toggleCheck } from './js/comments.js';
+import { setNotes, setPrivateNote, toggleCheck, ballotComment, applyInput } from './js/comments.js';
+import { migrateRoom } from './js/migrate.js';
 import {
-  ranksBlock, ranksProblems, critique, cards, checklist, statusText, markCopied, setComment, setReasonReview, copyAllText, printModel,
+  ranksBlock, ranksProblems, critique, cards, checklist, statusText, markCopied, ranksMark, setComment, setRoomComment, setReasonReview, copyAllText, printModel,
 } from './js/ballot.js';
 import { ranksStageHtml, cardHtml, commentsStageHtml, summaryHtml, reasonCardHtml, menuItems } from './js/review-screen.js';
 import { printSheetHtml } from '../core/sheets.js';
@@ -86,7 +87,10 @@ test('stage 2: one card per speaker, each comment on its own, never the private 
 // comment changed, would let a ballot go out unfinished.
 test('copy marks: ranks first, then every comment and the reason; an edit means copy again', () => {
   let r = judged('nsda-district');
-  assert.equal(statusText(r), 'Ranks not sent');
+  // CHANGED: this app does not send an ordinary round's ballot; the judge copies it. Old line:
+  //   assert.equal(statusText(r), 'Ranks not sent');
+  assert.equal(statusText(r), 'Ranks not copied');
+  for (const x of [{ assigned: {} }, { teamRound: {} }]) assert.equal(statusText({ ...r, ...x }), 'Ranks not sent', 'a round that is sent keeps its word');
   r = markCopied(r, 'ranks', 10);
   // CHANGED 2026-11-30 because the architect approved one word per state (state-words.js): the review stage reads "Comments open" on every screen. Old line:
   //   assert.equal(statusText(r), 'Ranks sent, comments open');
@@ -156,4 +160,76 @@ test('the print sheet has the facts, the ranks table, each comment and the reaso
   assert.match(html, /<h2 class="ps-reason">Reason for rank<\/h2><div class="ps-text">D41 had the clearest structure\.<\/div>/);
   assert.doesNotMatch(html, /blue jacket|Flag:/);
   assert.match(read('app.css'), /body\.printing > :not\(#print-sheet\) \{ display: none !important; \}/, 'only the sheet prints');
+});
+
+// Why: after an edit on Review the room's box still showed the notes from before. Words the judge added there never
+// reached the ballot, and nothing on the screen said so. There is one comment for each student.
+test('setRoomComment: before an edit on Review it is the notes; after it the one text, and no older words are lost', () => {
+  const base = { id: 'r', state: 'review', copiedAt: null, updatedAt: 1, entries: [{ id: 'a', code: 'A12', status: 'done', notes: '', comment: null }, { id: 'b', code: 'B07', status: 'done', notes: 'Other.', comment: null }] };
+  const a = (r) => r.entries[0];
+  let r = setRoomComment(base, 'a', 'Room words.', 2);
+  assert.deepEqual([a(r).notes, a(r).comment, r.updatedAt], ['Room words.', null, 2]);
+  r = setComment(r, 'a', 'Edited words.', 3);
+  r = Object.assign({}, r, { state: 'done', entries: r.entries.map((e) => Object.assign({}, e, { commentCopiedAt: 4 })) });
+  const more = setRoomComment(r, 'a', 'Edited words. And more.', 5);
+  assert.deepEqual([ballotComment(a(more)), a(more).notes], ['Edited words. And more.', 'Room words.'], 'the older notes stay in the saved round');
+  assert.deepEqual([more.state, a(more).commentCopiedAt], ['review', null], 'a changed text must be copied again');
+  assert.equal(setRoomComment(r, 'a', 'Edited words.', 6), r, 'the same text changes nothing');
+  // An emptied box is an empty ballot, not the older notes; a backup still has them.
+  const none = setRoomComment(more, 'a', '', 7);
+  assert.deepEqual([ballotComment(a(none)), a(none).oldNotes], ['', 'Room words.']);
+  assert.equal(migrateRoom(JSON.parse(JSON.stringify(none))).entries[0].oldNotes, 'Room words.');
+  const again = setRoomComment(none, 'a', 'New.', 8);
+  assert.deepEqual([ballotComment(a(again)), a(again).oldNotes], ['New.', 'Room words.']);
+  // An older page of the app writes the room's box into notes: both texts stay, now and after the next edit here.
+  const older = Object.assign({}, more, { entries: more.entries.map((e, i) => (i ? e : setNotes(e, 'Typed in the older page.'))) });
+  assert.deepEqual([ballotComment(a(older)), a(older).notes], ['Edited words. And more.', 'Typed in the older page.']);
+  assert.equal(a(setRoomComment(older, 'a', 'Edited words. And more!', 9)).notes, 'Typed in the older page.');
+  assert.deepEqual(more.entries[1], r.entries[1], 'the other student is not touched');
+});
+
+// Why: a judge copied a comment, then added to it in the room. Review still said "Copied" and "done", so the new words
+// were never pasted into the ballot. The same for the reason for rank, which also has a box in the room and on Rank.
+test('a change in the room after Copy takes the "Copied" mark away, as an edit on Review does', () => {
+  const entry = (id, extra) => Object.assign({ id, code: id.toUpperCase(), status: 'done', notes: 'Words.', comment: null, commentCopiedAt: 5 }, extra);
+  const done = { id: 'r', state: 'done', copiedAt: 5, ranksCopiedAt: 5, reasonForRank: 'Why.', reasonCopiedAt: 5, updatedAt: 5, entries: [entry('a'), entry('b'), entry('c', { status: 'noShow' })] };
+  const typed = setRoomComment(done, 'a', 'Words. And more.', 6);
+  assert.deepEqual([typed.state, typed.copiedAt, typed.ranksCopiedAt, typed.entries[0].commentCopiedAt, typed.entries[1].commentCopiedAt], ['review', null, 5, null, 5]);
+  assert.equal(setRoomComment(done, 'a', 'Words.', 6), done, 'the same text keeps the mark');
+  assert.deepEqual([setRoomComment(done, 'c', 'Did not come.', 6).state, setRoomComment(done, 'c', 'Did not come.', 6).entries[2].commentCopiedAt], ['done', null], 'a no-show never holds the round open');
+  for (const reason of [applyInput(done, 'reason', 'Why. More.', 6), setReasonReview(done, 'Why. More.', 6)]) assert.deepEqual([reason.state, reason.copiedAt, reason.reasonCopiedAt, reason.ranksCopiedAt], ['review', null, null, 5]);
+  // An empty reason needs no copy; words written again do. A sent team round has nothing to copy, so it stays done.
+  const empty = applyInput(done, 'reason', '', 6);
+  assert.deepEqual([empty.state, empty.copiedAt, applyInput(empty, 'reason', 'N', 7).state], ['done', 5, 'review']);
+  const team = Object.assign({}, done, { ranksCopiedAt: null, teamRound: { sent: { n: 1, of: 1 } } });
+  for (const r of [applyInput(team, 'reason', 'More.', 6), setComment(team, 'a', 'More.', 6), setRoomComment(team, 'a', 'More.', 6)]) assert.equal(r.state, 'done');
+  const old = Object.assign({}, done, { ranksCopiedAt: undefined, reasonCopiedAt: undefined });
+  assert.equal(applyInput(old, 'reason', 'More.', 6).state, 'done', 'a done round from before the copy marks');
+  const plain = { id: 'r', state: 'judging', reasonForRank: '', entries: [] };
+  assert.deepEqual(applyInput(plain, 'reason', 'Why.', 6), { id: 'r', state: 'judging', reasonForRank: 'Why.', updatedAt: 6, entries: [] }, 'nothing copied: only the words change');
+});
+
+// Why: a judge copied the ranks, then moved a speaker. Review still said "Copied", so the old ranks stayed on the ballot.
+test('a changed rank or rating after Copy asks for the copy again, and the same numbers again bring the mark back', () => {
+  let r = judged('nsda-invitational'); const id = (code) => idOf(r, code), swap = (x, a, b, now) => withRanks(x, { [id('D41')]: a, [id('A12')]: b, [id('C33')]: '3', [id('B07')]: '4' }, now);
+  for (const code of ['A12', 'B07', 'C33', 'D41']) r = withRating(r, id(code), '90', 7);
+  const marks = (x) => [x.state, x.ranksCopiedAt, x.copiedAt];
+  const ranks = markCopied(r, 'ranks', 10); assert.deepEqual(marks(ranks).slice(0, 2), ['review', 10]);
+  const done = ['reason', ...r.entries.map((e) => e.id)].reduce((x, what) => markCopied(x, what, 11), ranks); assert.deepEqual(marks(done), ['done', 10, 11]);
+  assert.equal(ranksMark(done, done), done);
+  const moved = ranksMark(done, swap(done, '2', '1', 12)); assert.deepEqual(marks(moved), ['review', null, null]);
+  assert.match(ranksStageHtml(moved), />Copy ranks</); assert.doesNotMatch(ranksStageHtml(moved), /Copied/);
+  assert.deepEqual(marks(ranksMark(moved, swap(moved, '1', '2', 13))).slice(0, 2), ['done', 10], 'back to what was copied');
+  const again = ranksMark(moved, markCopied(moved, 'ranks', 14)); assert.deepEqual([...marks(again).slice(0, 2), again.ranksWas], ['done', 14, undefined]);
+  assert.equal(ranksMark(again, swap(again, '1', '2', 15)).ranksCopiedAt, null, 'the older copy does not count any more');
+  assert.equal(ranksMark(done, withRating(done, id('A12'), '91', 12)).ranksCopiedAt, null, 'a rating is part of the copy');
+  // A rating that the copied text does not hold, a comment and a tag change nothing.
+  const plain = markCopied(judged('nsda-district'), 'ranks', 10); assert.equal(ranksMark(plain, withRating(plain, idOf(plain, 'A12'), '91', 12)).ranksCopiedAt, 10);
+  assert.equal(ranksMark(done, setComment(done, id('A12'), 'Other words.', 12)).ranksCopiedAt, 10);
+  const team = Object.assign({}, done, { teamRound: { sent: { n: 1, of: 1 } } }), sent = swap(team, '2', '1', 12); assert.equal(ranksMark(team, sent), sent, 'nothing to copy');
+  assert.equal(ranksMark(null, r), r);
+  // The copied words are not kept; the speaking order alone changes nothing; an older room never brings the mark back.
+  assert.doesNotMatch(JSON.stringify(moved.ranksWas), /A12|Rank/);
+  assert.equal(ranksMark(done, Object.assign({}, done, { entries: [...done.entries].reverse() })).ranksCopiedAt, 10);
+  const older = ranksMark(moved, swap(done, '3', '1', 16)); assert.deepEqual([older.ranksCopiedAt, older.state, older.ranksWas.at], [null, 'review', 10]);
 });

@@ -61,7 +61,7 @@ On Windows and ChromeOS, ⌘ is Ctrl.
 | ⌘⇧↑ | Ctrl+Shift+Up | Flow | No | Show the previous speech. |
 | ⌘⇧, | Ctrl+Shift+, | Flow | Yes | Start or stop Aff prep (Pro in PF). |
 | ⌘⇧. | Ctrl+Shift+. | Flow | Yes | Start or stop Neg prep (Con in PF). |
-| ⌘⇧Enter | Ctrl+Shift+Enter | All pages | Yes | Go between Flow and the Decide page used last (the Ballot the first time). On the Ballot it goes to the field used last, else to the first missing field. Back on Flow it goes to the flow cursor. |
+| ⌘⇧Enter | Ctrl+Shift+Enter | All pages | Yes | Go between Flow and the Decide page used last (the Ballot the first time). On the Ballot it goes to the field used last, else to the first missing field. For a winner or a rank it goes to the box or the row around it, so an arrow key changes nothing. Back on Flow it goes to the flow cursor. |
 | Enter | Enter | Flow, nothing focused | No | Go into the flow. |
 
 The keys from before stay the same: Space and ⌘↵ (clock), [ and ⌘\ (speeches pane), ] (insights), \ (focus mode), ? (shortcut sheet), ⌘K (palette), ⌘P (print on the Ballot), Esc (close the top layer).

@@ -170,6 +170,59 @@ test('Rank: a row detail opens in the same sheet, with Edit comment, Move up, Mo
   assert.deepEqual(errors, []);
 });
 
+// Why: "Edit comment" on Rank opened the room at the speaker used last, so a judge could write on another student's ballot.
+test('Rank: Edit comment opens the room at the speaker of that comment', { timeout: 180000 }, async (t) => {
+  const { page, errors } = await fixture(t);
+  const id = await page.evaluate(() => JSON.parse(localStorage.getItem(Object.keys(localStorage).find((k) => /rooms/i.test(k))))[1].id);
+  const saved = () => page.evaluate((rid) => JSON.parse(localStorage.getItem(Object.keys(localStorage).find((k) => /rooms/i.test(k)))).find((r) => r.id === rid), id);
+  // The round as a judge left it: change it in the store, then load Rank fresh.
+  async function rank(width, fn, arg) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto(HOST + SEED_PAGE);
+    await page.evaluate(([rid, src, a]) => {
+      const key = Object.keys(localStorage).find((k) => /rooms/i.test(k)), rooms = JSON.parse(localStorage.getItem(key));
+      (0, eval)(src)(rooms.find((r) => r.id === rid), a); localStorage.setItem(key, JSON.stringify(rooms));
+    }, [id, '(' + fn + ')', arg]);
+    await page.goto(HOST + '/#/round/' + id + '/rank');
+    await page.locator('html[data-ready="true"]').waitFor(); await page.locator('.board-row').first().waitFor();
+  }
+  const open = async (code) => { await page.locator('.board-row', { has: page.locator('.code', { hasText: code }) }).locator('.board-comment').click(); await page.getByRole('dialog').waitFor(); };
+  const edit = () => page.getByRole('dialog').getByRole('link', { name: 'Edit comment' });
+  const inRoom = async (code, words) => {
+    await page.locator('#notes').waitFor();
+    assert.equal((await page.locator('#stage-code').textContent()).includes(code), true, words + ': the room is at ' + code + ', not ' + await page.locator('#stage-code').textContent());
+    assert.match(await page.locator('#stage').textContent(), new RegExp('Comments for ' + code), words);
+  };
+  const used = (r, code) => { r.current = r.entries.find((e) => e.code === code).id; for (const e of r.entries) e.status = 'done'; };
+  for (const width of [390, 1280]) {
+    // D04 was the last one in the room. The comment is B07's, and what the judge types lands there.
+    await rank(width, used.toString(), 'D04'); await open('B07'); await edit().click(); await inRoom('B07', '@' + width);
+    await page.locator('#notes').fill('Words for B07 at ' + width);
+    let r = await saved(); assert.equal(r.entries.find((e) => e.code === 'B07').notes, 'Words for B07 at ' + width);
+    assert.equal(r.entries.find((e) => e.code === 'D04').notes, 'Thoughtful cutting; work on pacing.');
+    await page.reload(); await page.locator('html[data-ready="true"]').waitFor(); await inRoom('B07', '@' + width + ' after a reload');
+    // Next in the sheet: the speaker who shows now, not the one it opened with.
+    await rank(width, used.toString(), 'D04'); await open('B07'); await page.keyboard.press('ArrowRight');
+    const now = (await page.getByRole('dialog').locator('.sheet-title').textContent()).split(' ')[0]; assert.equal(now, 'C31');
+    await edit().focus(); await page.keyboard.press('Enter'); await inRoom('C31', '@' + width + ' after Next, by keyboard');
+    // Nobody was opened yet, and the speaker used last is a no show now.
+    await rank(width, '(r) => { r.current = null; }'); await open('E19'); await edit().click(); await inRoom('E19', '@' + width + ' nobody opened yet');
+    await rank(width, '(r) => { const d = r.entries.find((e) => e.code === "D04"); r.current = d.id; d.status = "noShow"; }'); await open('B07'); await edit().click(); await inRoom('B07', '@' + width + ' the last one is a no show');
+  }
+  const store = (src) => page.evaluate(([rid, f]) => { const key = Object.keys(localStorage).find((k) => /rooms/i.test(k)), rooms = JSON.parse(localStorage.getItem(key)); (0, eval)(f)(rooms.find((r) => r.id === rid)); localStorage.setItem(key, JSON.stringify(rooms)); }, [id, src]);
+  // A browser that cannot save: the judge stays on Rank, and no other speaker opens.
+  await rank(390, used.toString(), 'D04'); await open('B07'); await page.evaluate(() => { Storage.prototype.setItem = () => { throw new DOMException('full', 'QuotaExceededError'); }; });
+  await edit().click(); await page.waitForTimeout(200); const at = await page.locator('#stage-code').count() ? await page.locator('#stage-code').textContent() : 'Rank'; assert.equal(at, 'Rank');
+  // The middle button opens a new tab: the speaker is picked there too.
+  await rank(1280, used.toString(), 'D04'); await open('B07'); { const tab = page.context().waitForEvent('page'); await edit().click({ button: 'middle' }); await (await tab).close(); }
+  { const r = await saved(); assert.equal(r.current, r.entries.find((e) => e.code === 'B07').id); assert.match(page.url(), /\/rank$/); }
+  // The speaker left the round while the sheet was open: no other speaker opens; the sheet closes and the board follows.
+  await rank(390, used.toString(), 'D04'); await open('B07'); await store('(r) => { r.entries = r.entries.filter((e) => e.code !== "B07"); }');
+  await edit().click(); await page.getByRole('dialog').waitFor({ state: 'detached' });
+  assert.match(page.url(), /\/rank$/); assert.equal(await page.locator('.board-row').count(), 5); assert.equal((await saved()).entries.length, 5);
+  assert.deepEqual(errors, []);
+});
+
 test('Rate, wide scale: Tab leaves the number box for the next control, Enter on + raises it, Esc shows the row', { timeout: 120000 }, async (t) => {
   const { page, errors, rate } = await fixture(t);
   await page.evaluate(() => {

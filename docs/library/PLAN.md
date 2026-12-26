@@ -279,7 +279,6 @@ Write each page for the reader `READERS.md` names for it, at the point in their 
 - **Facts that vary** (speech times, prep time, speaker point scales) use the common national high school format, and say that local rules can differ. Re-check these facts once a year.
 - **Card examples are invented.** When a page shows evidence, it is a made-up card, marked as such, with a fake author like "Analyst 2021". Never quote a real card.
 - **No real-world claims that need a citation.** The library teaches how arguments work. It does not argue that any policy is good or bad.
-- **Review.** Each page gets one review by an experienced coach or judge before it goes live. The theory and kritik pages get two, from people with different styles.
 - **Credit.** Reviewers can be thanked by name on a credits page, with their consent. Students are never named.
 
 ## 7. SEO plan

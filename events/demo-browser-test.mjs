@@ -100,7 +100,8 @@ test('practice ranks and completes a local ballot',()=>visit(async(page,context)
  const result=await page.evaluate(()=>JSON.parse(localStorage.getItem('tabulaEvents.rooms.v1')).find(r=>r.id==='events-practice'));
  assert.equal(String(result.entries.find(e=>e.id==='sample-2').rank),'1');
  assert.equal(result.reasonForRank,'Jordan first in my practice decision.');
- await page.getByText('Ballot complete. Choose Save as PDF to keep a copy.',{exact:true}).waitFor();
+ // CHANGED: was "Ballot complete."; the ballot is submitted on the tournament site, not here.
+ await page.getByText('Everything is copied. Choose Save as PDF to keep a copy.',{exact:true}).waitFor();
 }));
 // Why: background playback must stop on pause, chapter changes, and page exit.
 test('mounted captions pause, replay, cancel and exit without touching real storage',()=>visit(async(page,context)=>{

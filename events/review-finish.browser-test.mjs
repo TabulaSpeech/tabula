@@ -34,6 +34,7 @@ async function fixture(t, { allCopied = false } = {}) {
     const url = new URL(route.request().url());
     if (url.origin !== HOST) return route.fulfill({ contentType: 'text/html', body: '<h1>Elsewhere</h1>' });
     if (url.pathname === '/api/v1/me/capabilities') return route.fulfill({ status: 200, json: {} }); // CHANGED: the page asks this at each start (AI is off without it); this answer allows nothing
+    if (url.pathname === '/api/v1/meets') return route.fulfill({ contentType: 'text/html', body: readFileSync(join(out, 'index.html')) }); // CHANGED: a page asks this too (assigned rounds are on); the address has no such call yet and gives the page
     if (url.pathname === SEED_PAGE) return route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>seed</title>' });
     const file = join(out, url.pathname === '/' ? 'index.html' : url.pathname);
     if (!existsSync(file)) return route.fulfill({ status: 404, body: '' });
@@ -305,6 +306,9 @@ test('Tab in a room never leaves the focused control behind the clock', { timeou
     let stops = 0;
     for (const key of ['Tab', 'Shift+Tab']) for (let i = 0; i < 60; i++) {
       await page.keyboard.press(key);
+      // CHANGED: measured once the page has drawn the move. At the top of the page the clock at the top goes, one frame
+      // after the scroll. A control that stays behind the clock still fails.
+      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 0)))));
       const v = await page.evaluate(() => { const el = document.activeElement, clock = document.querySelector('#timer-box > .timer-mini.is-on'); if (!clock || !el.closest('#screen') || clock.contains(el)) return null; const r = el.getBoundingClientRect(); return { name: el.id || el.textContent.trim().slice(0, 30), seen: Math.min(r.bottom, innerHeight) - Math.max(r.top, clock.getBoundingClientRect().bottom), need: Math.min(r.height, 44) }; });
       if (v) { stops++; assert.ok(v.seen >= v.need - 1, key + ' at ' + width + ': ' + JSON.stringify(v)); }
     }

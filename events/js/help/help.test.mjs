@@ -189,7 +189,11 @@ test('How to rank reads the time rule from the round\'s profile, never a fixed n
   assert.match(at({ grace: 45, effect: 'noFirst' }), /more than 45 seconds/);
   assert.doesNotMatch(at({ grace: 45, effect: 'noFirst' }), /30 seconds/);
   assert.match(at({ grace: 0, effect: 'noFirst' }), /A speaker over the time limit cannot get rank 1/);
-  assert.match(at({ grace: 60, effect: 'flagOnly' }), /more than 60 seconds .* note for the tab room/);
+  // CHANGED: one plain sentence says what happens and who acts. Old line:
+  //   assert.match(at({ grace: 60, effect: 'flagOnly' }), /more than 60 seconds .* note for the tab room/);
+  assert.match(at({ grace: 60, effect: 'flagOnly' }), /Speakers get 60 seconds of grace after the time limit\. Going over grace/);
+  assert.match(at({ grace: 0, effect: 'flagOnly' }), /These rules give no grace time\. Going over grace/);
+  assert.match(at({ grace: 60, effect: 'flagOnly' }), /Going over grace doesn't change the rank\. Your tab room applies the time penalty\./);
   assert.match(at({ grace: 30, effect: 'none' }), /does not change the rank/);
   assert.match(at({ grace: 30, effect: 'noFirst' }, { rating: { min: 70, max: 100, step: 1 }, rankRatingRule: true }), /same or a better score/);
   assert.match(at({ grace: 30, effect: 'noFirst' }, { rating: { words: ['Superior', 'Excellent', 'Good'] } }), /each speaker a rating/);

@@ -17,13 +17,16 @@ const parsed = (o = {}) => ({ panelId: 'panel-0001', panelVersion: 2, schemaVers
   source: { room: 'B-114', sides: { aff: { code: 'AB12', speakers: ['Avery Bell'] }, neg: { code: 'CD34', speakers: ['Casey Diaz'] } } }, ...o });
 const round = (ballot, r = rules(), fmt = LD) => ({ ...L.formatFields(fmt), aff: { team: 'AB12', d1: '', d2: '' }, neg: { team: 'CD34', d1: '', d2: '' }, assigned: { meetId: 'meet-0001', panelId: 'panel-0001', panelVersion: 2, schemaVersion: 2, rules: r, recordingAllowed: false }, ballot });
 
-// Why: the switch must be off until the owner turns it on.
-// If it shipped on, judges would see "My rounds" and the app would call a server that is not ready.
-test('flags: assignedRounds is off by default and cannot be turned on from a link on the website', () => {
-  assert.equal(L.FLAGS.assignedRounds, false);
-  assert.equal(L.flagOn('assignedRounds', {}), false);
-  assert.equal(L.flagOn('assignedRounds', { search: '?flags=assignedRounds:on', local: false }), false);
-  assert.equal(L.flagOn('assignedRounds', { search: '?flags=assignedRounds:on', local: true }), true);
+// Why: assigned rounds are part of the app now. A link may turn them off for one page, and on again only on this computer.
+// CHANGED: the switch is on (it was off until the owner turned it on). While the server is not ready, the page shows and
+// calls nothing of it: core/assigned-client.js shown, and its tests.
+test('flags: assignedRounds is on, and a link on the website can only turn it off', () => {
+  assert.equal(L.FLAGS.assignedRounds, true);
+  assert.equal(L.flagOn('assignedRounds', {}), true);
+  assert.equal(L.flagOn('assignedRounds', { search: '?flags=assignedRounds:off', local: false }), false);
+  const off = { ...L.FLAGS, assignedRounds: false };
+  assert.equal(L.flagOn('assignedRounds', { flags: off, search: '?flags=assignedRounds:on', local: false }), false);
+  assert.equal(L.flagOn('assignedRounds', { flags: off, search: '?flags=assignedRounds:on', local: true }), true);
 });
 
 // Why: opening a round must fill the judging screen with the round's codes, room and points range, and mark the round, so the AI, practice and record rules apply to it.
@@ -35,7 +38,8 @@ test('assignedRoundFields: codes, room and range from the round, and the round i
   assert.deepEqual(f.ptsRange, { min: 25, max: 30 });
   // assert.deepEqual(f.assigned, { meetId: 'meet-0001', panelId: 'panel-0001', panelVersion: 2, schemaVersion: 2, label: 'Round 3', event: 'Lincoln-Douglas', rules: rules(), recordingAllowed: false }, // CHANGED: owner and kind
   // assert.deepEqual(f.assigned, { meetId: 'meet-0001', panelId: 'panel-0001', panelVersion: 2, schemaVersion: 2, owner: 'in:a:0123456789abcdef', kind: 'debate', label: 'Round 3', event: 'Lincoln-Douglas', rules: rules(), recordingAllowed: false }, // CHANGED: the round keeps the server's codes (what the ballot names)
-  assert.deepEqual(f.assigned, { meetId: 'meet-0001', panelId: 'panel-0001', panelVersion: 2, schemaVersion: 2, owner: 'in:a:0123456789abcdef', kind: 'debate', label: 'Round 3', event: 'Lincoln-Douglas', rules: rules(), recordingAllowed: false, codes: { aff: 'AB12', neg: 'CD34' } },
+  // CHANGED: names is new: the server's speaker names, to tell a name the organiser changed from one the judge typed
+  assert.deepEqual(f.assigned, { meetId: 'meet-0001', panelId: 'panel-0001', panelVersion: 2, schemaVersion: 2, owner: 'in:a:0123456789abcdef', kind: 'debate', label: 'Round 3', event: 'Lincoln-Douglas', rules: rules(), recordingAllowed: false, names: { aff: ['Avery Bell', ''], neg: ['Casey Diaz', ''] }, codes: { aff: 'AB12', neg: 'CD34' } },
     'low-point win and ties are off unless the server says true');
   assert.equal(L.assignedOutboxRound(f.assigned).kind, 'debate', 'the ballot kind comes from the round');
   const on = L.assignedRoundFields(parsed({ rules: { points: { min: 25, max: 30, step: 0.5 }, source: { low_point_win: true, ties: true } } }), 'meet-0001');
@@ -131,11 +135,19 @@ test('page code: with the switch off, js/assigned.js sends nothing and adds no l
   // assert.match(js, /\nasgSweep\(\);[^\n]*\nif \(asgOn\) asgClient\.start\(\);/); // CHANGED: the sweep is guarded (a failure never stops the page)
   assert.match(js, /\ntry \{ asgSweep\(\); \} catch \{\}\nif \(asgOn\) asgClient\.start\(\);/);
   // assert.match(client, /if \(env\.on && w\.addEventListener\) \{[\s\S]*w\.addEventListener\('online', \(\) => \{ outbox\.online\(\); pushQ\.flush\(\); \}\);/); // CHANGED: back online also checks the session first
-  assert.match(client, /if \(env\.on && w\.addEventListener\) \{[\s\S]*w\.addEventListener\('online', \(\) => \{ liveCheck\(\); outbox\.online\(\); pushQ\.flush\(\); \}\);/);
+  // CHANGED: while the server has no assigned rounds (shown), back online only asks for them again.
+  // CHANGED: back online the page asks at once, not at most once a minute. Old line:
+  // assert.match(client, /if \(env\.on && w\.addEventListener\) \{[\s\S]*w\.addEventListener\('online', \(\) => \{ if \(!shown\(\)\) \{ wake\(\); return; \} liveCheck\(\); outbox\.online\(\); pushQ\.flush\(\); \}\);/);
+  assert.match(client, /if \(env\.on && w\.addEventListener\) \{[\s\S]*w\.addEventListener\('online', \(\) => \{ if \(!shown\(\)\) \{ wake\(\{\}\); return; \} liveCheck\(\); outbox\.online\(\); pushQ\.flush\(\); \}\);/);
   assert.match(client, /\n {2}if \(env\.on\) outbox\.flush\(\);\n/);
   assert.match(client, /async function start\(\) \{\n {4}if \(!env\.on\) \{ worker\(\); return; \}/);
   // assert.match(js, /asgCloseNotices\(null\);\n {2}if \(!asgOn\) return;\n {2}asgOutbox\.release\(\);/, 'a session change sends nothing with the switch off'); // CHANGED: the session change is the client's sessionSeen
-  assert.match(client, /closeNotices\(null\);\n {4}if \(!env\.on\) return true;\n {4}outbox\.release\(\);/, 'a session change sends nothing with the switch off');
+  // CHANGED: shown is false with the switch off, and also while the server has no assigned rounds.
+  // CHANGED: shown goes through active (the switch, and a page that may still write). Old line:
+  // assert.match(client, /const shown = \(\) => Boolean\(env\.on\) && /);
+  assert.match(client, /const shown = \(\) => active\(\) && /);
+  assert.match(client, /const active = \(\) => Boolean\(env\.on\) && live\(\);/);
+  assert.match(client, /closeNotices\(null\);\n {4}if \(!shown\(\)\) return true;\n {4}outbox\.release\(\);/, 'a session change sends nothing with the switch off');
   assert.match(js, /createAssignedClient\(\{\n {2}store, keys: ASG_KEYS, on: asgOn,/);
   // assert.match(js, /function asgWorker\(\) \{\n {2}if \(!asgOn\) return Promise\.resolve\(false\);/, 'no worker record with the switch off'); // CHANGED: with the switch off an old record is emptied (only where push was used)
   // assert.match(js, /if \(!asgOn\) return store\.get\(ASG_PUSH, null\) == null \? Promise\.resolve\(false\) : ASG\.writeWorkerState\(\{\}, /, 'with the switch off: no record, or an emptied one'); // CHANGED: the worker record is the client's
@@ -151,11 +163,18 @@ test('page code: with the switch off, js/assigned.js sends nothing and adds no l
   // assert.equal((js.match(/asgOutbox\.flush\(/g) || []).length, 1, 'the only flush is inside the switch'); // CHANGED: the flush is the client's
   assert.equal((js.match(/\.flush\(/g) || []).length, 0, 'the page itself never flushes');
   // assert.equal((client.match(/outbox\.flush\(/g) || []).length, 1, 'the only flush is behind env.on'); // CHANGED: a second flush after a live check, also behind env.on
-  assert.equal((client.match(/outbox\.flush\(/g) || []).length, 2, 'two flushes, each behind env.on');
+  // CHANGED: a new link sends a ballot that waited for it, so there is one more. Old line:
+  // assert.equal((client.match(/outbox\.flush\(/g) || []).length, 2, 'two flushes, each behind env.on');
+  assert.equal((client.match(/outbox\.flush\(/g) || []).length, 3, 'three flushes, each behind env.on');
   assert.equal((client.match(/if \(env\.on[^\n]*\) outbox\.flush\(\);/g) || []).length, 2, 'each one is behind env.on');
-  assert.match(js, /history\.replaceState\(null, '', location\.pathname \+ location\.search \+ \(asgOn && link \? ASG\.meetHash\(link\.meetId\) : ''\)\);\n {2}if \(!asgOn \|\| !link\) return;/);
+  assert.match(js, /history\.replaceState\(null, '', location\.pathname \+ location\.search \+ \(asgOn && link \? ASG\.meetHash\(link\.meetId\) : ''\)\);\n {2}if \(!asgOn \|\| !link\) \{ asgBadLink\(\); return; \}/); // CHANGED: a link that is not right says so (only with the switch on)
+  assert.match(js, /function asgBadLink\(\) \{ if \(asgOn\) toast\(/);
   // assert.match(js, /function renderAssigned\(\) \{\n(?: {2}.*\n){6} {2}if \(!asgOn\) return;/); // CHANGED: the code-field locks also hold with the switch off
-  assert.match(js, /function renderAssigned\(\) \{\n(?: {2}.*\n){11} {2}if \(!asgOn\) return;/);
+  // assert.match(js, /function renderAssigned\(\) \{\n(?: {2}.*\n){11} {2}if \(!asgOn\) return;/); // CHANGED: three more lines, which only set the words of the New round button (the next check)
+  // CHANGED: the names of a side cannot be typed over when the organiser gives both (two lines more). Old line:
+  // assert.match(js, /function renderAssigned\(\) \{\n(?: {2}.*\n){14} {2}if \(!asgOn\) return;/);
+  assert.match(js, /function renderAssigned\(\) \{\n(?: {2}.*\n){16} {2}if \(!asgOn\) return;/);
+  assert.match(js, /\n {2}const fresh = document\.getElementById\('new-round'\), words = R\.assigned \? 'New round' : 'New round \(clear all\)';\n {2}if \(fresh && fresh\.textContent !== words\) fresh\.textContent = words;\n {2}if \(!asgOn\) return;/);
   assert.doesNotMatch(js, /console\./, 'nothing here writes to the console, so a token never reaches a log');
 });
 
@@ -230,7 +249,8 @@ test('page code: the check line and the first My rounds load', () => {
   const js = read('js/assigned.js');
   // assert.match(js, /line\.textContent = R\.assigned\.changed && !ASG\.sentForGood\(item\) \? ASG\.TEXT\.roundChanged : ASG\.itemLine\(item\);/); // CHANGED: the line never covers the server's own text (core changedLineShows)
   // assert.match(js, /line\.textContent = R\.assigned\.changed && ASG\.changedLineShows\(item\) \? ASG\.TEXT\.roundChanged : ASG\.itemLine\(item\);/); // CHANGED: the line reads the round copy's list number
-  assert.match(js, /line\.textContent = R\.assigned\.changed && ASG\.changedLineShows\(item, R\.assigned\.listSeq\) \? ASG\.TEXT\.roundChanged : ASG\.itemLine\(item, R\.assigned\.listSeq\);/);
+  // assert.match(js, /line\.textContent = R\.assigned\.changed && ASG\.changedLineShows\(item, R\.assigned\.listSeq\) \? ASG\.TEXT\.roundChanged : ASG\.itemLine\(item, R\.assigned\.listSeq\);/); // CHANGED: the one line under Submit also says what is missing and that changes are not sent; the organiser's change still comes first
+  assert.match(js, /const said = ASG\.itemLine\(item, R\.assigned\.listSeq\);\n {2}const text = reopen \? ASG\.TEXT\.changedAfter : check && ASG\.changedLineShows\(item, R\.assigned\.listSeq\) \? ASG\.TEXT\.roundChanged/);
   assert.match(js, /if \(R\.assigned\.changed && ASG\.queued\(item\)\) \{/);
   assert.match(js, /if \(!asgClient\.link\(\)\) asgClient\.loadChecked\(\);/);
   assert.match(read('events/js/assigned-screen.js'), /if \(part\.meet\(\) && !part\.link\(\)\) part\.loadChecked\(\);/);
@@ -242,13 +262,17 @@ test('page code: both apps reopen a round on a new version or other codes', () =
   // assert.match(read('js/assigned.js'), /if \(R\.assigned && \(refused \|\| L\.assignedRoundChanged\(R, r\)\)\) R = L\.refreshAssignedRound\(R, r, asgMeet\(\)\);\n {2}if \(refused\) asgClient\.reopened\(asgMeet\(\), r\.panelId\);/); // CHANGED: every open that takes the server's fields marks the ballot opened again
   // assert.match(read('js/assigned.js'), /const took = !\(back && back\.assigned\) \|\| refused \|\| L\.assignedRoundChanged\(R, r\);\n {2}if \(back && back\.assigned && took\) R = L\.refreshAssignedRound\(R, r, asgMeet\(\)\);\n {2}if \(took\) asgClient\.reopened\(asgMeet\(\), r\.panelId\);/); // CHANGED: every open is told to the outbox (it counts only from a list newer than a refusal)
   // assert.match(read('js/assigned.js'), /if \(back && back\.assigned && \(refused \|\| L\.assignedRoundChanged\(R, r\)\)\) R = L\.refreshAssignedRound\(R, r, asgMeet\(\)\);\n {2}asgClient\.reopened\(asgMeet\(\), r\.panelId\);/); // CHANGED: the copy keeps its list number, and a copy from a newer list is never rewritten
-  assert.match(read('js/assigned.js'), /if \(back && back\.assigned && !newer && \(asgClient\.refusedChanged\(asgMeet\(\), r\.panelId\) \|\| L\.assignedRoundChanged\(R, r\)\)\) R = L\.refreshAssignedRound\(R, r, asgMeet\(\)\);\n {2}if \(R\.assigned && !newer\) R\.assigned = \{ \.\.\.R\.assigned, listSeq \};/);
+  // Old: the same with "|| L.assignedRoundChanged(R, r)) R = L.refreshAssignedRound(...)" and nothing else. CHANGED: when only the room, the time or the panel changed, the round takes that and there is nothing to check; between the two lines a ballot that went comes back on the page when a change was undone
+  // CHANGED: a ballot that went as it is on the page keeps its names. Old line:
+  // assert.match(read('js/assigned.js'), /if \(back && back\.assigned && !newer\) R = asgClient\.refusedChanged\(asgMeet\(\), r\.panelId\) \|\| L\.assignedCodesChanged\(R, r\) \? L\.refreshAssignedRound\(R, r, asgMeet\(\)\) : L\.takeAssignedPlace\(R, r, listSeq\);\n[\s\S]{0,680}\n {2}if \(R\.assigned && !newer\) R\.assigned = \{ \.\.\.R\.assigned, listSeq \};/);
+  assert.match(read('js/assigned.js'), /if \(back && back\.assigned && !newer\) R = asgClient\.refusedChanged\(asgMeet\(\), r\.panelId\) \|\| L\.assignedCodesChanged\(R, r\) \? L\.refreshAssignedRound\(R, r, asgMeet\(\)\) : L\.takeAssignedPlace\(R, r, listSeq, asgSentAsShown\(R\)\);\n[\s\S]{0,680}\n {2}if \(R\.assigned && !newer\) R\.assigned = \{ \.\.\.R\.assigned, listSeq \};/);
   // assert.match(read('events/js/assigned.js'), /if \(assignedRoomChanged\(have, round\)\) env\.saveRoom\(refreshAssignedRoom\(have, round\)\);/); // CHANGED: a ballot refused as changed reopens in full too
   // assert.match(read('events/js/assigned.js'), /if \(refused \|\| assignedRoomChanged\(have, round\)\) env\.saveRoom\(refreshAssignedRoom\(have, round\)\);\n {6}if \(refused\) client\.reopened\(meetId, panelId\);/); // CHANGED: every open that takes the server's fields marks the ballot opened again
   // assert.match(read('events/js/assigned.js'), /if \(took\) \{ env\.saveRoom\(refreshAssignedRoom\(have, round\)\); client\.reopened\(meetId, panelId\); \}/); // CHANGED: every open is told to the outbox
   // assert.match(read('events/js/assigned.js'), /if \(refused \|\| assignedRoomChanged\(have, round\)\) env\.saveRoom\(refreshAssignedRoom\(have, round\)\);\n {6}client\.reopened\(meetId, panelId\);/); // CHANGED: the room keeps its list number, and a room from a newer list is never rewritten
   assert.match(read('events/js/assigned.js'), /if \(Number\.isFinite\(have\.assigned\.listSeq\) && !\(listSeq >= have\.assigned\.listSeq\)\) return have\.id;/);
-  assert.match(read('events/js/assigned.js'), /if \(refused \|\| assignedRoomChanged\(have, round\)\) env\.saveRoom\(refreshAssignedRoom\(have, round, listSeq\)\);/);
+  // Old: "if (refused || assignedRoomChanged(have, round)) env.saveRoom(refreshAssignedRoom(have, round, listSeq));". CHANGED: with the same entries and only another room, or the ballot in, there is no "Check it before you send."
+  assert.match(read('events/js/assigned.js'), /if \(refused \|\| assignedRoomChanged\(have, round\)\) \{[\s\S]{0,200}const next = refreshAssignedRoom\(have, round, listSeq\)/);
   // assert.match(read('events/js/assigned.js'), /env\.saveRoom\(room\);\n {4}client\.reopened\(meetId, panelId\);/); // CHANGED: a new room keeps its list number instead (no reopen call)
   assert.match(read('events/js/assigned.js'), /assignedRoomOpts\(round, env\.data, meetId, env\.now\(\), by, listSeq\)/);
 });
@@ -268,7 +292,8 @@ test('page code: Open checks the round and its owner again after the question', 
   // assert.match(read('js/assigned.js'), /if \(!res \|\| !res\.value\) return;\n(?: {4}\/\/.*\n)* {4}r = asgClient\.listed\(panelId\);\n {4}if \(!r \|\| !asgClient\.ownerFor\(asgMeet\(\)\)\) return;/); // CHANGED: every check again (the format and the codes too)
   // assert.match(read('js/assigned.js'), /if \(!res \|\| !res\.value\) return;\n(?: {4}\/\/.*\n)* {4}r = asgClient\.listed\(panelId\);\n {4}fmt = r && L\.assignedFormat\(r\);\n {4}if \(!r \|\| !fmt \|\| !L\.assignedCodesOk\(r\) \|\| !asgClient\.ownerFor\(asgMeet\(\)\)\) return;/); // CHANGED: and no load out (Open waits for the newer list)
   // assert.match(read('js/assigned.js'), /if \(!res \|\| !res\.value\) return;\n(?: {4}\/\/.*\n)* {4}r = asgClient\.listed\(panelId\);\n {4}fmt = r && L\.assignedFormat\(r\);\n {4}if \(!r \|\| !fmt \|\| !L\.assignedCodesOk\(r\) \|\| !asgClient\.ownerFor\(asgMeet\(\)\) \|\| asgClient\.busy\(\)\) return;/); // CHANGED: a load out shows the loading line (it no longer returns without a word)
-  assert.match(read('js/assigned.js'), /if \(!res \|\| !res\.value\) return;\n(?: {4}\/\/.*\n)* {4}r = asgClient\.listed\(panelId\);\n {4}fmt = r && L\.assignedFormat\(r\);\n {4}if \(!r \|\| !fmt \|\| !L\.assignedCodesOk\(r\) \|\| !asgClient\.ownerFor\(asgMeet\(\)\)\) return;\n {4}if \(asgClient\.busy\(\)\) \{ toast\(ASG\.TEXT\.loading\); return; \}/);
+  // assert.match(read('js/assigned.js'), /if \(!res \|\| !res\.value\) return;\n(?: {4}\/\/.*\n)* {4}r = asgClient\.listed\(panelId\);\n {4}fmt = r && L\.assignedFormat\(r\);\n {4}if \(!r \|\| !fmt \|\| !L\.assignedCodesOk\(r\) \|\| !asgClient\.ownerFor\(asgMeet\(\)\)\) return;\n {4}if \(asgClient\.busy\(\)\) \{ toast\(ASG\.TEXT\.loading\); return; \}/); // CHANGED: ask() gives true or false here, never an object, so a yes was read as a no and the round never opened
+  assert.match(read('js/assigned.js'), /if \(!res\) return;\n(?: {4}\/\/.*\n)* {4}r = asgClient\.listed\(panelId\);\n {4}fmt = r && L\.assignedFormat\(r\);\n {4}if \(!r \|\| !fmt \|\| !L\.assignedCodesOk\(r\) \|\| !asgClient\.ownerFor\(asgMeet\(\)\)\) return;\n {4}if \(asgClient\.busy\(\)\) \{ toast\(ASG\.TEXT\.loading\); return; \}/);
 });
 
 // Why: the outbox tells a refused version and codes from new ones only if each app passes the codes its ballot names.
@@ -282,16 +307,19 @@ test('both apps pass the codes the ballot names to the outbox', () => {
 
 // Why: an Open tap while a load is out would open from the older list; both apps turn Open off until the newer list is in.
 test('page code: Open is off while a load is out', () => {
-  assert.match(read('js/assigned.js'), /\$\{open \|\| asgClient\.busy\(\) \? ' disabled' : ''\}/);
+  // assert.match(read('js/assigned.js'), /\$\{open \|\| asgClient\.busy\(\) \? ' disabled' : ''\}/); // CHANGED: the open round's button loads nothing, it goes back to the ballot, so it is never off
+  assert.match(read('js/assigned.js'), /\$\{!open && asgClient\.busy\(\) \? ' disabled' : ''\}/);
   assert.match(read('events/js/assigned-screen.js'), /data-asg-open="\$\{esc\(r\.panelId\)\}"\$\{busy \? ' disabled' : ''\}/);
-  assert.match(read('events/js/assigned-screen.js'), /Boolean\(env\.data\.events\.get\(r\.event\.id\)\), part\.busy\(\)\)/);
+  // assert.match(read('events/js/assigned-screen.js'), /Boolean\(env\.data\.events\.get\(r\.event\.id\)\), part\.busy\(\)\)/); // CHANGED: the row also says whether it is the big card
+  assert.match(read('events/js/assigned-screen.js'), /Boolean\(env\.data\.events\.get\(r\.event\.id\)\), part\.busy\(\), big\)/);
 });
 
 // Why: starting a new round must never throw away an assigned round that could not be kept (storage full): its unsent ballot would be lost.
 test('page code: a new round changes nothing when the assigned round cannot be kept', () => {
+  // CHANGED: also when the round another page has open cannot be kept (it was lost before).
   // assert.match(read('js/core.js'), /function startNewRound\(fmt\) \{\n(?: {2}\/\/.*\n)* {2}const kept = asgKeepRound\(\);\n {2}if \(R\.assigned && !kept\) \{ toast\('The assigned round could not be kept, so nothing was changed\.'\); return; \}\n {2}resetting = true; stopAll\(\);/); // CHANGED: the clocks stop before the keep (the kept round keeps its time)
   // assert.match(read('js/core.js'), /function startNewRound\(fmt\) \{\n(?: {2}\/\/.*\n)* {2}stopAll\(\);.*\n {2}const kept = asgKeepRound\(\);\n {2}if \(R\.assigned && !kept\) \{ toast\('The assigned round could not be kept, so nothing was changed\.'\); return; \}\n {2}resetting = true;/); // CHANGED: the line says the clock is paused (the clocks stop before the keep)
-  assert.match(read('js/core.js'), /function startNewRound\(fmt\) \{\n(?: {2}\/\/.*\n)* {2}stopAll\(\);.*\n {2}const kept = asgKeepRound\(\);\n {2}if \(R\.assigned && !kept\) \{ toast\('The assigned round could not be kept, so nothing else was changed\. Its clock is paused\.'\); return; \}\n {2}resetting = true;/);
+  assert.match(read('js/core.js'), /function startNewRound\(fmt\) \{\n(?: {2}\/\/.*\n)* {2}stopAll\(\);.*\n {2}const kept = asgKeepRound\(\);\n {2}if \(\(R\.assigned && !kept\) \|\| !asgKeepOther\(\)\) \{ toast\('The assigned round could not be kept, so nothing else was changed\. Its clock is paused\.'\); return; \}\n {2}resetting = true;/);
   assert.match(read('js/core.js'), /\n {2}stopAll\(\);\n {2}if \(keepAssigned && !\(typeof asgKeepRound === 'function' && asgKeepRound\(\)\)\) \{\n {4}for \(const d of opened\.docs\) await docStore\.del\(d\.id\)/, 'a round file stops the clocks before the keep too, and takes its new docs out again when the keep fails');
 });
 
@@ -309,7 +337,8 @@ test('page code: restore stops when the assigned round cannot be kept; an open s
 
 // Why: opening a kept round must not delete its kept copy until the round on screen is saved, or a failed save would lose it.
 test('page code: the kept copy goes only after the round on screen is saved', () => {
-  assert.match(read('js/assigned.js'), /if \(save\(\)\) \{ delete drafts\[key\]; store\.set\(ASG_DRAFTS, drafts\); \}/);
+  // CHANGED: a save can put the round with the kept ones (another page has an ordinary round open), so the copy goes only when the open round is really this one.
+  assert.match(read('js/assigned.js'), /if \(save\(\) && \(store\.get\(STORE, null\) \|\| \{\}\)\.id === R\.id\) \{ delete drafts\[key\]; store\.set\(ASG_DRAFTS, drafts\); \}/);
 });
 
 // Why: the docs of a hidden assigned round that could not be kept (storage full) must never go into a backup.
@@ -321,7 +350,8 @@ test('page code: the docs of a hidden round that could not be kept stay out of b
   assert.match(js, /\(hidden && noted \? Promise\.resolve\(\) : asgClearDocs\(oldId, oldMeet\)\)/, 'a note that cannot be written: the docs go at once');
   // assert.match(js, /const ended = lostNow\.filter\(\(x\) => x && over\.has\(x\.meetId\)\);\n {4}for \(const x of ended\) docStore\.clearRound\(x\.id\);/, 'the docs and the note go with the meet'); // CHANGED: the note goes only once its docs' delete resolved
   assert.match(js, /ended\.map\(\(x\) => docStore\.clearRound\(x\.id\)\.then\(\(ok\) => \(ok \? x\.id : null\), \(\) => null\)\)/, 'the docs go with the meet');
-  assert.match(js, /lostNow\.filter\(\(x\) => x && x\.id && \(over\.has\(x\.meetId\) \|\| !asgOutbox\.hasMeet\(x\.meetId\)\)\)/, 'a note whose meet record is gone is tried again');
+  // CHANGED: knows, not hasMeet: a record with no date never says that the meet is over, so the docs would stay for ever.
+  assert.match(js, /lostNow\.filter\(\(x\) => x && x\.id && \(over\.has\(x\.meetId\) \|\| !asgOutbox\.knows\(x\.meetId\)\)\)/, 'a note whose meet record is gone is tried again');
   assert.match(js, /store\.set\(ASG_LOST, cur\.filter\(\(x\) => !\(x && done\.has\(x\.id\)\)\)\)/, 'a note goes only after its docs did');
   // assert.match(js, /const lost = store\.get\(ASG_LOST, null\);\n {2}if \(Array\.isArray\(lost\)\) lost\.forEach\(\(id\) => ids\.add\(id\)\);/); // CHANGED: entries are { id, meetId }
   assert.match(js, /const lost = store\.get\(ASG_LOST, null\);\n {2}if \(Array\.isArray\(lost\)\) lost\.forEach\(\(x\) => \{ if \(x && x\.id\) ids\.add\(x\.id\); \}\);/);
@@ -342,4 +372,85 @@ test('ballotStillNeeded: a score off the step of an assigned round is named; wit
   assert.deepEqual(at({ min: 25, max: 30, step: 0.5 }), ['Aff has 28.3. Use steps of 0.5, from 25 to 30.']);
   assert.deepEqual(at({ min: 25, max: 30 }), []);
   assert.deepEqual(at({ min: 28.5, max: 30, step: 0.5 }), ['Aff has 28.3, outside 28.5–30.', 'Neg has 28, outside 28.5–30.']);
+});
+
+// Why: points go by position (1A, 2A). When the organiser swaps two speakers, old names on screen give the points to the wrong student; but a name the judge typed must not go for a new room.
+test('takeAssignedPlace: a name the organiser changed is taken, a name the judge typed stays', () => {
+  const at = (panelVersion, speakers) => ({ ...parsed({ source: { room: 'Library', sides: { aff: { code: 'AB12', speakers }, neg: { code: 'CD34' } } } }), panelVersion });
+  const kept = { ...L.assignedRoundFields(at(1, ['Ann', 'Bo']), 'meet-0001', 'me'), ballot: {} };
+  const names = (r) => [r.aff.d1, r.aff.d2, r.neg.d1];
+  assert.deepEqual(names(L.takeAssignedPlace(kept, at(2, ['Bo', 'Ann']), 2)), ['Bo', 'Ann', ''], 'swapped');
+  const typed = { ...kept, aff: { ...kept.aff, d1: 'Anna' }, neg: { ...kept.neg, d1: 'Cy' } };
+  // CHANGED: when the organiser gives both names of a side, they stand as the organiser has them. Old line:
+  // assert.deepEqual(names(L.takeAssignedPlace(typed, at(2, ['Ann', 'Bo']), 2)), ['Anna', 'Bo', 'Cy'], 'only the room or the version changed');
+  assert.deepEqual(names(L.takeAssignedPlace(typed, at(2, ['Ann', 'Bo']), 2)), ['Ann', 'Bo', 'Cy'], 'only the room or the version changed');
+  const one = { ...typed, assigned: { ...typed.assigned, names: { aff: ['Ann', ''], neg: ['', ''] } } };
+  assert.deepEqual(names(L.takeAssignedPlace(one, at(2, ['Ann', '']), 2)), ['Ann', 'Bo', 'Cy'], 'one name given: the other box stays the judge\'s');
+  assert.deepEqual(names(L.takeAssignedPlace(typed, at(2, ['', '']), 2)), ['Anna', '', 'Cy'], 'names taken away: a typed one stays');
+});
+
+// Why: points and ranks go by place, and the organiser may change the names of a team after the judge has given them. A number
+// stood beside another student, or went to one the judge had never rated, with no message.
+test('new names from the organizer: every number stays with its student, and a new student starts empty', () => {
+  const listed = (id, names, v = 1) => parsed({ panelVersion: v, event: { id, name: '' }, source: { room: '', sides: { aff: { code: 'AB12', speakers: names }, neg: { code: 'CD34', speakers: ['Cy Eck', 'Dee Fox'] } } } });
+  for (const [id, [a1, a2, n1, n2], ranked] of [['pf', ['Pro1', 'Pro2', 'Con1', 'Con2'], false], ['policy-hs', ['1A', '2A', '1N', '2N'], true]]) {
+    const fmt = L.getFormat(id), ballot = { winner: 'aff', pts: { [a1]: 29, [a2]: 28, [n1]: 27.5, [n2]: 27 }, ranks: ranked ? { [a1]: 1, [a2]: 2, [n1]: 3, [n2]: 4 } : {}, rfd: 'Clear.' };
+    const start = (names, b = ballot) => ({ ...L.formatFields(fmt), ...L.assignedRoundFields(listed(id, names), 'meet-0001', 'me'), ballot: b });
+    const both = ['Ben Cole', 'Ana Díaz'], base = start(both), take = (r, names, hold) => L.takeAssignedPlace(r, listed(id, names, 2), 5, hold), refresh = (r, names) => L.refreshAssignedRound(r, listed(id, names, 2), 'meet-0001');
+    // [names before, names now, points at the two places]
+    for (const [was, now, want] of [[both, ['Ana Díaz', 'Ben Cole'], [28, 29]], [both, ['ana  diaz', 'BEN COLE'], [28, 29]], [both, both, [29, 28]], [both, ['Ana Díaz', 'Eli Gray'], [28, undefined]], [both, ['Eli Gray', 'Ben Cole'], [undefined, 29]],
+      [both, ['Eli Gray', 'Ana Díaz'], [undefined, 28]], [both, ['Benjamin Cole', 'Ana Díaz'], [29, 28]], [both, ['Cole, Ben', 'Díaz, Ana'], [29, 28]], [['Ben', 'Ana'], both, [29, 28]], [both, ['Benjamin Cole', 'Eli Gray'], [undefined, undefined]], [both, ['Ben Gray', 'Ana Díaz'], [undefined, 28]], [both, ['Ben J. Cole', 'Ana Díaz'], [29, 28]], [both, ['Cole', 'Ana Díaz'], [29, 28]], [both, ['Dana Cole', 'Ana Díaz'], [undefined, 28]], [both, ['Bea Cole', 'Ana Díaz'], [undefined, 28]], [both, ['Ben Cole', 'Alex Diaz'], [29, undefined]], [['Ngo Van An', 'Ana Díaz'], ['Ngo Thi An', 'Ana Díaz'], [undefined, 28]], [['Ben J. Cole', 'Ana Díaz'], ['Benjamin James Cole', 'Ana Díaz'], [29, 28]], [both, ['Ben Cole', 'Ana'], [29, 28]], [both, ['Ben Cole', 'Ana Maria Diaz'], [29, 28]], [both, ['Ana Maria Díaz', 'Benjamin Cole'], [undefined, undefined]], [both, ['Eli Gray', 'Fay Hall'], [undefined, undefined]],
+      [both, ['Ana Díaz', ''], [28, undefined]], [both, ['', ''], [29, 28]], [['', ''], both, [29, 28]], [['Ben Cole', ''], both, [29, 28]], [['', 'Ana Díaz'], ['Ana Díaz', 'Ben Cole'], [28, undefined]],
+      [['Ben Cole', 'Ana Cole'], ['Ana Cole', 'Ben Cole'], [28, 29]], [['Ben Cole', 'Ana Cole'], ['Eli Cole', 'Ana Cole'], [undefined, 28]], [['Ben Cole', 'Ben Cole'], ['Ben Cole', 'Eli Gray'], [29, undefined]]]) {
+      for (const go of [take, refresh]) {
+        const r = go(start(was), now), why = was + ' -> ' + now; assert.deepEqual([r.ballot.pts[a1], r.ballot.pts[a2], r.ballot.pts[n1], r.ballot.pts[n2], r.ballot.winner, r.ballot.rfd], [...want, 27.5, 27, 'aff', 'Clear.'], why);
+        if (ranked) assert.deepEqual([r.ballot.ranks[a1], r.ballot.ranks[a2], r.ballot.ranks[n1]], [...want.map((p) => ({ 29: 1, 28: 2 })[p]), 3], why);
+        if (now[0] && now[1]) assert.deepEqual([r.aff.d1, r.aff.d2], now);
+        const out = L.assignedPayload(r, fmt); if (want.includes(undefined)) assert.match(out.err, /^Give .* speaker points\.$/, why); else assert.deepEqual([out.payload.points[a1], out.payload.points[a2]], want);
+        if (go === take) assert.equal(Boolean(r.assigned.changed), was.some((n, i) => n !== now[i]), 'other names beside numbers ask for a check: ' + why);
+      }
+    }
+    assert.deepEqual([base.ballot.pts[a1], base.aff.d1], [29, 'Ben Cole'], 'the kept round is not written into');
+    // The organiser takes names away and gives them again: the number still finds its student.
+    for (const [steps, want] of [[[['', ''], ['Ana Díaz', 'Ben Cole']], [28, 29]], [[['', 'Ana Díaz'], ['Eli Gray', 'Ana Díaz']], [undefined, 28]], [[['', 'Ana Díaz'], ['', ''], ['Ana Díaz', '']], [28, undefined]]]) for (const go of [take, refresh]) {
+      let r = base, v = 1; for (const names of steps) r = go === take ? L.takeAssignedPlace(r, listed(id, names, ++v), v) : L.refreshAssignedRound(r, listed(id, names, ++v), 'meet-0001');
+      assert.deepEqual([r.ballot.pts[a1], r.ballot.pts[a2]], want, JSON.stringify(steps)); assert.equal(r.assigned.changed, true);
+    }
+    // The judge had typed one name only, and then the organiser gives both.
+    for (const [typed, want] of [[['Ben', ''], [29, 28]], [['Ana', ''], [undefined, 29]], [['', 'Ben'], [28, undefined]], [['', 'Ana'], [29, 28]]]) {
+      const r = take({ ...start(['', '']), aff: { team: 'AB12', d1: typed[0], d2: typed[1] } }, both);
+      assert.deepEqual([r.ballot.pts[a1], r.ballot.pts[a2], r.assigned.changed], [...want, true], 'typed: ' + typed);
+    }
+    // The judge typed both in the other order, and the organiser gives one of them: the partners change places with their numbers.
+    const typed = take({ ...start(['', '']), aff: { team: 'AB12', d1: 'Ana Díaz', d2: 'Ben Cole' } }, ['Ben Cole', '']);
+    assert.deepEqual([typed.aff.d1, typed.aff.d2, typed.ballot.pts[a1], typed.ballot.pts[a2], typed.assigned.changed], ['Ben Cole', 'Ana Díaz', 28, 29, true]);
+    const gone = take({ ...start(['Eli Gray', '']), aff: { team: 'AB12', d1: 'Eli Gray', d2: 'Ben Cole' } }, ['Ben Cole', '']);
+    assert.deepEqual([gone.aff.d1, gone.aff.d2, gone.ballot.pts[a1], gone.ballot.pts[a2]], ['Ben Cole', '', 28, undefined], 'a name the organiser took out does not come back');
+    // One name given: its box is fixed, so the partners cannot change places on the page; the other one stays the judge's.
+    const one = take({ ...start(['Ben Cole', '']), aff: { team: 'AB12', d1: 'Ben Cole', d2: 'Ana' } }, ['Ben Cole', '']); assert.deepEqual([one.aff.d1, one.aff.d2, one.ballot.pts[a2]], ['Ben Cole', 'Ana', 28]);
+    // A round that an older version kept with the names in the other order: the same list puts them right, and the numbers go along.
+    const older = { ...base, aff: { ...base.aff, d1: 'Ana Díaz', d2: 'Ben Cole' } }, right = L.takeAssignedPlace(older, listed(id, both), 5);
+    assert.deepEqual([right.aff.d1, right.aff.d2, right.ballot.pts[a1], right.ballot.pts[a2], right.assigned.changed], [...both, 28, 29, true]); assert.equal(L.takeAssignedPlace(base, listed(id, both), 5), base, 'nothing to put right');
+    // The organiser changes a name and nothing else, so the version stays: the page takes it all the same, once.
+    for (const [was, now, want] of [[both, ['Ana Díaz', 'Ben Cole'], [28, 29]], [['Ben Cole', ''], ['Ben Cole', 'Eli Gray'], [29, 28]], [both, ['Ben Cole', 'Eli Gray'], [29, undefined]], [both, ['Ben Cole', ''], [29, 28]]]) {
+      const r = L.takeAssignedPlace(start(was), listed(id, now), 5), why = 'same version ' + was + ' -> ' + now; assert.deepEqual([r.ballot.pts[a1], r.ballot.pts[a2], r.assigned.names.aff, r.assigned.changed], [...want, now, true], why);
+      assert.equal(L.takeAssignedPlace(r, listed(id, now), 5), r, 'once: ' + why); }
+    // Where the server has no name it may say so in words. That is no student: no number goes away, and the judge can type the name.
+    for (const none of ['TBA', 'tba ', 'Speaker 1', 'Speaker 2', 'ab12']) { const r = L.takeAssignedPlace(base, listed(id, [none, none], 2), 5); assert.deepEqual([r.ballot.pts[a1], r.ballot.pts[a2], r.assigned.names.aff, L.nameFixed(r, 'aff', 0)], [29, 28, ['', ''], false], none);
+      const back = L.takeAssignedPlace(r, listed(id, ['Ana Díaz', 'Ben Cole'], 3), 6); assert.deepEqual([back.ballot.pts[a1], back.ballot.pts[a2]], [28, 29], none); }
+    // An older version kept those words as names: the numbers stay when the real names come, and the words leave the boxes.
+    for (const stored of [true, false]) for (const via of [false, true]) { const old = start(['', '']); old.aff = { ...old.aff, d1: 'TBA', d2: 'Speaker 2' }; if (stored) old.assigned = { ...old.assigned, names: { ...old.assigned.names, aff: ['TBA', 'Speaker 2'] }, whose: { aff: ['TBA', 'Speaker 2'], neg: ['Cy Eck', 'Dee Fox'] } }; else { old.assigned = { ...old.assigned }; delete old.assigned.names; }
+      let r = old; if (via) { r = L.takeAssignedPlace(r, listed(id, ['TBA', 'TBA'], 1), 5); assert.deepEqual([r.aff.d1, r.aff.d2], stored ? ['', ''] : ['TBA', 'Speaker 2']); } r = L.takeAssignedPlace(r, listed(id, both, 2), 6); assert.deepEqual([r.ballot.pts[a1], r.ballot.pts[a2], r.aff.d1], [29, 28, 'Ben Cole'], stored + ' ' + via); }
+    // With no number yet there is nothing to check. On hold the names wait, and the room does not.
+    assert.equal(take(start(both, {}), ['Ana Díaz', 'Ben Cole']).assigned.changed, undefined);
+    assert.equal(take(base, ['Ana Díaz', 'Ben Cole'], true), base); assert.equal(take(base, both, true).assigned.panelVersion, 2);
+    // A ballot that comes back on the page has its numbers beside the students it was about.
+    const went = L.assignedPayload(base, fmt).payload, later = take(start(both, {}), ['Ana Díaz', 'Ben Cole']);
+    assert.deepEqual(L.restoreSentBallot(later, went, L.assignedOutboxRound(base.assigned).names).ballot.pts, { [a1]: 28, [a2]: 29, [n1]: 27.5, [n2]: 27 });
+    assert.deepEqual([L.nameFixed(base, 'aff', 1), L.nameFixed(start(['Ben Cole', '']), 'aff', 0), L.nameFixed(start(['Ben Cole', '']), 'aff', 1), L.nameFixed({ ...L.formatFields(fmt), aff: {} }, 'aff', 0)], [true, true, false, false]);
+  }
+  const ld = { ...L.formatFields(LD), ...L.assignedRoundFields(parsed(), 'meet-0001', 'me'), ballot: { winner: 'aff', pts: { Aff: 29, Neg: 28 }, rfd: 'Clear.' } };
+  const next = parsed({ panelVersion: 3, source: { room: 'B-114', sides: { aff: { code: 'AB12', speakers: ['Eli Gray'] }, neg: { code: 'CD34', speakers: ['Casey Diaz'] } } } });
+  const r = L.takeAssignedPlace(ld, next, 5); assert.deepEqual([r.ballot, r.aff.d1, r.assigned.changed], [ld.ballot, 'Eli Gray', undefined], 'one debater on a side: as before');
+  assert.deepEqual([L.nameFixed(ld, 'aff', 0), L.takeAssignedPlace(ld, next, 5, true).aff.d1], [false, 'Eli Gray']);
 });

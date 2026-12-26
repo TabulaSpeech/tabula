@@ -113,6 +113,11 @@ test('undoing the removal of the current speaker picks them again', () => {
   const d = r.entries[3].id;
   const res = removeEntry(selectEntry(r, d, 1), d, 2);
   assert.equal(restoreEntry(res.room, res.removed, 3).current, d);
+  // The judge has written for the next speaker since, or picked another one: the screen stays there.
+  const next = res.room.current, wrote = Object.assign({}, res.room, { entries: res.room.entries.map((e) => (e.id === next ? Object.assign({}, e, { comment: 'Clear.' }) : e)) });
+  const back = restoreEntry(wrote, res.removed, 3);
+  assert.deepEqual([back.current, codes(back)], [next, codes(r)]);
+  assert.equal(restoreEntry(selectEntry(res.room, r.entries[0].id, 3), res.removed, 4).current, r.entries[0].id);
 });
 
 // Why: a room never holds more than 8; the model must refuse a longer list rather than drop speakers in silence.

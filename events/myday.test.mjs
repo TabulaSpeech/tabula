@@ -16,7 +16,7 @@ import { parseRoute, routeHash, roundTarget } from './js/routes.js';
 import { chipsOf, pickerRows, recentIds, pickerSections } from './js/picker.js';
 import { EVENT_LINES, guideModel, rulesLines } from './js/guide.js';
 import { typeHtml, roundsOfType } from './js/type-screen.js';
-import { mydayHtml, itemView, sinceText } from './js/myday-screen.js';
+import { mydayHtml, itemView } from './js/myday-screen.js';
 import { pickerListHtml, sheetHtml } from './js/picker-screen.js';
 import { paletteRows, runUndo } from './js/palette.js';
 import { focusIfLost } from './js/focus.js';
@@ -321,8 +321,11 @@ test('My day cards offer the right action for their status, and escape every tex
   const sb = mydayHtml(mydayModel({ day: withStandby(DAY, true, NOW - 600000), cards: [], rounds: [], now: NOW }), withStandby(DAY, true, NOW - 600000), DATA.events, NOW);
   assert.match(sb, /On standby/);
   assert.match(sb, /I got a ballot/);
-  assert.match(sb, /10 min ago/);
-  assert.equal(sinceText(NOW - 3900000, NOW), '1 h 5 min ago');
+  // CHANGED: the time was the first standby of the day, also after a round in between, so the line is gone. Old lines:
+  //   assert.match(sb, /10 min ago/);
+  //   assert.equal(sinceText(NOW - 3900000, NOW), '1 h 5 min ago');
+  assert.match(sb, /<h2 id="md-sb-h">On standby<\/h2>\s*<p>No ballot yet\.<\/p>\s*<div class="md-act">/);
+  assert.doesNotMatch(sb, /Checked in|min ago/);
 });
 
 // ---------- S2 follow-ups ----------

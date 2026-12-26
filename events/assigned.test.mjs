@@ -1,5 +1,6 @@
 // Speech Events: assigned rounds (events/js/assigned.js, the #/meet route, the backup rule, the review finish line).
 // The shared rules have their own tests in core/assigned.test.mjs. Run with: node --test
+// CHANGED: the words on screen say "organizer" (they said "organiser"): the rest of both apps is in US spelling.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -9,8 +10,8 @@ import { speakingOrder, assignedPayload, refreshAssignedRoom, assignedRoomChange
 import { ratingScale, ratingError } from './js/rank.js';
 import { stepRating } from './js/board.js';
 import { parseRounds } from '../core/assigned.js';
-import { ranksBlock } from './js/ballot.js';
-import { summaryHtml, ranksStageHtml, commentsStageHtml, saveStageHtml } from './js/review-screen.js';
+import { ranksBlock, checklist, copyAllText, printModel } from './js/ballot.js';
+import { summaryHtml, ranksStageHtml, commentsStageHtml, reasonCardHtml, saveStageHtml } from './js/review-screen.js';
 import { boardHtml, problemsHtml, optionalLine } from './js/rank-screen.js';
 import { rankHelpLines } from './js/help/help.js';
 import { historyRows, exportTable } from './js/history.js';
@@ -39,33 +40,36 @@ test('sendState: the Review screen says where the ballot of an assigned round is
   assert.deepEqual(said(null), ['none', 'Not sent', 'Your ballot is only on this device. It is not sent yet.']);
   for (const st of ['waiting', 'sending', 'held']) assert.deepEqual(said(item(st)), ['waiting', 'Waiting to be sent', 'Your ballot is saved on this device and waits to be sent.'], st);
   assert.deepEqual(said(item('waiting', { rev: 2, receipt })), ['waiting', 'Waiting to be sent', 'Your fix is saved on this device and waits to be sent.']);
-  assert.deepEqual(said(item('sent', { receipt })), ['sent', 'Sent', 'The organiser has your ballot.']);
-  assert.deepEqual(said(item('moved')), ['sent', 'Sent', 'The organiser has your ballot.']);
-  assert.match(said(item('moved'), { ...r, reasonForRank: 'Another reason.' })[2], /^The organiser has your ballot\. It takes no more changes/);
+  assert.deepEqual(said(item('sent', { receipt })), ['sent', 'Sent', 'The organizer has your ballot.']);
+  assert.deepEqual(said(item('moved')), ['sent', 'Sent', 'The organizer has your ballot.']);
+  assert.match(said(item('moved'), { ...r, reasonForRank: 'Another reason.' })[2], /^The organizer has your ballot\. It takes no more changes/);
   assert.deepEqual(said(item('sent', { receipt, panelVersion: 1 }))[0], 'sent');
-  assert.deepEqual(said(item('sent', { receipt, panelVersion: 1 }), { ...r, assigned: { ...r.assigned, panelVersion: 2 } }), ['changed', 'Changes not sent', 'The organiser has the ballot you sent. The organiser changed the round after that. Check it, then press "Send the fix".'], 'the same codes in a changed round');
-  assert.deepEqual(said(item('refused')), ['refused', 'Refused', 'The organiser did not take your ballot. This one is only on this device.']);
-  assert.deepEqual(said(item('refused', { receipt })), ['refused', 'Refused', 'The organiser has your earlier ballot, but did not take this one. This one is only on this device.']);
+  // Old: ['changed', 'Changes not sent', …] for the same codes in a new version. CHANGED: the version also goes up when only the room or the time changes, and then the ballot stands
+  assert.equal(said(item('sent', { receipt, panelVersion: 1 }), { ...r, assigned: { ...r.assigned, panelVersion: 2 } })[0], 'sent', 'the same codes in a changed round');
+  assert.deepEqual(said(item('refused')), ['refused', 'Refused', 'The organizer did not take your ballot. This one is only on this device.']);
+  assert.deepEqual(said(item('refused', { receipt })), ['refused', 'Refused', 'The organizer has your earlier ballot, but did not take this one. This one is only on this device.']);
   assert.equal(said(item('final', { receipt }))[1], 'Closed');
   const edited = { ...r, reasonForRank: 'Another reason.' };
-  assert.deepEqual(said(item('sent', { receipt }), edited), ['changed', 'Changes not sent', 'The organiser has the ballot you sent. This page has changes that are not sent. To send them, press "Send the fix".']);
-  assert.match(said(item('waiting'), edited)[2], /^The ballot you submitted waits to be sent\. .* press "Submit to organiser"\.$/);
+  assert.deepEqual(said(item('sent', { receipt }), edited), ['changed', 'Changes not sent', 'The organizer has the ballot you sent. This page has changes that are not sent. To send them, press "Send the fix".']);
+  assert.match(said(item('waiting'), edited)[2], /^The ballot you submitted waits to be sent\. .* press "Submit to organizer"\.$/);
   assert.equal(said(item('sent', { receipt }), room([entry('A12', '1'), entry('B07', '')]))[0], 'changed', 'a rank taken away is a change too');
 });
 
-// Why: the reason of an assigned round goes to the organiser only, and the lines about where the ballot is must follow
+// Why: the reason of an assigned round goes to the organiser, who may give it to the students, and the lines about where the ballot is must follow
 // it. A judge's own round must keep every word it had.
-test('Review: an assigned round names the organiser and its own state; an own round reads as before', () => {
+test('Review: an assigned round names the organizer and its own state; an own round reads as before', () => {
   const r = room([entry('A12', '1'), entry('B07', '2')]);
   const own = { ...r, assigned: undefined };
   const view = { list: [], next: '', copied: '', open: new Set() };
-  assert.match(commentsStageHtml(r, view), /The organiser gets this reason\. It does not go to students from here\./);
+  assert.match(commentsStageHtml(r, view), /The organizer gets this reason\. Write for the students: they may read this\./); // CHANGED: the organiser may give it to the students
+  assert.doesNotMatch(commentsStageHtml(own, view), /they may read this/);
   assert.doesNotMatch(commentsStageHtml(r, view), /every student in the room/);
   assert.match(commentsStageHtml(own, view), /The reason for rank goes to every student in the room\./);
   const sent = sendState(r, { status: 'sent', rev: 1, receipt: { rev: 1 }, payload: assignedPayload(r).payload });
   const all = (rm, s) => summaryHtml(rm, s) + ranksStageHtml(rm, s) + saveStageHtml(rm, '', s);
   assert.doesNotMatch(all(r, sent), /Not sent|not sent|only on this device|lock on submit/);
-  assert.match(all(own, null), /Ranks not sent[^]*Not sent[^]*Enter ranks first\. Ranks lock on submit\.[^]*Your ballot is saved only on this device\./);
+  // CHANGED: the line says where the ranks go. It was "Enter ranks first. Ranks lock on submit."
+  assert.match(all(own, null), /Ranks not copied[^]*Not copied[^]*On the tournament site, enter the ranks first\. They lock when you submit\.[^]*Your ballot is saved only on this device\./); // CHANGED: was "not sent"; the judge copies an ordinary round's ranks
 });
 
 // Why: the rating field must use the round's own step, and a typed value off it must get a plain word before Submit.
@@ -77,14 +81,16 @@ test('ratings: the round\'s step rules the field, and a value off it is named', 
   assert.equal(ratingError('83', scale), 'Use steps of 5 from 80.');
 });
 
-// Why: the switch must be off until the owner turns it on; with it off, #/meet is My day and no screen is made for it.
-test('switch: off by default; #/meet is My day while off and My rounds while on', () => {
-  assert.equal(ASSIGNED_ROUNDS_ON, false);
-  assert.equal(SCREENS.includes('meet'), false);
-  assert.deepEqual(parseRoute('#/meet'), { screen: 'rooms', id: null });
+// Why: assigned rounds are part of the app now; in a build with the switch off (scripts/rounds-off.mjs) #/meet is My day.
+// CHANGED: the switch is on (it was off until the owner turned it on). While the server is not ready, the page shows and
+// calls nothing of it: core/assigned-client.js shown, and its tests.
+test('switch: on; #/meet is My rounds while on and My day while off', () => {
+  assert.equal(ASSIGNED_ROUNDS_ON, true);
+  assert.equal(SCREENS.includes('meet'), true);
+  assert.deepEqual(parseRoute('#/meet', { assignedOn: false }), { screen: 'rooms', id: null });
   assert.deepEqual(parseRoute('#/meet', { assignedOn: true }), { screen: 'meet', id: null });
   assert.deepEqual(parseRoute('#/meet/meet-0001', { assignedOn: true }), { screen: 'meet', id: 'meet-0001' }, 'the link page once the token left the address');
-  assert.deepEqual(parseRoute('#/meet/meet-0001'), { screen: 'rooms', id: null });
+  assert.deepEqual(parseRoute('#/meet/meet-0001', { assignedOn: false }), { screen: 'rooms', id: null });
 });
 
 // Why: the one-time token must never stay in the address, with the switch on or off.
@@ -119,7 +125,7 @@ test('refreshAssignedRoom: codes still present keep rank and comments; a gone co
   assert.equal(r.entries[0].notes, '', 'a new code starts empty');
   assert.equal(r.current, r.entries[0].id, 'the entry on screen went: the first one shows');
   assert.deepEqual([r.round, r.assigned.room, r.assigned.panelVersion, r.assigned.rules.ties, r.assigned.owner, r.assigned.changed], ['Round 2B', 'D-15', 2, true, 'device:meet-0001:r1', true]);
-  assert.match(submitLineHtml(null, escapeHtml, true), /The organiser changed this round\. Check it before you send\./);
+  assert.match(submitLineHtml(null, escapeHtml, true), /The organizer changed this round\. Check it before you send\./);
   assert.doesNotMatch(submitLineHtml(null, escapeHtml, false), /Check it before you send/);
 });
 
@@ -145,12 +151,13 @@ test('makeBackup: the device token for assigned rounds is never in a backup file
 });
 
 // Why: on an assigned round the finish line must offer Submit to organiser and show the server's answer, not the copy-and-paste line for other rounds.
-test('submitLineHtml: Submit to organiser, then the receipt, the moved words or the final words', () => {
-  assert.match(submitLineHtml(null, escapeHtml), /data-vact="asg-submit"[^>]*>Submit to organiser</);
+test('submitLineHtml: Submit to organizer, then the receipt, the moved words or the final words', () => {
+  assert.match(submitLineHtml(null, escapeHtml), /data-vact="asg-submit"[^>]*>Submit to organizer</);
   // CHANGED: the time is in the device's own clock style (was 10:42. only).
-  assert.match(submitLineHtml({ status: 'sent', rev: 1, receipt: { at: new Date(2026, 11, 19, 10, 42).getTime(), rev: 1 } }, escapeHtml), /Received at 10:42(\s[AP]M)?\.[\s\S]*Send the fix/);
-  assert.match(submitLineHtml({ status: 'moved' }, escapeHtml), /The organiser moved you\. They have your ballot and will place it\./);
-  assert.match(submitLineHtml({ status: 'final' }, escapeHtml), /The organiser has this ballot\. Ask them to change it\./);
+  assert.match(submitLineHtml({ status: 'sent', rev: 1, receipt: { at: new Date(2026, 11, 19, 10, 42).getTime(), rev: 1 } }, escapeHtml, false, null, { id: 'sent' }, '#/x'), /Ballot sent[\s\S]*Received at 10:42(\s[AP]M)?\.[\s\S]*Next round[\s\S]*Change the ballot/); // CHANGED: after a good send the button is the way on; "Send the fix" comes only with a change
+  assert.match(submitLineHtml({ status: 'sent', rev: 1, receipt: { at: 1, rev: 1 } }, escapeHtml, false, null, { id: 'changed' }), /Send the fix[\s\S]*Changes not sent\./);
+  assert.match(submitLineHtml({ status: 'moved' }, escapeHtml), /The organizer moved you\. They have your ballot and will place it\./);
+  assert.match(submitLineHtml({ status: 'final' }, escapeHtml), /The organizer has this ballot\. Ask them to change it\./);
 });
 
 // Why: no AI on an assigned round, and no new screen or call while the switch is off. These lines are the wiring.
@@ -162,7 +169,9 @@ test('page code: an assigned round gets a gate with nothing on; nothing assigned
   // CHANGED: the assigned round's empty gate is run now, not matched as text: page-ai.test.mjs 'an assigned round' (was: a
   // match on `return assignedOpen() ? none : gate`).
   assert.match(app, /\{ const link = takeLink\(ASSIGNED_ROUNDS_ON\); if \(link && env\.assigned\)/, 'a link opened on a running page is taken too');
-  assert.match(app, /if \(ASSIGNED_ROUNDS_ON\) \{\n {4}env\.assigned = createAssigned\(env\);/);
+  // CHANGED: nor in the sample round. Old line:
+  // assert.match(app, /if \(ASSIGNED_ROUNDS_ON\) \{\n {4}env\.assigned = createAssigned\(env\);/);
+  assert.match(app, /if \(ASSIGNED_ROUNDS_ON && !isDemo\) \{\n {4}env\.assigned = createAssigned\(env\);/);
   // assert.match(app, /let pendingLink = takeLink\(ASSIGNED_ROUNDS_ON\);/); // CHANGED: the link is taken in <head> (assets/link-boot.js) and handed over at boot
   assert.match(app, /let pendingLink = earlyLink \? takeEarlyLink\(ASSIGNED_ROUNDS_ON, earlyLink\) : takeLink\(ASSIGNED_ROUNDS_ON\);/);
   assert.match(read('index.html'), /<head>[\s\S]*<script src="\.\.\/assets\/link-boot\.js"><\/script>[\s\S]*<\/head>/, 'the link leaves the address in <head>');
@@ -241,6 +250,25 @@ test('sweepAssigned: rooms of an ended meet go with the token and answer; a gone
   assert.equal(assignedGone(fresh, () => 0, mine('panel-0002')), false);
 });
 
+// Why: a second page deleted the meet and its record; the first page then saved its room again, and no later sweep deleted it.
+test('sweepAssigned: a room with no meet record goes on its own last day, set once, also a room with no dates', () => {
+  const DAY = 24 * 60 * 60 * 1000, st = fakeStore(), start = 100 * DAY;
+  const { createdAt, ...bare } = mine('panel-0002');
+  st.set(ROOMS_KEY, [own, { ...mine('panel-0001'), createdAt: start - 9 * DAY, updatedAt: start - 5 * DAY }, bare]);
+  const left = (day) => { sweepAssigned(st, () => start + day * DAY); return st.get(ROOMS_KEY, []).map((r) => r.id); };
+  assert.deepEqual(left(0), ['r-own', 'r-panel-0001', 'r-panel-0002']);
+  assert.deepEqual(left(24), ['r-own', 'r-panel-0001', 'r-panel-0002']);
+  assert.deepEqual(left(25), ['r-own', 'r-panel-0002'], '30 days after its words changed');
+  assert.deepEqual(left(29), ['r-own', 'r-panel-0002']);
+  assert.deepEqual(left(30), ['r-own'], 'no dates: 30 days after the first sweep that saw it');
+  assert.equal('lastDay' in st.get(ROOMS_KEY, [])[0], false, 'a room of the judge\'s own is not touched');
+  const old = { ...mine('panel-0001'), createdAt: start, updatedAt: start };
+  assert.equal(assignedGone(st, () => start + 40 * DAY, old), true, 'a page that still holds it cannot save it again');
+  assert.equal(assignedGone(st, () => start + 40 * DAY, { ...old, openedAt: start + 39 * DAY }), false, 'opened again yesterday');
+  st.set(ASSIGNED_MEETS_KEY, { 'meet-0001': { ends: start + 39 * DAY } });
+  assert.equal(assignedGone(st, () => start + 40 * DAY, { ...old, lastDay: start }), false, 'the record is there again: it decides');
+});
+
 // Why: assigned rooms leave the device only to the organiser.
 // A backup must not hold them, and a restore must keep the device's own assigned rooms and take none from the file.
 test('backup and restore: assigned rooms are left out of the file, and the device keeps its own', () => {
@@ -256,7 +284,9 @@ test('page code: the sweep runs at start and on each dropped ballot; saveRoom re
   const app = read('js/app.js');
   // assert.match(app, /\n {2}sweepAssigned\(store, env\.now\); \/\/ with the switch on or off/); // CHANGED: guarded, so a failure never stops the app
   assert.match(app, /\/\/ With the switch on or off: assigned rooms the device must no longer keep go at every start[^\n]*\n[^\n]*\n {2}try \{ sweepAssigned\(store, env\.now\); \} catch \{\}/);
-  assert.doesNotMatch(app.slice(0, app.indexOf('sweepAssigned(store, env.now);')), /if \(ASSIGNED_ROUNDS_ON\) \{\n {4}env\.assigned/, 'the sweep is not inside the switch');
+  // CHANGED: the switch line has the sample round too. Old line:
+  // assert.doesNotMatch(app.slice(0, app.indexOf('sweepAssigned(store, env.now);')), /if \(ASSIGNED_ROUNDS_ON\) \{\n {4}env\.assigned/, 'the sweep is not inside the switch');
+  assert.doesNotMatch(app.slice(0, app.indexOf('sweepAssigned(store, env.now);')), /if \(ASSIGNED_ROUNDS_ON && !isDemo\) \{\n {4}env\.assigned/, 'the sweep is not inside the switch');
   assert.match(app, /saveRoom: \(room\) => \(assignedGone\(store, env\.now, room\) \? false : store\.set\(ROOMS_KEY/);
   // assert.match(read('js/assigned.js'), /dropped: \(\) => \{ if \(sweepAssigned\(store, env\.now, outbox\)\) env\.refresh\(\); \},/); // CHANGED: the outbox is the shared client's
   // assert.match(read('js/assigned.js'), /dropped: \(\) => \{ if \(sweepAssigned\(store, env\.now, client\.outbox\)\) env\.refresh\(\); \},/); // CHANGED: the worker's record follows a dropped ballot
@@ -364,7 +394,7 @@ test('switch off: clearAssignedWorker ends the push subscription where push was 
 // Why: the My rounds status of a round must come from this owner's ballot, not from another account's on the device.
 // And a ballot the server answered for good cannot be sent again from the Review screen.
 test('My rounds status uses the owner; a final ballot\'s button is off', async () => {
-  assert.match(read('js/assigned-screen.js'), /roundRowHtml\(r, part\.itemOf\(part\.meet\(\), r\.panelId\)/);
+  assert.match(read('js/assigned-screen.js'), /item = \(r\) => part\.itemOf\(part\.meet\(\), r\.panelId\)/); // CHANGED: the list asks once, for the card and the rows
   assert.doesNotMatch(read('js/assigned-screen.js'), /outbox\.find\(/);
   assert.match(submitLineHtml({ status: 'final', error: 'ballot_exists', receipt: null }, escapeHtml), /data-key="asg-submit" disabled>/);
   assert.doesNotMatch(submitLineHtml({ status: 'waiting', receipt: null }, escapeHtml), /disabled/);
@@ -391,7 +421,7 @@ test('Clear this device: push used here is turned off', async () => {
 // Why: the words judges see on the link page, the list and the submit button come from core TEXT, never from copies.
 test('both apps draw the link page, the list and the submit button with core TEXT', async () => {
   const { TEXT } = await import('../core/assigned.js');
-  const keys = ['myRounds', 'submit', 'fix', 'linkIntro', 'useHere', 'copyLink', 'askNew', 'pasteLabel', 'pasteUse', 'noMeet', 'loading', 'none', 'checkIn', 'checkAgain', 'alerts', 'accept', 'open', 'openNow', 'round', 'notOpenHere'];
+  const keys = ['myRounds', 'submit', 'fix', 'linkIntro', 'useHere', 'copyLink', 'askNew', 'pasteLabel', 'pasteUse', 'noMeet', 'loading', 'none', 'checkIn', 'checkAgain', 'alerts', 'accept', 'open', 'round', 'notOpenHere'];
   const code = (src) => src.split('\n').map((l) => l.replace(/(^|\s)\/\/ .*$/, '')).join('\n'); // the code, not its comments
   const files = { debate: code(readFileSync(new URL('../js/assigned.js', import.meta.url), 'utf8')), screen: code(read('js/assigned-screen.js')), events: code(read('js/assigned.js')), app: code(read('js/app.js')) };
   for (const k of keys) {
@@ -431,7 +461,7 @@ test('roster menus: no Add or Remove on an assigned room', async () => {
   assert.equal(roomMenuItems({ assigned: true }).some((i) => i.id === 'add'), false);
   assert.ok(roomMenuItems({}).some((i) => i.id === 'add'));
   assert.match(read('js/room-screen.js'), /if \(r\.assigned && \(action === 'add' \|\| action === 'remove'\)\) return;/);
-  assert.match(read('js/room-screen.js'), /: r\.assigned \? '<p class="muted">This round has no entries\. Ask the organiser\.<\/p>'/, 'an empty assigned room has no Add button');
+  assert.match(read('js/room-screen.js'), /: r\.assigned \? '<p class="muted">This round has no entries\. Ask the organizer\.<\/p>'/, 'an empty assigned room has no Add button');
 });
 
 // Why: "Check it before you send." must not cover the server's last word, and ends only when a ballot was queued.
@@ -543,19 +573,59 @@ test('sendState: a ballot the sign-in stopped is not sent yet, and the line says
   const r = room([entry('A12', '1'), entry('B07', '2')]);
   const it = { status: 'refused', error: 'signin', rev: 1, payload: assignedPayload(r).payload };
   const s = sendState(r, it);
-  assert.deepEqual([s.id, s.label, s.save], ['signin', 'Not sent yet', 'Your ballot is only on this device and is not sent yet. Sign in if the page asks, then press "Submit to organiser".']);
+  assert.deepEqual([s.id, s.label, s.save], ['signin', 'Not sent yet', 'Your ballot is only on this device and is not sent yet. Sign in if the page asks, then press "Submit to organizer".']);
   const fix = sendState(r, { ...it, rev: 2, receipt: { rev: 1 } });
-  assert.equal(sendState(r, { ...it, receipt: { rev: 1 } }).id, 'sent', 'the same ballot pressed again: the organiser has it');
+  assert.equal(sendState(r, { ...it, receipt: { rev: 1 } }).id, 'sent', 'the same ballot pressed again: the organizer has it');
   assert.equal(sendState({ ...r, reasonForRank: 'Another reason.' }, { ...it, receipt: { rev: 1 } }).id, 'changed');
   assert.deepEqual([fix.id, fix.label], ['changed', 'Changes not sent']);
-  assert.equal(fix.save, 'The organiser has your earlier ballot. This one is only on this device and is not sent yet. Sign in if the page asks, then press "Send the fix".');
+  assert.equal(fix.save, 'The organizer has your earlier ballot. This one is only on this device and is not sent yet. Sign in if the page asks, then press "Send the fix".');
 });
 
 // Why: "Clear this device" said nothing about a ballot that a 401 had stopped, and it was lost.
-test('unsentBallots: a ballot the sign-in stopped counts, unless the organiser has this very ballot', () => {
+test('unsentBallots: a ballot the sign-in stopped counts, unless the organizer has this very ballot', () => {
   const count = (...list) => unsentBallots({ get: () => Object.fromEntries(list.map((x, i) => ['b' + i, x])) });
   const it = { status: 'refused', error: 'signin', rev: 2 };
   assert.equal(count(it, { ...it, receipt: { rev: 1 } }), 2);
   assert.equal(count({ ...it, receipt: { rev: 2 } }, { status: 'sent' }, { status: 'refused', error: 'panel_changed' }), 0);
   assert.equal(count({ status: 'waiting' }, { status: 'sending' }, { status: 'held' }), 3);
+});
+
+// Why: "Room notes" sounds private, but the organiser gets this text and the students may read it. On an assigned round
+// with ratings and no ranks each place names it for what it is. Every other round keeps its own words.
+test('an assigned round with no ranks says "Reason for the ratings", never "Room notes"', () => {
+  const base = room([entry('A12', ''), entry('B07', '')]);
+  const words = (r) => { const all = checklist(r).map((c) => c.label).join('|') + commentsStageHtml(r, { order: 'speaking', editing: null }) + reasonCardHtml(r, true, '') + copyAllText(r, null) + JSON.stringify(printModel(r, null, 0));
+    return ['Reason for the ratings', 'Room notes', 'Reason for rank'].map((w) => all.split(w).length - 1); };
+  const noRanks = { ...base, profile: { id: 'rules-1', ranks: 'off' } };
+  const [ratings, notes, rank] = words(noRanks);
+  assert.ok(ratings >= 5, 'the check, the row, the card, Copy all and the print sheet: ' + ratings);
+  assert.deepEqual([notes, rank], [0, 0]);
+  const own = words({ ...noRanks, assigned: undefined });
+  assert.equal(own[0], 0); assert.ok(own[1] > 0, 'an own round keeps "Room notes"');
+  const ranked = words(base);
+  assert.deepEqual([ranked[0], ranked[1]], [0, 0]); assert.ok(ranked[2] > 0);
+});
+
+// Why: after an earlier link's room and the account's room became one owner's, Open took the first in the list: it could show
+// the old words, and "Send the fix" would have put them over the newer ballot.
+test('roomOf: of two rooms for one round the one changed last opens, and an untouched one never hides the other', async () => {
+  const { roomOf } = await import('./js/assigned.js');
+  const r = (id, createdAt, updatedAt, o = {}) => ({ id, createdAt, updatedAt, assigned: { meetId: 'meet-0001', panelId: 'panel-0001', owner: 'device:x', ...o } });
+  const pick = (...l) => (roomOf(l, 'meet-0001', 'panel-0001', 'device:x') || {}).id;
+  assert.equal(pick(r('old', 1, 5), r('new', 2, 9)), 'new');
+  assert.equal(pick(r('new', 2, 9), r('old', 1, 5)), 'new');
+  assert.equal(pick(r('untouched', 20, 20), r('words', 1, 5)), 'words');
+  assert.equal(pick(r('first', 3, 3), r('second', 2, 2)), 'first', 'neither has work: as before');
+  assert.equal(pick(null, r('a', 1, 9, { owner: 'in:a1:x' }), r('b', 1, 9, { panelId: 'panel-0002' })), undefined, 'only this owner\'s, and this round\'s');
+});
+
+// Why: a ballot the organizer discarded still read "Sent". It is not sent now, and the judge is asked for a new one.
+test('sendState and the submit line: a discarded ballot is not sent, and other entries say "Round changed"', async () => {
+  const { submitLineHtml } = await import('./js/assigned.js');
+  const r = room([entry('A12', '1'), entry('B07', '2')]), it = { status: 'discarded', receipt: null, rev: 1, payload: assignedPayload(r).payload }, s = sendState(r, it);
+  assert.deepEqual([s.id, s.label], ['none', 'Not sent']);
+  const html = submitLineHtml(it, (x) => x, true, 1, s);
+  assert.ok(html.includes('The organizer changed this round. Check it before you send.') && html.includes('Submit to organizer') && !html.includes('disabled') && !html.includes('Ballot sent'), html);
+  assert.equal(sendState({ ...r, assigned: { ...r.assigned, codes: ['A12', 'B07'] } }, it, { source: { speakers: [{ code: 'C01', order: 1 }, { code: 'B07', order: 2 }] } }).label, 'Round changed');
+  assert.equal(unsentBallots({ get: () => ({ a: it }) }), 1, '"Clear this device" names it');
 });

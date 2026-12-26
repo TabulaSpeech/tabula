@@ -48,7 +48,9 @@ test('the iOS sheet tells the judge to back up in Safari and restore in the Home
   const html = read('index.html');
   const sheet = html.slice(html.indexOf('<div id="install-sheet"'), html.indexOf('<div id="copy-sheet"'));
   assert.match(sheet, /role="dialog" aria-modal="true" aria-labelledby="install-title" aria-describedby="install-why"/);
-  assert.match(sheet, /<p class="warn" id="install-copy" hidden>The Home Screen app keeps its own copy of your data, apart from Safari\. Before you switch, download a backup here in Safari\. Then open Tabula from your Home Screen and restore it \(History, then Back up and restore\)\.<\/p>/);
+  // CHANGED: it says first what the judge has to do. Old line:
+  // assert.match(sheet, /<p class="warn" id="install-copy" hidden>The Home Screen app keeps its own copy of your data, apart from Safari\. Before you switch, download a backup here in Safari\. Then open Tabula from your Home Screen and restore it \(History, then Back up and restore\)\.<\/p>/);
+  assert.match(sheet, /<p class="warn" id="install-copy" hidden>Your rounds don't move to the Home Screen app by themselves\. Download a backup here in Safari first\. Then open Tabula from your Home Screen and restore it: History, Back up and restore\.<\/p>/);
   assert.match(sheet, /id="install-backup" type="button" hidden>Download backup<\/button>/);
   assert.match(sheet, /id="install-never" type="button">Don't show again<\/button>/);
   const js = read('js/keep.js');

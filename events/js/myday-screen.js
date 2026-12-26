@@ -16,7 +16,7 @@ import { eventPillHtml } from './event-pill.js';
 import { mydayModel, cardEvent, cardEventId, duePill, roomText, upNextItem, cancelCard, moveRoom, findById, ROOM_MAX } from './cards.js';
 import { CARD_TOAST_KEY, cardChange, markSubmitted } from './card-change.js';
 import { goStep } from './round-links.js';
-import { sendState } from './assigned.js';
+import { sendState, roomLabel } from './assigned.js';
 import { patchHtml } from './score-patch.js';
 import { roomEvent, present, CUSTOM_EVENT } from './room.js';
 import { dayOf } from './rooms.js';
@@ -33,20 +33,13 @@ import { createMenu } from '../../core/menu.js';
 
 export const MD_TOAST_KEY = CARD_TOAST_KEY; // card-change.js owns the toast; the same key, so one toast shows at a time
 
-// "just now", "12 min ago", "1 h 5 min ago": the time since check-in.
-export function sinceText(from, now) {
-  const m = Math.floor(Math.max(0, now - from) / 60000);
-  if (m < 1) return 'just now';
-  return m < 60 ? m + ' min ago' : Math.floor(m / 60) + ' h ' + (m % 60) + ' min ago';
-}
-
 // The key of an item: its card id, or its round id when it has no card yet.
 export const itemKey = (it) => (it.card ? 'c:' + it.card.id : 'r:' + it.round.id);
 
 // An assigned round whose ballot was submitted (assigned.js sendState id; 'none': not submitted yet): the card says where
 // the ballot is, not how many speakers were timed. [status for the pill, word, short word]
 const BALLOT_WORDS = Object.freeze({ sent: ['submitted', 'Ballot sent', 'Sent'], waiting: ['ballotOpen', 'Ballot waits to be sent', 'Not sent yet'], changed: ['ballotOpen', 'Changes not sent', 'Changes not sent'],
-  refused: ['ballotOpen', 'Ballot refused', 'Refused'], signin: ['ballotOpen', 'Ballot not sent yet', 'Not sent yet'], closed: ['ballotOpen', 'Round closed', 'Closed'] });
+  reopen: ['ballotOpen', 'Round changed', 'Changed'], refused: ['ballotOpen', 'Ballot refused', 'Refused'], signin: ['ballotOpen', 'Ballot not sent yet', 'Not sent yet'], closed: ['ballotOpen', 'Round closed', 'Closed'] });
 
 // What one item shows: { key, eventId, short, name, title, meta, facts, tournament, status, word, shortWord, due,
 // progress, startHash, openHash, goHash, goWord, canEdit, canSubmit }. goHash and goWord are the one main step
@@ -58,7 +51,7 @@ export function itemView(it, events) {
   const eventId = custom ? CUSTOM_EVENT : c ? cardEventId(c) : r.eventId;
   const src = c || r;
   const title = [src.round, src.flight ? 'Flight ' + src.flight : ''].filter(Boolean).join(' · ') || 'Untitled round';
-  const room = roomText(c ? c.roomLabel : r.roomLabel); // bug 3: "Room 214" as typed, never "Room Room 214"
+  const room = r && r.assigned ? roomLabel(r.assigned.room) : roomText(c ? c.roomLabel : r.roomLabel); // bug 3: "Room 214" as typed, never "Room Room 214"
   const meta = [it.earlier ? 'From ' + dayOf(src.createdAt) : '', room, src.tournament, src.level === 'elim' ? 'Elim' : ''].filter(Boolean).join(' · ');
   const facts = [it.earlier ? 'From ' + dayOf(src.createdAt) : '', room, src.level === 'elim' ? 'Elim' : ''].filter(Boolean).join(' · ');
   const live = it.status !== 'cancelled' && it.status !== 'done';
@@ -78,7 +71,7 @@ export function itemView(it, events) {
     goHash: go.hash, // round-links.js goStep: Start, Continue, Rank (or Rate) the room, Review and copy, or Open
     goWord: go.word,
     canEdit: live && it.status !== 'submitted',
-    canSubmit: !ballot && (it.status === 'judging' || it.status === 'ranksIn'),
+    canSubmit: !ballot && (it.status === 'judging' || it.status === 'ranksIn') && !(r && r.assigned), // an assigned round is sent on Review, never marked
   };
 }
 
@@ -202,7 +195,6 @@ export function mydayHtml(m, day, events, now, congress, unused, reminder, chip)
   const standby = m.standby && !chambers.length ? `<section class="md-standby" aria-labelledby="md-sb-h">
       <h2 id="md-sb-h">On standby</h2>
       <p>No ballot yet.</p>
-      ${Number.isFinite(day.checkInAt) ? `<p class="muted">Checked in <span data-since="${day.checkInAt}">${esc(sinceText(day.checkInAt, now))}</span>.</p>` : ''}
       <div class="md-act"><a class="b primary" href="${esc(routeHash('pick'))}" id="md-got">I got a ballot</a>
         <button class="b quiet" type="button" id="md-standby-off">Leave standby</button></div>
     </section>` : '';
@@ -256,7 +248,7 @@ export function createMydayScreen(env) {
   const mayClear = () => kept === 'may-clear' && !isStandalone();
 
   // Where the submitted ballot of an assigned round is now ('' for any other round).
-  const ballotOf = (r) => (env.assigned && r && r.assigned ? sendState(r, env.assigned.itemOfRoom(r)).id : '');
+  const ballotOf = (r) => (env.assigned && r && r.assigned ? sendState(r, env.assigned.itemOfRoom(r), env.assigned.listedRoom(r)).id : '');
   const ballotsOf = (rounds) => rounds.map(ballotOf).join();
 
   function draw(focusKey) {
@@ -370,7 +362,6 @@ export function createMydayScreen(env) {
       el.classList.toggle('caution', p.tone === 'caution');
       el.classList.toggle('err', p.tone === 'late');
     }
-    for (const el of env.el.querySelectorAll('[data-since]')) el.textContent = sinceText(Number(el.dataset.since), now);
   }
 
   // The item of a key, with a card made for it when it has none (a round from before S3). null when that fails.
@@ -458,4 +449,4 @@ export function createMydayScreen(env) {
   };
 }
 
-(globalThis.TabulaEvents = globalThis.TabulaEvents || {}).myday = Object.freeze({ MD_TOAST_KEY, OTHER_ROUNDS, backupReminderHtml, sinceText, itemKey, itemView, tournamentOf, mydayGroups, rowMenuItems, dueHtml, cardHtml, upNextHtml, mydayHtml });
+(globalThis.TabulaEvents = globalThis.TabulaEvents || {}).myday = Object.freeze({ MD_TOAST_KEY, OTHER_ROUNDS, backupReminderHtml, itemKey, itemView, tournamentOf, mydayGroups, rowMenuItems, dueHtml, cardHtml, upNextHtml, mydayHtml });

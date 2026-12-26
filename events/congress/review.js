@@ -1,11 +1,16 @@
 // Speech Events step S6 (docs/events/CONGRESS.md §4.4): Review and copy for a Congress session, in Tabroom order:
 // the speeches first (one block each, copied one at a time), then the PO hour scores, then the rank list as one block.
 // Pure: no DOM.
+import { copyMark } from '../js/comments.js';
 import { codeOf, itemOf } from './chamber.js';
 import { SIDE_WORDS, TYPE_WORDS, PENALTY_WORDS, countedPoints, minSec } from './speech.js';
 import { rankModel } from './rank.js';
 import { firstUnscored } from './po.js';
 import { ranksOnly } from './profiles.js';
+
+// Copied, and still the text that was copied (copiedMark: comments.js copyMark; a copy from before the mark was kept counts as it is).
+const stillCopied = (x, text) => Boolean(x.copiedAt) && (typeof x.copiedMark !== 'string' || x.copiedMark === copyMark(text));
+const ranksText = (chamber, session) => rankModel(chamber, session).slots.map((id, i) => (i + 1) + '. ' + (id ? codeOf(chamber, id) : '—')).join('\n');
 
 // [{ id, kind: 'speech'|'po'|'ranks', title, detail?, text, copied }] in Tabroom order. text is what Copy puts on the
 // clipboard (the title line, then the detail); the card shows the title once and the detail under it.
@@ -21,7 +26,8 @@ export function reviewBlocks(chamber, session) {
       ranksOnly(chamber.profile) ? '' : pts == null ? 'No points' : pts + (pts === 1 ? ' point' : ' points')].filter(Boolean).join(' · ');
     const notes = [s.penalty ? PENALTY_WORDS[s.penalty] : '', s.speakMs ? 'Spoke ' + minSec(s.speakMs) : ''].filter(Boolean).join(' · ');
     const detail = [notes, String(s.comment || '').trim()].filter(Boolean).join('\n');
-    out.push({ id: s.id, kind: 'speech', title: head, detail, text: [head, detail].filter(Boolean).join('\n'), copied: Boolean(s.copiedAt) });
+    const text = [head, detail].filter(Boolean).join('\n');
+    out.push({ id: s.id, kind: 'speech', title: head, detail, text, copied: stillCopied(s, text) });
   }
   session.poTerms.forEach((t, i) => {
     for (const h of t.hourScores) {
@@ -30,9 +36,8 @@ export function reviewBlocks(chamber, session) {
     }
     if (t.partHour) out.push({ id: 'po-' + i + '-part', kind: 'po', title: codeOf(chamber, t.legislatorId) + ' · part hour (no score)', text: '', copied: false });
   });
-  const m = rankModel(chamber, session);
-  const lines = m.slots.map((id, i) => (i + 1) + '. ' + (id ? codeOf(chamber, id) : '—'));
-  out.push({ id: 'ranks', kind: 'ranks', title: 'Ranks (top ' + m.topN + ')', text: lines.join('\n'), copied: Boolean(session.copiedAt) });
+  const ranks = ranksText(chamber, session);
+  out.push({ id: 'ranks', kind: 'ranks', title: 'Ranks (top ' + rankModel(chamber, session).topN + ')', text: ranks, copied: stillCopied(session, ranks) });
   return out;
 }
 
@@ -72,9 +77,9 @@ export function unscoredLine(list) {
 }
 
 // The status word for a session (summary and the chamber page).
-export function sessionStatus(session) {
+export function sessionStatus(session, chamber) {
   if (session.submittedAt) return 'Submitted';
-  if (session.copiedAt) return 'Ranks copied';
+  if (session.copiedAt && (!chamber || stillCopied(session, ranksText(chamber, session)))) return 'Ranks copied';
   if (session.ranks.some(Boolean)) return 'Ranking';
   if (session.speeches.length) return 'Scoring';
   return 'Not started';

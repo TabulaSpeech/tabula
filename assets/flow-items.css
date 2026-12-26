@@ -81,6 +81,9 @@
 .item-text .fm-turn { box-shadow: inset 0 0 0 1px var(--border-ctl); }
 .item-text .fm-weigh { outline: 1px dotted var(--border-ctl); }
 .item-editor, .item-link-picker { min-width: 0; margin: 0; padding: var(--s2); background: var(--raised); border: 1px solid var(--border-ctl); border-radius: var(--r-md); }
+/* An open box scrolls into view between the header and the clock bar, not behind them. The phone has its own room for the bar at the bottom (flow-mobile.css). */
+.item-editor { scroll-margin-top: calc(var(--header-h) + var(--s2)); }
+body:not(.mobile-flow-enabled) .item-editor, body:not(.mobile-flow-enabled) .item-editor :is(textarea, input, button) { scroll-margin-top: calc(var(--header-h) + var(--s2)); scroll-margin-bottom: calc(var(--rb-h) + var(--s2)); }
 .item-editor > label, .item-link-picker label, .item-suggestion label { display: block; margin: 0 0 var(--s1); }
 .item-flow .item-editor textarea, .item-flow .item-editor input { width: 100%; min-height: var(--h-md); padding: var(--s1); border: 1px solid var(--border-ctl); border-radius: var(--r-sm); font: var(--fs-grid)/var(--lh-grid) var(--font-mono); background: var(--panel); }
 .item-move-choice { position: relative; z-index: var(--z-pop); align-self: start; padding: var(--s1); background: var(--raised); border: 1px solid var(--border-ctl); box-shadow: var(--shadow-2); border-radius: var(--r-md); }

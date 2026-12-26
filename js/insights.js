@@ -456,9 +456,9 @@ $('#ne-delete').addEventListener('click', () => {
   data.nodes = data.nodes.filter((n) => n !== node);
   data.edges = data.edges.filter((x) => String(x.from) !== String(node.id) && String(x.to) !== String(node.id));
   save(); closeNodeEditor(); renderAnalysis();
-  undoToast('Removed "' + node.label + '" from the map.', 'remove ' + node.label, () => {
+  undoToast('Removed "' + node.label + '" from the map.', 'remove ' + node.label, forRound(() => {
     Object.assign(mapDataEnsure(), before); save(); renderAnalysis();
-  });
+  }));
 });
 $('#ne-cancel').addEventListener('click', closeNodeEditor);
 $('#node-editor').addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.id === 'ne-label') $('#ne-save').click(); });

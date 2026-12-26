@@ -54,7 +54,9 @@ test('setup form: the order is Event, Tournament, Round, paste box, fold, help l
   for (let i = 1; i < order.length; i++) assert.ok(at(order[i - 1]) < at(order[i]), order[i - 1] + ' comes before ' + order[i]);
   // The help line sits directly under the fold, and the status line is in the Start bar.
   assert.match(html, /<\/details>\s*<p class="field-help setup-round-help">Check your ballot/);
-  assert.match(html, /<div class="setup-btns"><p class="form-err" id="setup-err" role="status"><\/p>[\s\S]*?id="setup-start"[^>]*>Start room<\/button><\/div>/);
+  // CHANGED: the button said "Start room"; the rest of the app says "round".
+  assert.match(html, /<h1 id="screen-title" tabindex="-1">New round<\/h1>/);
+  assert.match(html, /<div class="setup-btns"><p class="form-err" id="setup-err" role="status"><\/p>[\s\S]*?id="setup-start"[^>]*>Start round<\/button><\/div>/);
   // Every id the screen and older tests use is still there, once.
   for (const id of ['setup-form', 'setup-event', 'setup-custom', 'custom-name', 'custom-limit', 'custom-grace', 'setup-profile', 'setup-round', 'setup-flight', 'setup-tournament', 'setup-more', 'setup-more-value', 'setup-level', 'setup-panel', 'setup-panel-note', 'setup-paste', 'setup-preview', 'setup-err', 'setup-start']) {
     assert.equal(html.split('id="' + id + '"').length - 1, 1, id + ' appears once');

@@ -28,6 +28,15 @@ test('toastPlan: the same key or the same text reuses that toast and closes noth
   assert.deepEqual(L.toastPlan(list, { key: '', msg: 'Saved', action: false }), { reuse: 1, close: [] });
 });
 
+// Why: two deletes within 10 seconds shared one message that kept the first Undo, so the second one was gone for good.
+test('toastPlan: a button never stands under the text of another message', () => {
+  const undo = { key: 'k', msg: 'Entry removed.', action: true }, plain = { key: 'k', msg: 'Saved.', action: false };
+  assert.deepEqual(L.toastPlan([undo], { key: '', msg: 'Entry removed.', action: true }), { reuse: 0, close: [] }, 'the new Undo takes the place of the old one');
+  assert.deepEqual(L.toastPlan([undo], { key: 'k', msg: 'other', action: false }), { reuse: -1, close: [] }, 'a plain message stands beside an Undo');
+  assert.deepEqual(L.toastPlan([plain], { key: 'k', msg: 'Entry removed.', action: true }), { reuse: -1, close: [0] }, 'an Undo takes the place of a plain message');
+  assert.deepEqual(L.toastPlan([plain, undo], { key: 'k', msg: 'Entry removed.', action: true }), { reuse: 1, close: [] });
+});
+
 // Why: more than 3 toasts cover the round bar; the oldest must go first so the newest news shows.
 test('toastPlan: at most 3 toasts, so a fourth closes the oldest', () => {
   const list = [{ msg: 'a' }, { msg: 'b' }, { msg: 'c' }];
@@ -85,4 +94,13 @@ test('modalDialog: a radio group is one Tab stop in the focus trap', () => {
   assert.match(body, /const oneStop = /, 'the trap has a radio-group rule');
   assert.match(body, /el\.checked \|\| \(!group\.some\(\(r\) => r\.checked\) && group\[0\] === el\)/, 'only the checked radio, or the first when none is');
   assert.match(body, /const focusables = \(\) => [^\n]*&& oneStop\(el\)\)/, 'the Tab list uses the rule');
+});
+
+// Why: a line that stays until the person uses it (news of a meet) must not go because another message comes, and must not
+// take an Undo away.
+test('toastPlan: a toast that stays is not closed by another, and closes no Undo', () => {
+  const news = { key: 'n', msg: 'news', action: true, stay: true }, undo = { key: 'u', msg: 'gone', action: true };
+  assert.deepEqual(L.toastPlan([news], { key: 'x', msg: 'other', action: true }).close, []);
+  assert.deepEqual(L.toastPlan([undo], news).close, []);
+  assert.deepEqual(L.toastPlan([news, undo, { key: 'a', msg: 'a' }], { key: 'b', msg: 'b' }).close, [1], 'the oldest that may go');
 });

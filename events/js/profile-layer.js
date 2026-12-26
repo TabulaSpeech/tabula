@@ -68,6 +68,10 @@ export function ranksShown(profile) {
 // The name of the whole-room note (one word everywhere, from the profile; color review §4 repair): "Reason for rank"
 // under ranks, "Room notes" when the rules turn ranks off.
 export const reasonLabel = (profile) => (layerOf(profile).ranks === 'off' ? 'Room notes' : 'Reason for rank');
+// The same for a room: on an assigned round with ratings and no ranks "Room notes" would sound private, and the
+// organiser gets this text.
+export const RATINGS_REASON = 'Reason for the ratings';
+export const roomReasonLabel = (room) => { const l = layerOf(room.profile); return room.assigned && l.ranks === 'off' && !l.critiqueOnly ? RATINGS_REASON : reasonLabel(room.profile); };
 
 export function rankStageLabel(profile) {
   if (layerOf(profile).critiqueOnly) return '';
@@ -165,6 +169,6 @@ export function layerProblems(room) {
 }
 
 (globalThis.TabulaEvents = globalThis.TabulaEvents || {}).profileLayer = Object.freeze({
-  rubricOf, layerOf, stagesOf, ranksShown, rankStageLabel, reasonLabel, shownRank, notRankedText, rubricScores, rubricTotal, rubricMax,
+  rubricOf, layerOf, stagesOf, ranksShown, rankStageLabel, reasonLabel, roomReasonLabel, shownRank, notRankedText, rubricScores, rubricTotal, rubricMax,
   stepRubric, withRubric, rubricError, layerProblems,
 });

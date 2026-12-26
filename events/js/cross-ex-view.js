@@ -15,8 +15,10 @@ import {
   cxOn, cxLimit, askerOf, setAsker, setSchool, sameSchoolWarning, cxUsed, cxRunning, startCx, stopCx, resetCx, phases,
 } from './cross-ex.js';
 import { waitingLine } from './draw-gap.js';
+import { createBackToText } from './back-to-text.js';
 import { phasesHtml } from './phase-bar.js';
 import { drawGapOf } from './settings.js';
+import { undoInRound } from './round-undo.js';
 
 const secs = (ms) => Math.floor(ms / 1000);
 
@@ -112,6 +114,7 @@ export function createCrossExView() {
     }, 1000);
   }
 
+  const text = createBackToText(); // a mouse click on Start, Stop or Resume cross-ex leaves the cursor in the comment
   function onClick(ev) {
     const b = ev.target.closest('[data-cxact]');
     const r = ctx.room();
@@ -122,20 +125,19 @@ export function createCrossExView() {
       if (cxRunning(e)) { ctx.save(stopCx(r, e.id, now)); env().ui.announce('Cross-ex stopped.'); }
       else {
         const res = startCx(r, e.id, now);
-        if (res.refused) { env().ui.toast(res.refused, { kind: 'error', key: 'cx' }); return; }
+        if (res.refused) { env().ui.toast(res.refused, { kind: 'error', key: 'cx' }); text.back(ev); return; }
         ctx.save(res.room); env().ui.announce('Cross-ex started.');
       }
     }
     if (b.dataset.cxact === 'reset') {
       const before = entryOf(r, r.current);
       ctx.save(resetCx(r, r.current, now));
-      env().ui.toast('Cross-ex time reset.', { action: { label: 'Undo', name: 'Undo: reset cross-ex', run: () => {
-        const cur = ctx.room(); if (!cur) return;
-        ctx.save(Object.assign({}, cur, { entries: cur.entries.map((x) => (x.id === before.id ? Object.assign({}, x, { cx: before.cx }) : x)) }));
-        ctx.drawStage();
-      } } });
+      if (cxUsed(before, now) > 0 || cxRunning(before)) env().ui.toast('Cross-ex time reset.', { action: { label: 'Undo', name: 'Undo: reset cross-ex', run: () => undoInRound(env(), r.id,
+        (cur) => Object.assign({}, cur, { entries: cur.entries.map((x) => (x.id === before.id ? Object.assign({}, x, { cx: before.cx }) : x)) }),
+        ctx.drawStage, () => (ctx.room() || {}).id) } });
     }
     ctx.drawStage();
+    if (b.dataset.cxact === 'startstop') text.back(ev);
   }
 
   function onChange(ev) {
@@ -165,7 +167,7 @@ export function createCrossExView() {
       const r = ctx.room();
       const e = r && entryOf(r, r.current);
       const box = env().el.querySelector('#crossex');
-      if (box) { box.addEventListener('click', onClick); box.addEventListener('change', onChange); box.addEventListener('input', onInput); }
+      if (box) { box.addEventListener('pointerdown', text.down); box.addEventListener('click', onClick); box.addEventListener('change', onChange); box.addEventListener('input', onInput); }
       if ((e && cxRunning(e)) || env().el.querySelector('#waiting-line')) startTick(); else stopTick();
     },
     show(c) { ctx = c; },

@@ -5,12 +5,14 @@ import { scrubMap, scrub, leaks, speakerTag, restore } from './cleanup.js';
 import { ranksShown, rubricOf } from './profile-layer.js';
 import { isOverGrace } from './board.js';
 import { overtimeEffect } from './rank.js';
+import { ballotComment } from './comments.js';
 import { ROOM_SCHEMA, ROOM_SYSTEM } from '../prompts/room-comparison.v2.js';
 
 export const ROOM_FEATURE = 'analysis';
 export { roomPriorities };
 // Prefer original notes. An AI rewrite must never become fresh performance evidence.
-export const comparisonNotes = (entry) => String(entry.notes || '').trim() || (entry.commentSource === 'judgeEditedAi' || entry.commentHadAi === true ? '' : String(entry.comment || '').trim());
+// Else the judge's own comment, as every screen shows it (comments.js ballotComment).
+export const comparisonNotes = (entry) => (entry.commentSource === 'judgeEditedAi' || entry.commentHadAi === true ? String(entry.notes || '') : ballotComment(entry)).trim();
 export const roomEntries = (room) => (room?.entries || []).filter((e) => e.status !== 'noShow').slice().sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
 export function comparisonCoverage(room) {
   const entries = roomEntries(room);

@@ -158,7 +158,7 @@ const FlowItems = (() => {
         if (!ref) return;
         closeDetail(); R.flowIdx = f.sheets.indexOf(A.sheetOf(f, destination.id)); FlowMobile.reveal(entry);
         commit(`[data-reference="${CSS.escape(ref.id)}"] [data-item-action="open-reference"]`);
-        if (!existed) undoToast('Linked reference added.', 'cross-apply argument', () => { if (!sameRound(round)) return false; ref.removed = true; save(); render(); }, 'Cross-application undone.');
+        if (!existed) undoToast('Linked reference added.', 'cross-apply argument', () => { if (!sameFlow(round)) return false; ref.removed = true; save(); render(); }, 'Cross-application undone.');
       } else if (later.includes(speech.value)) {
         const selected = speech.value; closeDetail(); finishMove(entry, destination, selected, null, 'extend');
       }
@@ -178,6 +178,8 @@ const FlowItems = (() => {
   }
   function clearDraft(draft) { if (draft && R.flowDrafts) delete R.flowDrafts[draftKey(draft)]; }
   const sameRound = (round) => R === round;
+  // For an Undo: news of an assigned round makes a new object of the same round with the same flow.
+  const sameFlow = (round) => sameRound(round) || (R.id === round.id && Boolean(R.itemFlow) && R.itemFlow === round.itemFlow);
   const control = (label, action, name, extra = '', tip = name) =>
     `<button type="button" data-item-action="${action}"${name ? ` aria-label="${esc(name)}" data-tip="${esc(tip)}"` : ''} ${extra}>${label}</button>`;
   const commit = (selector) => { save(); render(selector); };
@@ -393,6 +395,7 @@ const FlowItems = (() => {
     if (lastRound !== R) {
       editor = move = reviewSpeech = itemMenu = drag = pending = null;
       touchDrag = null;
+      composing = false; // its box is gone, so no compositionend comes
       lastRound = R;
     }
     const fmt = FMT();
@@ -472,13 +475,12 @@ const FlowItems = (() => {
     mark();
     if (selector) (document.querySelector(selector) || tabs.querySelector('.on'))?.focus();
   }
-  function redraw() {
+  function redraw(selector) {
     renderStart();
     if (R.tab !== 'flow' || !flow()) return;
     const active = document.activeElement;
     if (composing || drag || touchDrag || contextMenu || active?.closest('.item-link-picker, .item-move-choice, .item-suggestion')) { pending = true; return; }
-    let selector;
-    if (active?.matches('[data-read-status], [data-item-action]')) {
+    if (!selector && active?.matches('[data-read-status], [data-item-action]')) {
       const article = active.closest('[data-entry]');
       const scope = article ? '[data-entry="' + CSS.escape(article.dataset.entry) + '"] ' : '';
       selector = scope + (active.dataset.itemAction ? '[data-item-action="' + CSS.escape(active.dataset.itemAction) + '"]' : '[data-read-status="' + CSS.escape(active.dataset.readStatus) + '"]');
@@ -489,6 +491,18 @@ const FlowItems = (() => {
     if (active?.matches('.flow-options > summary')) selector = '.flow-options > summary';
     render(selector, true);
   }
+  // Another page wrote words of this round. The judge may be in the middle of a word, a choice or a drag here: redraw() waits
+  // for the end of it. When the flow itself changed (a new R, js/assigned.js), what is open holds the older flow, and ends.
+  // The focus stays on the same + Entry, group menu or linked reference, not on the first one of the sheet.
+  const follow = () => {
+    if (lastRound !== R) return render();
+    const el = document.activeElement;
+    const link = el?.matches('[data-item-action]') && el.closest('[data-reference]')?.dataset.reference;
+    const menu = el?.matches('[data-group] [data-item-action="group-options"]') && el.closest('[data-group]').dataset.group;
+    redraw(el?.matches('.item-flow-grid [data-key-grid]') ? stopSelector(el)
+      : link ? `[data-reference="${CSS.escape(link)}"] [data-item-action="${CSS.escape(el.dataset.itemAction)}"]`
+        : menu ? `[data-group="${CSS.escape(menu)}"] [data-item-action="group-options"]` : undefined);
+  };
   function mark() {
     FlowMobile.clockLabel();
     const fmt = FMT();
@@ -503,6 +517,7 @@ const FlowItems = (() => {
   }
   // options.row: write in that row (the flow cursor's cell) instead of a new row at the end of the group.
   function openEditor(group, speech, entry, targets = [], options = {}) {
+    const at = scrollY; // the focus below can move the page already
     stashEditor();
     const destination = A.sheetOf(flow(), group);
     if (destination) R.flowIdx = flow().sheets.indexOf(destination);
@@ -517,6 +532,24 @@ const FlowItems = (() => {
     // Editing goes on from the end of the text, as in a spreadsheet cell (F2).
     const title = entry && grid.querySelector('.item-editor [name="title"]');
     if (title && document.activeElement === title) title.setSelectionRange(title.value.length, title.value.length);
+    seeEditor(at);
+  }
+  // The open box stands above the clock bar at the bottom, Save too. A box taller than the room shows its field with the
+  // cursor. Nothing moves when it is in view already. (The room for the bar: scroll-margin in assets/flow-items.css.)
+  // at: where the page stood before the box opened. All pages share one scroll position, so before is kept for keepPlace.
+  let before = null, onFlowAt = null;
+  function seeEditor(at) {
+    if (before != null && at <= before) before = null;
+    const box = grid.querySelector('.item-editor');
+    for (const el of [box, box?.contains(document.activeElement) && document.activeElement]) if (el) el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    if (before == null && scrollY > at) before = at;
+  }
+  // Off Flow the page goes back to where it stood before a box moved it, so the ballot opens there as it always did.
+  // Back on Flow it stands where the judge left it.
+  function keepPlace(onFlow) {
+    if (onFlow) { if (onFlowAt != null) window.scrollTo(0, onFlowAt); onFlowAt = null; return; }
+    if (before == null || scrollY <= before) return;
+    onFlowAt = scrollY; window.scrollTo(0, before);
   }
   function showPhoneNavigation(enabled) {
     $('#phone-show-flow').hidden = !enabled;
@@ -544,10 +577,14 @@ const FlowItems = (() => {
     if (FlowMobile.active()) { $('#mobile-analytic').focus(); return; }
     if (current?.groups[0] && speech) openEditor(current.groups[0].id, speech);
   }
+  // The box holds words that are not in the entry yet.
+  const written = (draft) => Object.keys(fieldNames).some((name) => String(draft.fields[name] || '').trim() && (!draft.id || draft.fields[name] !== A.byId(flow().items, draft.id)?.[name]));
   function saveEditor(again) {
     if (!editor) return;
     const draft = editor;
     const entry = draft.id && A.byId(A.live(flow()), draft.id);
+    // An entry needs a title. Other words without one stay in the open box, with the cursor in Title.
+    if (!draft.fields.title?.trim() && written(draft)) { grid.querySelector('.item-editor [name="title"]')?.focus(); return; }
     if (draft.fields.title?.trim() && (!draft.id || entry)) {
       if (entry) A.updateItem(entry, draft.fields);
       else {
@@ -567,7 +604,7 @@ const FlowItems = (() => {
   // button still throws it away. Focus goes back to where the box was opened.
   function cancelEditor(keep = false) {
     const draft = editor;
-    const kept = keep && draft && Object.keys(fieldNames).some((name) => String(draft.fields[name] || '').trim() && (!draft.id || draft.fields[name] !== A.byId(flow().items, draft.id)?.[name]));
+    const kept = keep && draft && written(draft);
     if (kept) stashEditor(); else clearDraft(draft);
     save();
     editor = null;
@@ -665,7 +702,7 @@ const FlowItems = (() => {
     const tokens = Array.isArray(matches) ? matches : [matches];
     const label = tokens.length === 1 ? 'Transcript match' : tokens.length + ' transcript matches';
     undoToast(label + ' applied.', label.toLowerCase(), () => {
-      if (!sameRound(round)) return false;
+      if (!sameFlow(round)) return false;
       const undone = tokens.map((token) => AI.undoMatch(flow(), token));
       if (!undone.some(Boolean)) { toast('The entries have changed.'); return false; }
       save(); if (R.tab === 'flow') render('[data-item-action="review"]');
@@ -738,7 +775,7 @@ const FlowItems = (() => {
     if (!$('#start-panel').hidden) { $('#start-flow').focus(); return true; }
     // An entry box that is still open (the judge jumped away while typing) gets the cursor back.
     const box = editor && grid.querySelector('.item-editor [name="title"]');
-    if (box) { box.focus(); return true; }
+    if (box) { const at = scrollY; box.focus(); seeEditor(at); return true; }
     const current = sheet();
     const shown = (el) => (el && el.getClientRects().length ? el : null);
     const remembered = current && cursorMemo[current.id] && shown(grid.querySelector(cursorMemo[current.id]));
@@ -824,7 +861,7 @@ const FlowItems = (() => {
     if (!A.removeItem(entry)) return;
     commit(focus);
     undoToast('Entry removed.', 'remove ' + entry.title, () => {
-      if (!sameRound(round) || !A.restoreItem(entry)) return false;
+      if (!sameFlow(round) || !A.restoreItem(entry)) return false;
       save();
       if (R.tab === 'flow') {
         R.flowIdx = flow().sheets.indexOf(A.sheetOf(flow(), entry.group));
@@ -878,7 +915,7 @@ const FlowItems = (() => {
       if (!ref) return;
       if (action === 'open-reference') return showDetail(A.byId(A.live(f), ref.target));
       const round = R; ref.removed = true; commit();
-      undoToast('Reference removed.', 'remove linked reference', () => { if (!sameRound(round) || !A.groupOf(f, ref.group)) return false; delete ref.removed; save(); render(); }, 'Reference restored.');
+      undoToast('Reference removed.', 'remove linked reference', () => { if (!sameFlow(round) || !A.groupOf(f, ref.group)) return false; delete ref.removed; save(); render(); }, 'Reference restored.');
       return;
     }
     if (action === 'close-review') return review(false);
@@ -1138,5 +1175,5 @@ const FlowItems = (() => {
   function respond(entry, speech) {
     openEditor(entry.group, speech, null, [entry.id]);
   }
-  return { flow, sheet, render, redraw, mark, showPhoneNavigation, startEntry, review, undoMatch, respond, focusCursor, FIELDS: Object.keys(fieldNames) };
+  return { flow, sheet, render, redraw, follow, mark, showPhoneNavigation, startEntry, review, undoMatch, respond, focusCursor, keepPlace, FIELDS: Object.keys(fieldNames) };
 })();

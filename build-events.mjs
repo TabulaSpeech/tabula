@@ -15,8 +15,8 @@
 // It also writes version.json, { sha, builtAt, mode }, the same shape the debate build writes: the commit this build came
 // from, so anyone can see which version is live on the host. The service worker does not cache it. The same values go
 // into the built js/release.js (stampRelease), which the page reads, so Settings, About names the release that runs.
-// The mode is prod, staging or local (the default), as in build-app.mjs. The staging build has assigned rounds on
-// (scripts/staging-switch.mjs); no other build changes a switch.
+// The mode is prod, staging or local (the default), as in build-app.mjs. ASSIGNED_ROUNDS=off
+// builds the app with assigned rounds off (scripts/rounds-off.mjs); no mode changes a switch.
 // Run: node build-events.mjs [outDir] [--strict] [--mode=prod|staging|local]
 // A deploy build (wrangler.events.jsonc) runs with --strict and its mode; see versionInfo in build-app.mjs.
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -25,7 +25,7 @@ import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import { stampRelease } from './events/build-sw.mjs';
 import { gitSha, versionInfo } from './build-app.mjs';
-import { stagingSwitch } from './scripts/staging-switch.mjs';
+import { roundsOff } from './scripts/rounds-off.mjs';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 
@@ -85,9 +85,9 @@ export function build(out = join(ROOT, 'dist', 'events'), allow = ALLOW, env = p
   }
   // The deploy build names its mode (wrangler.events.jsonc). _headers says no-cache for version.json.
   writeFileSync(join(out, 'version.json'), JSON.stringify(version) + '\n');
-  // Staging only: assigned rounds on. The worker's release gets its own name then, so a browser never keeps the cached
-  // files of a build with the switch off for one with it on.
-  if (stagingSwitch(out, 'events', version.mode)) renameRelease(out, 'staging');
+  // The way back: assigned rounds off (ASSIGNED_ROUNDS=off). The worker's release gets its own name then, so a browser
+  // never keeps the cached files of a build with the switch on for one with it off.
+  if (roundsOff(out, 'events', env.ASSIGNED_ROUNDS)) renameRelease(out, 'off');
   stampRelease(out); // the page's own copy of the release id (events/build-sw.mjs), so Settings names the release that runs
   const missing = missingRefs(out);
   if (missing.length) throw new Error(`build-events: the page or the service worker needs files that are not in the output: ${missing.join(', ')}`);

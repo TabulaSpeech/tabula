@@ -7,14 +7,14 @@
 // Room state (ARCHITECTURE.md §6.3): 'review' once the ranks are copied or there are none ("Comments open", state-words.js), 'done' only
 // when every speaker in the room has a comment and it is copied, and the reason for rank (when written) is copied
 // too. A speaker with no comment keeps the room open: a ballot with an empty comment is not finished.
-import { ballotComment } from './comments.js';
+import { ballotComment, reopened, setReason, copyMark } from './comments.js';
 import { present, entryOf, STATUS_LABEL } from './room.js';
 import { orderOf, ratingScale, ratingsWanted } from './rank.js';
 import { boardCtx, ranksOf, isOverGrace, orderSet } from './board.js';
 import { clockText } from './timer.js';
 import { pieceLine } from './piece.js';
 import { questionOf } from './question.js';
-import { layerOf, layerProblems, ranksShown, shownRank, notRankedText, rubricScores, rubricTotal, rubricMax, reasonLabel } from './profile-layer.js';
+import { layerOf, layerProblems, ranksShown, shownRank, notRankedText, rubricScores, rubricTotal, rubricMax, roomReasonLabel, RATINGS_REASON } from './profile-layer.js';
 import { storedRunsLine, topicOf } from './runs.js';
 import { ROOM_WORDS } from './state-words.js';
 
@@ -128,7 +128,7 @@ export function checklist(room) {
     const ranked = list.filter((e) => e.rank).length;
     first = { label: ranked + ' of ' + n + ' ranked', ok: ranked === n };
   }
-  const lines = [first, comments, { label: reasonLabel(room.profile) + ' written', ok: Boolean(String(room.reasonForRank || '').trim()) }];
+  const lines = [first, comments, { label: roomReasonLabel(room) + ' written', ok: Boolean(String(room.reasonForRank || '').trim()) }];
   // A board still in speaking order (board.js orderSet): the first line says so, so Review never says "All checks met".
   return ranksShown(room.profile) && !orderSet(room) ? [{ label: 'Ranks not set', ok: false }].concat(lines) : lines;
 }
@@ -144,22 +144,42 @@ export function statusText(room) {
   const word = ranksShown(room.profile) ? 'Ranks' : 'Ratings';
   // The shared state word (state-words.js), the same for ranked and Rate rounds; the checklist shows what was copied.
   if (room.ranksCopiedAt) return ROOM_WORDS.review;
-  return word + ' not sent';
+  // The judge copies an ordinary round's ranks; only a team round or an assigned round is sent.
+  return word + (room.assigned || room.teamRound ? ' not sent' : ' not copied');
 }
 
 // After a copy: the room with its copy marks and state. what: 'ranks' | 'reason' | an entry id.
 export function markCopied(room, what, now) {
   let r = Object.assign({}, room, { updatedAt: now });
-  if (what === 'ranks') r.ranksCopiedAt = now;
+  if (what === 'ranks') { r.ranksCopiedAt = now; delete r.ranksWas; }
   else if (what === 'reason') r.reasonCopiedAt = now;
   else r.entries = room.entries.map((e) => (e.id === what ? Object.assign({}, e, { commentCopiedAt: now }) : e));
-  const allComments = present(r).every((e) => e.commentCopiedAt && ballotComment(e).trim());
-  const reasonDone = Boolean(r.reasonCopiedAt) || !String(r.reasonForRank || '').trim();
   const ranksDone = Boolean(r.ranksCopiedAt) || !hasRanksStage(r); // critiqueOnly: there are no ranks to copy
-  if (ranksDone && allComments && reasonDone) { r.state = 'done'; r.copiedAt = r.copiedAt || now; }
+  if (ranksDone && allCopied(r)) { r.state = 'done'; r.copiedAt = r.copiedAt || now; }
   else if (ranksDone) r.state = 'review';
   return r;
 }
+
+// The ranks or ratings that were copied changed since (any screen, a no-show or the time too: whatever the copy holds):
+// they must be copied again. A mark of the copied text is kept (comments.js copyMark), so an Undo, or the same numbers again, bring the mark back.
+// app.js saveRoom calls it with the stored room (before) and the one to save.
+export function ranksMark(before, room) {
+  if (!before || room.assigned || room.teamRound || !hasRanksStage(room)) return room;
+  const mark = (r) => copyMark(ranksBlock(r).text.split('\n').sort().join('\n')); // the speaking order may change
+  // A room from before the mark went never brings it back with other ranks.
+  if (before.ranksWas && !room.ranksWas && room.ranksCopiedAt === before.ranksWas.at) return mark(room) === before.ranksWas.mark ? room : Object.assign({}, room, { ranksCopiedAt: null, ranksWas: before.ranksWas }, reopened(room));
+  if (room.ranksWas) {
+    if (room.ranksCopiedAt || mark(room) !== room.ranksWas.mark) return room;
+    const { ranksWas, ...rest } = room;
+    return Object.assign(rest, { ranksCopiedAt: ranksWas.at }, allCopied(rest) ? { state: 'done', copiedAt: rest.copiedAt || rest.updatedAt } : {});
+  }
+  if (!before.ranksCopiedAt || room.ranksCopiedAt !== before.ranksCopiedAt) return room;
+  const was = mark(before);
+  if (was === mark(room)) return room;
+  return Object.assign({}, room, { ranksCopiedAt: null, ranksWas: { mark: was, at: before.ranksCopiedAt } }, reopened(room));
+}
+// Every comment that must be copied is, and so is the reason when there is one.
+const allCopied = (r) => present(r).every((e) => e.commentCopiedAt && ballotComment(e).trim()) && (Boolean(r.reasonCopiedAt) || !String(r.reasonForRank || '').trim());
 
 // The judge edits a comment on its card. A changed comment must be copied again, so its copy mark goes (and a room
 // that was 'done' is back to 'review').
@@ -168,14 +188,29 @@ export function setComment(room, id, text, now) {
   const r = Object.assign({}, room, { updatedAt: now, entries: room.entries.map((e) => (e.id === id ? Object.assign({}, e, e.commentSource === 'judgeEditedAi' ? { commentHadAi: true } : {}, { comment: String(text), commentSource: 'judge', commentCopiedAt: null }) : e)) });
   // A no-show's comment never holds the room open (markCopied), so editing it keeps a 'done' room done.
   const noShow = (entryOf(room, id) || {}).status === 'noShow';
-  if (r.state === 'done' && !noShow) { r.state = 'review'; r.copiedAt = null; }
-  return r;
+  return noShow ? r : Object.assign(r, reopened(room));
+}
+// The same comment in the room's box. A comment that was never edited on Review is still the room's notes. After that
+// edit there is one text, and the box shows it and saves into it. The notes from before the edit stay in the saved round
+// as they were. When the judge empties the box the ballot is empty too: those notes move to oldNotes, for a backup.
+export function setRoomComment(room, id, text, now) {
+  const e = entryOf(room, id);
+  if (!e || String(text) === ballotComment(e)) return room;
+  const put = (r, fields) => Object.assign({}, r, { updatedAt: now, entries: r.entries.map((x) => (x.id === id ? Object.assign({}, x, fields) : x)) });
+  if (e.comment == null) {
+    if (!e.commentCopiedAt) return put(room, { notes: String(text) });
+    // It was copied before this change, so it must be copied again, as after an edit on Review (setComment).
+    const r = put(room, { notes: String(text), commentCopiedAt: null });
+    return e.status === 'noShow' ? r : Object.assign(r, reopened(room));
+  }
+  const old = String(e.notes || '');
+  const r = setComment(room, id, text, now);
+  if (String(text).trim() || !old.trim()) return r;
+  return put(r, { notes: '', ...(old === e.comment ? {} : { oldNotes: [e.oldNotes, old].filter(Boolean).join('\n\n') }) });
 }
 // The reason for rank changed on the Review screen: it must be copied again.
 export function setReasonReview(room, text, now) {
-  const r = Object.assign({}, room, { reasonForRank: String(text), reasonCopiedAt: null, updatedAt: now });
-  if (r.state === 'done') { r.state = 'review'; r.copiedAt = null; }
-  return r;
+  return Object.assign(setReason(room, text, now), { reasonCopiedAt: null });
 }
 
 // The lines above an entry's comment on "Copy all" and the print sheet: the drawn question (step E10), and for PCC
@@ -187,6 +222,9 @@ const entryLead = (c) => {
   return lines.length ? lines.join('\n') + '\n\n' : '';
 };
 
+// The heading of the reason on paper and in "Copy all".
+const sheetReason = (room) => (roomReasonLabel(room) === RATINGS_REASON ? RATINGS_REASON : 'Reason for rank');
+
 // "Copy all": one block for paper or email: the ranks, then each comment, then the reason for rank.
 export function copyAllText(room, event) {
   const head = [event ? event.name : 'Custom event', room.round, room.tournament].filter(Boolean).join(' · ');
@@ -194,7 +232,7 @@ export function copyAllText(room, event) {
   const parts = [head].concat(hasRanksStage(room) ? ['', block.ranked ? 'Ranks' : 'Ratings', block.text] : []);
   // A no-show with no comment is its heading only: there was no speech to comment on.
   for (const c of cards(room, 'speaking', event)) parts.push('', cardHead(c, (w) => ' (' + w + ')'), ...leadLines(c), ...(c.comment || !c.noShow ? [c.comment || '(no comment)'] : []));
-  if (String(room.reasonForRank || '').trim()) parts.push('', 'Reason for rank', room.reasonForRank.trim());
+  if (String(room.reasonForRank || '').trim()) parts.push('', sheetReason(room), room.reasonForRank.trim());
   return parts.join('\n');
 }
 
@@ -221,11 +259,11 @@ export function printModel(room, event, limit) {
     sections: [{ kind: 'facts', items: facts }].concat(hasRanksStage(room) ? [{ kind: 'table', title: ranked ? 'Ranks' : 'Ratings', head, rows: tableRows }] : [])
       // Every no-show keeps its section, even with no comment: a comments-only sheet has no table to list it.
       .concat(cards(room, 'speaking', event).map((c) => ({ kind: 'text', title: [cardHead(c, (w) => ' · ' + w), c.piece].filter(Boolean).join(' · '), cls: 'ps-entry', text: entryLead(c) + c.comment })))
-      .concat([{ kind: 'text', title: 'Reason for rank', cls: 'ps-reason', text: room.reasonForRank || '' }]),
+      .concat([{ kind: 'text', title: sheetReason(room), cls: 'ps-reason', text: room.reasonForRank || '' }]),
   };
 }
 
 (globalThis.TabulaEvents = globalThis.TabulaEvents || {}).ballot = Object.freeze({
-  overTime, NO_SHOW, noShows, entriesIn, ranksBlock, rubricLine, ranksProblems, critique, cards, checklist, hasRanksStage, statusText, markCopied, setComment, setReasonReview,
+  overTime, NO_SHOW, noShows, entriesIn, ranksBlock, rubricLine, ranksProblems, critique, cards, checklist, hasRanksStage, statusText, markCopied, ranksMark, setComment, setRoomComment, setReasonReview,
   copyAllText, printModel,
 });

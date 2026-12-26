@@ -29,9 +29,14 @@ function storageFailed(err) {
   const kind = L.storageErrorKind(err);
   if (storageWarned === kind) return;
   storageWarned = kind;
-  toast(kind === 'full'
-    ? "This browser's storage for Tabula is full, so new changes are not saved. Delete old saved ballots in History, or go to Round and use Save round file (.tab)."
-    : 'This browser is not saving. A refresh will lose the clock and your flow. To keep a copy, go to Round and use Save round file (.tab).', { kind: 'error', key: 'storage' });
+  toast(notSavingText(kind, assignedOpen()), { kind: 'error', key: 'storage' });
+}
+// The first save can fail before the round is read.
+const assignedOpen = () => { try { return Boolean(R.assigned); } catch { return false; } };
+// An assigned round has no round file, so its text does not name one.
+function notSavingText(kind, assigned) {
+  if (kind === 'full') return "This browser's storage for Tabula is full, so new changes are not saved. Delete old saved ballots in History" + (assigned ? '.' : ', or go to Round and use Save round file (.tab).');
+  return "This browser isn't saving your work. Don't refresh, or you'll lose the clock and your flow." + (assigned ? '' : ' To keep a copy, go to Round and choose Save round file (.tab).');
 }
 
 // The shared toast, dialog, Esc stack and announcer live in ui.js (spec Slice 0).
@@ -152,15 +157,22 @@ R.id ??= String(Date.now());
 L.atomicFlow.migrate(R);
 // Save at once so the round id is fixed before any doc is tied to it.
 const bootSaved = store.set(STORE, R);
+// The fields of the saved round that are a page's own, not the judge's words (js/assigned.js asgTake).
+const PAGE_FIELDS = ['run', 'prepRun', 'timeLeft', 'prepLeft', 'savedAt', 'tab', 'lastDecide', 'aiConsent', 'cur', 'flowIdx', 'flowView', 'flowLevel', 'flowDetailLevels'];
 // While a backup is being restored, nothing may write the old in-memory data back.
 let restoring = false;
 // While this tab only follows another tab's "AI tools" choice (js/clock.js), it must not write its older round either.
 let followingTab = false;
+let followingWords = false; // js/assigned.js shows words another page wrote: an open flow box stays
 // The ballot bar shows if the last save worked (spec 4.1): the time, or why it did not.
 let lastSave = bootSaved ? { at: Date.now(), err: '' } : { at: 0, err: storageWarned || 'blocked' };
 const save = () => {
   if (restoring || followingTab) return false;
-  const ok = store.set(STORE, R);
+  // Another page's assigned round is kept first (js/assigned.js). If it cannot be (storage full), nothing goes over it.
+  const may = typeof asgBeforeSave === 'function' ? asgBeforeSave() : true; // 'kept': saved with the kept rounds, not here
+  if (!may) { lastSave = { at: lastSave.at, err: storageWarned || 'blocked' }; if (R.tab === 'ballot') renderSaveStatus(); return false; }
+  const ok = may === 'kept' || store.set(STORE, R);
+  if (ok && may !== 'kept' && typeof asgSaved === 'function') asgSaved();
   lastSave = ok ? { at: Date.now(), err: '' } : { at: lastSave.at, err: storageWarned || 'blocked' };
   if (R.tab === 'ballot') renderSaveStatus();
   return ok;
@@ -193,7 +205,8 @@ function showTab(id) {
   id = L.decideTab(id);
   if (id === 'eval' && (!can('liveEval') || !toolOn('liveEval'))) id = 'ballot'; // a removed tab (or one not ticked in Settings) never opens (Analysis stays: its glance and hand map need no AI)
   if (!PLACE_OF[id]) id = 'setup';
-  const place = PLACE_OF[id];
+  const place = PLACE_OF[id], was = document.body.dataset.place;
+  if (was === 'flow' && place !== 'flow' && typeof FlowItems !== 'undefined') FlowItems.keepPlace(false);
   R.tab = id; if (place === 'decide') R.lastDecide = id; save();
   document.body.dataset.place = place; measureRoundBar(); // scopes the round bar to Flow (spec 5.2, Q-1)
   const shown = place === 'flow' ? ['tab-timer', 'tab-flow'] : ['tab-' + id];
@@ -208,13 +221,27 @@ function showTab(id) {
   if (id === 'ballot') renderBallot();
   if (id === 'log') { renderLog(); renderBackup(); }
   if (id === 'setup') { renderJudging(); renderFormatSetup(); } // a speech may have run since: the school and format are then set for the round
-  if (id === 'flow') { renderFlow(); renderInsights(); }
+  if (id === 'flow') { renderFlow(); renderInsights(); if (was && was !== 'flow' && typeof FlowItems !== 'undefined') FlowItems.keepPlace(true); }
   if (id === 'eval') renderEval();
   if (id === 'analysis') renderAnalysis();
   if (id === 'ai') renderAIPreferences();
   renderChip();
 }
 $('#nav').innerHTML = PLACES.map(([id, t]) => `<button type="button" class="b quiet" data-tab="${id}">${t}</button>`).join('');
+// A tap before every script has run waits, and goes then: its handler may need a script that comes later (the page loads
+// again when an assigned round opens, so a quick judge taps in that moment). The last one counts.
+{
+  let tapped = null;
+  const hold = (e) => {
+    const b = e.target.closest && e.target.closest('button, [role="button"], .brand');
+    if (b) { e.preventDefault(); e.stopImmediatePropagation(); tapped = b; }
+  };
+  addEventListener('click', hold, true);
+  document.addEventListener('DOMContentLoaded', () => { // after the last deferred script and app.js
+    removeEventListener('click', hold, true);
+    if (tapped && tapped.isConnected) tapped.click();
+  });
+}
 document.querySelector('.brand').addEventListener('click', (e) => { e.preventDefault(); showTab('flow'); });
 $('#nav').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) showTab(b.dataset.tab); });
 $('#subnav').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) showTab(b.dataset.tab); });
@@ -347,7 +374,7 @@ $('#prep-min').addEventListener('change', (e) => {
   const before = { prepSeconds: R.prepSeconds, prepLeft: { ...R.prepLeft }, prepMin: prepMinSaved(S, FMT()) };
   setPrep(m * 60, L.fullPrep(FMT(), m * 60), m);
   // Prep already in use: the change is made, and Undo gives each team its time back (spec 2.4 #1).
-  if (used) undoToast('Prep set to ' + m + ' min for ' + prepWho() + '.', 'prep time change', () => setPrep(before.prepSeconds, before.prepLeft, before.prepMin), 'Prep time restored.');
+  if (used) undoToast('Prep set to ' + m + ' min for ' + prepWho() + '.', 'prep time change', forRound(() => setPrep(before.prepSeconds, before.prepLeft, before.prepMin)), 'Prep time restored.');
 });
 function setPrep(seconds, left, min) {
   stopPrep(); R.prepSeconds = seconds; R.prepLeft = left; saveClocks(); renderPrep();
@@ -435,6 +462,11 @@ $('#round-open').addEventListener('change', async (e) => {
     toast('The assigned round could not be kept, so nothing else was changed. Its clock is paused.');
     return;
   }
+  if (typeof asgKeepOther === 'function' && !asgKeepOther()) { // the assigned round another page has open
+    for (const d of opened.docs) await docStore.del(d.id).catch(() => {});
+    toast('The assigned round could not be kept, so nothing else was changed. Its clock is paused.');
+    return;
+  }
   // 3. Replace the round, then drop the old round's docs.
   resetting = true;
   CQ.clear(); await clipStore.clear().catch(() => {}); // the old round's waiting audio is deleted now
@@ -451,7 +483,7 @@ function startNewRound(fmt) {
   // changes: its unsent ballot is never thrown away.
   stopAll(); // the clocks stop first, so a kept round keeps its time
   const kept = asgKeepRound();
-  if (R.assigned && !kept) { toast('The assigned round could not be kept, so nothing else was changed. Its clock is paused.'); return; }
+  if ((R.assigned && !kept) || !asgKeepOther()) { toast('The assigned round could not be kept, so nothing else was changed. Its clock is paused.'); return; }
   resetting = true;
   CQ.clear(); clipStore.clear().catch(() => {}); // the old round's waiting audio is deleted now
   const oldId = R.id;
@@ -461,16 +493,20 @@ function startNewRound(fmt) {
   save();
   (kept ? Promise.resolve() : docStore.clearRound(oldId)).finally(() => location.reload());
 }
-const NEW_ROUND_BODY = 'This clears the flow, clocks, docs and any audio not yet transcribed. Saved ballots stay in History.';
+// An assigned round is not cleared: it is kept (asgKeepRound).
+const newRoundBody = () => (R.assigned ? 'The assigned round stays on this device, in My rounds.'
+  : "This clears the flow, clocks, docs, ballot and any audio that isn't transcribed yet. Saved ballots stay in History.");
+// Nothing is deleted when the round is an assigned one, so its button does not say so and is not red.
+const newRoundButtons = () => [{ label: 'Cancel', value: false, kind: 'plain' }, R.assigned ? { label: 'Start new round', value: true, kind: 'primary' } : { label: 'Clear and start new', value: true, kind: 'danger' }];
 // "New round" is where a judge resets the format for a new tournament or event (docs/design/FORMAT-PICK.md §3): the
 // dialog shows every format with this round's already picked, so carrying it over is one click and changing it is two.
 $('#new-round').addEventListener('click', async () => {
   const res = await ask({
     title: 'Start a new round?',
-    body: NEW_ROUND_BODY,
+    body: newRoundBody(),
     radios: { legend: 'Format for the new round', name: 'new-round-format', value: FMT().id,
       options: L.FORMAT_IDS.map((id) => ({ value: id, label: L.labelOf(L.getFormat(id)) })) },
-    buttons: [{ label: 'Cancel', value: false, kind: 'plain' }, { label: 'Clear and start new', value: true, kind: 'danger' }], cancelValue: false,
+    buttons: newRoundButtons(), cancelValue: false, focus: false, // Cancel: a held Enter never starts the round
   });
   if (!res || !res.value) return;
   startNewRound(L.getFormat(res.choice) || undefined);

@@ -17,7 +17,15 @@ const FlowMobile = (() => {
   function speech() {
     const selected = state().speech, f = FMT();
     if (selected === 'unspecified' || f.flowSpeeches.includes(selected)) return selected;
+    if (state().composing === true && f.flowSpeeches.includes(state().adding)) return state().adding; // Add is open: it stays on its speech
     return f.speeches.slice(0, R.cur + 1).reverse().find(s => f.flowSpeeches.includes(s.id))?.id || f.flowSpeeches[0];
+  }
+  // The speech of the clock or in view changed. An open Add form with no words follows it; with words it stays on its speech.
+  // -> does the flow now show another speech than the one drawn?
+  function clockMoved() {
+    const s = state();
+    if (s.adding && !Object.values(draftFor(s.adding + ':' + s.group)).some(v => typeof v === 'string' && v.trim())) { s.adding = undefined; if (s.composing === true) s.adding = speech(); save(); } // the first word typed holds it there
+    return speech() !== $('#mobile-speech').value;
   }
   const matches = (e, id) => id === 'unspecified' ? e.speech == null : e.speech === id;
   const name = (id) => id === 'unspecified' ? 'Speech unspecified' : L.shortSpeech(id);
@@ -106,6 +114,7 @@ const FlowMobile = (() => {
       savedText = Object.values(draft).some(Boolean) ? 'Draft saved here' : '';
       for (const n of fieldList()) field(n).value = typeof draft[n] === 'string' ? draft[n] : '';
     }
+    if (!$('#flow-mobile-compose').hidden && state().composing === true) state().adding = viewed;
     showSave();
     $('#mobile-add-label').textContent = 'Add an entry to ' + name(viewed);
     $('#mobile-compare').setAttribute('aria-pressed', String(open === 'compare'));
@@ -166,6 +175,7 @@ const FlowMobile = (() => {
     open = name || null;
     if (open === 'compare' && was !== 'compare') compare = FMT().flowSpeeches.find(id => id !== speech());
     state().composing = open === 'add';
+    delete state().adding;
     if (open !== 'add') document.body.classList.remove('mobile-typing');
     save();
     FlowItems.render(focus || (open ? FOCUS_IN[open] : FOCUS_BACK[was]));
@@ -203,9 +213,11 @@ const FlowMobile = (() => {
     const FIELDS = fieldList();
     // Title is trimmed as before; the other fields go to A.addItem as typed, the same as the desktop editor.
     const fields = Object.fromEntries(FIELDS.map(n => [n, n === 'title' ? field(n).value.trim() : field(n).value]));
-    if (!fields.title || !FMT().flowSpeeches.includes(speech())) return;
-    const f = A.migrate(R), g = A.groupOf(f,state().group); if (!g) return;
-    const entry = A.addItem(f,g,speech(),fields);
+    // The entry goes to the speech and the group that the form names, also when the clock is on another speech by now.
+    const [target, group] = String(form.dataset.target || '').split(':');
+    if (!fields.title || !FMT().flowSpeeches.includes(target)) return;
+    const f = A.migrate(R), g = A.groupOf(f, group); if (!g) return;
+    const entry = A.addItem(f, g, target, fields);
     if (!entry) return;
     // The form stays open for the next entry: all fields clear and Title gets focus.
     state().drafts ??= {}; delete state().drafts[form.dataset.target];
@@ -259,5 +271,5 @@ const FlowMobile = (() => {
   document.addEventListener('focusout',() => setTimeout(() => { if (!inEntryForm(document.activeElement)) document.body.classList.remove('mobile-typing'); viewport(); },0));
   new ResizeObserver(() => document.documentElement.style.setProperty('--mobile-compose-h', Math.ceil($('#flow-mobile-compose').getBoundingClientRect().height)+'px')).observe($('#flow-mobile-compose'));
   viewport();
-  return { active, speech, controls, html, reveal, relatedItems, showRelated, panel, panelOpen: () => open, clockLabel };
+  return { active, speech, controls, html, reveal, relatedItems, showRelated, panel, panelOpen: () => open, clockLabel, clockMoved };
 })();

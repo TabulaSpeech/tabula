@@ -13,7 +13,9 @@ import { escapeHtml as esc } from '../../core/sheets.js';
 import { clockText, limitOf } from './timer.js';
 import { entryOf, updateEntry, roomEvent } from './room.js';
 import { createTimerView } from './timer-view.js';
+import { createBackToText } from './back-to-text.js';
 import { eventRuns, runsAt, syncRuns, syncAll, labelOf, resetRunFields, markNextRun, unmarkLastRun, runsPhase, runsBarModel, runsLine } from './runs.js';
+import { undoInRound } from './round-undo.js';
 
 // The run cards and the "<next> started" button for one entry ('' for a no show).
 export function runCardsHtml(entry, event, now, limit) {
@@ -114,17 +116,17 @@ export function createRunsParts() {
     // The focus goes to the button that stops the clock (Space stops it; it never marks another run).
     const b = $('#timer-box [data-key="startstop"]'); if (b && !b.closest('[inert]')) b.focus({ preventScroll: true });
     const msg = label + ' started for ' + e.code + '.';
-    env().ui.toast(msg, { action: { label: 'Undo', name: 'Undo: ' + msg, run: () => {
-      const cur = room();
-      if (!entryOf(cur, e.id)) return;
-      ctx.save(updateEntry(cur, e.id, (x) => unmarkLastRun(x, event(), env().now(), limit()), env().now()));
-      ctx.draw();
-    } } });
+    env().ui.toast(msg, { action: { label: 'Undo', name: 'Undo: ' + msg, run: () => undoInRound(env(), r.id, (cur) => {
+      if (!entryOf(cur, e.id)) return null;
+      const ev = roomEvent(env().data.events, cur);
+      return updateEntry(cur, e.id, (x) => unmarkLastRun(x, ev, env().now(), limitOf(ev)), env().now());
+    }, ctx.draw, () => (room() || {}).id) } });
   }
 
+  const text = createBackToText();
   function onClick(ev) {
     const b = ev.target.closest('[data-ract]');
-    if (b && b.dataset.ract === 'next') startNext();
+    if (b && b.dataset.ract === 'next') { startNext(); text.back(ev); }
   }
 
   const cards = {
@@ -134,7 +136,7 @@ export function createRunsParts() {
     rowExtra: (r, e) => runsRowHtml(e, roomEvent(env().data.events, r), env().now(), limit()),
     stageHtml: (r, e) => runCardsHtml(e, roomEvent(env().data.events, r), env().now(), limit()),
     // The "Pro done · start Con" button sits in the timer card (and its sticky bar) now.
-    mounted() { const box = $('#timer-box'); if (box) box.addEventListener('click', onClick); },
+    mounted() { const box = $('#timer-box'); if (box) { box.addEventListener('click', onClick); box.addEventListener('pointerdown', text.down); } },
     // After the timer view has brought back a saved clock (a reload), the stored runs follow it.
     show(c) {
       ctx = c;

@@ -1,7 +1,7 @@
 // Speech Events: assigned rounds. "My rounds" (#/meet) lists the judge's assigned rounds;
 // opening one makes a normal round from the round's codes and speaking order; on the Review screen, "Submit to
 // organiser" sends the ranks and comments. The shared rules (the link, the list, the status and the outbox) are in
-// core/assigned.js. The switch is ASSIGNED_ROUNDS_ON (assigned-flags.js), off by default: while it is off, app.js never
+// core/assigned.js. The switch is ASSIGNED_ROUNDS_ON (assigned-flags.js): while it is off, app.js never
 // calls createAssigned and the page calls no meet server; it only takes a one-time link out of the address, deletes old
 // local copies (sweepAssigned), and turns push off where it was used (clearAssignedWorker). The client (the
 // link page, the list, the session, push, hide and show) is core/assigned-client.js, the same in both apps.
@@ -10,9 +10,9 @@
 import { createRoom, roomEvent, present, makeEntry, newId, normCode, entryCap, MAX_ENTRIES_LIMIT, DEFAULT_PROFILE } from './room.js';
 import { rangeError } from '../../core/points.js';
 import { ballotComment } from './comments.js';
-import { ASSIGNED_DEVICE_KEY, ASSIGNED_OUTBOX_KEY, ASSIGNED_MEET_KEY, ASSIGNED_ACCEPTED_KEY, ASSIGNED_MEETS_KEY, ASSIGNED_PUSH_KEY, ASSIGNED_HIDDEN_KEY, ASSIGNED_SESSION_KEY, ASSIGNED_LISTED_KEY, ROOMS_KEY } from './store.js';
+import { ASSIGNED_DEVICE_KEY, ASSIGNED_OUTBOX_KEY, ASSIGNED_MEET_KEY, ASSIGNED_ACCEPTED_KEY, ASSIGNED_MEETS_KEY, ASSIGNED_PUSH_KEY, ASSIGNED_HIDDEN_KEY, ASSIGNED_SESSION_KEY, ASSIGNED_LISTED_KEY, ASSIGNED_OPEN_KEY, ROOMS_KEY } from './store.js';
 import { ranksProblems, noShows } from './ballot.js';
-import { createOutbox, linkFromHash, hashHasLink, itemLine, meetHash, sentForGood, stoppedBySignin, queued, changedLineShows, sessionMarkOf, TEXT } from '../../core/assigned.js';
+import { createOutbox, linkFromHash, hashHasLink, itemLine, meetHash, sentForGood, stoppedBySignin, queued, ballotDone, nextRound, sameJudged, sameBallot, changedLineShows, sessionMarkOf, TEXT } from '../../core/assigned.js';
 import { createAssignedClient, readProfile, dropEndedMeets, turnOffPush, pushOffOnce } from '../../core/assigned-client.js';
 
 // The keys live in store.js: never in a backup file, and a restore keeps the device's own (settings.js).
@@ -20,11 +20,11 @@ import { createAssignedClient, readProfile, dropEndedMeets, turnOffPush, pushOff
 const WORKER_SCOPE = new URL('../', import.meta.url).pathname;
 export const MEET_KEY = ASSIGNED_MEET_KEY; // { meetId }
 export const OUTBOX_KEY = ASSIGNED_OUTBOX_KEY;
-export const DEVICE_KEY = ASSIGNED_DEVICE_KEY; // { [meetId]: device token } of a meet reached by a link
+export const DEVICE_KEY = ASSIGNED_DEVICE_KEY; // { [meetId]: { token, row } } (older: the token alone) of a meet reached by a link
 export const ACCEPTED_KEY = ASSIGNED_ACCEPTED_KEY;
 // The client's storage keys (core/assigned-client.js).
 export const KEYS = Object.freeze({ meet: ASSIGNED_MEET_KEY, outbox: ASSIGNED_OUTBOX_KEY, device: ASSIGNED_DEVICE_KEY, accepted: ASSIGNED_ACCEPTED_KEY,
-  meets: ASSIGNED_MEETS_KEY, push: ASSIGNED_PUSH_KEY, hidden: ASSIGNED_HIDDEN_KEY, session: ASSIGNED_SESSION_KEY, listed: ASSIGNED_LISTED_KEY });
+  meets: ASSIGNED_MEETS_KEY, push: ASSIGNED_PUSH_KEY, hidden: ASSIGNED_HIDDEN_KEY, session: ASSIGNED_SESSION_KEY, listed: ASSIGNED_LISTED_KEY, open: ASSIGNED_OPEN_KEY });
 // The fixed reminder above the comments on an assigned round.
 export const CODES_NOTE = 'Use entry codes, not names.';
 const str = (v, max = 80) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
@@ -89,6 +89,29 @@ export function assignedRoomChanged(room, round) {
   const now = Array.isArray(a.codes) ? serverCodes(round) : speakingOrder(round).map((e) => normCode(e.code));
   return a.panelVersion !== round.panelVersion || had.length !== now.length || had.some((c, i) => c !== now[i]);
 }
+const orderChanged = (room, round) => assignedRoomChanged({ ...room, assigned: { ...room.assigned, panelVersion: round.panelVersion } }, round);
+// The same entries, in any order.
+export const sameEntries = (room, round) => sameJudged({ kind: room.assigned.kind, codes: Array.isArray(room.assigned.codes) ? room.assigned.codes : null }, round);
+// The same entries, and only the rest changed (the room, the time, another judge): the room takes it from the list and
+// keeps all the judge's work, with nothing to check. seq: that list's number. -> room itself when nothing changed. The
+// room's name is taken also when the entries changed: it is where the judge must be.
+export function takeAssignedPlace(room, round, seq) {
+  const a = room.assigned, src = round.source || {}, place = typeof src.room === 'string' ? str(src.room, 40) : a.room; // '': no room now
+  if (!sameEntries(room, round) || (a.panelVersion === round.panelVersion && a.label === str(round.label))) return place === a.room ? room : { ...room, assigned: { ...a, room: place, roomSeq: seq } };
+  const gone = room.profile.ratingOptional === true && !offersRatings(round); // no ratings in the round now: as in refreshAssignedRoom
+  return { ...room, profile: rated(room.profile, round), round: str(round.label), ...(gone ? { entries: room.entries.map((e) => ({ ...e, rating: null })) } : {}), assigned: { ...a, panelVersion: round.panelVersion, schemaVersion: round.schemaVersion, label: str(round.label), room: place,
+    rules: JSON.parse(JSON.stringify(round.rules)), recordingAllowed: round.recordingAllowed === true, listSeq: seq } };
+}
+// The room with the ballot that went: its ranks, ratings and no-shows. An entry that came back empty gets its comment again;
+// words the room still has stay. "Check it" goes only when the room is then the ballot that went (open).
+export function restoreSentRoom(room, payload) {
+  const of = (m, code) => { const k = Object.keys(m || {}).find((x) => normCode(str(x, CODE_MAX)) === code); return k === undefined ? null : m[k]; };
+  const away = (payload.no_show || []).map((c) => normCode(str(c, CODE_MAX)));
+  const entries = room.entries.map((e) => ({ ...e, rank: of(payload.ranks, e.code), rating: of(payload.ratings, e.code), status: away.includes(e.code) ? 'noShow' : e.status === 'waiting' || e.status === 'noShow' ? 'done' : e.status,
+    ...(ballotComment(e).trim() ? {} : { comment: of(payload.comments, e.code) || '' }) }));
+  return { ...room, entries, reasonForRank: room.reasonForRank || payload.reason || '' };
+}
+const seqOf = (a) => Math.max(a.listSeq || 0, a.roomSeq || 0); // the newest list this copy took something from
 
 // The room for an assigned round (createRoom options), or null when this copy lacks the event. data: the event data.
 // owner: the owner the room is made under (core/assigned-client.js ownerFor: the link's device owner for a meet reached
@@ -166,33 +189,46 @@ export function assignedPayload(room) {
 // Where the ballot of an assigned round is now, for the Review screen: { id, tone, icon, label, save }. label: the state in
 // a pill; save: the line in "Save a copy". item: its ballot in the outbox, or null. A change the judge makes after the
 // submit is not in that ballot, so the screen says so until it goes too.
-export function sendState(room, item) {
-  const s = (id, tone, icon, label, save) => ({ id, tone, icon, label, save });
+// listed: this round in the newest list, or null: the organiser may have changed it after the send. last: no round is left.
+export function sendState(room, item, listed = null, last = false) {
+  const s = (id, tone, icon, label, save) => ({ id, tone, icon, label, save, ...(last ? { last } : {}) });
   if (!item) return s('none', 'caution', 'circle', 'Not sent', 'Your ballot is only on this device. It is not sent yet.');
-  if (item.status === 'final') return s('closed', 'caution', 'circle-alert', 'Closed', 'The organiser has a ballot for this round and takes no more changes. This page may differ from it.');
+  // Locked, with changes here that the organiser does not have and nobody can send any more.
+  if (item.closed) {
+    const out = assignedPayload(room), more = 'The organizer has your ballot. It takes no more changes, so this page may differ from it.';
+    return out.err || !sameBallot(out.payload, item.payload) || item.receipt.rev !== item.rev ? s('changed', 'caution', 'circle', 'Changes not sent', more) : s('sent', 'ok', 'circle-check', 'Sent', 'The organizer has your ballot.');
+  }
+  if (item.status === 'final') return s('closed', 'caution', 'circle-alert', 'Closed', 'The organizer has a ballot for this round and takes no more changes. This page may differ from it.');
   const has = Boolean(item.receipt); // an earlier rev of this ballot is in
   // Stopped by the sign-in, not by the organiser. The same ballot sent twice: the organiser has it (its receipt is for
   // this rev). Else the button sends the page as it is now.
   if (item.status === 'refused' && item.error === 'signin' && has && item.receipt.rev === item.rev) item = { ...item, status: 'sent' };
-  if (item.status === 'refused' && item.error === 'signin') return s(has ? 'changed' : 'signin', 'caution', 'circle', has ? 'Changes not sent' : 'Not sent yet', (has ? 'The organiser has your earlier ballot. This one' : 'Your ballot') + ' is only on this device and is not sent yet. Sign in if the page asks, then press "' + (has ? TEXT.fix : TEXT.submit) + '".');
-  if (item.status === 'refused') return s('refused', 'err', 'circle-alert', 'Refused', (has ? 'The organiser has your earlier ballot, but did not take this one.' : 'The organiser did not take your ballot.') + ' This one is only on this device.');
+  if (item.status === 'refused' && item.error === 'signin') return s(has ? 'changed' : 'signin', 'caution', 'circle', has ? 'Changes not sent' : 'Not sent yet', (has ? 'The organizer has your earlier ballot. This one' : 'Your ballot') + ' is only on this device and is not sent yet. Sign in if the page asks, then press "' + (has ? TEXT.fix : TEXT.submit) + '".');
+  if (item.status === 'refused') return s('refused', 'err', 'circle-alert', 'Refused', (has ? 'The organizer has your earlier ballot, but did not take this one.' : 'The organizer did not take your ballot.') + ' This one is only on this device.');
+  if (['sent', 'discarded'].includes(item.status) && listed && !sameEntries(room, listed)) return s('reopen', 'caution', 'circle', 'Round changed', TEXT.changedAfter);
+  if (item.status === 'discarded') return sendState(room, null, listed, last); // the organizer has none now
   const now = assignedPayload(room);
-  const edited = Boolean(now.err) || JSON.stringify(now.payload) !== JSON.stringify(item.payload);
-  if (item.status === 'moved') return s('sent', 'ok', 'circle-check', 'Sent', 'The organiser has your ballot.' + (edited ? ' It takes no more changes, so this page may differ from it.' : ''));
-  // A new version of the round with the same codes: the ballot on the page is the same, but it was for the old version.
-  const newRound = Number.isInteger(item.panelVersion) && item.panelVersion !== room.assigned.panelVersion;
-  if (edited || newRound) {
-    return s('changed', 'caution', 'circle', 'Changes not sent', (item.status === 'sent' ? 'The organiser has the ballot you sent.' : 'The ballot you submitted waits to be sent.') + (newRound ? ' The organiser changed the round after that. Check it, then press "' : ' This page has changes that are not sent. To send them, press "') + (has ? TEXT.fix : TEXT.submit) + '".');
-  }
-  if (item.status === 'sent') return s('sent', 'ok', 'circle-check', 'Sent', 'The organiser has your ballot.');
+  const edited = Boolean(now.err) || !sameBallot(now.payload, item.payload);
+  if (item.status === 'moved') return s('sent', 'ok', 'circle-check', 'Sent', 'The organizer has your ballot.' + (edited ? ' It takes no more changes, so this page may differ from it.' : ''));
+  if (edited) return s('changed', 'caution', 'circle', 'Changes not sent', (item.status === 'sent' ? 'The organizer has the ballot you sent.' : 'The ballot you submitted waits to be sent.') + ' This page has changes that are not sent. To send them, press "' + (has ? TEXT.fix : TEXT.submit) + '".');
+  if (item.status === 'sent') return s('sent', 'ok', 'circle-check', 'Sent', 'The organizer has your ballot.');
   return s('waiting', 'caution', 'circle', 'Waiting to be sent', (has ? 'Your fix' : 'Your ballot') + ' is saved on this device and waits to be sent.');
 }
 
 // The Review screen's finish line for an assigned round (HTML). line: itemLine of its ballot on the device.
-export function submitLineHtml(item, esc, changed = false, listSeq = null) {
+// One full-width button and one line under it. state: sendState(...), or null. After a good send: "Ballot sent", the way to
+// the next round, and a quiet way back to the ranks (rank: that link); "Send the fix" comes only with a change.
+export function submitLineHtml(item, esc, changed = false, listSeq = null, state = null, rank = '') {
   const label = item && item.receipt ? TEXT.fix : TEXT.submit;
   const done = sentForGood(item); // the server's last word: nothing more goes
-  return `<div class="review-submit-line asg-submit-line"><p role="status" data-asg-line>${esc(changed && changedLineShows(item, listSeq) ? TEXT.roundChanged : itemLine(item, listSeq))}</p><button class="b primary" type="button" data-vact="asg-submit" data-key="asg-submit"${done ? ' disabled' : ''}>${label}</button></div>`;
+  const sent = Boolean(state) && state.id === 'sent' && !changed;
+  const reopen = Boolean(state) && state.id === 'reopen'; // the judge opens the changed round again, from My rounds
+  const said = reopen ? TEXT.changedAfter : changed && changedLineShows(item, listSeq) ? TEXT.roundChanged : state && state.id === 'changed' && (item.closed || ['sent', 'waiting', 'sending'].includes(item.status)) ? TEXT.notSentChanges : itemLine(item, listSeq);
+  const only = Boolean(item && item.closed) && !sent; // nothing offers to send them
+  const line = `${sent ? `<p data-asg-sent><span class="asg-check" aria-hidden="true">✓</span><strong>${TEXT.ballotSent}</strong></p>` : ''}<p role="status" data-asg-line>${esc(said)}</p>`;
+  const act = reopen ? `<a class="b primary" href="#/meet" data-key="asg-submit">${TEXT.myRounds}</a>` : sent ? `<a class="b primary" href="#/meet" data-key="asg-submit">${state.last ? TEXT.myRounds : TEXT.nextRound}</a>${done ? '' : `<a class="b quiet" href="${esc(rank)}" data-asg-change>${TEXT.change}</a>`}`
+    : `<button class="b primary" type="button" data-vact="asg-submit" data-key="asg-submit"${done ? ' disabled' : ''}>${label}</button>`;
+  return `<div class="review-submit-line asg-submit-line">${only ? line : sent ? line + act : act + line}</div>`;
 }
 
 
@@ -201,11 +237,14 @@ export function submitLineHtml(item, esc, changed = false, listSeq = null) {
 const quietOutbox = (store, now) => createOutbox({ store, key: OUTBOX_KEY, meetsKey: ASSIGNED_MEETS_KEY, now, fetch: () => Promise.reject(new Error('quiet')),
   deviceToken: () => '', online: () => false, random: Math.random, setTimer: () => 0, clearTimer: () => {}, newId: () => '' });
 
-// True when this room is an assigned round the device must no longer keep (lock + receipt, or 2 days after the meet).
+// The room with its own last day when its meet record is gone (core: withLastDay), from its own dates.
+const dated = (room, outbox) => outbox.withLastDay(room, room.assigned.meetId, [room.createdAt, room.openedAt, room.updatedAt]);
+// True when this room is an assigned round the device must no longer keep (lock + receipt, 2 days after the meet, or with
+// no meet record past its own last day).
 // app.js saveRoom refuses such a room, so a screen or an Undo that still holds it cannot write it back.
 export function assignedGone(store, now, room, outbox = quietOutbox(store, now)) {
   const a = room && room.assigned;
-  return Boolean(a && a.meetId && outbox.isGone(a.meetId, a.panelId));
+  return Boolean(a && a.meetId && (outbox.isGone(a.meetId, a.panelId, room.id) || outbox.pastLastDay(dated(room, outbox), a.meetId)));
 }
 
 // Deletes every assigned room the device must no longer keep, also one never submitted. For a meet that ended 2 days
@@ -215,8 +254,8 @@ export function sweepAssigned(store, now, outbox = quietOutbox(store, now)) {
   outbox.expire();
   const all = store.get(ROOMS_KEY, []);
   const list = Array.isArray(all) ? all : [];
-  const keep = list.filter((r) => !assignedGone(store, now, r, outbox));
-  if (keep.length !== list.length) store.set(ROOMS_KEY, keep);
+  const keep = list.filter((r) => !assignedGone(store, now, r, outbox)).map((r) => (r && r.assigned && r.assigned.meetId ? dated(r, outbox) : r));
+  if (keep.length !== list.length || keep.some((r) => !list.includes(r))) store.set(ROOMS_KEY, keep);
   // The client's own keys forget an ended meet (core); the worker's record drops its token at the next write (start).
   dropEndedMeets(store, KEYS, outbox);
   return list.length - keep.length;
@@ -233,7 +272,7 @@ export function clearAssignedWorker(store, nav = globalThis.navigator) {
 // told they will be lost); after, the worker's record holds no device token and push is turned off here, so nothing
 // of a meet can show on this device again. hadPush: push was used here (the queue key was in the cleared data).
 export function unsentBallots(store) {
-  return Object.values(store.get(ASSIGNED_OUTBOX_KEY, null) || {}).filter((x) => x && (['waiting', 'sending', 'held'].includes(x.status) || stoppedBySignin(x))).length;
+  return Object.values(store.get(ASSIGNED_OUTBOX_KEY, null) || {}).filter((x) => x && (['waiting', 'sending', 'held', 'discarded'].includes(x.status) || stoppedBySignin(x))).length;
 }
 // The record and the subscription are local and cheap to clear, so Clear this device always clears them.
 export async function clearAssignedDevice(nav = globalThis.navigator) {
@@ -262,15 +301,22 @@ export function createAssigned(env) {
     if (out.state === 'out' || other) env.ai?.signedOut?.();
     return out;
   };
+  let listOpen = false; // My rounds is the screen now (assigned-screen.js)
   const client = createAssignedClient({
     readProfile: checkProfile,
     store, keys: KEYS, on: true, kind: 'speech', lockPrefix: 'tabula-events-assigned', now: env.now, workerScope: WORKER_SCOPE,
     pointsFallback: { min: 1, max: 100, step: 1 },
+    // A quiet save: the page says nothing when the browser does not save this.
+    keep: (key, v) => { try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* kept in memory */ } },
     keptMeets, // the session mark is the client's own (core/assigned-client.js)
     hidden: () => (env.leaveHidden ? env.leaveHidden() : env.refresh()), // a hidden room on screen leaves it (app.js)
+    copies: (meetId, panelId) => copiesOf(store.get(ROOMS_KEY, []) || [], meetId, panelId),
     dropped: () => { if (sweepAssigned(store, env.now, client.outbox)) env.refresh(); client.worker(); }, // its room goes; the worker's record follows
     resumed: () => (env.leaveHidden ? env.leaveHidden() : env.refresh()),
-    toast: (text, o) => env.ui.toast(text, { ...o, key: 'assigned' }),
+    listShown: () => listOpen,
+    toast: (text, o) => env.ui.toast(text, { key: 'assigned', ...o }),
+    dismissToast: (key) => env.ui.dismissToast(key),
+    statementDue: (meetId) => { if (env.statementDue) env.statementDue(meetId); },
     reown: (from, to, meetId) => { if (reownRooms(store, from, to, meetId)) env.refresh(); },
     live: () => (env.live ? env.live() : true), // false once this page lost the writer
   });
@@ -283,9 +329,11 @@ export function createAssigned(env) {
     if (problem) { env.ui.toast(problem, { kind: 'error', key: 'assigned' }); return null; }
     const meetId = client.meet();
     const by = client.ownerFor(meetId); // the device's for a meet reached by a link, else this account's
-    const have = (store.get(ROOMS_KEY, []) || []).find((x) => x && x.assigned && x.assigned.meetId === meetId && x.assigned.panelId === panelId && x.assigned.owner === by);
+    const kept = roomOf(store.get(ROOMS_KEY, []) || [], meetId, panelId, by);
+    const have = kept ? { ...kept, openedAt: env.now(), lastDay: undefined } : null; // opened again: its own last day counts from here (dated)
     const listSeq = client.listSeq(); // the call this list came from
     if (have) { // this owner's own room only
+      env.saveRoom(have);
       // A room made from a newer list (another page) is never rewritten from this older one.
       if (Number.isFinite(have.assigned.listSeq) && !(listSeq >= have.assigned.listSeq)) return have.id;
       // The organiser changed the round since the room was made (a new version, or other codes), or its ballot was
@@ -293,7 +341,16 @@ export function createAssigned(env) {
       // this list's call no longer holds its ballot). An unchanged room keeps its own number (Debate stamps every
       // open): an older number can only hold a ballot, never release one.
       const refused = client.refusedChanged(meetId, panelId);
-      if (refused || assignedRoomChanged(have, round)) env.saveRoom(refreshAssignedRoom(have, round, listSeq));
+      if (refused || assignedRoomChanged(have, round)) {
+        // The same entries, and their ballot went: another speaking order or room is nothing to check.
+        const next = refreshAssignedRoom(have, round, listSeq), item = client.itemOf(meetId, panelId);
+        // The entries are again those of the ballot that went (a change was undone): the room shows that ballot.
+        if (!refused && !sameEntries(have, round) && item && (item.status === 'sent' || queued(item)) && Array.isArray(item.codes) && sameJudged(item, round)) {
+          const back = restoreSentRoom(next, item.payload);
+          env.saveRoom(ballotDone(item, assignedPayload(back)) ? { ...back, assigned: { ...back.assigned, changed: false } } : back);
+        }
+        else env.saveRoom(!refused && sameEntries(have, round) && (!orderChanged(have, round) || (item && ballotDone(item, assignedPayload(have)))) ? { ...next, assigned: { ...next.assigned, changed: have.assigned.changed } } : next);
+      }
       return have.id;
     }
     const opts = assignedRoomOpts(round, env.data, meetId, env.now(), by, listSeq);
@@ -304,7 +361,8 @@ export function createAssigned(env) {
   }
   function submitRoom(room) {
     const out = assignedPayload(room);
-    if (out.err) { env.ui.toast(out.err, { kind: 'error', key: 'assigned' }); return false; }
+    if (out.err) { env.ui.toast(out.err, { kind: 'error', key: 'assigned-missing' }); return false; }
+    env.ui.dismissToast('assigned-missing'); // nothing is missing any more
     const a = room.assigned;
     if (!client.visible(a.meetId, a.panelId, a.owner)) { env.ui.toast(TEXT.notOpenHere, { kind: 'error', key: 'assigned' }); return false; } // hidden, or another account's
     const item = client.submit(a.meetId, { panelId: a.panelId, panelVersion: a.panelVersion, schemaVersion: a.schemaVersion, kind: a.kind, codes: out.payload.codes, listSeq: a.listSeq }, out.payload);
@@ -314,11 +372,38 @@ export function createAssigned(env) {
   }
   // Room-based names, so the client's own submit(meetId, round, payload) and itemOf(meetId, panelId) stay as they are.
   const itemOfRoom = (room) => (room && room.assigned ? client.itemOf(room.assigned.meetId, room.assigned.panelId) : null);
-  client.start();
+  const mustCheck = (room) => Boolean(room.assigned.changed) && !ballotDone(itemOfRoom(room), assignedPayload(room)); // not when the ballot went as it is
+  const listedRoom = (room) => (room && room.assigned && room.assigned.meetId === client.meet() && client.listSeq() >= seqOf(room.assigned) ? client.listed(room.assigned.panelId) : null);
+  const usable = (r) => Boolean(env.data.events.get(r.event.id)) && !roundProblem(r); // this copy can open it
+  const noneLeft = (room) => { const rounds = client.rounds(), m = client.meet(); return Boolean(rounds && room.assigned.meetId === m) && !nextRound(rounds, (r) => client.itemOf(m, r.panelId), env.now(), usable).next; };
+  // True while this room's ballot still needs the judge (a tapped notice does not leave it).
+  const unsentRoom = (room) => Boolean(room && room.assigned) && !ballotDone(itemOfRoom(room), assignedPayload(room));
+  // The room, the time or the panel can change: a room of this device takes that from the newest list.
+  client.onChange(() => {
+    const meetId = client.meet(), rounds = client.rounds(), seq = client.listSeq();
+    if (!meetId || !rounds || !rounds.length || !(env.live ? env.live() : true)) return;
+    for (const r of store.get(ROOMS_KEY, []) || []) {
+      const a = r && r.assigned, round = a && a.meetId === meetId && a.owner === client.ownerFor(meetId) && seq >= seqOf(a) ? client.listed(a.panelId) : null;
+      const next = round ? takeAssignedPlace(r, round, seq) : r;
+      if (next !== r) env.saveRoom(next);
+    }
+  });
+  queueMicrotask(client.start); // after app.js handed over a link the page was opened with
   return Object.freeze({
-    ...client, open, submitRoom, itemOfRoom, checkSession: client.liveCheck,
+    setListOpen: (on) => { listOpen = on; },
+    ...client, open, submitRoom, itemOfRoom, mustCheck, listedRoom, usable, noneLeft, unsentRoom, checkSession: client.liveCheck,
     roomEvent: (room) => roomEvent(env.data.events, room),
   });
+}
+
+// The owner's room for a round. After a move there can be two (an earlier link's and the account's): the one the judge
+// changed last; one that was only opened comes after any other. The other one stays in the list of rooms.
+const changedAt = (r) => (r.updatedAt > r.createdAt ? r.updatedAt : 0);
+// Every room of a round on the device, and whether it differs from a ballot (core: prune).
+export const copiesOf = (rooms, meetId, panelId) => rooms.filter((x) => x && x.assigned && x.assigned.meetId === meetId && x.assigned.panelId === panelId)
+  .map((r) => ({ id: r.id, owner: r.assigned.owner, at: changedAt(r), differs: (item) => { const out = assignedPayload(r); return Boolean(out.err) || !sameBallot(out.payload, item.payload); } }));
+export function roomOf(rooms, meetId, panelId, owner) {
+  return rooms.filter((x) => x && x.assigned && x.assigned.meetId === meetId && x.assigned.panelId === panelId && x.assigned.owner === owner).sort((a, b) => changedAt(b) - changedAt(a))[0];
 }
 
 // Rooms owned by from are owned by to now: a link for a meet the account reached first moves the account's rooms of
@@ -342,6 +427,7 @@ export function takeEarlyLink(on, early, loc = location, hist = history) {
   if (!link) hist.replaceState(null, '', loc.pathname + loc.search + '#/');
   return link;
 }
+export const linkIsBad = (hash) => typeof hash === 'string' && hashHasLink(hash) && !linkFromHash(hash);
 export function takeLink(on, loc = location, hist = history) {
   if (!hashHasLink(loc.hash)) return null;
   const link = on ? linkFromHash(loc.hash) : null;

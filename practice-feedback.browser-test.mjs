@@ -124,7 +124,8 @@ test('switched off as shipped: panel hidden, no feedback request',async()=>{
     assert.equal(await page.evaluate(()=>pp),null);
     await page.waitForTimeout(300);
     // Only the page's own account checks run; the feature's student list and send are never asked for.
-    assert.deepEqual([...new Set(calls)].filter(p=>!['/api/v1/me','/api/v1/me/profile','/api/v1/me/capabilities'].includes(p)),[]);
+    // CHANGED: /api/v1/meets added: the page's one question about assigned rounds.
+    assert.deepEqual([...new Set(calls)].filter(p=>!['/api/v1/me','/api/v1/me/profile','/api/v1/me/capabilities','/api/v1/meets'].includes(p)),[]);
     assert.deepEqual(await page.evaluate(()=>Object.keys(localStorage).filter(k=>k.startsWith('tabula.programPractice.'))),[]);
     assert.deepEqual(errors,[]);
   }finally{await context.close();}

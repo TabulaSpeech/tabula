@@ -2,8 +2,8 @@
 // Deploy (owner's yes first): npx wrangler deploy -c wrangler.events.jsonc
 // The build command below runs the gates first; a red test stops the deploy. build-events.mjs then copies the
 // allowlisted files into dist/events/ with the page at the root of the host (see the top of build-events.mjs).
-// The build is strict: version.json must name exactly one commit and its mode, or the deploy stops. The staging build
-// (--mode=staging) has assigned rounds on; the production build does not.
+// The build is strict: version.json must name exactly one commit and its mode, or the deploy stops. Assigned
+// rounds are on in both builds. The way back, a build with them off: scripts/rounds-off.mjs.
 // Steps for whoever deploys: docs/events/DEPLOY.md.
 //
 // Like wrangler.app.jsonc, this is a Workers assets project on a route, so production needs no new Worker code.

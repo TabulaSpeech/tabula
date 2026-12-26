@@ -131,7 +131,9 @@ test('with the switch off the practice screen, its link and its team calls are g
     assert.equal(await page.getByRole('link', { name: 'Review practice feedback' }).count(), 0);
     // CHANGED: each load asks one question, does the server allow AI. No call goes to a team. Old: assert.deepEqual(calls, []);
     const caps = server.url + '/api/v1/me/capabilities?v=2&product=events';
-    assert.deepEqual(calls.filter((url) => url !== caps), []); assert.ok(calls.length <= 2, 'one question for each of the two loads'); assert.deepEqual(errors, []);
+    // CHANGED: and one about assigned rounds (/meets), the same way: no answer (500 here), so the second load may ask again.
+    const meets = server.url + '/api/v1/meets', n = (x) => calls.filter((url) => url === x).length;
+    assert.deepEqual(calls.filter((url) => url !== caps && url !== meets), []); assert.ok(n(caps) <= 2 && n(meets) <= 2, 'one question of each kind for each of the two loads'); assert.deepEqual(errors, []);
     await context.close();
   } finally { await browser.close(); await server.close(); }
 });

@@ -207,9 +207,10 @@ window.addEventListener('offline', () => { accountNavCheck++; accountNavProfile 
 window.addEventListener('online', () => refreshProfile());
 
 // Move existing controls, with their existing listeners, into Account on phones. The order here is the menu order.
+// The running clock is not one of them: off Flow it has the header's second line (account-nav.css), always in view.
 const familyMobile = matchMedia('(max-width: 819.98px)');
 const familyMobileTools = document.querySelector('#family-mobile-tools');
-const familyControls = ['#format-chip', '.help-wrap', '#settings-btn', '#family-apps', '#clock-chip', '#rounds-pill', '#net-note'].map(selector => {
+const familyControls = ['#format-chip', '.help-wrap', '#settings-btn', '#family-apps', '#rounds-pill', '#net-note'].map(selector => {
   const node = document.querySelector(selector), slot = document.createComment('family control home');
   node.before(slot); return { node, slot };
 });

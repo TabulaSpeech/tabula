@@ -48,9 +48,9 @@ optional and uses the judge's own key.
 - **One Events tab at a time.** A second tab waits until you close the active tab and choose Retry. After an update,
   close or reload every other Events tab before you use the data controls. An older page must reload before the new
   one-tab protection can apply to it.
-- **Data lifetime.** Settings, Data can auto-delete old rounds 7, 30 or 90 days after the round (off by default), and a
+- **Data lifetime.** Settings, Data can auto-delete old rounds 7, 30 or 90 days after your last change (off by default), and a
   past day left with no rounds. It keeps a round not yet marked submitted, a round with comments open, and a Congress
-  chamber still open, and shows Undo while the tab is open. **Check a backup** lists what a backup file holds before any restore. **Wrap up the
+  chamber still open, and shows Undo while the tab is open. **Restore a backup** lists what a backup file holds before any restore. **Wrap up the
   season** saves a backup, asks whether it saved, then offers Clear this device.
 - **Season file and My season.** Settings, Data has "Save my season file": the judge's rounds as one file, codes
   only unless the judge ticks the box for names and comments. My season, reached from History, shows this device's

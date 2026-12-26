@@ -111,7 +111,7 @@ export function setupHtml(data, opts) {
   const shapes = shapeChoices(data);
   const prOpts = shapes.length ? `<optgroup label="League rules">${profileChoices(data).map(opt).join('')}</optgroup><optgroup label="Other ballot shapes">${shapes.map(opt).join('')}</optgroup>` : profileChoices(data).map(opt).join('');
   const def = data.profiles.get(DEFAULT_PROFILE);
-  return `<div class="screen-head"><a class="b quiet back" href="#/">${icon('chevron-left')}My day</a><h1 id="screen-title" tabindex="-1">New room</h1></div>
+  return `<div class="screen-head"><a class="b quiet back" href="#/">${icon('chevron-left')}My day</a><h1 id="screen-title" tabindex="-1">New round</h1></div>
   <form class="setup" id="setup-form" novalidate>
     <div class="setup-fields">
       ${eventFieldHtml(data, o.eventId)}
@@ -136,7 +136,7 @@ export function setupHtml(data, opts) {
         ${levelFieldsHtml()}</div></details>
     <p class="field-help setup-round-help">Check your ballot or room posting for the round stage and judges. Not sure? Ask tournament staff.</p>
     <!-- Phone: a sticky bar at the bottom of the view keeps Start in reach. Laptop: inline, and Ctrl/⌘+Enter starts. -->
-    <div class="setup-btns"><p class="form-err" id="setup-err" role="status"></p><span class="setup-key muted" id="setup-key" hidden></span><button class="b primary" type="submit" id="setup-start" aria-keyshortcuts="Control+Enter Meta+Enter">Start room</button></div>
+    <div class="setup-btns"><p class="form-err" id="setup-err" role="status"></p><span class="setup-key muted" id="setup-key" hidden></span><button class="b primary" type="submit" id="setup-start" aria-keyshortcuts="Control+Enter Meta+Enter">Start round</button></div>
   </form>`;
 }
 

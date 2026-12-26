@@ -57,8 +57,10 @@ async function openRoom(f, name, width) {
 }
 
 // The visible controls in an element (buttons, fields, links), as a person can reach them.
+// CHANGED: the first-room tips card stands under Start now, inside the clock's box. Its two buttons are no clock controls
+// and go with the card, so it is left out, as the sticky bar is. The limits are the same.
 const controls = (page, sel) => page.evaluate((s) => [...document.querySelectorAll(s)].flatMap((root) => [...root.querySelectorAll('button, input:not([type="hidden"]), select, textarea, a[href]')])
-  .filter((el) => !el.closest('#timer-mini') && el.checkVisibility() && el.getBoundingClientRect().width > 1).length, sel);
+  .filter((el) => !el.closest('#timer-mini, .help-room') && el.checkVisibility() && el.getBoundingClientRect().width > 1).length, sel);
 const sheetPanel = '.sheet-wrap .sheet.adjust-sheet';
 
 test('Adjust: a dialog on a wide screen and a bottom sheet on a phone; the clock runs; the footer Stop stops it; Esc goes back to Adjust; Space never moves on', { timeout: 120000 }, async (t) => {

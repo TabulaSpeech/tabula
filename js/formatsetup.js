@@ -17,8 +17,8 @@ async function switchFormat(id) {
   if (!(L.isRoundEmpty(R) && !R.started && !docs.length)) {
     const ok = await ask({
       title: 'Start a new ' + L.labelOf(fmt) + ' round?',
-      body: 'A round keeps the format it started with. ' + NEW_ROUND_BODY,
-      buttons: [{ label: 'Cancel', value: false, kind: 'plain' }, { label: 'Clear and start new', value: true, kind: 'danger' }], cancelValue: false,
+      body: 'A round keeps the format it started with. ' + newRoundBody(),
+      buttons: newRoundButtons(), cancelValue: false, focus: false,
     });
     if (!ok) return renderFormatSetup();
   }
@@ -43,8 +43,7 @@ $('#format-pick').insertAdjacentHTML('afterend', TabulaCore.handoff.handoffHtml(
 // changes the format itself.
 function openFormatPick() {
   showTab('setup');
-  const on = document.querySelector('#format-cards input:checked') || document.querySelector('#format-cards input');
-  if (on) on.focus();
+  const pick = $('#format-pick'); pick.tabIndex = -1; pick.focus(); // not the picked format: an arrow key there changes it
 }
 $('#format-chip').addEventListener('click', openFormatPick);
 $('#start-format-change').addEventListener('click', openFormatPick);

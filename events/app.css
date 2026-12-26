@@ -112,7 +112,13 @@ main:has(.room-grid) { max-width: 1120px; }
   main { padding: var(--s4) var(--s3); }
   .setup-fields, .piece-fields { grid-template-columns: minmax(0, 1fr); }
   .room-grid { grid-template-columns: minmax(0, 1fr); gap: var(--s3); }
-  .room-head h1 { flex-basis: 100%; order: -1; font-size: var(--fs-4); }
+  /* The arrow, the title and "..." share one row, so Start stays in view. A long title wraps and is never cut: the round
+     stands at its end. The word "My day" stays for screen readers. */
+  .room-head { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; gap: var(--s1); margin: calc(var(--s2) - var(--s4)) 0 var(--s2); } /* 8 px under the header line: main has 16 */
+  .room-head h1 { font-size: var(--fs-3); line-height: 1.25; }
+  .screen-head.room-head > .back { width: 44px; padding: 0; justify-content: center; }
+  .room-head .back-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .room-head > #go-rank { grid-column: 1 / -1; justify-self: start; }
   .strip { display: flex; gap: var(--s2); overflow-x: auto; padding-bottom: var(--s1); }
   .strip-pill { flex: none; display: inline-flex; gap: var(--s1); align-items: center; min-height: 44px; padding: 0 var(--s3); border: 1px solid var(--border-ctl); border-radius: var(--r-pill); background: var(--panel); color: var(--text); font: inherit; font-size: var(--fs-2); cursor: pointer; }
   .strip-pill.is-current { background: var(--panel); border-color: var(--text); box-shadow: inset 0 0 0 1px var(--text); font-weight: var(--fw-4); } /* never solid (D4) */
@@ -140,6 +146,9 @@ main:has(.room-grid) { max-width: 1120px; }
 .phase-bar li { padding: var(--s1) var(--s3); border: 1px solid var(--border); border-radius: var(--r-pill); color: var(--text-2); }
 .phase-bar li.on { background: var(--panel); color: var(--text); border-color: var(--text); box-shadow: inset 0 0 0 1px var(--text); font-weight: var(--fw-4); }
 .phase-bar li.done { color: var(--text); }
+/* A step that is a link: the whole pill takes the tap. */
+.phase-bar li:has(> a) { padding: 0; }
+.phase-bar li > a { display: flex; align-items: center; min-height: 44px; padding: var(--s1) var(--s3); border-radius: inherit; }
 .timer-word { font-size: var(--fs-3); font-weight: var(--fw-4); }
 .timer-card .timer-digits { font-family: var(--font-display); font-size: var(--fs-clock); line-height: 1; font-variant-numeric: tabular-nums; margin: var(--s2) 0 var(--s1); }
 .timer-sub, .timer-limit { color: var(--text-2); font-size: var(--fs-2); }
@@ -310,6 +319,7 @@ a.brand { color: var(--text); text-decoration: none; }
 .set-part h2 { font-size: var(--fs-3); }
 .set-part h3 { font-size: var(--fs-2); color: var(--text-2); margin: var(--s3) 0 var(--s1); }
 .set-part p { margin: 0 0 var(--s2); }
+[aria-labelledby="set-about-h"] p a { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
 .set-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); margin-top: var(--s2); }
 .ks-list { margin: 0; }
 .ks-row { display: flex; justify-content: space-between; gap: var(--s3); padding: var(--s1) 0; border-top: 1px solid var(--border); }
@@ -984,17 +994,42 @@ main { padding-left: max(var(--s4), env(safe-area-inset-left)); padding-right: m
   main { padding-left: max(var(--s3), env(safe-area-inset-left)); padding-right: max(var(--s3), env(safe-area-inset-right)); padding-bottom: max(var(--s4), env(safe-area-inset-bottom)); }
 }
 
+/* A toast that stays never covers the bar at the bottom of a ballot. */
+body:has(.ballot-foot):has(.toast.stays) .toasts, body:has(.asg-foot):has(.toast) .toasts { bottom: calc(48px + 5 * var(--s3)); }
+
 /* Assigned rounds (events/js/assigned-screen.js): My rounds fits a 390 px phone with no sideways scroll. */
 .asg-list { list-style: none; margin: 0; padding: 0; }
 .asg-row { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); padding: var(--s3) 0; border-top: 1px solid var(--border); }
 .asg-main { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s1) var(--s2); min-width: 0; }
-.asg-meta, .asg-codes { overflow-wrap: anywhere; }
+.asg-meta, .asg-codes, .asg-day { overflow-wrap: anywhere; }
+.asg-day > p { margin: 0 0 var(--s2); }
+.asg-day > ul { margin-bottom: var(--s4); }
 .asg-row .b { flex: none; min-height: 44px; }
+.asg-next { display: block; margin-bottom: var(--s3); padding: var(--s4); border: 1px solid var(--border-ctl); border-radius: var(--r-lg); background: var(--panel); }
+.asg-next + .asg-row { border-top: 0; }
+.asg-room { margin: 0 0 var(--s2); font-size: var(--fs-5); font-weight: 700; line-height: 1.1; letter-spacing: -0.02em; overflow-wrap: anywhere; }
+.asg-next > .b { width: 100%; min-height: 48px; margin-top: var(--s3); justify-content: center; }
+.asg-acts { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s3); }
+.asg-acts .b { min-height: 44px; }
+.asg-acts .b.quiet { padding-inline: 0; margin-inline-end: var(--s2); } /* in line with the text above */
+#asg-body .asg-stack { flex-direction: column-reverse; align-items: stretch; }
+#asg-body .asg-stack .b { width: 100%; min-height: 48px; justify-content: center; }
+.asg-free, [data-asg-sent] { display: flex; align-items: center; }
+.asg-check { display: inline-grid; flex: none; place-items: center; width: 1.5em; height: 1.5em; margin-right: var(--s2); border-radius: 999px; background: var(--fill-quiet); color: var(--ok); font-weight: 700; }
+.asg-foot .asg-submit-line { display: grid; gap: var(--s2); width: 100%; margin: 0; padding: 0; border: 0; background: none; }
+.asg-foot .asg-submit-line > p { margin: 0; }
+.asg-foot .asg-submit-line > p:empty { display: none; }
+.asg-foot .b { width: 100%; min-height: 48px; justify-content: center; }
+@media (max-width: 820px) { .alt-hint { display: none; } }
+.asg-paste .row { flex-wrap: wrap; }
+.asg-paste input { flex: 1 1 12rem; min-width: 0; max-width: 100%; }
 .asg-other { margin: var(--s3) 0; padding: var(--s3); border: 1px solid var(--border); border-radius: var(--r-lg); }
 .asg-other p { margin: 0 0 var(--s2); }
 .asg-other .b { min-height: 44px; }
 .asg-other .warn { margin: var(--s2) 0 0; }
 .asg-statement { max-height: 50vh; overflow-y: auto; overflow-wrap: anywhere; margin: var(--s3) 0; }
+#asg-body .row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+#asg-body .mt-3 { margin-top: var(--s3); }
 
 /* Pair the ballot shortcut with its speaker. Leave clock actions in their own group. */
 .room-grid .stage-head:has(#room-comments) { row-gap: var(--s1); }

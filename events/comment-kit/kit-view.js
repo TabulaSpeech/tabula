@@ -1,14 +1,13 @@
-// Comment kit: the screen parts. Sentence starters above a comment box, and under it the performance note and the
-// length note. Two mounts, each one call from the screen that owns the box:
-//   mountCommentKit(sheet, def, entryId)   the comment sheet on the Room screen (comment-view.js mounted)
-//   mountReasonKit(box, def, key)          the reason for rank on the Rank screen (rank-screen.js show)
+// Comment kit: the screen parts. Sentence starters above a comment box, and under it the length note.
+// Two mounts, each one call from the screen that owns the box:
+//   mountCommentKit(sheet, def)            the comment sheet on the Room screen (comment-view.js mounted)
+//   mountReasonKit(box, def)               the reason for rank on the Rank screen (rank-screen.js show)
 // The kit adds its parts around the box after the screen draws it. A starter tap writes into the box and sends an
 // input event, so the screen saves the text the same way as typing (no second save path). Nothing is ever put in
 // the box without a tap. The builders at the top are pure (Node tests call them).
 import { escapeHtml as esc } from '../../core/sheets.js';
-import { icon } from '../js/icons.js';
 import { foldSummaryHtml } from '../js/fold.js';
-import { STARTER_TITLE, startersFor, insertStarter, settledHits, hitWords, hitKeys, NOTE_TEXT, lengthNote } from './kit.js';
+import { STARTER_TITLE, startersFor, insertStarter, lengthNote } from './kit.js';
 import { startersModeOf } from '../js/settings.js';
 import { createMenu } from '../../core/menu.js';
 import { openSheet } from '../../core/sheet.js';
@@ -117,93 +116,32 @@ export function sheetStartersHtml(def, open) {
       <div class="kit-rows" id="kit-rows">${rows}${more}</div></details>`;
 }
 
-// The calm note under the box. text: the box text; hits: the hits to name. '' when there are none.
-export function noteHtml(text, hits) {
-  if (!hits.length) return '';
-  const list = hitWords(text, hits).map((w) => '“' + esc(w) + '”').join(', ');
-  return `<p class="kit-note-text">${icon('info')}<span>${esc(NOTE_TEXT)}</span></p>
-    <p class="muted kit-note-words">Words to check: ${list}</p>
-    <div class="kit-note-acts"><button class="b small" type="button" data-kit-act="edit">Edit</button><button class="b small quiet" type="button" data-kit-act="keep">Keep</button></div>`;
-}
-
-
-// "Keep" per comment: the hit words the judge chose to keep, by box key. The note comes back only for a new word.
-// It lives for the page visit (memory only); a reload asks again.
-const kept = new Map();
-// The hit words last announced, by box key, so a redraw of the screen does not read the same note out again.
-const told = new Map();
 // The sentence starters fold on the comment sheet. With the setting 'focus' (the default) it is closed until the judge
 // is in the comment box, and it closes again when the focus leaves the speaker's comment area ("On the ballot"),
 // unless the judge opened it by hand. With 'open' it starts open. What the judge does by hand lasts for the page visit.
 let handOpen = false; // 'focus': the judge opened the fold by hand, so it stays open
 let handClosed = false; // 'open': the judge closed the fold by hand, so it stays closed
 let starterFold = null; // the fold now on the page: { open(reason), close(), reason() }
-// How long after the box loses focus a new note shows: the tap that took the focus lands first, so the note never
-// moves a button (Private note, Flag, Next speaker) out from under the judge's finger.
+// How long the starters fold waits when the focus leaves the comment area: the tap that took the focus lands first, so
+// nothing moves out from under the judge's finger.
 const BLUR_WAIT = 400;
 
-// Add or take out one id in an aria-describedby list, keeping the ids already there (the prompts list).
-function describedBy(box, id, on) {
-  const ids = (box.getAttribute('aria-describedby') || '').split(/\s+/).filter((x) => x && x !== id);
-  if (on) ids.push(id);
-  if (ids.length) box.setAttribute('aria-describedby', ids.join(' ')); else box.removeAttribute('aria-describedby');
-}
-
-// Attach the kit to one text box. key: the "Keep" key; startersBefore: the element the starters go in front of (the
-// box's label), else the box, or 'after' for under the box and its notes; startersHtml: the starters ('' for none).
-// Returns update(done), or null.
-function attach(box, def, key, startersBefore, startersHtml) {
+// Attach the kit to one text box. startersBefore: the element the starters go in front of (the box's label), else the
+// box, or 'after' for under the box and its length note; startersHtml: the starters ('' for none).
+// Returns update(), which counts the text again, or null.
+function attach(box, def, startersBefore, startersHtml) {
   if (!box || box.dataset.kit) return null;
   box.dataset.kit = '1';
   const doc = box.ownerDocument;
   const make = (html) => { const t = doc.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
   const starters = startersHtml ? make(startersHtml) : null;
   if (starters && startersBefore !== 'after') (startersBefore || box).before(starters);
-  const nid = (box.id || 'box') + '-kit-note';
-  const note = make(`<div class="kit-note" id="${esc(nid)}" hidden></div>`);
   const count = make(`<p class="field-help kit-count" hidden></p>`);
-  box.after(note, count);
+  box.after(count);
   if (starters && startersBefore === 'after') count.after(starters);
 
-  let shown = []; // the hits the note names now
-  let blurTimer = null, announceTimer = null;
-  function cancelPending() {
-    clearTimeout(blurTimer); clearTimeout(announceTimer);
-    blurTimer = null; announceTimer = null;
-  }
-  // Only the box still on the page may speak. Remember a message once it was delivered, so a cancelled one can
-  // still be read when the judge finishes the word later.
-  function announce(said) {
-    const r = doc.getElementById('sr-status');
-    if (!r) return;
-    r.textContent = '';
-    announceTimer = setTimeout(() => {
-      announceTimer = null;
-      if (!box.isConnected || note.hidden) return;
-      r.textContent = 'Check this comment. ' + NOTE_TEXT;
-      told.set(key, said);
-    }, 60);
-  }
-  // done: the judge left the box (a word at the end counts); first: the screen just drew the box (no announcement).
-  function update(done, first) {
-    clearTimeout(announceTimer); announceTimer = null;
-    if (!box.isConnected) return;
-    const text = box.value;
-    const hits = settledHits(text, done);
-    const keys = hitKeys(hits);
-    const keep = new Set(kept.get(key) || []);
-    const show = keys.some((k) => !keep.has(k));
-    shown = show ? hits : [];
-    // Redraw only when the words change: a blur comes just before a tap on Edit or Keep, and a redraw then would
-    // swap the button under the judge's finger and lose the tap.
-    const html = show ? noteHtml(text, hits) : '';
-    if (show && html !== note.dataset.html) { note.innerHTML = html; note.dataset.html = html; }
-    note.hidden = !show;
-    describedBy(box, nid, show);
-    const said = show ? keys.join('|') : '';
-    if (!first && said && told.get(key) !== said) announce(said);
-    if (first || !said) told.set(key, said);
-    const len = lengthNote(text);
+  function update() {
+    const len = lengthNote(box.value);
     count.textContent = len;
     count.hidden = !len;
   }
@@ -237,36 +175,13 @@ function attach(box, def, key, startersBefore, startersHtml) {
     else if (b.right > right) strip.scrollLeft += b.right - right;
   }
 
-  function onNote(ev) {
-    const b = ev.target.closest('[data-kit-act]');
-    if (!b) return;
-    if (b.dataset.kitAct === 'keep') {
-      kept.set(key, [...new Set([...(kept.get(key) || []), ...hitKeys(shown)])]);
-      update(true);
-      box.focus();
-      return;
-    }
-    const h = shown[0];
-    box.focus();
-    if (h) box.setSelectionRange(h.start, h.end);
-  }
-
   if (starters) {
     starters.addEventListener('click', onStarter);
     starters.addEventListener('focusin', revealStarter);
   }
-  note.addEventListener('click', onNote);
-  box.addEventListener('focus', cancelPending);
-  box.addEventListener('input', () => { cancelPending(); update(false); });
-  box.addEventListener('blur', () => {
-    cancelPending();
-    box.dataset.kitCursor = String(box.selectionStart);
-    blurTimer = setTimeout(() => {
-      blurTimer = null;
-      if (box.isConnected && doc.activeElement !== box) update(true);
-    }, BLUR_WAIT);
-  });
-  update(true, true);
+  box.addEventListener('input', update);
+  box.addEventListener('blur', () => { box.dataset.kitCursor = String(box.selectionStart); });
+  update();
   return update;
 }
 
@@ -349,20 +264,20 @@ export function syncWalkStarters(root) {
   else if (f.reason() === 'walk') f.close();
 }
 
-// The comment sheet (comment-view.js). sheet: the #sheet element; def: the room's event file; entryId: the speaker;
+// The comment sheet (comment-view.js). sheet: the #sheet element; def: the room's event file;
 // settings: the device settings (the "Sentence starters" choice, settings.js startersModeOf); tagOpts: the Tags row's
 // options (mountTagRow; left out: no Tags row). Returns the Tags row's { destroy() }, or null.
-export function mountCommentKit(sheet, def, entryId, settings, tagOpts) {
+export function mountCommentKit(sheet, def, settings, tagOpts) {
   if (!sheet) return null;
   const box = sheet.querySelector('#notes');
   if (!box) return null;
   const mode = startersModeOf(settings);
-  const update = attach(box, def, 'notes:' + (entryId || ''), 'after', sheetStartersHtml(def, mode === 'open' ? !handClosed : handOpen));
+  const update = attach(box, def, 'after', sheetStartersHtml(def, mode === 'open' ? !handClosed : handOpen));
   const fold = box.dataset.kit && box.closest('.zone-ballot, #sheet')?.querySelector('details.kit-starters');
   if (update && fold) attachStarters(fold, box, mode);
-  // A tag choice writes a sentence into the box without an input event (comments.js tapChip), so the note and the
-  // count follow the new text here.
-  return tagOpts ? mountTagRow(sheet, Object.assign({}, tagOpts, { after: () => { if (update) update(true); } })) : null;
+  // A tag choice writes a sentence into the box without an input event (comments.js tapChip), so the count
+  // follows the new text here.
+  return tagOpts ? mountTagRow(sheet, Object.assign({}, tagOpts, { after: () => { if (update) update(); } })) : null;
 }
 
 // The Tags row on the page. root: the comment sheet; opts: {
@@ -373,7 +288,7 @@ export function mountCommentKit(sheet, def, entryId, settings, tagOpts) {
 //             kind null: every mark). The screen saves and writes the box. Returns true when something changed.
 //   keyKind(ev)  'strength' | 'toWork' | null for a key press (events/js/keys.js tagKeyKind)
 //   escLayer, announce  from the page's createUI()
-//   after()   runs after a change (the kit's note and count follow the new text) }
+//   after()   runs after a change (the kit's count follows the new text) }
 // Returns { destroy() }. Each chip gets its own core/menu.js menu; "More (N)" opens core/sheet.js.
 export function mountTagRow(root, opts) {
   const row = root && root.querySelector('.tag-row');
@@ -497,7 +412,7 @@ export function mountTagRow(root, opts) {
         });
         draw(body);
       },
-      onClose() { for (const c of unbind.splice(0)) { const m = menus.get(c); if (m) m.destroy(); menus.delete(c); } sheet = null; },
+      onClose() { for (const c of unbind.splice(0)) { const m = menus.get(c); if (m) m.destroy(); menus.delete(c); } sheet = null; if (o.sheetClosed) o.sheetClosed(); },
     });
   }
 
@@ -526,33 +441,30 @@ export function mountTagRow(root, opts) {
   };
 }
 
-// The reason for rank (rank-screen.js, and the Room screen's own reason box). box: the reason text box; key: the
-// room id (one "Keep" for the room's one reason, on every screen).
-export function mountReasonKit(box, def, key) {
+// The reason for rank (rank-screen.js, and the Room screen's own reason box). box: the reason text box.
+export function mountReasonKit(box, def) {
   if (!box) return;
   const row = starterRowHtml(def, 'reason', 'kit-reason-' + box.id);
-  attach(box, def, 'reason:' + (key || ''), box.ownerDocument.querySelector(`label[for="${box.id}"]`), row ? `<div class="kit-starters kit-reason-starters">${row}</div>` : '');
+  attach(box, def, box.ownerDocument.querySelector(`label[for="${box.id}"]`), row ? `<div class="kit-starters kit-reason-starters">${row}</div>` : '');
 }
 
 // The Room screen's reason for rank (comment-view.js footMounted). foot: the room-foot box; the reason box is there
 // once it has text, or shows up when the judge opens it ("+ Add reason for rank"), so the kit joins it then.
-export function mountRoomReasonKit(foot, def, roomId) {
+export function mountRoomReasonKit(foot, def) {
   if (!foot) return;
-  const join = () => mountReasonKit(foot.querySelector('#reason'), def, roomId);
+  const join = () => mountReasonKit(foot.querySelector('#reason'), def);
   join();
   foot.addEventListener('focusin', join);
 }
 
-// The Review screen's edit boxes (review-screen.js show): the performance check and the length note, no starters
+// The Review screen's edit boxes (review-screen.js show): the length note, no starters
 // (the Review screen is the last look before the copy). box: the comments stage, which holds the cards; each edit box
-// shows up when the judge taps Edit. roomId: the room. A comment box shares "Keep"
-// with that speaker's comment on the Room screen; the reason box shares it with the reason on the other screens.
-export function mountReviewKit(stage, roomId) {
+// shows up when the judge taps Edit.
+export function mountReviewKit(stage) {
   if (!stage) return;
   stage.addEventListener('focusin', (ev) => {
     const box = ev.target;
     if (!box || box.tagName !== 'TEXTAREA' || !box.dataset.vfield) return;
-    const key = box.dataset.vfield === 'reason' ? 'reason:' + (roomId || '') : 'notes:' + (box.dataset.id || '');
-    attach(box, null, key, null, '');
+    attach(box, null, null, '');
   });
 }

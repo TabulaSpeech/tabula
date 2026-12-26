@@ -167,7 +167,7 @@ $('#start-open').addEventListener('click', () => $('#round-open').click());
 function renderFlow() {
   renderStart();
   FlowItems.showPhoneNavigation(Boolean(FlowItems.flow()));
-  if (FlowItems.flow()) return FlowItems.render();
+  if (FlowItems.flow()) return followingWords ? FlowItems.follow() : FlowItems.render();
   $('#flow-tools').hidden = true;
   $('#flow-tools').replaceChildren();
   $('#flow').classList.remove('item-flow');

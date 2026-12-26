@@ -10,7 +10,7 @@
 // help-view.js draws these and hooks them in; the builders here return data or HTML text (Node tests call them).
 import { escapeHtml as esc } from '../../../core/sheets.js';
 import { foldSummaryHtml } from '../fold.js';
-import { guideModel, eventLine } from '../guide.js';
+import { guideModel, eventLine, FLAG_ONLY_LINE } from '../guide.js';
 import { overtimeEffect, ratingScale } from '../rank.js';
 import { graceOf, clockText } from '../timer.js';
 import { rankStageLabel } from '../profile-layer.js';
@@ -48,21 +48,23 @@ export function walkSteps(profile) {
   return [...WALK_STEPS.slice(0, 2), last];
 }
 
-export function walkHtml(i, profile) {
-  const n = WALK_STEPS.length;
+// assigned: an assigned round has no last step (nothing is copied: the ballot goes with a button).
+export const walkCount = (assigned) => WALK_STEPS.length - (assigned ? 1 : 0);
+export function walkHtml(i, profile, assigned = false) {
+  const n = walkCount(assigned);
   const at = Math.min(Math.max(Number(i) || 0, 0), n - 1);
   const s = walkSteps(profile)[at];
   const last = at === n - 1;
   return `<section class="help-walk" id="help-walk" aria-labelledby="help-walk-h" data-step="${at}"${s.opens ? ` data-opens="${esc(s.opens)}"` : ''}>
     <p class="help-walk-count muted">First time here? Step ${at + 1} of ${n}</p>
-    <h2 class="help-walk-title" id="help-walk-h" tabindex="-1">${esc(s.title)}</h2>
-    <p class="help-walk-text">${esc(s.text)}</p>
-    ${last ? '<p class="help-walk-more muted">More help is in Room options (⋯ at the top). The ? button at the top has all help.</p>' : ''}
+    <div class="help-walk-top"><h2 class="help-walk-title" id="help-walk-h" tabindex="-1">${esc(s.title)}</h2>
     <div class="help-walk-acts">
       ${last ? '' : '<button class="b small quiet" type="button" data-hact="skip">Skip tips</button>'}
       ${at > 0 ? '<button class="b small" type="button" data-hact="back">Back</button>' : ''}
       <button class="b small" type="button" data-hact="${last ? 'done' : 'next'}">${last ? 'Got it' : 'Next'}</button>
-    </div></section>`;
+    </div></div>
+    <p class="help-walk-text">${esc(s.text)}</p>
+    ${last ? '<p class="help-walk-more muted">More help is in Room options (⋯ at the top). The ? button at the top has all help.</p>' : ''}</section>`;
 }
 
 // ---------- 2. what to listen for ----------
@@ -114,7 +116,7 @@ export function rankHelpLines(room) {
   const over = g > 0 ? 'more than ' + g + ' seconds over the time limit' : 'over the time limit';
   const eff = overtimeEffect(p);
   if (eff === 'noFirst') lines.push('A speaker ' + over + ' cannot get rank 1.');
-  else if (eff === 'flagOnly') lines.push('A speaker ' + over + ' gets a note for the tab room. You still rank them where you think best.');
+  else if (eff === 'flagOnly') lines.push(g > 0 ? 'Speakers get ' + g + ' seconds of grace after the time limit.' : 'These rules give no grace time.', FLAG_ONLY_LINE);
   else lines.push('Going over time does not change the rank.');
   if (ratingScale(p).kind !== 'none') {
     const what = ratingScale(p).kind === 'words' ? 'rating' : 'points';

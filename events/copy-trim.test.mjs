@@ -34,14 +34,17 @@ test('"stays on this device" shows once per round, on setup', () => {
 // judge cannot reorder and a judge may think every rank counts (E19).
 test('rank help keeps the top-N rule and the Alt keys in short sentences', () => {
   const src = read('js/rank-screen.js');
-  assert.match(src, /Best first\. Alt\+Up and Alt\+Down move a row\./);
+  // CHANGED: a phone has no Alt key, so that sentence stands in a part that a phone hides. The words are the same.
+  assert.match(src, /Best first\.<span class="alt-hint"> Alt\+Up and Alt\+Down move a row\.<\/span>/);
   assert.match(src, /' Only the top ' \+ layerOf\(r\.profile\)\.topN \+ ' are ranked on the ballot\.'/);
   assert.doesNotMatch(src, /Drag the handle, use the arrows/);
 });
 
 // Why: the lock rule is what stops a judge from submitting ranks before checking them; the shorter line must keep it (E30).
 test('review keeps the lock rule in three short facts', () => {
-  assert.match(read('js/review-screen.js'), /Enter ranks first\. Ranks lock on submit\. Comments stay open\./);
+  // CHANGED: the line says where the ranks go. Old line:
+  // assert.match(read('js/review-screen.js'), /Enter ranks first\. Ranks lock on submit\. Comments stay open\./);
+  assert.match(read('js/review-screen.js'), /On the tournament site, enter the \$\{word\} first\. They lock when you submit\. You can still add comments after\./);
 });
 
 // Why: the room toast and My day lines are read at a glance between rounds; a vendor name breaks DESIGN.md rule 9 (E9, E36-E38).
@@ -110,7 +113,7 @@ test('rank and rate: short help, Room notes, and the all-over-grace rule with it
   assert.match(rk, /<label class="field" for="rank-reason"><span>Reason for rank<\/span><\/label>/);
   const rt = read('js/rate-screen.js');
   assert.match(rt, /No ranks\. Rate each speaker\./);
-  assert.match(rt, /<span>Room notes<\/span>/);
+  assert.match(rt, /<span>\$\{roomReasonLabel\(r\)\}<\/span>/); // CHANGED: the name comes from profile-layer.js (an assigned round has its own)
   assert.match(read('js/profile-layer.js'), /ranks === 'off' \? 'Room notes'/);
   assert.match(read('js/rank.js'), /"Everyone went over grace, so no one can be 1st\. Time wrong\? Clear the flag on the timer\."/);
 });

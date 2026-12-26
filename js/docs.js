@@ -396,9 +396,15 @@ $('#doc-list').addEventListener('click', async (e) => {
 });
 docStore.open().then(async () => {
   const all = (await docStore.tx('readonly', (st) => st.getAll())) || [];
-  // Remove docs left over from older rounds.
-  for (const d of all) if (d.roundId !== R.id) { try { await docStore.del(d.id); } catch {} }
   DOCS = all.filter((d) => d.roundId === R.id).sort((a, b) => (a.addedAt || 0) - (b.addedAt || 0));
   for (const doc of DOCS) importFlowDocument(doc);
   renderDocs();
+  // Remove docs left over from older rounds, but not of an assigned round that is kept or open in another page
+  // (js/assigned.js, the last script to run). Asked again before each one: another page may keep a round meanwhile.
+  if (document.readyState !== 'complete') await new Promise((go) => addEventListener('load', go, { once: true }));
+  for (const d of all) {
+    const keep = typeof asgDocRounds === 'function' ? asgDocRounds() : null;
+    if (!keep) break;
+    if (d.roundId !== R.id && !keep.has(d.roundId)) { try { await docStore.del(d.id); } catch {} }
+  }
 }).catch(() => renderDocs());

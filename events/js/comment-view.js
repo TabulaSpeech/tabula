@@ -2,11 +2,13 @@
 // createRoomScreen as a view, under the timer card. Every keystroke saves (no Save button), so a reload loses
 // nothing. The rules are in comments.js. The builder at the top is pure (Node tests call it).
 import { escapeHtml as esc } from '../../core/sheets.js';
-import { KINDS, tagKey, checkLabel, tapChip, toggleCheck, applyInput } from './comments.js';
+import { KINDS, tagKey, checkLabel, tapChip, toggleCheck, applyInput, reasonReaders, ballotComment } from './comments.js';
+import { setRoomComment } from './ballot.js';
 import { entryOf, updateEntry, roomEvent } from './room.js';
 import { icon } from './icons.js';
 import { foldSummaryHtml, foldValueHtml } from './fold.js';
 import { ranksShown } from './profile-layer.js';
+import { createBackFromMenu } from './back-to-text.js';
 import { mountCommentKit, mountRoomReasonKit, tagRowHtml } from '../comment-kit/kit-view.js';
 import { tagKeyKind } from './keys.js';
 import { singleKeysOn } from './settings.js';
@@ -54,7 +56,7 @@ export function sheetHtml(room, entry, event, view) {
       ${chips}
       ${prompts}
       <label class="field cmt-sheet-notes" for="notes"><span>Comments for ${esc(entry.code)}</span></label>
-      <textarea id="notes" rows="7" data-cfield="notes" spellcheck="true"${prompts ? ' aria-describedby="prompts-list"' : ''}>${esc(entry.notes || '')}</textarea>
+      <textarea id="notes" rows="7" data-cfield="notes" spellcheck="true"${prompts ? ' aria-describedby="prompts-list"' : ''}>${esc(ballotComment(entry))}</textarea>
     </section>
     <section class="zone zone-private" aria-labelledby="zone-private">
       <h3 class="zone-h" id="zone-private">${icon('lock')}Just for you <span class="muted">never on the ballot</span></h3>
@@ -72,8 +74,9 @@ export function reasonFootHtml(room, open) {
   if (!ranksShown(room.profile)) return '';
   const text = String(room.reasonForRank || '');
   if (!open && !text.trim()) return `<button class="b quiet" type="button" data-cact="reason-open" data-key="reason-open">${icon('plus')}Add reason for rank</button>`;
-  return `<label class="field" for="reason"><span>Reason for rank <span class="muted">whole room</span></span></label>
-    <textarea id="reason" rows="3" data-cfield="reason">${esc(text)}</textarea>`;
+  const readers = reasonReaders(room, 'reason-readers');
+  return `<label class="field" for="reason"><span>Reason for rank <span class="muted">whole room</span></span></label>${readers.html}
+    <textarea id="reason" rows="3"${readers.attr} data-cfield="reason">${esc(text)}</textarea>`;
 }
 
 export function createCommentView() {
@@ -89,7 +92,8 @@ export function createCommentView() {
   function onInput(ev) {
     const f = ev.target.dataset && ev.target.dataset.cfield;
     const r = room();
-    if (f && r) ctx.save(applyInput(r, f, ev.target.value, env().now()));
+    if (f === 'notes' && r) ctx.save(setRoomComment(r, r.current, ev.target.value, env().now()));
+    else if (f && r) ctx.save(applyInput(r, f, ev.target.value, env().now()));
   }
 
   function onClick(ev) {
@@ -124,14 +128,15 @@ export function createCommentView() {
     if (!tag) return false;
     const box = $('#notes');
     // The cursor of the notes box, or its end when the box was not used yet.
-    let at = box && box.dataset.cursor !== undefined ? Number(box.dataset.cursor) : (e.notes || '').length;
-    let next = e;
+    let at = box && box.dataset.cursor !== undefined ? Number(box.dataset.cursor) : ballotComment(e).length;
+    const start = Object.assign({}, e, { notes: ballotComment(e) }); // the text in the box
+    let next = start;
     const has = (k) => (next.tags || []).includes(tagKey(k, tag.id));
     const tap = (k) => { const res = tapChip(next, tag, k, at); next = res.entry; at = res.cursor; };
     for (const k of KINDS) if (has(k) && (on ? k !== kind : kind === null || k === kind)) tap(k);
     if (on && !has(kind)) tap(kind);
-    if (next === e) return false;
-    change(e.id, () => next);
+    if (next === start) return false;
+    ctx.save(setRoomComment(updateEntry(r, e.id, (x) => Object.assign({}, x, { tags: next.tags }), env().now()), e.id, next.notes, env().now()));
     if (box) { box.value = next.notes; box.dataset.cursor = String(at); }
     return true;
   }
@@ -148,6 +153,11 @@ export function createCommentView() {
   // Remember where the cursor was in the notes box, for the chips (a chip tap moves the focus to the chip).
   const keepCursor = (ev) => { if (ev.target.id === 'notes') ev.target.dataset.cursor = String(ev.target.selectionStart); };
 
+  // The judge was writing, pressed a tag with the mouse or a finger and chose from its menu: the cursor goes back into the
+  // text, after the tag's sentence. Without this the next words are lost. After a key press the focus stays on the tag.
+  const fromTag = createBackFromMenu({ trigger: '.tag-row button', box: () => $('#notes') });
+  const backToNotes = () => { const box = $('#notes'); if (box) fromTag.back(box.dataset.cursor === undefined ? undefined : Number(box.dataset.cursor)); };
+
   let tagRow = null; // the Tags row's menus and sheet (kit-view.js mountTagRow)
   return {
     stageHtml: (r, e) => sheetHtml(r, e, event(r), { promptsAll, narrow: typeof matchMedia === 'function' && matchMedia('(max-width: 820px)').matches }),
@@ -158,7 +168,7 @@ export function createCommentView() {
       if (!foot) return;
       foot.addEventListener('click', onFootClick);
       foot.addEventListener('input', onInput);
-      mountRoomReasonKit(foot, event(room()), (room() || {}).id); // reason starters, performance check, length note
+      mountRoomReasonKit(foot, event(room())); // reason starters, length note
     },
     mounted() {
       if (tagRow) { tagRow.destroy(); tagRow = null; }
@@ -168,18 +178,19 @@ export function createCommentView() {
       box.addEventListener('click', onClick);
       for (const t of ['keyup', 'mouseup', 'touchend', 'select', 'input', 'blur']) box.addEventListener(t, keepCursor, true);
       const ev0 = event(room());
-      // sentence starters, performance check, length note, and the Tags row
-      tagRow = mountCommentKit(box, ev0, (room() || {}).current, env().settings(), {
+      // sentence starters, length note, and the Tags row
+      tagRow = mountCommentKit(box, ev0, env().settings(), {
         tags: (ev0 && ev0.tags) || [],
         marks: () => { const r = room(); const e = r && entryOf(r, r.current); return (e && e.tags) || []; },
         used: () => new Set(((room() || {}).entries || []).flatMap((e) => (e.tags || []).map((k) => k.slice(k.indexOf(':') + 1)))),
-        choose: chooseTag,
+        choose: (...a) => { const done = chooseTag(...a); backToNotes(); return done; },
+        sheetClosed: backToNotes,
         keyKind: (ev) => (singleKeysOn(env().settings()) ? tagKeyKind(ev) : null),
         escLayer: env().ui && env().ui.escLayer,
         announce: (t) => env().ui && env().ui.announce && env().ui.announce(t),
       });
     },
-    show(c) { ctx = c; promptsAll = false; reasonOpen = false; },
-    hide() { if (tagRow) { tagRow.destroy(); tagRow = null; } },
+    show(c) { ctx = c; promptsAll = false; reasonOpen = false; fromTag.start(); },
+    hide() { fromTag.stop(); if (tagRow) { tagRow.destroy(); tagRow = null; } },
   };
 }

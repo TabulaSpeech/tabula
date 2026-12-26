@@ -16,16 +16,19 @@ export function escTop(layers) {
 // What a new toast does to the list. list: [{ key, msg, action }] oldest first; t: { key, msg, action }.
 // Returns { reuse: index or -1, close: [indexes to close, in order] }.
 // Rules (spec 4.3): the same key or text restarts that toast; only one toast with an action (Undo) at a time;
-// at most 3 toasts, so the oldest goes first.
+// at most 3 toasts, so the oldest goes first. A toast that stays (stay) is closed by neither rule and closes no Undo.
 export const TOAST_MAX = 3;
 export function toastPlan(list, t) {
   const l = list || [];
-  const reuse = l.findIndex((x) => (t.key && x.key === t.key) || x.msg === t.msg);
+  const same = (x) => (t.key && x.key === t.key) || x.msg === t.msg;
+  // A button belongs to its own message: a message without one never goes over a message with one, nor the other way.
+  const reuse = l.findIndex((x) => same(x) && Boolean(x.action) === Boolean(t.action));
   if (reuse >= 0) return { reuse, close: [] };
   const close = [];
-  if (t.action) l.forEach((x, i) => { if (x.action) close.push(i); });
+  if (t.action) l.forEach((x, i) => { if (same(x)) close.push(i); }); // the plain message it takes the place of
+  if (t.action && !t.stay) l.forEach((x, i) => { if (x.action && !x.stay && !close.includes(i)) close.push(i); });
   let left = l.length - close.length;
-  for (let i = 0; i < l.length && left >= TOAST_MAX; i++) if (!close.includes(i)) { close.push(i); left--; }
+  for (let i = 0; i < l.length && left >= TOAST_MAX; i++) if (!close.includes(i) && !l[i].stay) { close.push(i); left--; }
   return { reuse: -1, close: close.sort((a, b) => a - b) };
 }
 // The dialog button that gets focus first. buttons: [{ value, kind }]; opts: { focus, hasFocus, cancelValue }.
@@ -101,8 +104,8 @@ export function createUI({ behind }) {
   const $ = (s) => document.querySelector(s);
 
   // ---------- toasts (spec 4.3) ----------
-  // toast(msg, { kind: 'info' | 'error', action: { label, name (the button's accessible name, e.g. "Undo: delete sheet"), run }, key }). Info toasts time out (toastMs);
-  // errors stay until closed. The same key or text restarts the timer instead of adding a copy. At most 3.
+  // toast(msg, { kind: 'info' | 'error', action: { label, name (the button's accessible name, e.g. "Undo: delete sheet"), run }, key, stay }). Info toasts time out (toastMs), but not with stay;
+  // errors stay until closed. The same key or text restarts the timer instead of adding a copy, with the new action. At most 3.
   // Screen readers hear info politely and errors at once, through two permanent live regions.
   const toastList = [];
   function toast(msg, opts) {
@@ -112,17 +115,23 @@ export function createUI({ behind }) {
     const region = document.getElementById(kind === 'error' ? 'toasts-alert' : 'toasts-polite');
     const spoken = toastSpoken(text, o.action ? o.action.label : '');
     if (region) { region.textContent = ''; setTimeout(() => { region.textContent = spoken; }, 60); }
-    const plan = toastPlan(toastList.map((t) => ({ key: t.key, msg: t.msg, action: Boolean(t.action) })), { key: o.key || '', msg: text, action: Boolean(o.action) });
+    const plan = toastPlan(toastList.map((t) => ({ key: t.key, msg: t.msg, action: Boolean(t.action), stay: t.stay })), { key: o.key || '', msg: text, action: Boolean(o.action), stay: Boolean(o.stay) });
     if (plan.reuse >= 0) {
       const same = toastList[plan.reuse];
       same.msg = text; same.el.querySelector('.toast-msg').textContent = text;
-      same.ms = toastMs(text, same.kind, Boolean(same.action)); toastArm(same);
+      if (o.action) { // the button does what this message says, not what the one before it said
+        same.action = o.action; const b = same.el.querySelector('.toast-act'); b.textContent = o.action.label;
+        if (o.action.name) b.setAttribute('aria-label', o.action.name); else b.removeAttribute('aria-label');
+        if (!same.el.contains(document.activeElement)) { same.origin = document.activeElement || null; same.visited = false; same.jumped = false; }
+        toastsChanged();
+      }
+      same.ms = same.stay ? 0 : toastMs(text, same.kind, Boolean(same.action)); toastArm(same);
       return same;
     }
     plan.close.map((i) => toastList[i]).forEach(toastClose);
     const el = document.createElement('div');
-    el.className = 'toast' + (kind === 'error' ? ' is-error' : '');
-    const t = { el, msg: text, key: o.key || '', kind, action: o.action || null, ms: toastMs(text, kind, Boolean(o.action)), timer: null, left: 0, at: 0, hover: false, focus: false,
+    el.className = 'toast' + (kind === 'error' ? ' is-error' : '') + (o.stay ? ' stays' : '');
+    const t = { el, msg: text, key: o.key || '', kind, action: o.action || null, ms: o.stay ? 0 : toastMs(text, kind, Boolean(o.action)), stay: Boolean(o.stay), timer: null, left: 0, at: 0, hover: false, focus: false,
       origin: document.activeElement || null, visited: false, jumped: false };
     if (kind === 'error') { const i = document.createElement('span'); i.className = 'toast-icon'; i.setAttribute('aria-hidden', 'true'); i.textContent = '!'; el.append(i); }
     const m = document.createElement('span'); m.className = 'toast-msg'; m.textContent = text; el.append(m);
@@ -171,7 +180,8 @@ export function createUI({ behind }) {
   const usable = (el) => Boolean(el && el !== document.body && el.isConnected !== false && typeof el.focus === 'function' && !(el.closest && el.closest('[inert],[hidden]')));
   function focusBack(el) { if (usable(el)) el.focus(); }
   // The toast whose action the keyboard path leads to: the newest one with an action.
-  const actionToast = () => { for (let i = toastList.length - 1; i >= 0; i--) if (toastList[i].action) return toastList[i]; return null; };
+  // An Undo comes before a toast that stays (the Undo goes soon).
+  const actionToast = () => { const all = toastList.filter((t) => t.action); return all.filter((t) => !t.stay).pop() || all.pop() || null; };
   // Until the toast has been visited, its origin follows focus anywhere outside the toasts (a redraw that refocuses).
   document.addEventListener('focusin', (e) => {
     const t = actionToast(); const box = $('#toasts');
@@ -241,6 +251,7 @@ export function createUI({ behind }) {
   function ask(opts) { const p = askChain.then(() => askOpen(opts || {})); askChain = p.catch(() => {}); return p; }
   function askOpen(o) {
     return new Promise((resolve) => {
+      freeSpot();
       const wrap = $('#ask'), card = $('#ask-card'), x = $('#ask-x');
       const opener = document.activeElement;
       const buttons = o.buttons && o.buttons.length ? o.buttons.slice(0, 3) : [{ label: 'OK', value: true, kind: 'primary' }];
@@ -387,12 +398,36 @@ export function createUI({ behind }) {
   const focusedToast = () => toastList.find((t) => t.el.contains(document.activeElement)) || null;
   escLayer('toast', 1, () => Boolean(focusedToast()), () => { const t = focusedToast(); if (t) toastClose(t); });
 
+  // ---------- the second tap of a double tap ----------
+  // A press that closes a modalDialog leaves the page behind under the finger. For a moment that one spot takes no press,
+  // so the second tap of a double tap never presses what stands there. The rest of the page, the keyboard and a press
+  // that a program makes (a click with detail 0) work at once, and a new dialog ends it.
+  // performance.now(): a device clock that is set back must not keep the spot blocked.
+  const SPOT_MS = 600, SPOT_PX = 24;
+  let spot = null; // { x, y, until, eat }: eat is true while a press that began in the spot goes on
+  const PRESS = ['pointerdown', 'pointercancel', 'mousedown', 'mouseup', 'click'];
+  function onSpot(e) {
+    if (e.type === 'pointerdown') {
+      if (performance.now() >= spot.until) return freeSpot();
+      spot.eat = Math.hypot(e.clientX - spot.x, e.clientY - spot.y) <= SPOT_PX;
+    }
+    if (performance.now() >= spot.until + 2 * SPOT_MS) return freeSpot(); // a press that never ended blocks nothing later
+    if (!spot.eat || (e.type === 'click' && !e.detail)) return;
+    if (e.type === 'click' || e.type === 'pointercancel') spot.eat = false; // the press is over
+    if (e.type === 'pointercancel') return;
+    e.preventDefault(); e.stopImmediatePropagation();
+  }
+  function freeSpot() { if (!spot) return; spot = null; for (const k of PRESS) document.removeEventListener(k, onSpot, true); }
+  function holdSpot(x, y) { spot = { x, y, until: performance.now() + SPOT_MS, eat: false }; for (const k of PRESS) document.addEventListener(k, onSpot, true); }
+
   // ---------- a dialog with its own markup (Slice 4: Print / PDF and Copy for the tournament ballot) ----------
   // The same rules as ask(): the page behind is inert, Tab stays inside, Esc / × / the dim layer close it, and focus
   // goes back to the opener. modalDialog(wrap, card, { rank, onClose }) -> { open(focusEl), close(), isOpen() }.
   function modalDialog(wrap, card, opts) {
     const o = opts || {};
     let opener = null, wasInert = [], behindEls = [];
+    let press = null; // the last press by touch, pen or mouse in this dialog; a key clears it
+    const notePress = (e) => { press = e.type === 'pointerdown' ? { x: e.clientX, y: e.clientY, at: performance.now() } : null; };
     const isOpen = () => !wrap.hidden;
     // A radio group is one Tab stop (arrow keys move inside it): keep only its checked radio, or its first when none is.
     const oneStop = (el) => el.type !== 'radio' || !el.name || (() => {
@@ -412,12 +447,14 @@ export function createUI({ behind }) {
     const onBackdrop = (e) => { if (e.target === wrap) close(); };
     function open(focusEl) {
       if (isOpen()) return;
+      freeSpot(); press = null;
       opener = document.activeElement;
       behindEls = [...document.querySelectorAll(behind)];
       wasInert = behindEls.map((el) => el.inert);
       behindEls.forEach((el) => { el.inert = true; });
       wrap.hidden = false;
       card.addEventListener('keydown', trap); wrap.addEventListener('mousedown', onBackdrop);
+      wrap.addEventListener('pointerdown', notePress, true); wrap.addEventListener('keydown', notePress, true);
       const first = focusEl || focusables()[0];
       if (first) first.focus();
     }
@@ -425,11 +462,13 @@ export function createUI({ behind }) {
       if (!isOpen()) return;
       wrap.hidden = true;
       card.removeEventListener('keydown', trap); wrap.removeEventListener('mousedown', onBackdrop);
+      wrap.removeEventListener('pointerdown', notePress, true); wrap.removeEventListener('keydown', notePress, true);
+      if (press && performance.now() - press.at < 2 * SPOT_MS) holdSpot(press.x, press.y);
       behindEls.forEach((el, i) => { el.inert = wasInert[i]; });
       if (o.onClose) o.onClose();
       if (opener && opener.focus && document.contains(opener)) opener.focus();
     }
-    escLayer(o.name || 'modal', o.rank || 85, isOpen, close);
+    escLayer(o.name || 'modal', o.rank || 85, isOpen, () => { press = null; close(); }); // Esc: no press closed it
     return { open, close, isOpen };
   }
 

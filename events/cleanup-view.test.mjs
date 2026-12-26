@@ -191,7 +191,8 @@ test('Review updates only the editor layer and removes selection listeners on ex
     screen.show('r1'); const count = node('#review-comments').writes;
     // CHANGED 2026-11-30 because the owner approved the Review simplification (compact rows, detail sheet, page "⋯" menu): the edit boxes, and so the comment-kit focus hook, live in the detail sheet. Old line:
     //   assert.equal(typeof stageHandlers.get('#review-comments:focusin'), 'function', 'Review keeps the comment-kit focus hook after AI controls are integrated');
-    assert.match(readFileSync(new URL('./js/review-screen.js', import.meta.url), 'utf8'), /mountReviewKit\(sheet\.body, roomId\)/, 'Review keeps the comment-kit focus hook after AI controls are integrated');
+    // CHANGED: the word check is removed. The hook needs no round id now.
+    assert.match(readFileSync(new URL('./js/review-screen.js', import.meta.url), 'utf8'), /mountReviewKit\(sheet\.body\)/, 'Review keeps the comment-kit focus hook after AI controls are integrated');
     await handlers.get('click')({ target: { closest: () => ({ dataset: { vact: 'clean-more', id: 'e1' } }) } });
     assert.equal(node('#review-comments').writes, count, 'opening AI options preserves the actual text nodes');
     assert.match(node('#review-ai-layer').value, /Quick edits/);

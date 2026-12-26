@@ -17,7 +17,7 @@
     pasteRound: true, // Round card: paste the round from the tournament site, and Swap Aff and Neg
     roundDetails: true, // Round card: room, start time and flight (the paste fills them too)
     copyTips: true, // Copy sheet: word counts, and the low-point-win note for the tournament ballot
-    assignedRounds: false, // "My rounds": rounds an organiser assigns, and Submit to organiser (js/assigned.js). Off until the server is ready.
+    assignedRounds: true, // "My rounds": rounds an organiser assigns, and Submit to organiser (js/assigned.js). It shows only once the server answers for it. scripts/rounds-off.mjs builds without it.
     demoBuy: false, // the demo's end card: a link to the account page. Off.
   });
   // The main switch each flag is under. A flag is on only when it and its main switch are both on.

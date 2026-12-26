@@ -19,6 +19,7 @@ import { primaryLabel, openAdjustSheet } from './adjust-time.js';
 import { trackParts, trackHtml, miniTrackHtml, rowTrackHtml } from './time-track.js';
 import { overGraceHtml, cardFace, cardTrack, timerHtml, rosterTimeHtml, rowTrackLine, cardNudge, nudgeHtml, roomGo } from './timer-card-html.js';
 import { createWakeLock } from './wake-lock.js';
+import { createBackToText } from './back-to-text.js';
 import { createSpeakerView, speakerModel, showSpeakerButton, speakerButtonHtml } from './speaker-view.js';
 import { createDriver } from '../../core/clock.js';
 import { cueTick, cueMount, resetSpeechCues } from './timer-cue-view.js';
@@ -33,6 +34,7 @@ import {
   hasSharedPrep, prepUsedAt, speechLimit, totalUsedAt, prepPhase, prepStartLeft, stoppedPrep, adjustPrep, resetAll, sharedFace,
   restoreSharedRoom,
 } from './prep.js';
+import { undoInRound } from './round-undo.js';
 
 // The card's signal track, updated in place each tick (cleanup 2026-11-25, accessibility). A rebuild of the track
 // (outerHTML) made a new role="img" node with its long aria-label once a second, so a screen reader on the card lost
@@ -383,7 +385,7 @@ export function createTimerView(opts) {
     const all = shared() && target === 'prep';
     if (runId === e.id) driver.stop();
     if (prepId === e.id && (all || !shared())) prepDriver.stop(); // a speech reset leaves a running prep alone
-    const cur = entryOf(room(), e.id);
+    const r = room(), cur = entryOf(r, e.id);
     if (!cur) return;
     const extra = o.resetFields ? o.resetFields(cur) : {};
     const before = Object.assign({ timing: cur.timing, status: cur.status }, Object.fromEntries(Object.keys(extra).map((k) => [k, cur[k]])));
@@ -393,7 +395,15 @@ export function createTimerView(opts) {
     });
     const undoCues = resetSpeechCues(room(), cur);
     ctx.draw();
-    env().ui.toast('Time reset for ' + cur.code + '.', { action: { label: 'Undo', name: 'Undo: reset time for ' + cur.code, run: () => { change(cur.id, (x) => Object.assign({}, x, before)); undoCues(); ctx.draw(); } } });
+    // Nothing to bring back (a second tap on Reset): no new Undo, and the one that waits stays.
+    const after = entryOf(room(), cur.id).timing, ms = (t) => [Number(t.usedMs) || 0, Number(t.prepMs) || 0].join();
+    if (cur.status === entryOf(room(), cur.id).status && !cur.timing.run && !cur.timing.prepRun && ms(cur.timing) === ms(after) && !Object.keys(extra).some((k) => (cur[k] || []).length)) return;
+    env().ui.toast('Time reset for ' + cur.code + '.', { action: { label: 'Undo', name: 'Undo: reset time for ' + cur.code, run: () => undoInRound(env(), r.id, (now) => {
+      if (!entryOf(now, cur.id)) return null;
+      undoCues();
+      const ev = roomEvent(env().data.events, now), t = env().now();
+      return updateEntry(now, cur.id, (x) => { const back = Object.assign({}, x, before); return o.syncEntry ? o.syncEntry(back, ev, t, limitOf(ev)) : back; }, t);
+    }, ctx.draw, () => (room() || {}).id) } });
   };
 
   // The sheet's default target: prep before the speech on a prep event, else the speech (the by-name fixes use it).
@@ -493,12 +503,14 @@ export function createTimerView(opts) {
       ctx.draw();
     },
   };
+  const text = createBackToText(); // a mouse click on Start, Stop or Resume leaves the cursor in the comment
   function onClick(ev) {
     const b = ev.target.closest('[data-tact]');
     fromBar = Boolean(b && b.closest('#timer-mini'));
     const r = room();
     const e = r && entryOf(r, r.current);
     if (b && e && handlers[b.dataset.tact]) handlers[b.dataset.tact](e);
+    if (b && ['startstop', 'speech', 'prep'].includes(b.dataset.tact)) text.back(ev);
   }
 
   return {
@@ -516,7 +528,7 @@ export function createTimerView(opts) {
         + (showSpeakerButton(e, face) ? speakerButtonHtml() : '');
     },
     mounted() {
-      const box = $('#timer-box'); if (box) box.addEventListener('click', onClick);
+      const box = $('#timer-box'); if (box) { box.addEventListener('click', onClick); box.addEventListener('pointerdown', text.down); }
       const sv = $('[data-sv="open"]'); if (sv) sv.addEventListener('click', openSpeaker);
       watchCard();
       // A redraw during cross-ex: the bar shows the cross-ex clock at once, not the speech's last face.

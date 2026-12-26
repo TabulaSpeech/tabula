@@ -51,6 +51,7 @@ test('original notes take precedence and AI-edited feedback is never a fallback'
   assert.equal(comparisonNotes({ notes: 'Original', comment: 'AI invented', commentSource: 'judgeEditedAi' }), 'Original');
   assert.equal(comparisonNotes({ comment: 'AI invented', commentSource: 'judgeEditedAi' }), '');
   assert.equal(comparisonNotes({ comment: 'Human public comment', commentSource: 'judge' }), 'Human public comment');
+  assert.equal(comparisonNotes({ notes: 'Before the edit', comment: 'Edited by the judge', commentSource: 'judge' }), 'Edited by the judge');
 });
 
 // Why: a tiny manual edit must never promote an AI wording draft into original performance evidence.

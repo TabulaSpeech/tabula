@@ -187,7 +187,7 @@ function undoLastInsert() {
 }
 $('#dp-undo').addEventListener('click', () => { if (undoLastInsert() !== false) toast('Ballot put back.'); });
 function insertedToast(n) {
-  undoToast('AI text added to ' + n + (n === 1 ? ' field.' : ' fields.'), 'AI text added', undoLastInsert, 'Ballot put back.');
+  undoToast('AI text added to ' + n + (n === 1 ? ' field.' : ' fields.'), 'AI text added', forRound(undoLastInsert), 'Ballot put back.');
 }
 
 // ----- the review (spec 4.4) -----
@@ -263,7 +263,7 @@ $('#dp-review').addEventListener('click', async (e) => {
   if (t.id === 'rv-discard') {
     const before = R.ballotReview;
     R.ballotReview = null; save(); renderDraftPanel(); $('#draft-title').focus();
-    undoToast('Draft discarded. The ballot did not change.', 'discard draft', () => { R.ballotReview = before; save(); renderDraftPanel(); }, 'Draft back for review.');
+    undoToast('Draft discarded. The ballot did not change.', 'discard draft', forRound(() => { R.ballotReview = before; save(); renderDraftPanel(); }), 'Draft back for review.');
     return;
   }
   if (t.id === 'rv-redo-all') {
@@ -378,7 +378,7 @@ $('#restore-file').addEventListener('change', async (e) => {
   // One dialog (spec 2.4 #13, #14), with the large-file note in it.
   const ok = await ask({
     title: 'Restore the backup from ' + when + '?',
-    body: 'This replaces everything in this browser. Tabula downloads a copy of your current data first.',
+    body: 'This replaces all your Tabula Debate rounds, ballots and settings in this browser. We\'ll download a copy of what you have now first.',
     list: ['Round: ' + sum.round, 'Saved ballots: ' + sum.ballots, 'Documents: ' + sum.docs, L.restoreKeysLine(hasKeys, S.rememberKeys)],
     foot: file.size > 60 * 1024 * 1024 ? 'This file is large (' + Math.round(file.size / 1048576) + ' MB), so it may take a while.' : '',
     buttons: [{ label: 'Cancel', value: false, kind: 'plain' }, { label: 'Restore', value: true, kind: 'danger' }], cancelValue: false,
@@ -476,7 +476,7 @@ function toggleBallotProtection(key) {
   save(); renderBallotTags();
   const label = tagLabel(key);
   undoToast(locked ? 'The AI may now change ' + label + '.' : 'The AI cannot change ' + label + '.',
-    (locked ? 'allow AI changes to ' : 'protect ') + label, () => {
+    (locked ? 'allow AI changes to ' : 'protect ') + label, forRound(() => {
       if (fields.some((f, i) => L.fieldValue(R.ballot, f) !== values[i])) {
         toast('Kept your newer edits protected.');
         return false;
@@ -488,7 +488,7 @@ function toggleBallotProtection(key) {
       if (R.ballotReview === reviewAfter && JSON.stringify(R.ballotReview) === reviewSnapshot) R.ballotReview = reviewBefore;
       if (R.ballotReview) R.ballotReview = L.staleReviewCards(R.ballotReview, R.ballot);
       save(); renderBallotTags();
-    }, locked ? 'Protected from AI again.' : 'AI changes allowed again.');
+    }), locked ? 'Protected from AI again.' : 'AI changes allowed again.');
 }
 document.addEventListener('click', (e) => {
   const b = e.target.closest && e.target.closest('[data-protect]'); if (!b) return;
@@ -514,25 +514,30 @@ function renderBallot() {
   $('#fb-aff-code').textContent = R.aff.team ? '(' + R.aff.team + ')' : '';
   $('#fb-neg-code').textContent = R.neg.team ? '(' + R.neg.team + ')' : '';
   document.querySelectorAll('input[name="winner"]').forEach((x) => { x.checked = x.value === R.ballot.winner; });
-  // An assigned round: the organiser gets the ballot, not everyone.
-  $('label[for="b-rfd"]').textContent = R.assigned ? 'Reason for decision (the organiser gets it, and may give it to the coaches)' : 'RFD · everyone sees it';
+  // An assigned round: the organiser gets the ballot, and decides who else reads the reason.
+  $('label[for="b-rfd"]').textContent = R.assigned ? 'Reason for decision (the organizer gets it, and may give it to both teams\' coaches and students)' : 'RFD · everyone sees it';
+  const readers = $('#rfd-readers');
+  readers.textContent = R.assigned ? ASG.TEXT.studentsRead : ''; readers.hidden = !R.assigned;
+  if (R.assigned) $('#b-rfd').setAttribute('aria-describedby', 'rfd-readers'); else $('#b-rfd').removeAttribute('aria-describedby');
   $('#pts-head').textContent = 'Points (' + r.min + '–' + r.max + (r.step ? ', steps of ' + r.step : '') + ')';
   // The rank columns show only when the format has speaker ranks (policy 1–4; LD has none).
   const ids = FMT().speakerIds, ranks = ranksOn();
   document.querySelectorAll('.pts-table .rank-h').forEach((th, i) => { th.hidden = !ranks || i >= ids.length; });
   $('#pts-body').innerHTML = FMT().speakers.map((sp) => {
     const s = sp.id, side = sp.side, lab = sp.label;
-    const nm = L.speakerName(R, sp);
     const rankCells = ranks ? ids.map((_, i) => `<td class="rank-cell"><input type="radio" name="rank-${s}" value="${i + 1}" data-rank="${s}" aria-label="${lab}, rank ${i + 1}"></td>`).join('')
       + `<td class="rank-sel-cell"><label class="sr-only" for="rank-sel-${s}">${lab} rank</label><select id="rank-sel-${s}" data-rank-sel="${s}"><option value="">Rank</option>${ids.map((_, i) => `<option value="${i + 1}">${i + 1}${i ? '' : ' (best)'}</option>`).join('')}</select></td>` : '';
     return `<tr data-speaker="${s}">
-    <th scope="row" class="sp-cell ${side}"><strong>${lab}</strong>${nm ? ' <span class="muted">' + escapeHtml(nm) + '</span>' : ''}</th>
+    <th scope="row" class="sp-cell ${side}">${spNameHtml(sp)}</th>
     <td class="pts-cell"><div class="stepper"><button type="button" class="step" data-step="-1" data-sp="${s}" aria-label="Lower ${lab} points by ${step}">−</button><input type="number" inputmode="decimal" min="${r.min}" max="${r.max}" step="${step}" data-bind="ballot.pts.${s}" aria-label="${lab} points"><button type="button" class="step" data-step="1" data-sp="${s}" aria-label="Raise ${lab} points by ${step}">+</button></div></td>
     ${rankCells}
   </tr>`;
   }).join('');
   bindAll(); syncRanks(); renderBallotTags(); renderBallotCheck(true); renderSaveStatus();
 }
+// The names beside the points and ranks, in place: the boxes and what stands in them stay.
+const spNameHtml = (sp) => { const nm = L.speakerName(R, sp); return `<strong>${sp.label}</strong>${nm ? ' <span class="muted">' + escapeHtml(nm) + '</span>' : ''}`; };
+function renderSpeakerNames() { for (const sp of FMT().speakers) { const th = document.querySelector(`#pts-body tr[data-speaker="${sp.id}"] .sp-cell`); if (th) th.innerHTML = spNameHtml(sp); } }
 function syncRanks() {
   const rk = R.ballot.ranks || {};
   document.querySelectorAll('[data-rank]').forEach((x) => { x.checked = String(rk[x.dataset.rank] ?? '') === x.value; });
@@ -545,6 +550,18 @@ function applyRank(speaker, value) {
   markTouched('ranks.' + speaker); save(); syncRanks(); renderBallotCheck();
   if (m.message) toast(m.message, { key: 'rank-moved' });
 }
+// After a mouse click on a winner or a rank, the button gives the focus back: an arrow key then scrolls the page, and does not
+// pick another one. A key, touch and a pen leave the focus where it is.
+let pickMouse = false;
+document.addEventListener('pointerdown', (e) => { pickMouse = e.pointerType === 'mouse'; }, true);
+document.addEventListener('keydown', () => { pickMouse = false; }, true);
+document.addEventListener('click', () => {
+  if (!pickMouse) return;
+  const letGo = () => { const a = document.activeElement; if (a && a.matches('input[type="radio"][name="winner"], input[type="radio"][data-rank]')) a.blur(); };
+  letGo(); setTimeout(() => { if (pickMouse) letGo(); }, 0); // a click on the words beside it moves the focus after this; a key pressed since keeps it
+});
+// The same for a pick in a rank list (phone width) or in "Speaks first".
+document.addEventListener('change', (e) => { const t = e.target; if (pickMouse && t.matches('[data-rank-sel], #first-side')) setTimeout(() => { if (pickMouse && document.activeElement === t) t.blur(); }, 0); });
 document.addEventListener('change', (e) => {
   const t = e.target;
   if (t.name === 'winner') { R.ballot.winner = t.value; markTouched('winner'); save(); renderBallotCheck(); return; }
@@ -552,6 +569,8 @@ document.addEventListener('change', (e) => {
   if (t.dataset && t.dataset.rankSel) return applyRank(t.dataset.rankSel, t.value);
   if (t.dataset && (t.dataset.bind || '').startsWith('ballot')) renderBallotCheck();
 });
+// The wheel over the number box in use scrolls the page. It must not change the number.
+document.addEventListener('wheel', (e) => { const a = document.activeElement; if (a && a.type === 'number' && a === e.target) a.blur(); }, { passive: true, capture: true });
 // − and + step the points by 0.1 inside the range (spec 4.8), or by the step of an assigned round.
 document.addEventListener('click', (e) => {
   const b = e.target.closest && e.target.closest('[data-step]'); if (!b) return;
@@ -575,14 +594,17 @@ function renderBallotCheck(now) {
 }
 function drawBallotCheck() {
   clearTimeout(checkTimer); checkTimer = null; checkAt = Date.now();
+  if (typeof asgPressed === 'function' && asgPressed()) { checkTimer = setTimeout(drawBallotCheck, 100); return; } // js/assigned.js: nothing moves under a press on its Submit
   // One line for the missing fields ("Still needed: winner, 2 points, RFD") and one for any other problem. The Save
   // dialog still lists every problem in full.
   const c = L.ballotStillNeeded(R.ballot, { range: ptsRuleNow(), format: FMT() });
+  if (R.assigned) c.needed = []; // the line under Submit says it (js/assigned.js asgDrawBar)
   const html = c.needed.length || c.other.length
     ? '<div class="warn">' + (c.needed.length ? `<p><strong>Still needed:</strong> ${escapeHtml(c.needed.join(', '))}</p>` : '')
       + (c.other.length ? `<p><strong>Also check:</strong> ${escapeHtml(c.other.join(' '))}</p>` : '') + '</div>'
-    : '<p class="good">Ballot looks complete.</p>';
+    : R.assigned ? '' : '<p class="good">Ballot looks complete.</p>';
   if ($('#ballot-check').innerHTML !== html) $('#ballot-check').innerHTML = html;
+  if (typeof asgBallotEdited === 'function') asgBallotEdited(); // js/assigned.js
 }
 
 // After Tab or Shift+Tab, the focused control must not be behind the sticky header or the bar at the bottom: the ballot
@@ -628,6 +650,7 @@ $('#b-save').addEventListener('click', async () => {
   const log = store.get(LOG, []);
   const entry = L.savedBallotEntry(R, new Date().toLocaleString(), ptsRangeNow());
   const last = log[log.length - 1];
+  const roundId = R.id; // the button prints this ballot, also when another round is open by then
   if (last && JSON.stringify(last.slice(1)) === JSON.stringify(entry.slice(1))) return toast('Already in History.');
   log.push(entry);
   const err = storeLog(log);
@@ -637,7 +660,7 @@ $('#b-save').addEventListener('click', async () => {
   afterBallotSaved().catch(() => {}); // js/keep.js: ask the browser to keep the data; the Home Screen sheet the first time
   // Offer a backup when there is none from the last 2 hours (spec 2.4 #16); else the round's end: a PDF of the ballot.
   if (!S.lastBackupAt || Date.now() - S.lastBackupAt > 2 * 3600 * 1000) toast('Saved to History. Your data lives only in this browser.', { action: { label: 'Download backup', run: () => downloadBackup(false) } });
-  else toast('Saved to History.', { action: { label: 'Save as PDF', name: 'Save as PDF: this ballot', run: () => openPrintDialog() } });
+  else toast('Saved to History.', { action: { label: 'Save as PDF', name: 'Save as PDF: this ballot', run: () => openPrintDialog(R.id === roundId ? undefined : L.savedBallotView(entry)) } });
 });
 // The first ballot field with a problem: the winner, then points, then ranks, then the RFD.
 function focusBallotProblem() {
@@ -648,8 +671,24 @@ function focusBallotProblem() {
     : document.querySelector(FMT().speakerIds.map((s) => (bad(p[s]) ? `[data-bind="ballot.pts.${s}"]` : '')).filter(Boolean)[0] || 'x-none')
     || document.querySelector(FMT().speakerIds.map((s) => (ranksOn() && !r[s] ? (narrow ? `[data-rank-sel="${s}"]` : `[data-rank="${s}"]`) : '')).filter(Boolean)[0] || 'x-none')
     || document.querySelector('[data-bind="ballot.rfd"]');
-  if (el) { el.scrollIntoView({ block: 'center' }); el.focus(); }
+  if (el) focusBallotField(el);
 }
+// The page puts the focus on a ballot field. The judge may press an arrow key next to scroll, and in a winner, a rank or
+// a points box that changes the ballot. So the winner's box or the speaker's row gets the focus (Tab goes on into the
+// field). A points box gets it itself, to type in, but an arrow key does nothing there until another key is pressed.
+let ptsLanded = null;
+function focusBallotField(el) {
+  el.scrollIntoView({ block: 'center' });
+  const picks = el.type === 'radio' || el.tagName === 'SELECT', at = picks ? el.closest('fieldset, tr') : el;
+  if (picks) at.tabIndex = -1;
+  at.focus({ preventScroll: picks });
+  ptsLanded = el.type === 'number' ? el : null;
+}
+$('#tab-ballot').addEventListener('keydown', (e) => {
+  if (e.target !== ptsLanded) return;
+  if (e.key === 'ArrowUp' || e.key === 'ArrowDown') e.preventDefault(); else ptsLanded = null;
+});
+$('#tab-ballot').addEventListener('focusout', () => { ptsLanded = null; });
 // ⌘⇧Enter from Flow (docs/design/KEYBOARD.md): back to the ballot field used last, else the first missing one.
 let lastBallotField = '';
 $('#tab-ballot').addEventListener('focusin', (e) => {
@@ -661,19 +700,22 @@ $('#tab-ballot').addEventListener('focusin', (e) => {
 });
 function focusBallotArrival() {
   const el = lastBallotField && document.querySelector('#tab-ballot ' + lastBallotField);
-  if (el && el.getClientRects().length) { el.scrollIntoView({ block: 'center' }); el.focus(); return; }
+  if (el && el.getClientRects().length) { focusBallotField(el); return; }
   focusBallotProblem();
 }
 
 // ----- Copy for the tournament ballot (spec 4.11) -----
 const copyDlg = modalDialog($('#copy-sheet'), $('#copy-card'), { name: 'copy', rank: 85 });
 let copyBlocks = [];
-function openCopySheet() {
+function fillCopySheet() {
   copyBlocks = L.tournamentBlocks(R, { tips: flagOn('copyTips') });
   const n = L.checkBallot(R.ballot, { range: ptsRuleNow(), format: FMT() }).length;
   $('#copy-warn').hidden = !n;
   $('#copy-warn').textContent = n ? 'This ballot has ' + n + (n === 1 ? ' problem' : ' problems') + '. Fix them first, or copy anyway.' : '';
   $('#copy-blocks').innerHTML = window.TabulaCore.sheets.copyBlocksHtml(copyBlocks); // the shared copy sheet (core/sheets.js)
+}
+function openCopySheet() {
+  fillCopySheet();
   copyDlg.open($('#copy-blocks [data-copy-block]') || $('#copy-done'));
 }
 $('#copy-btn').addEventListener('click', openCopySheet);

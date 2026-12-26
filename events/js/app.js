@@ -23,6 +23,7 @@ import { loadEventData } from './data.js';
 import { groupRoomsByDay } from './rooms.js';
 import { parseRoute, routeHash, roundTarget } from './routes.js';
 import { upsertRoom, findRoom } from './room.js';
+import { ranksMark } from './ballot.js';
 import { createDeleteRound } from './delete-round.js';
 import { migrateRooms, migrateSettings } from './migrate.js';
 import { keymap, keyOf } from './keys.js';
@@ -41,7 +42,7 @@ import { createReviewScreen } from './review-screen.js';
 import { createPracticeFeedbackScreen, createPracticeFeedbackLink, takePracticeLink } from './practice-feedback.js';
 import { SCHOOL_ACCOUNT_ON } from './account-flags.js';
 import { ASSIGNED_ROUNDS_ON } from './assigned-flags.js';
-import { createAssigned, takeLink, takeEarlyLink, sweepAssigned, assignedGone, clearAssignedWorker } from './assigned.js';
+import { createAssigned, takeLink, takeEarlyLink, linkIsBad, sweepAssigned, assignedGone, clearAssignedWorker } from './assigned.js';
 import { createAssignedScreen } from './assigned-screen.js';
 import { createRoundCode, sweepRoundCodes, takeProgram } from './round-code.js';
 import { SPEECH_SEND_ON } from './round-code-flags.js';
@@ -90,9 +91,12 @@ const launchProgram = SPEECH_SEND_ON ? takeProgram() : null; // ?program=<id> le
 // switch on or off. With it on, boot() exchanges it once (events/js/assigned.js).
 // The link left the address in <head> already (assets/link-boot.js); this takes it from there, or from the address.
 const earlyLink = globalThis.TabulaLinkBoot ? globalThis.TabulaLinkBoot.take() : null;
+const badLink = ASSIGNED_ROUNDS_ON && !isDemo && linkIsBad(earlyLink || location.hash);
 let pendingLink = earlyLink ? takeEarlyLink(ASSIGNED_ROUNDS_ON, earlyLink) : takeLink(ASSIGNED_ROUNDS_ON);
 // Until boot() takes it, leaving the page or the meet address drops it too (the route listener is added in boot).
 window.addEventListener('hashchange', () => { pendingLink = null; });
+// A link that is not whole or not right opens nothing, and the judge reads why.
+const sayBadLink = () => ui.toast(ASSIGNED_TEXT.notLink, { kind: 'error', key: 'assigned' });
 mountAccountNavigation({ el: $('#account-navigation') });
 mountSprite(document); // the Lucide sprite (icons.js): every icon on every screen points into it
 const store = isDemo ? createEventsStore(ui, undefined, { writer }) : createEventsStore(ui);
@@ -240,8 +244,9 @@ function boot(data) {
     rooms: () => readRooms().filter((r) => !r.assigned || Boolean(env.assigned && env.assigned.visible(r.assigned.meetId, r.assigned.panelId, r.assigned.owner))).filter((r) => !r.teamRound || Boolean(env.roundCode && env.roundCode.visible(r))),
     // False once this page lost the writer (or was frozen): its outbox and push queue stop.
     live: () => !stalePage && writer.isHeld(),
+    // Ranks that changed after their copy lose the copy mark here, for every screen (events/js/ballot.js ranksMark).
     // An assigned round the device no longer keeps is never written back (events/js/assigned.js assignedGone).
-    saveRoom: (room) => (assignedGone(store, env.now, room) ? false : store.set(ROOMS_KEY, upsertRoom(store.get(ROOMS_KEY, []), room))),
+    saveRoom: (room) => (assignedGone(store, env.now, room) ? false : store.set(ROOMS_KEY, upsertRoom(store.get(ROOMS_KEY, []), ranksMark(findRoom(store.get(ROOMS_KEY, []), room.id), room)))),
     go: (screen, id) => { location.hash = routeHash(screen, id); },
     ai: pageAI(), // step E13: the AI gate and the judge's own key (Review screen clean-up, Settings)
     settings: readSettings,
@@ -251,6 +256,8 @@ function boot(data) {
     deleteRound: createDeleteRound({ get: () => store.get(ROOMS_KEY, []), set: (list) => store.set(ROOMS_KEY, list), ui,
       refresh: () => { if (current && current.refresh) current.refresh(); focusIfLost(document, ['#screen-title', '#main']); } }),
     refresh: () => { if (current && current.refresh) current.refresh(); }, // the screen that shows redraws (card-change.js Undo from another screen)
+    // An Undo changed this round from another screen: the round's screen that shows is drawn again (js/round-undo.js).
+    redrawRound: (id) => { const t = roundTarget(parseRoute(location.hash)); if (t && t.id === id) route(); else if (!t) { env.refresh(); focusIfLost(document, ['#screen-title', '#main']); } },
     // After assigned content was hidden (a session change or a gated answer; events/js/assigned.js): a round on screen
     // that is now hidden leaves the screen at once (the route sends it home); else the screen redraws.
     leaveHidden: () => {
@@ -284,12 +291,20 @@ function boot(data) {
   screens.practice = createPracticeScreen(env); // Practice on your own (#/practice, events/practice/)
   // Assigned rounds: My rounds (#/meet) and Submit to organiser on Review. Not made while the switch is off, so the page
   // calls nothing and shows nothing new.
-  if (ASSIGNED_ROUNDS_ON) {
+  // Not made in the sample either: it stays apart from the judge's own rounds and calls nothing.
+  if (ASSIGNED_ROUNDS_ON && !isDemo) {
     env.assigned = createAssigned(env);
     screens.meet = createAssignedScreen(env);
-    const nav = $('#nav-myday');
-    if (nav && !$('#nav-meet')) nav.insertAdjacentHTML('afterend', `<a class="b quiet" id="nav-meet" href="#/meet">${ASSIGNED_TEXT.myRounds}</a>`);
+    // My rounds is in the header only once the server answers for it, or while a link or a meet is here (shown).
+    const drawMeetNav = () => {
+      const nav = $('#nav-myday'), have = $('#nav-meet'), on = env.assigned.shown();
+      if (have && !on) have.remove();
+      if (nav && !have && on) { nav.insertAdjacentHTML('afterend', `<a class="b quiet" id="nav-meet" href="#/meet">${ASSIGNED_TEXT.myRounds}</a>`); if (parseRoute(location.hash).screen === 'meet') $('#nav-meet').setAttribute('aria-current', 'page'); }
+    };
+    env.assigned.onChange(drawMeetNav);
     if (pendingLink) { const link = pendingLink; pendingLink = null; env.assigned.startLink(link); } // the link page: nothing is sent before Continue
+    if (badLink) sayBadLink();
+    drawMeetNav();
   }
   screens.start = { scope: 'setup', show: (cardId) => screens.setup.show(null, { cardId }), run: (a) => screens.setup.run(a) }; // #/start/<cardId>: setup filled from the card
   // The room workspace's stages are the shipped screens, made once here (only app.js makes screens).
@@ -314,7 +329,7 @@ function boot(data) {
     // Step S6: a Congress session lives in its own key (tabulaEvents.congress.v1), never in rooms.v1.
     const room = findRoom(env.rooms(), target.id);
     const round = room || findCongressRound(store, target.id);
-    if (!round) { env.ui.toast('That room is not on this device.', { key: 'noroom' }); env.go('rooms'); return; }
+    if (!round) { env.ui.toast("This round isn't on this device.", { key: 'noroom' }); env.go('rooms'); return; }
     const ws = await loadWorkspace(room ? roundFamily(data.events, round) : 'congress');
     if (no !== routeNo || !writer.isHeld()) return;
     const stage = target.stage || ws.stages(round)[0];
@@ -326,15 +341,44 @@ function boot(data) {
     window.scrollTo(0, 0);
   }
 
+  // A tapped notice (#/meet/<meet id>; only a notice or the other app makes that address) does not leave an unsent ballot
+  // of an assigned round: the address goes back, and a line with a button says that there is news. -> stayed?
+  // An entry of the judge's own history (Back or Forward) is no notice: an address shown once is marked in its entry.
+  // newsMeet: the meet of the line on screen; the line goes when that meet's list opens.
+  let shownHash = '', newsHash = '', newsMeet = '';
+  function keepBallot(r) {
+    const wanted = location.hash, asked = newsHash === wanted;
+    newsHash = '';
+    const t = roundTarget(parseRoute(shownHash));
+    if (r.screen !== 'meet' || !env.assigned) return false;
+    const seen = Boolean(history.state && history.state.meetShown);
+    if (r.id && !seen) history.replaceState({ ...history.state, meetShown: true }, '');
+    if (asked || seen || !r.id || env.assigned.link() || !current || !writer.isHeld() || !t || !env.assigned.unsentRoom(findRoom(env.rooms(), t.id))) return false;
+    history.replaceState(null, '', location.pathname + location.search + shownHash);
+    ui.dismissToast('assigned-news');
+    newsMeet = r.id;
+    ui.toast(ASSIGNED_TEXT.news, { key: 'assigned-news', stay: true, action: { label: ASSIGNED_TEXT.myRounds, run: () => openNews(wanted) } });
+    return true;
+  }
+  function openNews(wanted) { newsHash = wanted; if (location.hash === wanted) env.assigned.loadChecked(); else location.hash = wanted; }
+  // A ballot waits until the judge accepts the meet's new statement: a line with a button to it (js/assigned.js).
+  env.statementDue = (meetId) => ui.toast(ASSIGNED_TEXT.statementDue, { key: 'assigned-statement', stay: true, action: { label: ASSIGNED_TEXT.myRounds, run: () => openNews('#/meet/' + meetId) } });
   route = function () {
     const no = ++routeNo;
     // The same for an old link opened while the page is already open.
     if (SCHOOL_ACCOUNT_ON) takePracticeLink(); else dropOldPracticeLink();
     // And for a link to assigned rounds: out of the address, then exchanged once (switch on only).
+    if (env.assigned && linkIsBad(location.hash)) sayBadLink();
     { const link = takeLink(ASSIGNED_ROUNDS_ON); if (link && env.assigned) env.assigned.startLink(link); }
     // Leaving the link page (any other address) drops the token.
-    if (env.assigned && env.assigned.link() && location.hash !== '#/meet/' + env.assigned.link().meetId) env.assigned.dropLink();
+    if (env.assigned && env.assigned.link() && location.hash !== '#/meet/' + env.assigned.link().meetId) {
+      const call = env.assigned.linkCall(), to = location.hash;
+      // Continue was pressed: its call goes first, then a notice for another meet opens.
+      if (call) call.then(() => { if (location.hash === to && parseRoute(to).screen === 'meet') route(); }); else env.assigned.dropLink();
+    }
     const r = parseRoute(location.hash);
+    if (keepBallot(r)) return;
+    shownHash = location.hash;
     if (current && current.hide) current.hide();
     current = null;
     if (!writer.isHeld()) { current = waitingView; showWaiting(); return; }
@@ -351,6 +395,7 @@ function boot(data) {
       return;
     }
     showScreen(r.screen, r.id);
+    if (r.screen === 'meet' && newsMeet && env.assigned && newsMeet === env.assigned.meet()) { newsMeet = ''; ui.dismissToast('assigned-news'); }
   };
   window.addEventListener('hashchange', route);
 

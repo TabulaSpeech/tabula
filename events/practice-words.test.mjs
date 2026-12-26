@@ -124,3 +124,9 @@ test('words: the season and storage lines say "stored on this device", never tha
   assert.doesNotMatch(all, /store nothing|stores nothing|nothing is stored/i);
   assert.doesNotMatch(all, /\bAI\b/);
 });
+
+// Why: the season file does not hold the run in the practice room. The question before a delete must not promise a copy of it.
+test('the question before the practice data goes says what goes, that there is no Undo, and what the season file keeps', () => {
+  const src = readFileSync(new URL('./practice/practice-home.js', import.meta.url), 'utf8');
+  assert.ok(src.includes(`"This deletes all your pieces and runs from this device, including the one in the practice room. You can't undo it.", 'To keep your pieces and saved runs, save your season file first.'`));
+});

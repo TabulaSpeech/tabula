@@ -2,7 +2,7 @@
 // pages (settings-pages.js has the root and the shared row parts). The root: Theme, then one row for each page.
 //   Timer and signals (#/settings/timer): Vibrate, Big digits, Ranks due (step S3, §5.3), the extemp draw gap (step S4),
 //     Sentence starters and the keyboard sheet.
-//   Your rounds (#/settings/rounds): whether the browser keeps the data, Back up now, Check a backup before a restore,
+//   Your rounds (#/settings/rounds): whether the browser keeps the data, Back up now, Restore a backup (what it holds shows first),
 //     Auto-delete old rounds, the season file and Ready for offline; then, under "Careful", Wrap up the season and
 //     Clear this device (lifetime.js has the rules).
 //   AI (#/settings/ai): Connect AI, the default edit and the preferences.
@@ -134,7 +134,7 @@ export function downloadBackup(env, includeKeys) {
 // The auto-delete choices: Off, then 7, 30 and 90 days.
 export const AUTO_DELETE_CHOICES = Object.freeze([{ id: '0', label: 'Off' }].concat(AUTO_DELETE_DAYS.map((n) => ({ id: String(n), label: n + ' days' }))));
 
-// The Check a backup result as HTML text. check: null, { pending }, { error }, or
+// What the picked backup holds, as HTML text. check: null, { pending }, { error }, or
 // { rows (lifetime.js backupSummaryRows), here (what this device holds now, in words) }.
 export function checkHtml(check) {
   if (!check) return '';
@@ -181,10 +181,10 @@ const savedKeyHtml = (ai) => (ai && ai.connected && !ai.allowed
 // and Clear this device (text rows in body colour; each opens a confirm whose button keeps the danger fill).
 function roundsPageHtml(v) {
   return `${subHeadHtml('rounds', 'Your rounds stay on this device. A backup lets you keep or move them.')}
-  <p class="field-help set-intro" id="set-other-tabs">Events uses one tab at a time. After an update, close or reload every other Events tab before you use these data controls. This keeps an older tab from changing the same saved data.</p>
+  <p class="field-help set-intro" id="set-other-tabs">After an update, close or reload your other Speech Events tabs first. An old one could still change your saved data.</p>
   <div class="set-list">
     ${itemHtml('<span class="set-label">Backup</span>', '<button class="b primary" type="button" id="set-backup-now">Back up now</button>', `<span id="set-kept" role="status">${esc(v.kept || 'Checking…')}</span>`)}
-    ${itemHtml('<span class="set-label">Restore</span>', '<button class="b" type="button" id="set-restore-btn">Check a backup</button><input type="file" id="set-restore" accept=".json,application/json" hidden>', 'See what a backup file holds before you restore it.', { more: checkHtml(v.check) })}
+    ${itemHtml('<span class="set-label">Restore</span>', '<button class="b" type="button" id="set-restore-btn">Restore a backup…</button><input type="file" id="set-restore" accept=".json,application/json" hidden>', 'See what a backup file holds before you restore it.', { more: checkHtml(v.check) })}
     ${itemHtml('<label for="set-auto" id="set-auto-h">Auto-delete old rounds</label>', `<select id="set-auto" name="set-auto" aria-describedby="set-auto-help">${AUTO_DELETE_CHOICES.map((x) => `<option value="${x.id}"${x.id === String(v.autoDelete || 0) ? ' selected' : ''}>${esc(x.label)}</option>`).join('')}</select>`, `<span id="set-auto-help">${esc(autoDeleteHelp(v.autoDelete || 0, !v.autoPaused))}</span>`)}
     ${v.putBack ? `<div class="set-item"><div class="set-line"><span>${esc(removedText(v.putBack.rounds, v.putBack.chambers).replace(/ removed\.$/, ' removed when the app started.'))}</span><button class="b" type="button" id="set-putback">Put them back</button></div></div>` : ''}
     ${itemHtml('<span class="set-label">Season file</span>', '<button class="b" type="button" id="set-season-open" aria-haspopup="dialog">Save my season file</button>', 'Codes only, unless you choose names and comments.')}
@@ -193,7 +193,7 @@ function roundsPageHtml(v) {
   </div>
   <h2 class="set-careful" id="set-careful-h">Careful</h2>
   <div class="set-list" role="group" aria-labelledby="set-careful-h">
-    <button class="set-act" type="button" id="set-wrap" aria-haspopup="dialog" aria-labelledby="set-wrap-l" aria-describedby="set-wrap-help"><span class="set-label" id="set-wrap-l">Wrap up the season…</span><span class="field-help" id="set-wrap-help">Saves a backup, then starts a fresh year.</span></button>
+    <button class="set-act" type="button" id="set-wrap" aria-haspopup="dialog" aria-labelledby="set-wrap-l" aria-describedby="set-wrap-help"><span class="set-label" id="set-wrap-l">Wrap up the season…</span><span class="field-help" id="set-wrap-help">Saves a backup, then offers to clear this device.</span></button>
     <button class="set-act" type="button" id="set-clear" aria-haspopup="dialog" aria-labelledby="set-clear-l" aria-describedby="set-clear-help"><span class="set-label" id="set-clear-l">Clear this device…</span><span class="field-help" id="set-clear-help">Shared computer? Clear it when you are done, so the next person cannot see your rounds.</span></button>
   </div>`;
 }
@@ -232,7 +232,7 @@ export function createSettingsScreen(env) {
   let shown = false;
   let checkNo = 0;
   let recovery = null; // A refused Undo can still be retried in this tab. An interrupted write also has a durable journal.
-  let checked = null; // Check a backup: pending, error, or { rows, here, backup } while the result shows
+  let checked = null; // Restore a backup: pending, error, or { rows, here, backup } while the result shows
   let page = 'root'; // the page that shows: 'root' or a settings-pages.js id
   let from = null; // the page the judge came back from, so the root puts focus on its row
   let asked = null; // the page the address named; AI shows it only while the server allows AI
@@ -374,11 +374,11 @@ export function createSettingsScreen(env) {
     const wrap = from === 'saved' || from === 'skipped';
     // Ballots for the organiser not sent yet (assigned rounds) go with the rest: the judge is told first.
     const unsent = unsentBallots(env.store);
-    const unsentLine = unsent ? [unsent === 1 ? '1 ballot for the organiser has not been sent yet. It will be lost.' : unsent + ' ballots for the organiser have not been sent yet. They will be lost.'] : [];
+    const unsentLine = unsent ? [unsent === 1 ? '1 ballot for the organizer has not been sent yet. It will be lost.' : unsent + ' ballots for the organizer have not been sent yet. They will be lost.'] : [];
     const pick = await env.ui.ask({
       title: 'Clear this device?',
       body: wrap
-        ? ['This removes ' + CLEAR_WHAT, ...unsentLine, from === 'saved' ? 'Your backup is saved. Use Check a backup to restore it on any device.' : 'You skipped the backup. Once this tab closes, your rounds cannot come back.', 'Tabula Debate data on this browser is not touched.']
+        ? ['This removes ' + CLEAR_WHAT, ...unsentLine, from === 'saved' ? 'Your backup is saved. Use Restore a backup in Settings to get it back on any device.' : 'You skipped the backup. After this, you can only get back rounds you backed up before.', 'Tabula Debate data on this browser is not touched.']
         : ['This removes ' + CLEAR_WHAT, ...unsentLine, 'Download a backup first if you want to keep them. Tabula Debate data on this browser is not touched.'],
       buttons: wrap
         ? [{ label: 'Cancel', value: null }, { label: 'Clear this device', value: 'clear', kind: 'danger' }]
@@ -459,10 +459,10 @@ export function createSettingsScreen(env) {
     }
   }
 
-  // What this device holds now, in words, for the Check a backup result.
+  // What this device holds now, in words, for the picked backup.
   const hereText = () => deviceSummaryText(backupSummary({ storage: env.store.snapshot(PREFIX) }));
 
-  // Check a backup: read the file and show what it holds. Nothing is written here; Restore does that.
+  // Restore a backup: read the file and show what it holds. Nothing is written here; Restore does that.
   async function checkFile(input) {
     const file = input.files && input.files[0];
     input.value = '';
@@ -482,13 +482,13 @@ export function createSettingsScreen(env) {
   }
 
   // Restore the checked backup, after one confirm (it replaces everything, like Clear this device). Undo in the toast
-  // puts this device back as it was while the tab is open.
+  // puts this device back as it was, for as long as the toast shows (about 10 seconds).
   async function restoreChecked() {
     const b = checked && checked.backup;
     if (!b || recovery || env.store.journal.state().blocked) return;
     const ok = await env.ui.ask({
       title: 'Restore this backup?',
-      body: ['It replaces every round and setting on this device (now: ' + hereText() + ').', 'You can undo it while this tab is open.'],
+      body: ['This replaces every round and setting in Speech Events on this device (now: ' + hereText() + '). To keep them, cancel and download a backup first.'],
       buttons: [{ label: 'Cancel', value: false }, { label: 'Replace my data', value: true, kind: 'danger' }],
       cancelValue: false,
     });
@@ -584,6 +584,8 @@ export function createSettingsScreen(env) {
     if (id === 'set-ai-connect') { if (await askConnectKey(env.ui, env.ai.own)) draw('#set-ai-forget'); return; }
     if (id === 'set-ai-forget') { if (await askForgetKey(env.ui, env.ai.own)) { draw('#set-ai-connect'); env.ui.toast('Your AI key is gone from this browser.', { key: 'ai' }); } }
   }
+  // The wheel over the number box in use scrolls the page. It must not change the number.
+  const onWheel = (e) => { if (e.target.type === 'number' && e.target === document.activeElement) e.target.blur(); };
   function onChange(e) {
     const t = e.target;
     if (t.id === 'set-edit-default') {
@@ -611,7 +613,7 @@ export function createSettingsScreen(env) {
       const val = lifetimeValue(t.value);
       if (!env.store.set(LIFETIME_KEY, val)) return;
       if ($('#set-auto-help')) $('#set-auto-help').textContent = autoDeleteHelp(val.days, !autoDeletePaused(env.store, env.now()));
-      env.ui.toast(val.days ? 'Auto-delete is on: ' + val.days + ' days after the round.' : 'Auto-delete is off.', { key: 'auto' });
+      env.ui.toast(val.days ? 'Auto-delete is on. Rounds are deleted ' + val.days + ' days after your last change.' : 'Auto-delete is off.', { key: 'auto' });
     }
     timerCueSettingChange(env, t);
   }
@@ -657,6 +659,7 @@ export function createSettingsScreen(env) {
       env.el.addEventListener('click', onClick);
       env.el.addEventListener('change', onChange);
       env.el.addEventListener('input', onInput);
+      env.el.addEventListener('wheel', onWheel, { passive: true });
       if (env.ai.onChange) stopAi = env.ai.onChange(aiChanged);
       draw('#screen-title');
       if (from && $('#set-go-' + from)) $('#set-go-' + from).focus(); // back on the root: focus the row the judge opened
@@ -674,6 +677,7 @@ export function createSettingsScreen(env) {
       env.el.removeEventListener('click', onClick);
       env.el.removeEventListener('change', onChange);
       env.el.removeEventListener('input', onInput);
+      env.el.removeEventListener('wheel', onWheel);
     },
   };
 }

@@ -156,6 +156,47 @@ test('the first-room walk step 2 opens the starters once to show them, and step 
   }, { walk: true });
 });
 
+// Why: in a judge's first room the tips pushed Start off a small phone, so the first speaker began with no clock.
+test('the first-room tips sit under Start: Start is in view on small phones, and no step moves it or the page', async () => {
+  for (const [width, height] of [[390, 664], [360, 640], [320, 640]]) await inRoom(async (page) => {
+    const at = () => page.evaluate(() => {
+      const box = (q) => document.querySelector(q).getBoundingClientRect(), go = box('.timer-go');
+      return { top: Math.round(go.top + scrollY), bottom: go.bottom, card: box('#help-walk').top, y: scrollY, wide: document.documentElement.scrollWidth };
+    });
+    await page.evaluate(() => scrollTo(0, 0)); // inRoom opened a fold further down
+    const first = await at(), name = width + 'x' + height;
+    assert.ok(first.bottom <= height, 'Start is in view at ' + name + ': ' + first.bottom);
+    assert.ok(first.card > first.bottom && first.card < height, 'the card starts under Start, in view, at ' + name + ': ' + first.card);
+    // The arrow, the title and "..." share one row; a long title wraps with its end (the round) in view.
+    const head = await page.evaluate(() => {
+      const h = document.querySelector('#screen-title'), old = h.textContent; h.textContent = 'United States Extemporaneous Speaking · Round 12';
+      const box = (q) => document.querySelector(q).getBoundingClientRect(), back = box('.room-head > .back'), t = box('#screen-title'), more = box('#room-more');
+      const v = { row: back.right <= t.left && t.right <= more.left && t.top < back.bottom && back.top < more.bottom, back: [back.width, back.height], cut: h.scrollWidth > h.clientWidth || getComputedStyle(h).textOverflow === 'ellipsis' };
+      h.textContent = old; return v;
+    });
+    assert.deepEqual(head, { row: true, back: [44, 44], cut: false }, name);
+    assert.equal(await page.getByRole('link', { name: 'My day', exact: true }).and(page.locator('.back')).count(), 1);
+    // Tab: Start, the card's two buttons, then Adjust.
+    await page.locator('.timer-go').focus(); const order = [];
+    for (let i = 0; i < 3; i++) { await page.keyboard.press('Tab'); order.push(await page.evaluate(() => document.activeElement.dataset.hact || document.activeElement.id)); }
+    assert.deepEqual(order, ['skip', 'next', 'timer-adjust']); await page.evaluate(() => scrollTo(0, 0));
+    // A press from the script: Playwright's own click would scroll the page first.
+    for (const act of ['next', 'next', 'back']) {
+      await page.evaluate((a) => document.querySelector(`#help-walk [data-hact="${a}"]`).click(), act);
+      const now = await at();
+      assert.deepEqual([now.top, now.y], [first.top, first.y], act + ' moves nothing at ' + name);
+      assert.ok(now.wide <= width, name);
+    }
+    // The stage is drawn again when the clock starts and when another speaker is picked: the same card stays, at its step.
+    await page.locator('.timer-go').click();
+    assert.equal(await page.locator('#help-walk').getAttribute('data-step'), '1');
+    await page.locator('.timer-go').click(); await page.locator('.strip-pill').nth(1).click();
+    assert.deepEqual([await page.locator('#help-walk').count(), await page.locator('#help-walk').getAttribute('data-step')], [1, '1']);
+    await page.evaluate(() => document.querySelector('#help-walk [data-hact="skip"]').click());
+    assert.equal(await page.locator('.help-room').count(), 0);
+  }, { walk: true, viewport: { width, height } });
+});
+
 test('in the walk, a judge who goes into the box keeps the starters until leaving the area', async () => {
   await inRoom(async (page) => {
     await page.locator('#help-walk [data-hact="next"]').click();

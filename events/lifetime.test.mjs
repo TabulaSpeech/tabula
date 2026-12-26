@@ -1,5 +1,5 @@
 // Why: if these rules break, auto-delete can remove a round a judge still needs (open comments, not yet submitted, an open Congress chamber) or a restore can change data before the judge agrees.
-// Tests for data lifetime in Speech Events (Settings → Data): auto-delete old rounds, Check a backup, and Wrap up the
+// Tests for data lifetime in Speech Events (Settings → Data): auto-delete old rounds, Restore a backup, and Wrap up the
 // season. Run with: node --test
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -341,11 +341,12 @@ function screenRig(local, session = memStorage({})) {
 }
 
 // Why: checking a file must never change data; only Restore does, and Undo must put the device back.
-test('Check a backup shows the contents and changes nothing until Restore; Undo puts the old data back', async () => {
+test('Restore a backup shows the contents and changes nothing until Restore; Undo puts the old data back', async () => {
   const before = { [ROOMS_KEY]: JSON.stringify([round('mine', ago(1))]), 'policyJudge.rounds': '[1]' };
   const local = memStorage(before);
   const rig = screenRig(local);
-  assert.match(rig.html, /id="set-restore-btn">Check a backup<\/button>/);
+  // CHANGED: the button names what the judge came for. It was "Check a backup"; what the file holds still shows first.
+  assert.match(rig.html, /id="set-restore-btn">Restore a backup…<\/button>/);
   await rig.pickFile(backupText(FULL));
   assert.deepEqual(local.dump(), before, 'picking a file writes nothing');
   assert.equal(rig.ui.asks.length, 0, 'no dialog: the result shows on the screen');
@@ -360,6 +361,8 @@ test('Check a backup shows the contents and changes nothing until Restore; Undo 
   rig.ui.answers.push(false); // Cancel in the confirm
   await rig.click('set-check-restore');
   assert.equal(rig.ui.asks.at(-1).title, 'Restore this backup?');
+  // CHANGED: added. The Undo shows for about 10 seconds, so the dialog no longer says "You can undo it while this tab is open."
+  assert.match(rig.ui.asks.at(-1).body.join(' '), /^This replaces every round and setting in Speech Events on this device \(now: [^)]+\)\. To keep them, cancel and download a backup first\.$/);
   assert.deepEqual(rig.ui.asks.at(-1).buttons.map((x) => [x.value, x.kind]), [[false, undefined], [true, 'danger']]);
   assert.match(rig.ui.asks.at(-1).body.join(' '), /now: 1 round/);
   assert.deepEqual(local.dump(), before, 'Cancel changes nothing');
@@ -377,7 +380,7 @@ test('Check a backup shows the contents and changes nothing until Restore; Undo 
 });
 
 // Why: a bad or foreign file must give a plain error and leave the data alone.
-test('Check a backup gives a plain error for a bad or foreign file and changes nothing', async () => {
+test('Restore a backup gives a plain error for a bad or foreign file and changes nothing', async () => {
   const cases = [
     ['not json', /not a Tabula backup \(it is not JSON\)/],
     [JSON.stringify({ app: 'tabula', kind: 'backup', version: 1, storage: {} }), /Tabula Debate backup\. Restore it in Tabula Debate/],
@@ -410,7 +413,8 @@ test('picking an auto-delete choice saves it and says so', () => {
   const rig = screenRig(local);
   rig.change({ name: 'set-auto', value: '90' });
   assert.equal(local.dump()[LIFETIME_KEY], '{"days":90}');
-  assert.equal(rig.ui.toasts.at(-1).msg, 'Auto-delete is on: 90 days after the round.');
+  // CHANGED: the days count from the last change, not from the round (was "Auto-delete is on: 90 days after the round.").
+  assert.equal(rig.ui.toasts.at(-1).msg, 'Auto-delete is on. Rounds are deleted 90 days after your last change.');
   assert.ok(LIFETIME_KEY.startsWith(PREFIX));
   rig.change({ name: 'set-auto', value: '0' });
   assert.equal(local.dump()[LIFETIME_KEY], '{"days":0}');
@@ -474,7 +478,8 @@ test('Wrap up the season: "Skip the backup" goes to Clear this device and says t
     const first = rig.ui.asks[0];
     assert.deepEqual(first.buttons.map((b) => b.value), [null, 'skip', 'backup']);
     assert.equal(downloads(), 0, 'no file');
-    assert.match(rig.ui.asks[1].body.join(' '), /You skipped the backup\. Once this tab closes, your rounds cannot come back\./);
+    // CHANGED: closing the tab has nothing to do with it; an older backup still works. Old words: "Once this tab closes, your rounds cannot come back."
+    assert.match(rig.ui.asks[1].body.join(' '), /You skipped the backup\. After this, you can only get back rounds you backed up before\./);
     assert.deepEqual(local.dump(), { 'policyJudge.rounds': '[1]' });
     assert.ok(rig.ui.toasts.find((t) => t.opts.key === 'clear' && t.opts.action), 'the existing Clear this device Undo is there');
   });
@@ -706,7 +711,7 @@ test('failed Clear keeps auto-deleted rounds recoverable after storage recovers'
 });
 
 // Why: a damaged Congress value must not be presented as an empty chamber list and then overwrite good device data.
-test('Check a backup refuses damaged Congress records without changing the device', async () => {
+test('Restore a backup refuses damaged Congress records without changing the device', async () => {
   for (const value of ['not json', 'null', '[]', '{"chambers":"bad"}', '{"sessions":7}']) {
     const before = { [ROOMS_KEY]: '[]', [CONGRESS_KEY]: '{"v":1,"chambers":[],"sessions":[],"prefs":{}}' };
     const local = memStorage(before), rig = screenRig(local);
@@ -927,7 +932,12 @@ for (const action of ['clear', 'restore']) test(`committed ${action} cleanup pre
     try { await rig.click(action === 'clear' ? 'set-clear' : 'set-check-restore'); }
     finally { console.error = err; }
     assert.equal(rig.env.store.journal.state().phase, 'after');
-    assert.match(rig.html, /Finish your saved change/);
+    // CHANGED because "One more step" is the heading now, and the text no longer repeats it. Old lines:
+    // assert.match(rig.html, /Finish your saved change/);
+    // assert.match(rig.html, /One more step\. Your last change was saved\. Choose Finish to go on\.[^]*id="set-recover">Finish<\/button>/);
+    assert.match(rig.html, /<h1[^>]*>One more step<\/h1>/);
+    // Why: the words name the button, so the button must have that name.
+    assert.match(rig.html, /<p>Your last change was saved\. Choose Finish to go on\.<\/p>[^]*id="set-recover">Finish<\/button>/);
     const committed = Object.fromEntries(Object.entries(local.dump()).filter(([key]) => key.startsWith(PREFIX)));
     if (action === 'clear') assert.deepEqual(committed, {});
     else assert.equal(JSON.parse(committed[ROOMS_KEY]).length, 2);

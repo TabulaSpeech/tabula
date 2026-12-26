@@ -1,9 +1,9 @@
 // Speech Events: how long the data stays (Settings → Data). Three parts:
-//   1. Auto-delete old rounds. Off by default. When on, a round goes 7, 30 or 90 days after the round, and only when it
+//   1. Auto-delete old rounds. Off by default. When on, a round goes 7, 30 or 90 days after its last change, and only when it
 //      is marked submitted and its comments are closed (cards.js cardStatus 'done'). A Congress chamber goes only when
 //      every session in it is marked submitted. It runs once at app start (app.js), with Undo in a toast while the tab
 //      is open.
-//   2. Check a backup: what a backup file holds (days, rounds, chambers, release id, date), read before any restore.
+//   2. Restore a backup: what a backup file holds (days, rounds, chambers, release id, date), read before any restore.
 //   3. Wrap up the season: the words of the flow in settings-screen.js (backup, confirm, then Clear this device).
 // The rules at the top are pure (no DOM, no storage, no clock: the caller passes `now`). autoDeleteAtStart does the
 // store reads and writes and the toast; Node tests drive it with stand-ins.
@@ -161,7 +161,7 @@ export function removedText(rounds, chambers) {
  * the device clock, so auto-delete waits; the line then says so. */
 export function autoDeleteHelp(days, clockOk = true) {
   if (!days) return 'Off. Rounds stay on this device until you delete them.';
-  const rule = 'When the app starts, it removes rounds ' + days + ' days after the round. It keeps a round not yet marked submitted, a round with comments open, and a Congress chamber still open.';
+  const rule = 'Rounds are deleted ' + days + ' days after your last change, the next time you open the app. It keeps rounds that aren\'t marked submitted or still have open comments, and open Congress chambers.';
   return clockOk ? rule : rule + ' Paused now: a saved round has a time later than this device\'s clock. Check the date and time on this device.';
 }
 

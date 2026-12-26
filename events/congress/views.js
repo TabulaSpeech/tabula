@@ -238,7 +238,7 @@ export function reviewHtml(chamber, session, now) {
     ${po.length ? `<section class="review-stage" aria-labelledby="cg-rv2"><h2 id="cg-rv2">2. PO hours</h2><ol class="cards">${po.map(item).join('')}</ol></section>` : ''}
     <section class="review-stage" aria-labelledby="cg-rv3"><h2 id="cg-rv3">${po.length ? 3 : 2}. Ranks</h2>
       ${problems.length ? `<div class="problems"><h3>Fix these before you copy the ranks</h3><ul>${problems.map((x) => `<li>${esc(x)}</li>`).join('')}</ul><a class="b" href="#/round/${esc(session.id)}/rank">Back to Rank</a></div>`
-        : `<pre class="cg-pre">${esc(ranks.text)}</pre><button class="b${session.copiedAt ? '' : ' primary'}" type="button" data-cact="copy" data-id="ranks" data-key="copy-ranks">${session.copiedAt ? '✓ Ranks copied. Copy again' : 'Copy ranks'}</button>`}
+        : `<pre class="cg-pre">${esc(ranks.text)}</pre><button class="b${ranks.copied ? '' : ' primary'}" type="button" data-cact="copy" data-id="ranks" data-key="copy-ranks">${ranks.copied ? '✓ Ranks copied. Copy again' : 'Copy ranks'}</button>`}
       <div class="stage-foot"><button class="b${session.submittedAt ? '' : ' primary'}" type="button" data-cact="submitted" data-key="submitted" aria-pressed="${Boolean(session.submittedAt)}">${session.submittedAt ? '✓ Submitted' : 'Mark submitted'}</button></div></section>`;
 }
 

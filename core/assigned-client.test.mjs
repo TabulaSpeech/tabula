@@ -25,7 +25,7 @@ function fakeWindow(route) {
     reg: { pushManager: { getSubscription: async () => w.sub, subscribe: async () => { w.sub = { endpoint: 'https://push.example/new', keys: { p256dh: 'p', auth: 'a' } }; return w.sub; } }, getNotifications: async () => [] },
     sub: { endpoint: 'https://push.example/one', keys: { p256dh: 'p', auth: 'a' } },
     document: { visibilityState: 'visible', addEventListener: (t, f) => { docListeners[t] = f; } },
-    addEventListener: (t, f) => { listeners[t] = f; },
+    addEventListener: (t, f) => { const before = listeners[t]; listeners[t] = before ? (e) => { before(e); f(e); } : f; }, // more than one, as in a browser
     setTimeout: (fn, ms) => { w.timers.push({ ms, fn }); return w.timers.length; }, clearTimeout: (id) => { if (w.timers[id - 1]) w.timers[id - 1].cleared = true; }, timers: [], // noted; a test may run one
     crypto: { randomUUID: () => 'cb-' + (++w.ids) }, ids: 0,
     fetch: async (url, init) => {
@@ -111,11 +111,13 @@ each('link page: nothing before Continue; the exchange keeps only the device tok
   await client.continueLink(); await settle();
   assert.deepEqual(w.calls.find((c) => c.path.endsWith('/device')).body, { link_token: TOKEN });
   assert.equal(client.link(), null);
-  assert.deepEqual(store.get(KEYS.device, null), { [MEET]: DEVICE });
+  // assert.deepEqual(store.get(KEYS.device, null), { [MEET]: DEVICE }); // CHANGED: the token and its judge row are one stored value
+  assert.deepEqual(store.get(KEYS.device, null), { [MEET]: { token: DEVICE, row: null } });
   assert.equal([...store.m.values()].join('').includes(TOKEN), false, 'the link token is never stored');
   assert.deepEqual(extra.linked, [MEET]);
   assert.ok(client.statement(), 'the statement comes first');
-  assert.deepEqual([client.note(), extra.toasts], [A.TEXT.linked, []], 'said on the page, not in a toast that covers its buttons');
+  // assert.deepEqual([client.note(), extra.toasts], [A.TEXT.linked, []], 'said on the page, not in a toast that covers its buttons'); // CHANGED: a statement is read alone, with nothing above it
+  assert.deepEqual([client.note(), extra.toasts], ['', []], 'nothing above the statement, and no toast that covers its buttons');
   await settle(); await settle();
   // assert.ok(w.calls.some((c) => c.path === '/api/v1/meets/meet-0001/push'), 'push is registered for the meet (its kind not known yet)'); // CHANGED: push waits until the server says the meet's kind
   assert.equal(w.calls.some((c) => c.path === '/api/v1/meets/meet-0001/push'), false, 'no push before the meet\'s kind is known');
@@ -1734,7 +1736,10 @@ each('a list called before the refusal and answered after it does not release th
   const loading = client.load(); await settle(); // the list call is out
   client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2, codes: ['A12'], listSeq: null }, { codes: ['A12'] }); await settle(); await settle();
   assert.equal(client.refusedChanged(MEET, 'panel-0001'), true);
-  respond(); await loading; // its answer comes after the refusal
+  // respond(); await loading; // CHANGED: a refusal as changed asks for the list again by itself; that newer call gets no answer here
+  answer = () => {}; const older = client.listSeq();
+  respond(); await settle(); await settle(); // its answer comes after the refusal
+  assert.notEqual(client.listSeq(), older, 'the list whose call went out before the refusal is on screen');
   client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2, codes: ['A12'], listSeq: client.listSeq() }, { codes: ['A12'] }); await settle(); await settle();
   assert.equal(w.calls.filter((c) => c.path.endsWith('/ballots')).length, 1);
 });
@@ -2473,7 +2478,8 @@ each('Check again right after a check: a stopped ballot never goes with another 
   }
 });
 
-// Why: the same ballot pressed twice, the second stopped by a 401: the organiser has it, so nothing sends it again.
+// Why: the same ballot pressed twice, the second stopped by a 401: the organiser has it, so nothing sends it again,
+// it reads as sent, and it goes from the device after the lock.
 each('a stopped ballot whose receipt is for this very rev is not sent again by itself', async (kind) => {
   let n = 0;
   const { client, store, w, state } = rig(kind, { profile: { state: 'in', profile: P('Ana') }, server: { '/ballots': () => (++n === 1 ? { status: 200, body: { state: 'submitted' } } : { status: 401, body: { error: 'unauthorized' } }) } });
@@ -2488,4 +2494,1471 @@ each('a stopped ballot whose receipt is for this very rev is not sent again by i
   as(state, client, null); as(state, client, P('Ana')); await client.start(); await rest();
   assert.equal(sent(), 2);
   assert.match(A.itemLine(client.itemOf(MEET, 'panel-0001')), /^Received at /);
+  assert.equal(client.itemOf(MEET, 'panel-0001').status, 'sent');
+  client.outbox.prune(MEET, ['panel-0001']);
+  assert.equal(client.itemOf(MEET, 'panel-0001'), null, 'the round is locked: no copy stays here');
+});
+
+// Why: Check again asked twice who is signed in, and Open worked on the old list during the second time. With no answer
+// the second question is of no use.
+each('Check again with a stopped ballot: busy until its list is here; one check when there is no answer', async (kind) => {
+  let hold = null, reads = 0, next = null;
+  const { client, store, state } = rig(kind, { profile: { state: 'in', profile: P('Ana') }, more: { readProfile: async () => { reads++; if (hold) await hold; return next || state.profile; } }, server: { '/ballots': () => ({ status: 401, body: { error: 'unauthorized' } }) } });
+  store.set(KEYS.meet, { meetId: MEET }); store.set(KEYS.accepted, { [MEET]: STATEMENT.version }); state.accepted = true;
+  const rest = async () => { for (let i = 0; i < 12; i++) await settle(); };
+  as(state, client, P('Ana')); await client.start(); await client.load(); await rest();
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2, codes: ['A12'], listSeq: null }, { codes: ['A12'] }); await rest();
+  assert.equal(client.busy(), false);
+  let go; hold = new Promise((r) => { go = r; });
+  const run = client.checkAgain(); await rest(); // the check a few seconds old is used again; the new one is out
+  assert.equal(client.busy(), true, 'Open waits');
+  hold = null; go(); await run; await rest();
+  assert.equal(client.busy(), false);
+  state.now += 6000; reads = 0; next = { state: 'unknown' };
+  await client.checkAgain(); await rest();
+  assert.equal(reads, 1);
+});
+
+// Why: Check again after a check with no answer used that failed check once more, and the stopped ballot stayed.
+each('Check again just after one with no answer asks anew, and a stopped ballot goes', async (kind) => {
+  for (const linked of [false, true]) {
+    let ok = false;
+    const { client, store, w, state } = rig(kind, { profile: { state: 'in', profile: P('Ana') }, server: { '/ballots': () => (ok ? { status: 200, body: { state: 'submitted' } } : { status: 401, body: { error: 'unauthorized' } }) } });
+    store.set(KEYS.meet, { meetId: MEET }); store.set(KEYS.accepted, { [MEET]: STATEMENT.version }); state.accepted = true;
+    const rest = async () => { for (let i = 0; i < 12; i++) await settle(); };
+    const sent = () => w.calls.filter((c) => c.path.endsWith('/ballots')).length;
+    as(state, client, P('Ana')); await client.start(); await rest();
+    client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2, codes: ['A12'], listSeq: null }, { codes: ['A12'] }); await rest();
+    if (linked) store.set(KEYS.device, { [MEET]: DEVICE });
+    state.now += 6000; state.profile = { state: 'unknown' }; await client.checkAgain(); await rest();
+    assert.equal(sent(), 1);
+    ok = true; state.now += 2000; state.profile = { state: 'in', profile: P('Ana') }; await client.checkAgain(); await rest();
+    assert.equal(sent(), 2);
+  }
+});
+
+// As settle, but with no real wait: some tests below run many timers.
+const turns = async (n) => { for (let i = 0; i < n; i++) await new Promise((r) => setImmediate(r)); };
+// For the tests below: a signed-in Ana, a ballot n, the ballots sent, and a hold for the next session checks.
+async function anaRig(kind, server = {}) {
+  const h = { hold: null, reads: 0 };
+  const r = rig(kind, { profile: { state: 'in', profile: P('Ana') }, more: { readProfile: async () => { h.reads++; const was = h.next ? h.next() : r.state.profile; if (h.hold) await h.hold; return was; } }, server });
+  r.store.set(KEYS.meet, { meetId: MEET }); r.store.set(KEYS.accepted, { [MEET]: STATEMENT.version }); r.state.accepted = true;
+  const rest = () => turns(48);
+  const sent = () => r.w.calls.filter((c) => c.path.endsWith('/ballots')).length;
+  const press = (n, payload = { codes: ['A12'] }) => r.client.submit(MEET, { panelId: 'panel-000' + n, panelVersion: 1, schemaVersion: 2, codes: ['A12'], listSeq: null }, payload);
+  as(r.state, r.client, P('Ana')); await r.client.start(); await rest();
+  return { ...r, h, rest, sent, press };
+}
+const REFUSED = { status: 401, body: { error: 'unauthorized' } }, TAKEN = { status: 200, body: { state: 'submitted' } };
+
+// Why: only a receipt for this very ballot means that the organiser has it. A changed ballot that a 401 stopped must not
+// read as received.
+each('a changed ballot stopped by a 401 is not sent, though an older one has its receipt', async (kind) => {
+  let n = 0;
+  const { client, rest, press } = await anaRig(kind, { '/ballots': () => (++n === 1 ? TAKEN : REFUSED) });
+  press(1); await rest(); press(1, { codes: ['B34'] }); await rest();
+  const item = client.itemOf(MEET, 'panel-0001');
+  assert.deepEqual([item.status, item.error, item.receipt.rev < item.rev], ['refused', 'signin', true]);
+  assert.equal(A.itemLine(item), A.TEXT.ballotSignin);
+});
+
+// Runs each timer when it is due, for ms of the clock.
+async function runClock(w, state, rest, ms) {
+  const end = state.now + ms;
+  for (let i = 0; i < 1000; i++) {
+    for (const x of w.timers) x.due ??= state.now + x.ms;
+    const x = w.timers.filter((y) => !y.cleared && !y.ran).sort((a, b) => a.due - b.due)[0];
+    if (!x || x.due > end) break;
+    x.ran = true; state.now = Math.max(state.now, x.due); x.fn(); await rest();
+  }
+  state.now = end;
+}
+
+// Why: a shared device: a check can be old when its answer comes, and Ben may have signed in on another page since. No
+// check on the device can close that. The ballot says whose it is, and the server refuses it: it waits for Ana.
+each('Ben signs in during a slow check: the server refuses Ana\'s ballot, which waits for Ana', async (kind) => {
+  const taken = [];
+  const { client, state, w, h, rest, sent, press } = await anaRig(kind, { '/ballots': (call) => {
+    const now = A.sessionMarkOf(state.profile.profile); // the server's rule: the session must be the owner's
+    if (call.body.owner !== now) return { status: 401, body: { error: 'account_changed' } };
+    taken.push(call.body.owner); return TAKEN;
+  } });
+  state.now += 6000; let go; h.hold = new Promise((r) => { go = r; });
+  press(1); await rest(); // the check goes out; its answer will be Ana
+  state.now += 10_000; state.profile = { state: 'in', profile: P('Ben') };
+  h.hold = null; go(); await rest();
+  const item = Object.values(client.outbox.items())[0];
+  assert.deepEqual([sent(), taken.length, item.status], [1, 0, 'waiting']);
+  assert.equal(item.receipt, null);
+  await runClock(w, state, rest, 600_000); await client.checkAgain(); await rest();
+  assert.equal(sent(), 1, 'as Ben it does not go again');
+  state.now += 6000; state.profile = { state: 'in', profile: P('Ana') };
+  await client.liveCheck(); await rest();
+  assert.deepEqual([sent(), taken], [2, [A.sessionMarkOf(P('Ana'))]]);
+  assert.equal(client.itemOf(MEET, 'panel-0001').status, 'sent');
+});
+
+// Why: a server that stops answering must not hold the ballots of every page for minutes, one wait after the other.
+each('six waiting ballots and a server that stops answering: one send and one check wait, the others are left', async (kind) => {
+  const s = { mode: 'down' };
+  const { client, state, h, rest, sent, press } = await anaRig(kind, { '/ballots': () => { state.now += 15_000; throw new Error('timeout'); } });
+  state.now += 6000; h.next = () => ({ state: 'unknown' });
+  for (let i = 1; i <= 6; i++) { press(i); await rest(); }
+  assert.equal(sent(), 0);
+  h.next = () => { if (s.mode === 'down') { s.mode = 'hung'; return { state: 'in', profile: P('Ana') }; } state.now += 15_000; return { state: 'unknown' }; };
+  state.now += 6000; const start = state.now;
+  await client.liveCheck(); await rest(); await rest();
+  assert.equal(sent(), 1);
+  assert.ok(state.now - start <= 30_000, (state.now - start) + ' ms');
+  assert.equal(Object.values(client.outbox.items()).filter((x) => x.status === 'waiting').length, 6, 'nothing is lost');
+});
+
+// Why: a ballot got a 401 and the check after it had no answer: it waited with no timer. A timer of a few seconds would
+// send it again and again while that lasts.
+each('a 401 with no answer to the check after it: it goes again about once a minute', async (kind) => {
+ for (const ballots of [1, 2]) { // another waiting ballot asked for a check in 5 s
+  const { client, state, w, h, rest, sent, press } = await anaRig(kind, { '/ballots': () => REFUSED });
+  state.now += 6000; let n = 0;
+  h.next = () => (n++ % 2 ? { state: 'unknown' } : { state: 'in', profile: P('Ana') }); // before the send: Ana; after it: nothing
+  press(1); await rest();
+  assert.deepEqual([sent(), client.itemOf(MEET, 'panel-0001').status], [1, 'waiting']);
+  if (ballots === 2) { press(2); await rest(); }
+  await runClock(w, state, rest, 600_000);
+  assert.ok(sent() >= 5 && sent() <= 12, sent() + ' sends in ten minutes');
+ }
+});
+
+// Why: the judge who presses Check again when all is well must see such a ballot go at once.
+each('Check again after a 401 with no answer to its check: the ballot goes', async (kind) => {
+  let ok = false;
+  const { client, state, h, rest, sent, press } = await anaRig(kind, { '/ballots': () => (ok ? TAKEN : REFUSED) });
+  state.now += 6000; let n = 0;
+  h.next = () => (n++ ? { state: 'unknown' } : { state: 'in', profile: P('Ana') });
+  press(1); await rest();
+  assert.equal(sent(), 1);
+  ok = true; h.next = null; state.now += 1000;
+  await client.checkAgain(); await rest();
+  assert.deepEqual([sent(), client.itemOf(MEET, 'panel-0001').status], [2, 'sent']);
+});
+
+// A link meet and its six ballots, with a lock that notes how long each flush held it.
+async function linkRig(kind, answer) {
+  const held = [], sends = [];
+  let clock = null, tail = Promise.resolve();
+  const r = rig(kind, { server: { '/ballots': (call) => { sends.push(call.body.panel_id); return answer(call.body.panel_id, clock); } } });
+  clock = r.state;
+  r.w.navigator.locks = { request: (name, fn) => { const run = tail.then(async () => { const at = clock.now, n = sends.length; try { return await fn(); } finally { if (sends.length > n) held.push({ ms: clock.now - at, sends: sends.length - n }); } }); tail = run.catch(() => {}); return run; } };
+  r.store.set(KEYS.meet, { meetId: MEET }); r.store.set(KEYS.device, { [MEET]: DEVICE });
+  const rest = () => turns(120);
+  await r.client.start(); await rest();
+  for (let i = 1; i <= 6; i++) r.client.submit(MEET, { panelId: 'panel-000' + i, panelVersion: 1, schemaVersion: 2, codes: ['A12'], listSeq: null }, { codes: ['A12'] });
+  await rest();
+  return { ...r, rest, held, sends, items: () => Object.values(r.client.outbox.items()) };
+}
+const HUNG = (clock) => { clock.now += 15_000; throw new Error('timeout'); };
+
+// Why: a link's ballots have no session check that stops a flush. Six of them held the lock for minutes, one wait after
+// the other, and no other page could send.
+each('six link ballots and a server that times out: each flush lets the lock go soon', async (kind) => {
+  const { client, w, state, rest, held, items } = await linkRig(kind, (panel, clock) => HUNG(clock));
+  await runClock(w, state, rest, 300_000); await client.outbox.online(); await rest();
+  assert.ok(held.length >= 6);
+  assert.ok(held.every((x) => x.sends <= 2 && x.ms <= 30_000), JSON.stringify(held));
+  assert.equal(items().filter((x) => x.status === 'waiting').length, 6, 'nothing is lost');
+});
+
+// Why: a flush that ends at the first silent send must not start with the same ballot each time, or the others never go.
+each('one link ballot that always times out: the five others arrive', async (kind) => {
+  let all = true; // first nothing gets through, so that every ballot waits; then only the first one hangs
+  const { client, store, w, state, rest, items } = await linkRig(kind, (panel, clock) => (all || panel === 'panel-0001' ? HUNG(clock) : TAKEN));
+  assert.equal(items().filter((x) => x.status === 'sent').length, 0);
+  all = false;
+  // The one that hangs failed least, so it is first; the others wait five minutes more for their next try.
+  store.set(KEYS.outbox, Object.fromEntries(items().map((x) => { const bad = x.panelId === 'panel-0001'; return [x.id, { ...x, tries: bad ? 1 : 9, nextAt: state.now + (bad ? 0 : 300_000) }]; })));
+  await client.outbox.online(); await rest(); // back online, once: all of them now, not at their next time
+  await runClock(w, state, rest, 1000);
+  assert.deepEqual(items().map((x) => [x.panelId, x.status]).sort(), [1, 2, 3, 4, 5, 6].map((i) => ['panel-000' + i, i === 1 ? 'waiting' : 'sent']));
+});
+
+// Why: back online after a long time without a server, and only the first request hangs: the five others must not wait
+// for the time that was set while the server was away.
+each('back online and only the first send hangs: the others go right after it', async (kind) => {
+  let hang = 1e9;
+  const { client, w, state, rest, items } = await linkRig(kind, (panel, clock) => (hang-- > 0 ? HUNG(clock) : TAKEN));
+  await runClock(w, state, rest, 1_500_000);
+  assert.equal(items().filter((x) => x.status === 'waiting').length, 6);
+  hang = 1; const at = state.now;
+  await client.outbox.online(); await rest(); await runClock(w, state, rest, 1000);
+  assert.equal(items().filter((x) => x.status === 'sent').length, 5);
+  assert.ok(state.now - at <= 17_000);
+});
+
+// Why: a judge opens the meet's link while the account's ballot is on its way, and a 401 comes back. The ballot is the
+// device's now; it was kept as stopped by the sign-in, and neither a timer nor Check again sent it.
+each('a link made the ballot the device\'s while a 401 was on its way: it goes with the link', async (kind) => {
+  let go = null, n = 0;
+  const { client, rest, sent, press } = await anaRig(kind, { '/device': () => ({ status: 200, body: { device_token: DEVICE, same_account: true, account_mark: P('Ana').account_mark } }),
+    '/ballots': () => (++n === 1 ? new Promise((r) => { go = () => r(REFUSED); }) : TAKEN) });
+  press(1); await rest();
+  client.startLink({ meetId: MEET, token: TOKEN }); await client.continueLink(); await rest();
+  assert.deepEqual([sent(), Object.values(client.outbox.items())[0].owner.startsWith('device:')], [1, true]);
+  go(); await rest(); await client.checkAgain(); await rest();
+  assert.deepEqual([sent(), Object.values(client.outbox.items())[0].status], [2, 'sent']);
+});
+
+// Why: five ballots that always hang were due again before the sixth had its first try, and it waited for minutes.
+each('five link ballots that always time out: the sixth arrives after one try of each', async (kind) => {
+  let start = null, at = null;
+  const { w, state, rest } = await linkRig(kind, (panel, clock) => { start ??= clock.now; if (panel !== 'panel-0006') return HUNG(clock); at ??= clock.now; return TAKEN; });
+  await runClock(w, state, rest, 900_000);
+  assert.ok(at !== null && at - start <= 75_000, 'arrived after ' + (at - start) + ' ms');
+});
+
+// Why: an error answer comes at once. It must not end the flush: the other ballots go in the same one.
+each('six link ballots and a server that answers 503: all are tried in one flush', async (kind) => {
+  const { client, state, rest, held, sends } = await linkRig(kind, () => ({ status: 503 }));
+  state.now += 600_000; held.length = 0; sends.length = 0;
+  await client.outbox.flush(); await rest();
+  assert.deepEqual(held.map((x) => x.sends), [6]);
+});
+
+// Why: "free to go" and the standby times belong to one judge and one list. They must go with the list: at a sign-out, for
+// another account, when the meet is hidden, and "free to go" also when a newer answer could not be read.
+each('free to go and standby show only with the list they came with', async (kind) => {
+  const extra = { free_to_go: true, standby: [{ name: 'Round 3', starts_at: '2026-12-19T19:00:00Z', time_zone: 'UTC', note: '' }] };
+  let answer = () => ({ status: 200, body: { ...ROUNDS, ...extra } });
+  const { client, state, store, rest } = await anaRig(kind, { '/my-rounds': () => answer() });
+  const seen = () => [client.day().freeToGo, client.day().standby.length];
+  await client.load(); await rest();
+  assert.deepEqual(seen(), [true, 1]);
+  assert.ok(![...store.m.values()].some((v) => /Round 3|freeToGo|free_to_go|standby/.test(v)), 'nothing of it is stored');
+  answer = () => ({ status: 503, body: {} }); await client.load(); await rest();
+  assert.deepEqual(seen(), [false, 1], 'no newer answer: the judge is not told to go');
+  answer = () => ({ status: 200, body: { ...ROUNDS, rounds: [], ...extra } }); await client.load(); await rest();
+  assert.deepEqual([...seen(), client.rounds().length], [true, 1, 0], 'also with no rounds');
+  store.set(KEYS.meet, { meetId: OTHER });
+  assert.deepEqual(seen(), [false, 0], 'another meet of the same account, set by another page');
+  store.set(KEYS.meet, { meetId: MEET });
+  assert.deepEqual(seen(), [true, 1]);
+  client.hideMeets([MEET]);
+  assert.deepEqual(seen(), [false, 0], 'a hidden meet');
+  await client.load(); await rest();
+  assert.deepEqual(seen(), [true, 1]);
+  as(state, client, null); await rest();
+  assert.deepEqual(seen(), [false, 0], 'signed out');
+  as(state, client, P('Ana')); answer = () => ({ status: 200, body: { ...ROUNDS, ...extra } }); await client.load(); await rest();
+  assert.deepEqual(seen(), [true, 1]);
+  as(state, client, P('Ben'));
+  assert.deepEqual(seen(), [false, 0], 'another account');
+  answer = () => ({ status: 200, body: ROUNDS }); await client.load(); await rest();
+  assert.deepEqual(seen(), [false, 0], 'an older server sends none');
+});
+
+// A meet reached by a link, with a list that says free to go and one standby time. a.rounds / a.accept: the answers now.
+async function freeRig(kind, server = {}, more = {}) {
+  const FREE = { ...ROUNDS, free_to_go: true, standby: [{ name: 'Round 3', starts_at: '2026-12-19T19:00:00Z', time_zone: 'UTC' }] };
+  const a = { rounds: () => ({ status: 200, body: FREE }), accept: () => ({ status: 200 }) };
+  const h = { hold: null };
+  const r = rig(kind, { profile: { state: 'in', profile: P('Ana') }, more: { readProfile: async () => { if (h.hold) await h.hold; return r.state.profile; }, ...more }, server: { '/my-rounds': (c) => a.rounds(c), '/accept': (c) => a.accept(c), ...server } });
+  r.store.set(KEYS.meet, { meetId: MEET }); r.store.set(KEYS.device, { [MEET]: DEVICE }); r.store.set(KEYS.accepted, { [MEET]: STATEMENT.version });
+  await r.client.start(); await r.client.load(); await turns(48);
+  const seen = () => [r.client.day().freeToGo, r.client.day().standby.length];
+  assert.deepEqual(seen(), [true, 1]);
+  return { ...r, h, a, seen, FREE, rest: () => turns(48) };
+}
+const NEW_STATEMENT = { status: 403, body: { error: 'statement_required', statement: { version: 'test-2', text: 'New.' } } };
+
+// Why: a new statement covers the old list. After Accept the old "free to go" came back until the new list arrived, and a
+// judge could leave on it.
+each('a new statement ends the old "free to go", also after Accept', async (kind) => {
+  for (const change of [false, true]) {
+    const { client, state, a, seen, rest } = await freeRig(kind);
+    a.rounds = () => NEW_STATEMENT; await client.load(); await rest();
+    assert.deepEqual([...seen(), Boolean(client.statement())], [false, 0, true]);
+    let go = null; const hold = () => new Promise((res) => { go = res; });
+    if (change) a.accept = hold; else a.rounds = hold; // the session changes while the accept is out, or the new list is out
+    const p = client.accept(); await rest();
+    if (change) { as(state, client, P('Ben')); go({ status: 200 }); await p; await rest(); }
+    assert.equal(client.statement(), null);
+    assert.deepEqual(seen(), [false, 0]);
+    if (!change) { go({ status: 200, body: ROUNDS }); await p; }
+  }
+});
+
+// Why: Check again on a link meet asks for the list and the session at once. When the session changed, the list's answer is
+// not used; the old "free to go" stayed with no message.
+each('an answer that is not shown ends the old "free to go"', async (kind) => {
+  const { client, state, a, seen, rest } = await freeRig(kind);
+  state.now += 60_000; state.profile = { state: 'out' };
+  let go = null; a.rounds = () => new Promise((res) => { go = res; });
+  const p = client.checkAgain(); await rest(); go({ status: 200, body: ROUNDS }); await p; await rest();
+  assert.equal(seen()[0], false);
+});
+
+// Why: a link that ended has no judge any more, and another judge's link for the same meet is another judge. Neither may
+// show the lines of the first one, also when the answer comes late.
+each('free to go and standby show only to the link they were asked for', async (kind) => {
+  const dead = await freeRig(kind, { '/check-in': () => ({ status: 401, body: { error: 'device_invalid' } }) });
+  await dead.client.checkIn(); await dead.rest();
+  assert.deepEqual(dead.seen(), [false, 0], 'a dead link');
+  const swap = await freeRig(kind);
+  swap.store.set(KEYS.device, { [MEET]: 'E'.repeat(40) }); swap.w.fire('storage', { key: KEYS.device });
+  assert.deepEqual(swap.seen(), [false, 0], 'another link in another page');
+  const late = await freeRig(kind);
+  let go = null; late.a.rounds = () => new Promise((res) => { go = res; });
+  const p = late.client.load(); await late.rest();
+  late.store.set(KEYS.device, { [MEET]: 'E'.repeat(40) });
+  go({ status: 200, body: late.FREE }); await p; await late.rest();
+  assert.deepEqual(late.seen(), [false, 0], 'a late answer for the first link');
+});
+
+// Why: a judge opens the list again, often from a notice that says something changed. The old "free to go" must not show
+// (or be read aloud) while the new list is out.
+each('the list opened again does not show the old "free to go" before the new answer', async (kind) => {
+  const { client, a, seen, rest, FREE } = await freeRig(kind);
+  let go = null; a.rounds = () => new Promise((res) => { go = res; });
+  const p = client.loadChecked();
+  assert.deepEqual(seen(), [false, 1]);
+  await rest(); go({ status: 200, body: FREE }); await p;
+  assert.deepEqual(seen(), [true, 1]);
+});
+
+// Why: in Speech Events the address keeps the meet while its list is on screen. A notice tapped then set the same address,
+// which fires no event: the judge kept the old list.
+each('a message from the worker for the meet already in the address loads its list', async (kind) => {
+  const { client, w, a, seen, rest } = await freeRig(kind);
+  w.location.hash = '#/meet/' + MEET;
+  const lists = () => w.calls.filter((c) => c.path.endsWith('/my-rounds')).length, before = lists();
+  a.rounds = () => ({ status: 200, body: { ...ROUNDS, rounds: [ROUND('panel-0002')] } });
+  w.swListeners.message({ data: { type: 'tabula-assigned-open', meetId: MEET } }); await rest();
+  assert.deepEqual([lists(), client.rounds().length, seen()], [before + 1, 1, [false, 0]]);
+});
+
+// Why: a link that no longer works leaves its message on the page. A notice tapped after it must show the list.
+each('a tapped notice shows the list, not the message of a link that did not work', async (kind) => {
+  const { client, w, rest } = await freeRig(kind);
+  client.usePasted('no link'); await rest();
+  assert.ok(client.linkMsg());
+  w.location.hash = '#/meet/' + MEET;
+  w.swListeners.message({ data: { type: 'tabula-assigned-open', meetId: MEET } }); await rest();
+  assert.equal(client.linkMsg(), '');
+  assert.equal(client.day().freeToGo, true);
+});
+
+// Why: a judge puts the phone away and takes it out an hour later. The old "free to go" was still there, whatever the
+// organiser had changed. Not on every glance (once a minute), and only while the list is on screen.
+each('the page shows again: the list loads again, at most once a minute, and the old "free to go" goes at once', async (kind) => {
+  let shown = true;
+  const r = await freeRig(kind, {}, { listShown: () => shown });
+  const { client, w, state, a, seen, rest } = r;
+  const lists = () => w.calls.filter((c) => c.path.endsWith('/my-rounds')).length, back = async () => { w.fireDoc('visibilitychange'); const now = seen(); await rest(); return now; };
+  const n = lists();
+  state.now += 30_000; assert.deepEqual([await back(), lists()], [[true, 1], n], 'within a minute: no load');
+  a.rounds = () => ({ status: 200, body: ROUNDS });
+  shown = false; state.now += 60_000; await back(); assert.equal(lists(), n, 'the list is not on screen');
+  shown = true; state.now += 60_000; assert.deepEqual([(await back())[0], seen(), lists()], [false, [false, 0], n + 1]);
+  state.now -= 3_600_000; await back(); state.now += 10_000; await back();
+  assert.ok(lists() > n + 1, 'a clock set back does not stop it');
+});
+
+// Why: two pages on one device. The second one opens another judge's link for the same meet: the first page must not keep
+// the first judge's rounds or statement, also when its answer comes late.
+each('another judge\'s link in another page clears the list here and says so', async (kind) => {
+  const swap = (r) => { r.store.set(KEYS.device, { [MEET]: 'E'.repeat(40) }); r.w.fire('storage', { key: KEYS.device }); };
+  const open = await freeRig(kind);
+  swap(open);
+  assert.deepEqual([open.client.rounds(), open.client.message()], [null, 'Your rounds changed on this device. Load the page again.']);
+  const asked = await freeRig(kind);
+  asked.a.rounds = () => NEW_STATEMENT; asked.w.fire('storage', { key: KEYS.meet }); await asked.client.load(); await asked.rest();
+  assert.deepEqual([asked.client.rounds(), Boolean(asked.client.statement())], [null, true]); swap(asked);
+  assert.deepEqual([asked.client.statement(), asked.client.message()], [null, A.TEXT.listChanged]);
+  const late = await freeRig(kind);
+  let go = null; late.a.rounds = () => new Promise((res) => { go = res; });
+  const p = late.client.load(); await late.rest();
+  late.store.set(KEYS.device, { [MEET]: 'E'.repeat(40) }); go({ status: 200, body: ROUNDS }); await p;
+  assert.deepEqual([late.client.rounds(), late.client.message()], [null, A.TEXT.listChanged]);
+  const row = await freeRig(kind); // links with a judge row: the row comes with the meet record, after the token
+  row.client.outbox.setMeetRow(MEET, 'row-a'); await row.client.load(); await row.rest();
+  swap(row); assert.equal(row.client.rounds().length, 2, 'a new link of the same judge changes nothing');
+  row.client.outbox.setMeetRow(MEET, 'row-b'); row.w.fire('storage', { key: KEYS.meets });
+  assert.deepEqual([row.client.rounds(), row.client.message()], [null, A.TEXT.listChanged]);
+  const gone = await freeRig(kind);
+  gone.store.set(KEYS.device, {}); gone.w.fire('storage', { key: KEYS.device });
+  assert.deepEqual([gone.client.rounds(), gone.client.message()], [null, A.TEXT.linkEnded]);
+  const same = await freeRig(kind); same.w.fire('storage', { key: KEYS.device }); same.w.fire('storage', { key: KEYS.meets });
+  assert.equal(same.client.rounds().length, 2, 'nothing changed: the list stays');
+});
+
+// Why: a judge left a link page open and taps a notice for the same meet: the list must open, not the link page again.
+each('a tapped notice for the meet in the address closes an open link page and loads the list', async (kind) => {
+  const { client, w, rest } = await freeRig(kind);
+  client.startLink(A.linkFromHash('#/meet/' + MEET + '/link/' + TOKEN)); await rest();
+  assert.ok(client.link());
+  w.location.hash = '#/meet/' + MEET;
+  const lists = () => w.calls.filter((c) => c.path.endsWith('/my-rounds')).length, n = lists();
+  w.swListeners.message({ data: { type: 'tabula-assigned-open', meetId: MEET } }); await rest();
+  assert.deepEqual([client.link(), lists()], [null, n + 1]);
+});
+
+// Why: a slow answer. The judge opened the list again (or came back to the page) while a call was out: that call's answer is
+// an old one, and its "free to go" must not show while the new call is out.
+each('an answer to a call from before the list was opened again does not say "free to go"', async (kind) => {
+  const { client, w, state, a, seen, rest, FREE } = await freeRig(kind);
+  const out = []; a.rounds = () => new Promise((res) => { out.push(res); });
+  const p = client.load(); await rest(); client.loadChecked(); await rest();
+  out[0]({ status: 200, body: FREE }); await rest();
+  assert.deepEqual([out.length, seen()], [2, [false, 1]]);
+  out[1]({ status: 200, body: FREE }); await p; await rest();
+  assert.deepEqual(seen(), [true, 1], 'the new answer says so');
+  // The first list is still out, and the page shows again an hour later.
+  client.useMeet(OTHER); w.fire('storage', { key: KEYS.meet }); out.length = 0;
+  const q = client.load(); await rest();
+  state.now += 3_600_000; w.fireDoc('visibilitychange'); await rest();
+  out[0]({ status: 200, body: FREE }); await rest();
+  assert.deepEqual([out.length, seen()[0]], [2, false]);
+  out[1]({ status: 200, body: ROUNDS }); await q; await rest();
+  assert.deepEqual(seen(), [false, 0]);
+});
+
+// Why: the server does not answer just after the judge changed. The old judge's list must go, not stay under the new one.
+each('a load that fails never leaves the last judge\'s rounds under another one', async (kind) => {
+  const fail = () => ({ status: 503, body: {} });
+  const swapped = await freeRig(kind);
+  swapped.store.set(KEYS.device, { [MEET]: 'E'.repeat(40) }); // the storage event is not here yet
+  swapped.a.rounds = fail; await swapped.client.load(); swapped.w.fire('storage', { key: KEYS.device }); await swapped.rest();
+  assert.deepEqual([swapped.client.rounds(), swapped.seen()], [null, [false, 0]]);
+  const dead = await freeRig(kind);
+  dead.a.rounds = () => ({ status: 401, body: { error: 'device_invalid' } }); await dead.client.load(); await dead.rest();
+  assert.deepEqual(dead.seen(), [false, 0]);
+  dead.a.rounds = fail; await dead.client.checkAgain(); await dead.rest();
+  assert.deepEqual([dead.client.rounds(), dead.seen()], [null, [false, 0]], 'now it is the account\'s');
+});
+
+// Why: a false "another judge" or "your link has ended" sends a judge to the organiser for nothing.
+each('another meet, or an account that signs out, does not read as another judge or an ended link', async (kind) => {
+  const moved = await freeRig(kind);
+  moved.store.set(KEYS.device, { [MEET]: DEVICE, [OTHER]: 'E'.repeat(40) }); moved.store.set(KEYS.meet, { meetId: OTHER });
+  moved.w.fire('storage', { key: KEYS.device }); moved.w.fire('storage', { key: KEYS.meet });
+  assert.deepEqual([moved.client.rounds(), moved.client.message()], [null, '']);
+  const asked = await freeRig(kind);
+  asked.a.rounds = () => NEW_STATEMENT; await asked.client.load(); await asked.rest();
+  asked.store.set(KEYS.meet, { meetId: OTHER }); asked.w.fire('storage', { key: KEYS.meet });
+  assert.deepEqual([asked.client.statement(), asked.client.message()], [null, ''], 'one meet\'s statement never shows under another');
+  let st = NEW_STATEMENT;
+  const { client, store, w, rest } = await anaRig(kind, { '/my-rounds': () => st });
+  await client.load(); await rest(); assert.ok(client.statement());
+  store.set(KEYS.session, { mark: 'out' }); w.fire('storage', { key: KEYS.meets });
+  assert.deepEqual([client.statement(), client.message()], [null, A.TEXT.signin]);
+});
+
+// Why: a check-in that ends after another judge's link was opened must not read as this judge's.
+each('a check-in answered after another judge\'s link was opened does not say "checked in"', async (kind) => {
+  let go = null;
+  const r = await freeRig(kind, { '/check-in': () => new Promise((res) => { go = res; }) });
+  const p = r.client.checkIn(); await r.rest();
+  r.store.set(KEYS.device, { [MEET]: 'E'.repeat(40) }); r.w.fire('storage', { key: KEYS.device });
+  go({ status: 204 }); await p; await r.rest();
+  assert.deepEqual([r.client.note(), r.client.message()], ['', A.TEXT.listChanged]);
+});
+
+// Why: before the first day "Try again" sends the judge round in circles. They read when they can check in, and keep their meet.
+each('a check-in that is too early: the text of the server shows, the meet stays, and nothing is sent again', async (kind) => {
+  const early = { error: 'check_in_too_early', text: 'You can check in on Friday.' };
+  for (const [body, want] of [[early, early.text], [{ error: early.error, message: early.text }, early.text], [{ error: early.error }, A.TEXT.checkInFailed], [{ error: 'other', text: 'Placeholder server text.' }, A.TEXT.checkInFailed]]) {
+    const r = await freeRig(kind, { '/check-in': () => ({ status: 409, body }) }); await r.client.checkIn(); await r.rest();
+    assert.deepEqual([r.client.message(), r.client.note(), r.client.checkedIn()], [want, '', false]);
+    assert.ok(r.client.allMeets().includes(MEET)); assert.equal(r.client.meet(), MEET); assert.equal(r.client.isHidden(MEET), false);
+    assert.equal(r.w.calls.filter((c) => c.path.endsWith('/check-in')).length, 1);
+  }
+});
+
+// Why: a page left open overnight must not say "You are checked in." for the day before.
+each('checked in counts for its own day only', async (kind) => {
+  const r = await freeRig(kind, {}); await r.client.checkIn(); await r.rest();
+  assert.deepEqual([r.client.checkedIn(), r.client.note()], [true, A.TEXT.checkedIn]);
+  r.state.now += 24 * 60 * 60 * 1000; assert.deepEqual([r.client.checkedIn(), r.client.note()], [false, '']);
+});
+
+// Why: the list goes with the session as it is, so the check comes first; and a judge who reads the statement is not
+// disturbed by a new load.
+each('the page shows again: the session check comes before the list, and a statement stays', async (kind) => {
+  const r = await freeRig(kind);
+  const paths = () => r.w.calls.map((c) => c.path).filter((x) => x.endsWith('/my-rounds')).length;
+  let n = paths(), free = null;
+  r.h.hold = new Promise((res) => { free = res; });
+  r.state.now += 120_000; r.w.fireDoc('visibilitychange'); await r.rest();
+  assert.equal(paths(), n, 'no list before the check is done');
+  free(); r.h.hold = null; await r.rest();
+  assert.equal(paths(), n + 1);
+  r.a.rounds = () => NEW_STATEMENT; await r.client.load(); await r.rest(); n = paths();
+  r.state.now += 120_000; r.w.fireDoc('visibilitychange'); await r.rest();
+  assert.equal(paths(), n);
+});
+
+// Why: a link ended, and the same judge got a new one in another page. The old "free to go" must not come back with it.
+each('a "free to go" that went with an ended link does not come back with the judge\'s next link', async (kind) => {
+  const r = await freeRig(kind, { '/check-in': () => ({ status: 401, body: { error: 'device_invalid' } }) });
+  r.client.outbox.setMeetRow(MEET, 'row-a'); await r.client.load(); await r.rest();
+  assert.deepEqual(r.seen(), [true, 1]);
+  await r.client.checkIn(); await r.rest();
+  r.store.set(KEYS.device, { [MEET]: 'E'.repeat(40) }); r.w.fire('storage', { key: KEYS.device }); await r.rest();
+  assert.deepEqual(r.seen(), [false, 0]);
+});
+
+// Why: a page frozen by the browser gets no storage events. Back on screen, it must not offer one meet's statement under
+// another, or Accept sends it there.
+each('a page that comes back after the meet changed does not keep the old statement', async (kind) => {
+  const r = await freeRig(kind);
+  r.a.rounds = () => NEW_STATEMENT; await r.client.load(); await r.rest(); assert.ok(r.client.statement());
+  r.store.set(KEYS.meet, { meetId: OTHER }); r.w.fire('pageshow', { persisted: true });
+  assert.equal(r.client.statement(), null);
+});
+
+// Why: the first judge's Accept must not count for the judge whose link was opened meanwhile.
+each('an Accept answered after another judge\'s link was opened is not stored for that judge', async (kind) => {
+  const r = await freeRig(kind);
+  r.a.rounds = () => NEW_STATEMENT; await r.client.load(); await r.rest();
+  let go = null; r.a.accept = () => new Promise((res) => { go = res; });
+  const p = r.client.accept(); await r.rest();
+  r.store.set(KEYS.device, { [MEET]: 'E'.repeat(40) }); go({ status: 200 }); await p; await r.rest();
+  assert.equal(r.store.get(KEYS.accepted, null)[MEET], STATEMENT.version);
+});
+
+// Why: a judge got a new link while a call with the old one was still out. The late "ended" answer took the new link away,
+// and the judge needed a third one. Each kind of call: the old token's answer changes nothing, the same token's drops it.
+const NEW_TOKEN = 'E'.repeat(40), DEAD = { status: 401, body: { error: 'device_invalid' } };
+const TOKEN_CALLS = {
+  list: { path: '/my-rounds', go: (r) => r.client.load() },
+  statement: { path: '/accept', go: (r) => r.client.accept() },
+  'check-in': { path: '/check-in', go: (r) => r.client.checkIn() },
+  push: { path: '/push', go: (r) => { r.w.Notification.permission = 'granted'; r.a.rounds = () => ({ status: 200, body: { ...ROUNDS, kinds: ['debate', 'speech'] } }); return r.client.load(); } }, // the list says the meet is this app's: push is registered
+  ballot: { path: '/ballots', go: (r) => r.client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2, codes: ['A12'], listSeq: null }, { codes: ['A12'] }) },
+};
+for (const [name, call] of Object.entries(TOKEN_CALLS)) each('a late "ended" answer drops only the token it was asked with: ' + name, async (kind) => {
+  for (const same of [false, true]) {
+    let hold = null, armed = false;
+    const seen = [];
+    const answer = (ok) => (c) => {
+      const t = Object.entries(c.headers).find(([k]) => k.toLowerCase() === 'x-tabula-device');
+      if (!armed) return ok();
+      seen.push(t && t[1]);
+      return t && t[1] === NEW_TOKEN ? ok() : new Promise((res) => { hold = () => res(DEAD); });
+    };
+    const oks = { '/accept': () => ({ status: 200 }), '/check-in': () => ({ status: 204 }), '/push': () => ({ status: 204 }), '/ballots': () => ({ status: 200, body: { state: 'submitted' } }) };
+    const server = name === 'list' || name === 'statement' ? {} : { [call.path]: answer(oks[call.path]) };
+    const r = await freeRig(kind, server);
+    r.client.outbox.setMeetRow(MEET, 'row-a'); await r.client.load(); await r.rest();
+    if (name === 'list') r.a.rounds = answer(() => ({ status: 200, body: ROUNDS }));
+    if (name === 'statement') { r.a.accept = answer(oks['/accept']); r.a.rounds = () => NEW_STATEMENT; await r.client.load(); await r.rest(); }
+    armed = true;
+    const p = call.go(r); await r.rest();
+    assert.deepEqual([seen, typeof hold], [[DEVICE], 'function'], name + ': the call is out');
+    if (!same) r.store.set(KEYS.device, { [MEET]: NEW_TOKEN }); // the same judge row, in another page
+    hold(); await p; await r.rest();
+    for (const x of r.w.timers.filter((y) => !y.cleared && y.ms === 0)) { x.cleared = true; x.fn(); } await r.rest();
+    assert.equal(r.client.token(MEET), same ? '' : NEW_TOKEN, name + (same ? ': its own token goes' : ': the new token stays'));
+    const said = r.extra.toasts.includes(A.TEXT.linkEnded) || r.client.message() === A.TEXT.linkEnded;
+    assert.equal(said, same, name + ': the message');
+    if (same) continue;
+    if (name === 'list') assert.deepEqual([seen, r.client.rounds().length], [[DEVICE, NEW_TOKEN], 2], 'the list comes with the new link');
+    if (name === 'statement') assert.ok(r.client.statement(), 'the judge accepts again with the new link');
+    if (name === 'check-in') assert.equal(r.client.message(), A.TEXT.checkInFailed);
+    if (name === 'push') assert.deepEqual(seen, [DEVICE, NEW_TOKEN], 'registered with the new link');
+    if (name === 'ballot') assert.deepEqual([seen, r.client.itemOf(MEET, 'panel-0001').status], [[DEVICE, NEW_TOKEN], 'sent']);
+  }
+});
+
+// Why: "ended" for a call that went with no link must not ask for the list again and again.
+each('an "ended" answer with no link on the device asks once and says so', async (kind) => {
+  const r = await freeRig(kind);
+  let n = 0;
+  r.store.set(KEYS.device, {}); // the call goes with the account alone
+  r.a.rounds = () => (++n > 5 ? { status: 200, body: ROUNDS } : DEAD);
+  await r.client.load(); await r.rest();
+  assert.deepEqual([n, r.client.message()], [1, A.TEXT.linkEnded]);
+});
+
+// ---------- two judges on one device: a ballot never goes with another judge's token ----------
+const ROUND_1 = { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2, codes: ['A12'], listSeq: null };
+const tokenOf = (c) => (Object.entries(c.headers).find(([k]) => k.toLowerCase() === 'x-tabula-device') || [])[1] || '';
+// A device where judge A's ballot waits (no network), and a link page for the meet that gives judge B's token.
+async function twoJudges(kind, stored) {
+  const sent = [], net = { up: false };
+  const server = { '/device': () => ({ status: 200, body: { device_token: NEW_TOKEN, row_mark: 'row-b' } }),
+    '/ballots': (c) => { if (!net.up) return { status: 503 }; sent.push(tokenOf(c)); return { status: 200, body: { state: 'submitted' } }; } };
+  const r = await freeRig(kind, server);
+  if (stored) { r.store.set(KEYS.device, { [MEET]: { token: DEVICE, row: 'row-a' } }); } else r.client.outbox.setMeetRow(MEET, 'row-a');
+  const by = r.client.ownerFor(MEET);
+  assert.equal(by, 'device:' + MEET + ':rrow-a');
+  r.client.submit(MEET, ROUND_1, { codes: ['A12'] }); await r.rest();
+  const ballot = () => Object.values(r.client.outbox.items()).find((x) => x.owner === by);
+  assert.equal(ballot().status, 'waiting');
+  const linkB = async () => { r.client.startLink({ meetId: MEET, token: 'L'.repeat(40) }); await r.client.continueLink(); await r.rest(); };
+  return { ...r, sent, net, ballot, linkB, by };
+}
+
+// Why: the token and the judge row were two writes. A page that read between them sent judge A's ballot as judge B.
+// Every state the store has during judge B's link is opened by another page here, with the network up.
+for (const stored of [true, false]) each('no store a page can read while the judge changes sends the waiting ballot with the new token' + (stored ? '' : ' (an old store)'), async (kind) => {
+  const r = await twoJudges(kind, stored);
+  const states = [], set = r.store.set;
+  const copy = () => Object.fromEntries(Object.values(KEYS).map((k) => [k, r.store.get(k, null)]).filter(([, v]) => v != null));
+  r.store.set = (k, v) => { const out = set(k, v); states.push(structuredClone(copy())); return out; };
+  await r.linkB(); r.store.set = set;
+  const held = (s) => { const v = s[KEYS.device][MEET]; return typeof v === 'string' ? v : v.token; };
+  assert.ok(states.some((s) => held(s) === NEW_TOKEN));
+  for (const state of states) {
+    const sent = [], page = rig(kind, { server: { '/ballots': (c) => { sent.push(tokenOf(c)); return { status: 200, body: { state: 'submitted' } }; } } });
+    for (const [k, v] of Object.entries(state)) page.store.set(k, v);
+    page.client.outbox.online(); await page.client.outbox.flush({ now: true }); await turns(48);
+    assert.ok(!sent.includes(NEW_TOKEN), 'judge A\'s ballot went with judge B\'s token');
+  }
+});
+
+// Why: a normal change of judge. A's ballot waits and B reads that one waits; B's own goes; A's goes when A is back.
+each('a change of judge: the ballot waits, the page says so, and it goes with its own judge\'s next link', async (kind) => {
+  for (const stored of [true, false]) {
+    const r = await twoJudges(kind, stored);
+    assert.equal(r.client.strayBallot(), false, 'their own ballot is no other judge\'s');
+    await r.linkB(); r.net.up = true;
+    r.client.outbox.online(); await r.client.outbox.flush({ now: true }); await r.rest();
+    assert.deepEqual([r.sent, r.ballot().status, r.client.strayBallot()], [[], 'waiting', true]);
+    assert.equal(r.client.itemOf(MEET, 'panel-0001'), null, 'B sees nothing of it');
+    r.client.submit(MEET, ROUND_1, { codes: ['A12'] }); await r.rest();
+    assert.deepEqual(r.sent, [NEW_TOKEN], 'only B\'s own');
+    r.store.set(KEYS.device, { [MEET]: { token: 'F'.repeat(40), row: 'row-a' } }); // A opens a new link in another page
+    r.w.fire('storage', { key: KEYS.device });
+    await r.client.outbox.flush({ now: true }); await r.rest();
+    assert.deepEqual([r.sent, r.ballot().status, r.client.strayBallot()], [[NEW_TOKEN, 'F'.repeat(40)], 'sent', false]);
+  }
+});
+
+// Why: the signed-in judge's own ballot goes with the session, never with the link another judge opened, so the page may
+// not say that it is not sent. Once another account is signed in, it does wait, and the page says so.
+each('an account\'s ballot goes with its session alone while another judge\'s link is open, and waits for its account', async (kind) => {
+  const sent = [], net = { up: false };
+  const r = await freeRig(kind, { '/ballots': (c) => { if (!net.up) return { status: 503 }; sent.push(tokenOf(c)); return { status: 200, body: { state: 'submitted' } }; } });
+  r.store.set(KEYS.device, {}); r.client.submit(MEET, ROUND_1, { codes: ['A12'] }); await r.rest();
+  r.store.set(KEYS.device, { [MEET]: { token: NEW_TOKEN, row: 'row-b' } }); net.up = true;
+  assert.equal(r.client.strayBallot(), false);
+  await as(r.state, r.client, P('Ben')); await r.rest(); await r.client.outbox.flush({ now: true }); await r.rest();
+  assert.deepEqual([sent, r.client.strayBallot()], [[], true], 'another account: it waits');
+  await as(r.state, r.client, P('Ana')); await r.rest(); await r.client.outbox.flush({ now: true }); await r.rest();
+  assert.deepEqual([sent, r.client.strayBallot()], [[''], false], 'with the session, with no token');
+});
+
+// Why: the judge can change after the outbox chose the ballot and before the send. The last check is at the send itself.
+each('a judge who changes between the choice of a ballot and its send does not send it', async (kind) => {
+  const r = await twoJudges(kind, true); r.net.up = true;
+  const set = r.store.set; let swapped = false;
+  r.store.set = (k, v) => { const out = set(k, v); if (!swapped && k === KEYS.outbox && Object.values(v).some((x) => x.status === 'sending')) { swapped = true; set(KEYS.device, { [MEET]: { token: NEW_TOKEN, row: 'row-b' } }); } return out; };
+  await r.client.outbox.flush({ now: true }); await r.rest(); r.store.set = set;
+  assert.deepEqual([swapped, r.sent, r.ballot().status], [true, [], 'waiting']);
+});
+
+// Why: a revoked token in the new stored value must go, once, and take no other meet's with it.
+each('"ended" for a stored token with its judge row: only that token goes, and the list is asked for once', async (kind) => {
+  const r = await freeRig(kind);
+  const other = { token: NEW_TOKEN, row: 'row-b' };
+  r.store.set(KEYS.device, { [MEET]: { token: DEVICE, row: 'row-a' }, [OTHER]: other });
+  let n = 0; r.a.rounds = () => (++n > 5 ? { status: 200, body: ROUNDS } : DEAD);
+  await r.client.load(); await r.rest();
+  assert.deepEqual([n, r.store.get(KEYS.device, null), r.client.message()], [1, { [OTHER]: other }, A.TEXT.linkEnded]);
+});
+
+// Why: a device from before this change holds the token alone. It must keep its rounds, its judge and its ballots, and a
+// new value with no row must not take the old record's row.
+each('an old stored token reads its judge from the meet record; a new value never does', async (kind) => {
+  const r = await freeRig(kind);
+  r.client.outbox.setMeetRow(MEET, 'row-a');
+  assert.deepEqual([r.client.token(MEET), r.client.ownerFor(MEET)], [DEVICE, 'device:' + MEET + ':rrow-a']);
+  r.store.set(KEYS.device, { [MEET]: { token: DEVICE, row: null } });
+  assert.equal(r.client.ownerFor(MEET), DEV());
+  for (const bad of [{ token: 5, row: 'row-a' }, [], 7, null]) { r.store.set(KEYS.device, { [MEET]: bad }); assert.equal(r.client.token(MEET), ''); }
+  r.store.set(KEYS.device, 'damaged'); assert.equal(r.client.token(MEET), '');
+});
+
+// ---------- a new link after the old one ended ----------
+// Why: a ballot waited, the old link had ended, and the judge opened the new one. The ballot was received, but "Your link
+// for this meet has ended" stayed on the screen, so the judge asked for one more link.
+each('the "link has ended" message goes when a new link works, here or in another page, and does not come over its screen', async (kind) => {
+  for (const how of ['before the link', 'on the link page', 'another page', 'another meet']) {
+    const gone = [], net = { ended: false };
+    const r = await freeRig(kind, { '/device': () => ({ status: 200, body: { device_token: NEW_TOKEN, row_mark: 'row-mark-0001' } }),
+      '/ballots': (c) => (!net.ended ? { status: 503 } : tokenOf(c) === NEW_TOKEN ? { status: 200, body: { state: 'submitted' } } : DEAD) }, { dismissToast: (k) => gone.push(k) });
+    r.store.set(KEYS.device, { [MEET]: { token: DEVICE, row: 'row-mark-0001' } });
+    r.client.submit(MEET, ROUND_1, { codes: ['A12'] }); await r.rest(); net.ended = true;
+    const said = () => r.extra.toasts.filter((x) => x === A.TEXT.linkEnded).length;
+    const open = () => r.client.startLink({ meetId: MEET, token: 'L'.repeat(40) });
+    if (how === 'on the link page') open();
+    await r.client.outbox.flush({ now: true }); await r.rest();
+    assert.deepEqual([said(), gone, r.client.token(MEET)], [how === 'on the link page' ? 0 : 1, [], ''], how);
+    if (how === 'another page' || how === 'another meet') { r.store.set(KEYS.device, { [how === 'another page' ? MEET : OTHER]: { token: NEW_TOKEN, row: 'row-a' } }); r.w.fire('storage', { key: KEYS.device }); } else { if (how !== 'on the link page') open(); await r.client.continueLink(); await r.rest(); assert.equal(r.client.itemOf(MEET, 'panel-0001').status, 'sent'); }
+    assert.deepEqual(gone, how === 'on the link page' || how === 'another meet' ? [] : ['assigned-ended'], how);
+  }
+});
+
+// Why: another page had cleared this page's list (it saw the old link end). After Check in the judge read "Could not check
+// in" over an empty list, and also after a check-in that worked.
+each('after Check in the list comes back when another page had cleared it, with the check-in\'s own words', async (kind) => {
+  for (const late of [true, false]) {
+    const r = await freeRig(kind, { '/check-in': (c) => { if (tokenOf(c) !== DEVICE) return { status: 204 }; r.store.set(KEYS.device, { [MEET]: { token: NEW_TOKEN, row: 'row-a' } }); return DEAD; } });
+    r.store.set(KEYS.device, { [MEET]: { token: late ? DEVICE : NEW_TOKEN, row: 'row-a' } }); await r.client.load(); await r.rest();
+    r.w.fire('storage', { key: KEYS.hidden }); assert.equal(r.client.rounds(), null);
+    await r.client.checkIn(); await r.rest();
+    assert.deepEqual([r.client.rounds() && r.client.rounds().length, r.client.message(), r.client.note()], [2, late ? A.TEXT.checkInFailed : '', late ? '' : A.TEXT.checkedIn]);
+  }
+});
+
+// Why: a notice tapped just after Continue dropped the link, and its one call was never made.
+each('a tapped notice after Continue was pressed does not take the link away', async (kind) => {
+  let n = 0;
+  const r = await freeRig(kind, { '/device': () => { n++; return { status: 200, body: { device_token: NEW_TOKEN } }; } });
+  r.w.location.hash = A.meetHash(MEET); r.client.startLink({ meetId: MEET, token: 'L'.repeat(40) });
+  const p = r.client.continueLink();
+  r.w.swListeners.message({ data: { type: 'tabula-assigned-open', meetId: MEET } });
+  await p; await r.rest();
+  assert.deepEqual([n, r.client.token(MEET)], [1, NEW_TOKEN]);
+});
+
+// Why: the check-in was taken, but the list that came with it failed, and "Could not load your rounds" covered the answer.
+each('a check-in keeps its answer when the list does not come', async (kind) => {
+  const r = await freeRig(kind);
+  r.w.fire('storage', { key: KEYS.hidden }); r.a.rounds = () => ({ status: 500 });
+  await r.client.checkIn(); await r.rest();
+  assert.deepEqual([r.client.rounds(), r.client.message(), r.client.note()], [null, '', A.TEXT.checkedIn]);
+});
+
+// Why: the judge checked in to one meet and tapped a notice for another while the list was on its way. The other meet then
+// said "You are checked in", with no check-in sent for it. And a meet that is not shown any more lost the line that says so.
+each('the answer of a check-in shows only for its own meet, and never over a gated answer', async (kind) => {
+  for (const how of ['another meet', 'gated']) {
+    let hold = null, r = null;
+    r = await freeRig(kind);
+    r.store.set(KEYS.device, { [MEET]: { token: DEVICE, row: 'row-a' }, [OTHER]: { token: NEW_TOKEN, row: 'row-b' } });
+    r.store.set(KEYS.accepted, { [MEET]: STATEMENT.version, [OTHER]: STATEMENT.version });
+    r.w.fire('storage', { key: KEYS.hidden });
+    r.a.rounds = async () => { if (!hold) { hold = true; if (how === 'gated') return { status: 403, body: { error: 'not_available' } }; r.client.useMeet(OTHER); r.client.load(); } return { status: 200, body: r.FREE }; };
+    await r.client.checkIn(); await r.rest();
+    if (how === 'gated') assert.deepEqual([r.client.rounds(), r.client.message()], [null, A.TEXT.notAvailable]);
+    else assert.deepEqual([r.client.meet(), r.client.rounds().length, r.client.note()], [OTHER, 2, '']);
+  }
+});
+
+// Why: the judge opened a second link while Continue on the first was out. The first answer took the second link's page away.
+each('a link opened while Continue on another is out stays on screen, and works', async (kind) => {
+  for (const first of [200, 401]) {
+    let free; const gate = new Promise((x) => { free = x; }); let n = 0;
+    const r = await freeRig(kind, { '/device': async () => { if (!n++) { await gate; return first === 200 ? { status: 200, body: { device_token: NEW_TOKEN } } : { status: 401, body: { error: 'link_invalid' } }; } return { status: 200, body: { device_token: DEVICE } }; } });
+    r.client.startLink({ meetId: MEET, token: 'L'.repeat(40) });
+    const p = r.client.continueLink(); await r.rest(); assert.equal(n, 1);
+    r.client.startLink({ meetId: OTHER, token: 'K'.repeat(40) });
+    free(); await p; await r.rest();
+    assert.deepEqual([r.client.link() && r.client.link().meetId, r.client.linkMsg()], [OTHER, ''], String(first));
+    if (first === 200) assert.equal(r.client.token(MEET), NEW_TOKEN, 'the first link worked once: its token is kept');
+    await r.client.continueLink(); await r.rest();
+    assert.deepEqual([n, r.client.token(OTHER), r.client.link()], [2, DEVICE, null]);
+  }
+});
+
+// ---------- a new statement while a ballot goes ----------
+// Why: the organiser changed the statement while the judge had a round open. The server kept nothing and asked for the
+// statement; the app said "The organiser did not take this ballot", and the ballot never went. It waits, and goes one
+// time after Accept: here, in another page, after a reload, and when the judge was offline at the send.
+each('a ballot that needs a new statement waits, and goes once after Accept', async (kind) => {
+  for (const how of ['here', 'offline first', 'reload', 'fixed meanwhile', 'accepted elsewhere']) {
+    const net = { version: STATEMENT.version, online: true, sent: [], stored: [] }, due = [];
+    const NEXT = { version: 'test-2', text: 'New.' }, ask = { status: 403, body: { error: 'statement_required', statement: NEXT } };
+    const server = { '/ballots': (c) => { if (!net.online) throw new Error('offline'); net.sent.push(c); if (net.version !== 'test-2') return ask; net.stored.push(c.body); return { status: 200, body: { state: 'submitted', ballot_id: 'b-1' } }; } };
+    let r = await freeRig(kind, server, { statementDue: (id) => due.push(id) });
+    const wire = () => { r.a.rounds = () => (net.version === 'test-2' ? { status: 200, body: { ...r.FREE, statement: NEXT } } : ask); r.a.accept = (c) => { net.version = c.body.version; return { status: 200 }; }; };
+    wire();
+    if (how === 'offline first') net.online = false;
+    r.client.submit(MEET, ROUND_1, { codes: ['A12'] }); await r.rest();
+    if (how === 'offline first') { assert.equal(r.client.itemOf(MEET, 'panel-0001').status, 'waiting'); net.online = true; await r.client.outbox.flush({ now: true }); await r.rest(); }
+    const it = () => r.client.itemOf(MEET, 'panel-0001');
+    assert.deepEqual([it().status, A.itemLine(it()), A.queued(it()), net.sent.length, due], ['held', A.TEXT.statementDue, true, 1, [MEET]], how);
+    assert.equal(r.client.statement().version, 'test-2', how + ': the judge gets the statement');
+    if (how === 'fixed meanwhile') { r.client.submit(MEET, ROUND_1, { codes: ['A12'], fix: true }); await r.rest(); assert.deepEqual([it().status, it().rev], ['held', 2]); }
+    if (how === 'reload') { const kept = r.store.get(KEYS.outbox); r = await freeRig(kind, server); wire(); r.store.set(KEYS.outbox, kept); await r.client.load(); await r.rest(); assert.equal(it().status, 'held'); }
+    if (how === 'accepted elsewhere') { net.version = 'test-2'; r.store.set(KEYS.accepted, { [MEET]: 'test-2' }); await r.client.load(); } else await r.client.accept();
+    await r.rest();
+    assert.deepEqual([it().status, net.stored.length, r.client.statement()], ['sent', 1, null], how);
+    assert.equal(new Set(net.sent.map((c) => c.body.ballot_id || c.body.id)).size, 1, how + ': the same ballot');
+    if (how === 'fixed meanwhile') assert.equal(net.stored[0].payload.fix, true);
+  }
+});
+
+// Why: Accept can end just before a ballot's "statement required" answer comes. Nothing would send that ballot again. And a
+// server that keeps asking must not get the ballot again and again.
+each('a late "statement required" after Accept: the ballot goes one more time, never in a loop', async (kind) => {
+  for (const stubborn of [false, true]) {
+    let n = 0, free; const gate = new Promise((x) => { free = x; }), ask = { status: 403, body: { error: 'statement_required', statement: { version: 'test-2', text: 'New.' } } };
+    const r = await freeRig(kind, { '/ballots': async () => { n++; if (n === 1) await gate; return n === 1 || stubborn ? ask : { status: 200, body: { state: 'submitted' } }; } });
+    r.client.submit(MEET, ROUND_1, { codes: ['A12'] }); await r.rest();
+    r.store.set(KEYS.accepted, { [MEET]: 'test-2' });
+    free(); await r.rest(); await r.rest();
+    assert.deepEqual([n, r.client.itemOf(MEET, 'panel-0001').status, Boolean(r.client.statement())], stubborn ? [2, 'held', true] : [2, 'sent', false]);
+  }
+});
+
+// Why: a ballot of another judge or meet must not bring its statement over this judge's list.
+each('the statement of another meet\'s ballot does not cover the list on screen', async (kind) => {
+  const r = await freeRig(kind, { '/ballots': () => ({ status: 403, body: { error: 'statement_required', statement: { version: 'test-2', text: 'New.' } } }) });
+  r.store.set(KEYS.device, { [MEET]: { token: DEVICE, row: null }, [OTHER]: { token: NEW_TOKEN, row: null } });
+  r.client.submit(OTHER, ROUND_1, { codes: ['A12'] }); await r.rest();
+  assert.deepEqual([r.client.itemOf(OTHER, 'panel-0001').status, r.client.statement()], ['held', null]);
+});
+
+// Why: a judge's ballots of two meets waited, or My rounds was open on the other meet, or the list did not load. Then no
+// message said that a ballot still waited, or it covered Accept.
+each('the message for a statement: there while a ballot waits for one and My rounds is closed', async (kind) => {
+  let up = [], shown = false; const ok = new Set();
+  const ask = { status: 403, body: { error: 'statement_required', statement: { version: 'test-2', text: 'New.' } } }, sent = { status: 200, body: { state: 'submitted' } };
+  const r = await freeRig(kind, { ['/' + MEET + '/ballots']: () => (ok.has(MEET) ? sent : ask), ['/' + OTHER + '/ballots']: () => (ok.has(OTHER) ? sent : ask) },
+    { statementDue: (id) => up.push(id), dismissToast: (k) => { if (k === 'assigned-statement') up = []; }, listShown: () => shown });
+  const list = async (on) => { shown = on; r.client.dropLink(); await r.rest(); }; // the app opens or closes My rounds
+  r.store.set(KEYS.device, { [MEET]: { token: DEVICE, row: null }, [OTHER]: { token: NEW_TOKEN, row: null } });
+  await list(true); r.client.submit(OTHER, ROUND_1, { codes: ['A12'] }); await r.rest();
+  assert.deepEqual([up, r.client.statement()], [[], null], 'My rounds is open on another meet: nothing covers it');
+  await list(false); assert.deepEqual(up, [OTHER], 'and the message comes when it closes');
+  // CHANGED: the newest one shows (was: the first one stayed, so a closed message kept back the next meet's).
+  r.client.submit(MEET, ROUND_1, { codes: ['A12'] }); await r.rest(); assert.deepEqual(up, [MEET], 'one message at a time, the newest');
+  r.a.rounds = () => ({ status: 503 }); await list(true); await r.client.load(); assert.deepEqual(up, []);
+  await list(false); assert.equal(up.length, 1, 'the list did not load: the message is back');
+  r.a.rounds = () => (ok.has(MEET) ? { status: 200, body: { ...r.FREE, statement: ask.body.statement } } : ask); r.a.accept = () => { ok.add(MEET); return { status: 200 }; };
+  await list(true); await r.client.load(); await r.client.accept(); await r.rest();
+  assert.deepEqual([r.client.itemOf(MEET, 'panel-0001').status, r.client.itemOf(OTHER, 'panel-0001').status, up], ['sent', 'held', []]);
+  await list(false); assert.deepEqual(up, [OTHER], 'the next meet');
+  up = []; r.client.submit(OTHER, ROUND_1, { codes: ['A12'] }); assert.deepEqual(up, [OTHER], 'closed by the judge, then Submit again');
+  // Accepted in another page, whose client sent it: the message goes here too.
+  const all = r.store.get(KEYS.outbox); for (const x of Object.values(all)) if (x.meetId === OTHER) { x.status = 'sent'; x.receipt = { at: 1, rev: x.rev, state: 'submitted', ballotId: 'b-2' }; }
+  r.store.set(KEYS.outbox, all); r.w.fire('storage', { key: KEYS.outbox }); await r.rest();
+  assert.deepEqual(up, []);
+});
+
+// Why: a new link's page waits for Continue. A statement of a ballot, or its message, must not take that page's place; nor
+// may another judge's ballot put a statement over this judge's list.
+each('a statement never covers a new link\'s page, and another judge\'s ballot shows none', async (kind) => {
+  const r = await freeRig(kind, { '/ballots': () => ({ status: 403, body: { error: 'statement_required', statement: { version: 'test-2', text: 'New.' } } }) });
+  r.client.submit(MEET, ROUND_1, { codes: ['A12'] }); r.client.startLink({ meetId: MEET, token: 'L'.repeat(40) }); await r.rest();
+  assert.deepEqual([r.client.itemOf(MEET, 'panel-0001').status, r.client.statement(), Boolean(r.client.link())], ['held', null, true]);
+  const said = [];
+  const two = await freeRig(kind, { '/ballots': () => ({ status: 403, body: { error: 'statement_required', statement: { version: 'test-2', text: 'New.' } } }) }, { statementDue: (id) => said.push(id) });
+  two.store.set(KEYS.device, {}); two.client.submit(MEET, ROUND_1, { codes: ['A12'] }); two.store.set(KEYS.device, { [MEET]: { token: NEW_TOKEN, row: null } }); await two.rest();
+  assert.deepEqual([Object.values(two.client.outbox.items())[0].status, two.client.statement(), said], ['held', null, []]);
+});
+
+// Why: on a shared device, another judge's link for the same meet was open. The first judge's own ballot, held for the
+// statement, never went again at a start, and nothing said that it waits.
+each('an account\'s ballot held for a statement goes at a start, also while another judge\'s link is here', async (kind) => {
+  let yes = false, n = 0;
+  const r = await freeRig(kind, { '/ballots': () => { n++; return yes ? { status: 200, body: { state: 'submitted' } } : { status: 403, body: { error: 'statement_required', statement: { version: 'test-2', text: 'New.' } } }; } });
+  r.store.set(KEYS.device, {}); r.client.submit(MEET, ROUND_1, { codes: ['A12'] }); await r.rest();
+  const mine = () => Object.values(r.client.outbox.items())[0];
+  assert.deepEqual([mine().status, mine().owner.startsWith('device:'), n], ['held', false, 1]);
+  r.store.set(KEYS.device, { [MEET]: { token: NEW_TOKEN, row: null } }); await r.client.load(); await r.rest();
+  assert.equal(r.client.strayBallot(), true, 'the list says that a ballot waits');
+  yes = true; await r.client.start(); await r.rest();
+  assert.deepEqual([mine().status, n, r.client.strayBallot()], ['sent', 2, false]);
+});
+
+// Why: the judge accepted, and then the list did not load (a bad connection). The ballot must go all the same. And a page
+// that may no longer write must not show the message: another page has the judge's work now.
+each('after Accept the ballot goes, also when the list then fails; a stale page shows no message', async (kind) => {
+  let ok = false, live = true; const said = [];
+  const r = await freeRig(kind, { '/ballots': () => (ok ? { status: 200, body: { state: 'submitted' } } : { status: 403, body: { error: 'statement_required', statement: { version: 'test-2', text: 'New.' } } }) },
+    { statementDue: (id) => said.push(id), dismissToast: () => { said.length = 0; }, live: () => live });
+  r.client.submit(MEET, ROUND_1, { codes: ['A12'] }); await r.rest();
+  assert.deepEqual(said, [MEET]);
+  live = false; r.client.statementLine(); assert.deepEqual(said, []); live = true;
+  r.a.accept = () => { ok = true; return { status: 200 }; }; r.a.rounds = () => ({ status: 503 });
+  await r.client.accept(); await r.rest();
+  assert.equal(r.client.itemOf(MEET, 'panel-0001').status, 'sent');
+});
+
+// Why: the organiser changed only the room (the version goes up), and the judge's ballot came back refused with "Open it
+// again". The judge must be asked nothing: the list says it is the same round, and the ballot goes again by itself.
+each('panel_changed when only the room changed: the ballot goes again under the new version by itself; with other codes it does not', async (kind) => {
+  for (const [codes, more, want] of [[['A12'], 1, [2, 'sent']], [['C33'], 0, [1, 'refused']]]) {
+    let version = 1;
+    const { client, store, w, state } = rig(kind, { server: {
+      '/ballots': (c) => (JSON.parse(typeof c.body === 'string' ? c.body : JSON.stringify(c.body)).panel_version !== version ? { status: 409, body: { error: 'panel_changed' } } : { status: 200, body: { state: 'submitted' } }),
+      '/my-rounds': () => ({ status: 200, body: { ...ROUNDS, rounds: ROUNDS.rounds.map((r) => ({ ...r, panel_version: version, ...(version === 2 ? { room: 'Library', sides: undefined, speakers: codes.map((code, i) => ({ code, order: i + 1 })) } : {}) })) } }) } });
+    store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET }); store.set(KEYS.accepted, { [MEET]: STATEMENT.version }); state.accepted = true;
+    await client.load(); version = 2;
+    client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2, codes: ['A12'], listSeq: client.listSeq() }, { codes: ['A12'], reason: 'Kept words.' });
+    for (let i = 0; i < 6; i++) await settle();
+    const sent = w.calls.filter((c) => c.path.endsWith('/ballots'));
+    assert.deepEqual([sent.length, client.itemOf(MEET, 'panel-0001').status], want);
+    if (more) assert.deepEqual([sent[1].body.client_ballot_id === sent[0].body.client_ballot_id, sent[1].body.rev, sent[1].body.panel_version, sent[1].body.payload.reason], [true, 2, 2, 'Kept words.']);
+  }
+});
+
+// Why: a server that refuses the very version its list names must not get the same ballot again and again.
+each('panel_changed at the version of the newest list: nothing goes again by itself', async (kind) => {
+  const { client, store, w, state } = rig(kind, { server: { '/ballots': () => ({ status: 409, body: { error: 'panel_changed' } }) } });
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET }); store.set(KEYS.accepted, { [MEET]: STATEMENT.version }); state.accepted = true;
+  await client.load();
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2, codes: ['A12'], listSeq: client.listSeq() }, { codes: ['A12'] });
+  for (let i = 0; i < 6; i++) await settle();
+  await client.load(); for (let i = 0; i < 4; i++) await settle();
+  assert.equal(w.calls.filter((c) => c.path.endsWith('/ballots')).length, 1);
+});
+
+// Why: the organiser changed a round and undid it. The ballot stayed refused, and the judge was told to open the round again.
+each('panel_changed, and then the change is undone: the ballot goes again once by itself', async (kind) => {
+  let version = 2, codes = ['C33'], ok = false;
+  const { client, store, w, state } = rig(kind, { server: {
+    '/ballots': () => (ok ? { status: 200, body: { state: 'submitted' } } : { status: 409, body: { error: 'panel_changed' } }),
+    '/my-rounds': () => ({ status: 200, body: { ...ROUNDS, rounds: ROUNDS.rounds.map((r) => ({ ...r, panel_version: version, sides: undefined, speakers: codes.map((code, i) => ({ code, order: i + 1 })) })) } }) } });
+  store.set(KEYS.device, { [MEET]: DEVICE }); store.set(KEYS.meet, { meetId: MEET }); store.set(KEYS.accepted, { [MEET]: STATEMENT.version }); state.accepted = true;
+  const sent = () => w.calls.filter((c) => c.path.endsWith('/ballots')).length, wait = async () => { for (let i = 0; i < 6; i++) await settle(); };
+  await client.load();
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2, codes: ['A12'], listSeq: null }, { codes: ['A12'] }); await wait();
+  assert.deepEqual([sent(), client.itemOf(MEET, 'panel-0001').status], [1, 'refused'], 'another entry: the judge must look');
+  version = 1; codes = ['A12']; await client.load(); await wait(); await client.load(); await wait();
+  assert.equal(sent(), 2, 'still refused: once, not at each list');
+  version = 2; codes = ['C33']; await client.load(); await wait(); ok = true; version = 1; codes = ['A12']; await client.load(); await wait();
+  assert.deepEqual([sent(), client.itemOf(MEET, 'panel-0001').status], [3, 'sent']);
+});
+
+// Why: the note "this link is the account's own" lets a page open the account's copy of a round under the link. It must count
+// only while that same account is signed in, and only for the link the server spoke of, or another judge could see that copy.
+each('movedFrom: only from the server\'s own word, only while that account is signed in; every other link ends it', async (kind) => {
+  let body;
+  const { client, state } = rig(kind, { server: { '/device': () => ({ status: 200, body }) } });
+  const link = async (b) => { body = b; client.startLink({ meetId: MEET, token: 'L'.repeat(40) }); await client.continueLink(); await settle(); return client.movedFrom(MEET); };
+  as(state, client, P('A'));
+  assert.match(String(await link({ device_token: 'A'.repeat(40), row_mark: 'row-of-one-0001', same_account: true, account_mark: P('A').account_mark })), /^in:/);
+  as(state, client, P('B')); assert.equal(client.movedFrom(MEET), null, 'another account');
+  as(state, client, null); assert.equal(client.movedFrom(MEET), null, 'signed out');
+  as(state, client, P('A')); assert.match(String(client.movedFrom(MEET)), /^in:/, 'that account again');
+  as(state, client, P('B')); assert.equal(await link({ device_token: 'B'.repeat(40), row_mark: 'row-of-one-0001', same_account: true, account_mark: P('B').account_mark }), null, 'the same judge row given to another account');
+  as(state, client, P('A')); assert.equal(client.movedFrom(MEET), null, 'the first note does not come back');
+});
+
+// Why: a judge pressed Submit under a link that had just ended, sent the round again signed in, and then got a new link: the
+// old ballot went out by itself after the newer one. The server takes one ballot id for a round (409 ballot_exists for
+// another one), so the newest words must go, alone, and under the id the server has.
+each('a new link of the same judge: of two ballots for one round the newest words go, and the older one never goes after them', async (kind) => {
+  // What the server does with a press. ok; dead: 401, the link ended; lost: no answer, nothing stored; kept: stored, but the answer was lost.
+  const run = async ({ first, second, retry = null, theirs = false }) => { // retry: what the first ballot's second try got; theirs: a ballot of somebody else is in
+    let how = first, stored = theirs ? { id: 'x', rev: 1, w: 'theirs' } : null; const sent = [];
+    const ballots = (c) => {
+      const b = c.body; sent.push(b.payload.w);
+      if (how === 'dead') return { status: 401, body: { error: 'device_invalid' } };
+      if (how === 'due') return { status: 403, body: { error: 'statement_required', statement: STATEMENT } };
+      if (how === 'lost') return { status: 503 };
+      if (stored && stored.id !== b.client_ballot_id) return { status: 409, body: { error: 'ballot_exists', ballot_id: 'b-1' } };
+      if (!stored || b.rev > stored.rev) stored = { id: b.client_ballot_id, rev: b.rev, w: b.payload.w };
+      return how === 'kept' ? { status: 503 } : { status: 200, body: { state: 'submitted', ballot_id: 'b-1' } };
+    };
+    let link = { device_token: 'A'.repeat(40), row_mark: 'row-of-one-0001' };
+    const { client, store, state } = rig(kind, { server: { '/ballots': ballots, '/device': () => ({ status: 200, body: link }) } });
+    const open = async () => { client.startLink({ meetId: MEET, token: 'L'.repeat(40) }); await client.continueLink(); await settle(); await settle(); };
+    const again = async () => { for (let i = 0; i < 4; i++) { state.now += 60 * 60 * 1000; await client.outbox.flush({ now: true }); await settle(); } };
+    const submit = async (w) => { state.now += 1000; client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { w }); await settle(); await settle(); };
+    await open(); await submit('old');
+    if (retry) { how = retry; await again(); }
+    store.set(KEYS.device, {}); store.set(KEYS.meet, { meetId: MEET }); // the link ended
+    as(state, client, P('A')); await settle(); how = second; await submit('new');
+    how = 'ok'; state.now += 1000; const before = sent.length;
+    link = { device_token: 'B'.repeat(40), row_mark: 'row-of-one-0001', same_account: true, account_mark: P('A').account_mark };
+    await open(); if (client.statement()) { await client.accept(); await settle(); } await again();
+    const it = client.itemOf(MEET, 'panel-0001'), n = Object.values(client.outbox.items()).length, out = { stored: stored && stored.w, after: sent.slice(before), status: it.status, error: it.error, n };
+    if (it.status === 'sent') { await submit('fix'); await again(); assert.deepEqual([stored.w, client.itemOf(MEET, 'panel-0001').status], ['fix', 'sent'], 'a fix still arrives'); }
+    return out;
+  };
+  const good = { stored: 'new', status: 'sent', error: '', n: 1 };
+  assert.deepEqual(await run({ first: 'dead', second: 'ok' }), { ...good, after: [] }, 'the newer one arrived: nothing more goes');
+  assert.deepEqual(await run({ first: 'dead', second: 'lost' }), { ...good, after: ['new'] }, 'both wait: only the newest goes');
+  assert.deepEqual(await run({ first: 'ok', second: 'lost' }), { ...good, after: ['new'] }, 'the older one arrived: the newer words replace it');
+  assert.deepEqual(await run({ first: 'dead', second: 'kept' }), { ...good, after: ['new'] }, 'the newer one arrived, its answer did not');
+  assert.deepEqual(await run({ first: 'ok', second: 'ok' }), { ...good, after: ['new'] }, 'the newer one was refused because of the older one');
+  for (const retry of [null, 'dead', 'due']) for (const second of ['ok', 'lost', 'dead']) for (const first of ['kept', 'lost']) { // the older one is in, or not, and the device cannot know
+    const r = await run({ first, second, retry });
+    assert.deepEqual([r.stored, r.status, r.n, r.after.includes('old')], ['new', 'sent', 1, false], [first, retry, second].join());
+  }
+  // Somebody else's ballot is in: it stays, the judge is told, and nothing goes round and round.
+  for (const second of ['ok', 'lost']) { const r = await run({ first: 'dead', second, theirs: true }); assert.deepEqual([r.stored, r.status, r.error, r.n, r.after.length <= 2, r.after.includes('old')], ['theirs', 'final', 'ballot_exists', 1, true, false]); }
+});
+
+// Why: the organiser can discard a ballot that was sent. The server refuses its id for ever, so the judge was stuck, or was
+// told "received" for a ballot that does not count. The app learns it from the list, from 409 ballot_discarded, or from a
+// 200 that says discarded; then the judge sends a new ballot, and nothing goes by itself.
+each('a discarded ballot: the round is to do again, nothing goes by itself, and the next submit is a new ballot', async (kind) => {
+  const setup = async () => {
+    const s = { version: 1, code: 'A1', state: 'open', names: ['Ben Cole', 'Ana Diaz'], named: [], dead: new Set(), stored: null, how: '', log: [] };
+    const mine = kind === 'debate' ? () => ({ sides: { aff: { code: s.code, speakers: s.names }, neg: { code: 'B2' } } }) : () => ({ speakers: [{ code: s.code, order: 1 }, { code: 'B2', order: 2 }] });
+    const list = () => ({ status: 200, body: { ...ROUNDS, rounds: [{ ...ROUND('panel-0001'), panel_version: s.version, state: s.state, ...mine(), ...(s.named.length ? { discarded_ballots: s.named } : {}) }] } });
+    const ballots = ({ body: b }) => {
+      if (s.how === 'off') return { status: 503 };
+      if (s.how === 'final') return { status: 409, body: { error: 'ballot_final' } };
+      const id = b.client_ballot_id; let r;
+      if (s.dead.has(id)) r = b.rev > s.dead.rev ? { status: 409, body: { error: 'ballot_discarded', ballot_id: 'b-1', state: 'discarded', rev: s.dead.rev } } : { status: 200, body: { ballot_id: 'b-1', state: 'discarded', rev: s.dead.rev } };
+      else if (b.panel_version !== s.version) r = { status: 409, body: { error: 'panel_changed' } };
+      else if (s.stored && s.stored.id !== id) r = { status: 409, body: { error: 'ballot_exists' } };
+      else { s.stored = { id, rev: b.rev, w: b.payload.w }; r = { status: 200, body: { state: 'submitted', ballot_id: 'b-1' } }; }
+      s.log.push(b.payload.w); return s.how === 'lost' ? { status: 503 } : r;
+    };
+    const { client, state } = rig(kind, { server: { '/my-rounds': list, '/ballots': ballots } });
+    client.startLink({ meetId: MEET, token: TOKEN }); await client.continueLink(); await settle(6); await client.accept(); await settle(6);
+    s.client = client; s.item = () => client.itemOf(MEET, 'panel-0001'); s.round = () => client.listed('panel-0001');
+    s.load = async () => { await client.load(); await settle(6); };
+    s.press = async (w) => { const r = s.round(), c = A.roundCodes(r); client.submit(MEET, { panelId: 'panel-0001', panelVersion: r.panelVersion, schemaVersion: 2, kind: r.kind, codes: c, listSeq: client.listSeq(), names: A.roundNames(r) }, { w, codes: c }); await settle(6); };
+    s.again = async () => { for (let i = 0; i < 3; i++) { state.now += 60 * 60 * 1000; await client.outbox.flush({ now: true }); await settle(6); } };
+    s.discard = (name = true) => { const id = Object.keys(client.outbox.items())[0]; s.dead.add(id); s.dead.rev = s.stored ? s.stored.rev : 1; s.stored = null; s.version++; s.how = ''; if (name) s.named = [id]; return id; };
+    s.toDo = () => { const it = s.item(), r = s.round(); assert.deepEqual([it.status, it.receipt, A.itemLine(it), A.queued(it), A.sentForGood(it), A.ballotDone(it, { payload: it.payload })], ['discarded', null, A.TEXT.roundChanged, false, false, false]);
+      assert.equal(A.nextRound([r], s.item, state.now).next, r, 'on top of My rounds'); };
+    s.finish = async (old) => { const n = s.log.length; await s.again(); await s.load(); await s.again(); assert.equal(s.log.length, n, 'nothing goes by itself'); s.toDo();
+      await s.press('new'); assert.deepEqual([s.stored && s.stored.w, s.item().status, s.item().rev], ['new', 'sent', 1]); assert.notEqual(s.item().id, old);
+      await s.load(); await s.again(); assert.deepEqual([s.item().status, s.log.length], ['sent', n + 1], 'the list still names the old one: it does nothing');
+      await s.press('fix'); assert.deepEqual([s.stored.w, s.item().status, Object.keys(s.client.outbox.items()).length], ['fix', 'sent', 1]); };
+    return s;
+  };
+  for (const code of ['A1', 'Z9']) for (const state of ['open', 'confirmed']) { // a: the list names it; the same entries, or others
+    const s = await setup(); await s.press('old'); s.state = state; await s.load(); s.state = 'open'; const old = s.discard(); s.code = code; await s.load(); await s.finish(old);
+  }
+  { const s = await setup(); await s.press('old'); const old = s.discard(false); await s.press('newer'); await s.finish(old); } // b: a fix gets 409
+  { const s = await setup(); s.how = 'lost'; await s.press('old'); assert.equal(s.item().status, 'waiting'); const old = s.discard(false); await s.again(); await s.finish(old); } // c: the plain retry gets 200
+  { const s = await setup(); await s.press('old'); s.how = 'off'; await s.press('offline fix'); const old = s.discard(); await s.load(); await s.finish(old); } // a fix still waited here
+  { const s = await setup(); s.how = 'off'; await s.press('offline'); s.version++; s.named = ['an-id-of-another-device']; s.how = ''; await s.load(); await s.again(); // an id this device does not have
+    assert.deepEqual([s.stored.w, s.item().status], ['offline', 'sent']); }
+  { const s = await setup(); await s.press('old'); s.state = 'locked'; await s.load(); assert.equal(s.client.outbox.isGone(MEET, 'panel-0001'), true); // locked first: its copy went
+    // CHANGED: because a locked round can come back as open; the judge could not open it then. Old line:
+    // s.state = 'open'; await s.load(); assert.equal(s.client.outbox.isGone(MEET, 'panel-0001'), true, 'only a discard brings it back');
+    s.state = 'open'; await s.load(); assert.equal(s.client.outbox.isGone(MEET, 'panel-0001'), false, 'open again: it may be kept here');
+    s.state = 'locked'; await s.load();
+    s.named = [s.stored.id]; s.stored = null; s.version++; await s.load(); assert.equal(s.client.outbox.isGone(MEET, 'panel-0001'), false);
+    await s.press('new'); assert.equal(s.stored.w, 'new'); s.state = 'locked'; await s.load(); await s.load(); assert.equal(s.client.outbox.isGone(MEET, 'panel-0001'), true, 'locked again: it goes again'); }
+  { const s = await setup(); await s.press('old'); const { id, rev } = s.item(); s.state = 'locked'; await s.load(); assert.equal(s.item(), null); // locked, then open again: a change is the next rev of the same ballot
+    s.state = 'open'; await s.load(); const n = s.log.length; await s.again(); assert.equal(s.log.length, n, 'nothing goes by itself');
+    await s.press('changed'); assert.deepEqual([s.stored.w, s.stored.id, s.item().id, s.item().rev, s.item().status], ['changed', id, id, rev + 1, 'sent']);
+    await s.press('fix'); assert.deepEqual([s.stored.w, s.item().rev], ['fix', rev + 2]); s.state = 'locked'; await s.load(); assert.deepEqual([s.item(), s.client.outbox.isGone(MEET, 'panel-0001')], [null, true]);
+    // Open again, and that ballot was discarded meanwhile: with the list's word, or without it, the next one is a new ballot.
+    s.state = 'open'; s.dead.add(id); s.dead.rev = rev + 2; s.stored = null; await s.load(); await s.press('after'); assert.equal(s.item().status, 'discarded'); await s.press('after'); assert.deepEqual([s.stored.w, s.item().rev, s.item().id === id], ['after', 1, false]); }
+  { const s = await setup(); await s.press('old'); s.state = 'locked'; await s.load(); s.state = 'confirmed'; await s.load(); assert.equal(s.client.outbox.isGone(MEET, 'panel-0001'), true, 'confirmed is not open');
+    // Open again, and the change comes too late: the server has the first ballot, so this one reads as a fix that did not go.
+    s.state = 'open'; await s.load(); s.how = 'final'; await s.press('late');
+    const it = s.item(); assert.deepEqual([it.status, it.error, it.receipt && it.receipt.rev, it.rev, s.stored.w], ['final', 'ballot_final', 1, 2, 'old']); }
+  // A waiting ballot goes by itself under a new version, but not when a name of a two-person side changed: a number would go to another student.
+  if (kind === 'debate') for (const [names, goes] of [[['Ben Cole', 'Ana Diaz'], true], [['BEN  Cole', 'Ana Díaz'], true], [['Ben Cole', 'Eli Gray'], false], [['Ana Diaz', 'Ben Cole'], false], [['Ana Diaz', ''], false], [['Ana Diaz'], false], [['Benjamin Cole', 'Ana Diaz'], false], [['', ''], false]]) {
+    const s = await setup(); s.how = 'off'; await s.press('waits'); s.version++; s.names = names; s.how = ''; await s.again(); await s.load(); await s.again();
+    assert.deepEqual([s.stored && s.stored.w, s.item().status], goes ? ['waits', 'sent'] : [null, 'refused'], names.join()); await s.press('checked'); assert.deepEqual([s.stored.w, s.item().status], ['checked', 'sent']); }
+  // Words for "no name yet" are no other name: the ballot goes by itself.
+  if (kind === 'debate') { const s = await setup(); s.names = ['TBA', 'Speaker 2']; s.version++; await s.load(); s.how = 'off'; await s.press('waits'); s.version++; s.names = ['', 'A1']; s.how = ''; await s.again(); await s.load(); await s.again(); assert.deepEqual([s.stored && s.stored.w, s.item().status], ['waits', 'sent']); }
+  // Two students on a side and only one is named: the numbers of the ballot say so. One student on a side: it goes, as before.
+  if (kind === 'debate') for (const [points, goes] of [[{ a: 29, b: 28, c: 27, d: 26 }, false], [{ a: 29, c: 27 }, true]]) {
+    const s = await setup(); s.names = ['Ben Cole', '']; s.version++; await s.load(); s.how = 'off'; const r = s.round(), c = A.roundCodes(r);
+    s.client.submit(MEET, { panelId: 'panel-0001', panelVersion: r.panelVersion, schemaVersion: 2, kind: r.kind, codes: c, listSeq: s.client.listSeq(), names: A.roundNames(r) }, { w: 'one', codes: c, points }); await settle(6);
+    s.version++; s.names = ['Dana Cole', '']; s.how = ''; await s.again(); await s.load(); await s.again(); assert.deepEqual([s.stored && s.stored.w, s.item().status], goes ? ['one', 'sent'] : [null, 'refused']); }
+  for (const bad of [null, 'x', [5, null, {}, ''], {}]) { const s = await setup(); await s.press('old'); s.named = Array.isArray(bad) ? bad : []; await s.load(); assert.equal(s.item().status, 'sent', String(bad)); }
+});
+
+// Why: a ballot that waited because the meet had no working link stayed after a new link opened, under the words "It sends when you
+// are online", until a reload or a press.
+each('a new link sends the ballot that waited for one, by itself', async (kind) => {
+  let how = 'ok'; const refused = { status: 401, body: { error: 'unauthorized' } };
+  const { client } = rig(kind, { server: { '/my-rounds': () => (how === 'ok' ? { status: 200, body: ROUNDS } : refused), '/ballots': () => (how === 'ok' ? { status: 200, body: { state: 'submitted', ballot_id: 'b-1' } } : { status: 503 }) } });
+  const open = async () => { client.startLink({ meetId: MEET, token: TOKEN }); await client.continueLink(); await settle(8); };
+  await open(); await client.accept(); await settle(6); how = 'dead'; await client.load(); await settle(6); // the link ends, then the judge sends
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { w: 1 }); await settle(8); assert.equal(client.itemOf(MEET, 'panel-0001').status, 'waiting');
+  how = 'ok'; await open(); assert.equal(client.itemOf(MEET, 'panel-0001').status, 'sent');
+});
+
+// Why: a list can say "discarded" while a fix is on its way; its late answer must not bring the old ballot back.
+each('a discarded ballot: an answer that comes after the list said so changes nothing', async (kind) => {
+  let open, named; const wait = new Promise((r) => { open = r; });
+  const { client } = rig(kind, { server: { '/ballots': () => wait, '/my-rounds': () => ({ status: 200, body: { ...ROUNDS, rounds: [{ ...ROUND('panel-0001'), ...(named ? { discarded_ballots: [named] } : {}) }] } }) } });
+  client.startLink({ meetId: MEET, token: TOKEN }); await client.continueLink(); await settle(6); await client.accept(); await settle(6);
+  named = client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { w: 1 }).id; await settle(); await client.load(); await settle();
+  open({ status: 200, body: { state: 'submitted' } }); await settle(6);
+  assert.deepEqual([client.itemOf(MEET, 'panel-0001').status, client.itemOf(MEET, 'panel-0001').receipt], ['discarded', null]);
+});
+
+// Why: a ballot can stand for an older one whose answer got lost (its id is noted). When the organiser discarded that older
+// one, newer words pressed offline before still went by themselves. The judge must look once more, and then nothing is lost.
+each('a discarded ballot that another one stands for: the newer words wait for the judge, then go', async (kind) => {
+  for (const listFirst of [true, false]) for (const kept of [false, true]) { // kept: the server also has the newer one, and its answer got lost
+    let version = 1, named = null, how = 'lost', stored = null; const log = [];
+    const list = () => ({ status: 200, body: { ...ROUNDS, rounds: [{ ...ROUND('panel-0001'), panel_version: version, ...(named ? { discarded_ballots: [named] } : {}) }] } });
+    const ballots = ({ body: b }) => {
+      if (how === 'off') return { status: 503 };
+      let r = { status: 200, body: { state: 'submitted' } };
+      if (b.client_ballot_id === named) r = { status: 409, body: { error: 'ballot_discarded' } }; else if (b.panel_version !== version) r = { status: 409, body: { error: 'panel_changed' } };
+      else if (stored && stored.id !== b.client_ballot_id) r = { status: 409, body: { error: 'ballot_exists' } }; else stored = { id: b.client_ballot_id, w: b.payload.w };
+      log.push(b.payload.w); return how === 'lost' ? { status: 503 } : r;
+    };
+    const { client, store, state } = rig(kind, { server: { '/my-rounds': list, '/ballots': ballots, '/device': () => ({ status: 200, body: { device_token: DEVICE, same_account: true, account_mark: P('A').account_mark } }) } });
+    const press = async (w) => { const r = client.listed('panel-0001'); client.submit(MEET, { panelId: 'panel-0001', panelVersion: r ? r.panelVersion : 1, schemaVersion: 2, codes: [], listSeq: client.listSeq() }, { w }); await settle(6); };
+    const again = async () => { for (let i = 0; i < 3; i++) { state.now += 60 * 60 * 1000; await client.outbox.flush({ now: true }); await settle(6); } };
+    // Two ballots become one at the link: the link has a newer one already (its own earlier press), the account the older one.
+    const link = async () => { client.startLink({ meetId: MEET, token: TOKEN }); await client.continueLink(); await settle(6); if (client.statement()) { await client.accept(); await settle(6); } };
+    as(state, client, P('A')); await settle(); store.set(KEYS.meet, { meetId: MEET }); await press('old'); assert.equal(stored.w, 'old'); const old = stored.id;
+    how = 'off'; const all = client.outbox.items(), first = Object.values(all)[0];
+    store.set(KEYS.outbox, { ...all, 'newer-id-0001': { ...first, id: 'newer-id-0001', owner: DEV(), payload: { w: 'offline' }, madeAt: first.madeAt + 5, tries: 0 } });
+    await link(); assert.deepEqual([client.itemOf(MEET, 'panel-0001').id, client.itemOf(MEET, 'panel-0001').alt.map((x) => x.id)], ['newer-id-0001', [old]]);
+    named = old; stored = kept ? { id: 'newer-id-0001', w: 'offline' } : null; version = 2; const n = log.length;
+    if (listFirst) { await client.load(); await settle(6); how = 'ok'; } else { how = 'ok'; await client.load(); await settle(6); }
+    await again(); await client.load(); await again();
+    assert.deepEqual([log.length, client.itemOf(MEET, 'panel-0001').status], [n, 'discarded'], 'nothing goes by itself');
+    await press('new'); await again(); await client.load(); await again();
+    assert.deepEqual([stored.w, client.itemOf(MEET, 'panel-0001').status], ['new', 'sent']);
+  }
+});
+
+// Why: a refusal that comes after the session changed put the ballot back to waiting, also one the list had said is discarded.
+test('a discarded ballot stays discarded when its refusal comes after a session change', async () => {
+  let answer, mark = 'a'; const store = memStore(), wait = new Promise((r) => { answer = r; });
+  const box = A.createOutbox({ store, key: 'o', meetsKey: 'm', kind: 'debate', now: () => 1000, fetch: () => wait, deviceToken: () => '', online: () => true, random: () => 0.5, setTimer: () => 0, clearTimer: () => {}, newId: () => 'ballot-id-0001', mark: () => mark });
+  box.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, codes: [] }, { w: 1 }, 'in:a'); await settle();
+  assert.equal(box.discard(MEET, [{ panelId: 'panel-0001', discarded: ['ballot-id-0001'] }], 1), 1);
+  mark = 'b'; answer({ status: 409, json: async () => ({ error: 'ballot_discarded' }) }); await settle();
+  assert.equal(box.items()['ballot-id-0001'].status, 'discarded');
+});
+
+// Why: a judge sent from the phone, then on a laptop read "A ballot for this round is already in. Ask the organizer." The
+// organiser discarded the phone's ballot, and the laptop stayed blocked for good.
+each('a discarded ballot of another device: the one that was refused because of it can be sent here', async (kind) => {
+  let version = 1, named = [], stored = { id: 'phone-id-0001', w: 'phone' }; const log = [];
+  const list = () => ({ status: 200, body: { ...ROUNDS, rounds: [{ ...ROUND('panel-0001'), panel_version: version, ...(named.length ? { discarded_ballots: named } : {}) }] } });
+  const ballots = ({ body: b }) => { log.push(b.payload.w); if (stored && stored.id !== b.client_ballot_id) return { status: 409, body: { error: 'ballot_exists' } }; stored = { id: b.client_ballot_id, w: b.payload.w }; return { status: 200, body: { state: 'submitted' } }; };
+  const { client, state } = rig(kind, { server: { '/my-rounds': list, '/ballots': ballots } });
+  client.startLink({ meetId: MEET, token: TOKEN }); await client.continueLink(); await settle(6); await client.accept(); await settle(6);
+  const press = async (w) => { const r = client.listed('panel-0001'); client.submit(MEET, { panelId: 'panel-0001', panelVersion: r.panelVersion, schemaVersion: 2, codes: [], listSeq: client.listSeq() }, { w }); await settle(6); };
+  const load = async () => { for (let i = 0; i < 2; i++) { await client.load(); state.now += 60 * 60 * 1000; await client.outbox.flush({ now: true }); await settle(6); } };
+  const is = () => { const x = client.itemOf(MEET, 'panel-0001'); return [x.status, x.error, log.length]; };
+  await press('laptop'); assert.deepEqual(is(), ['final', 'ballot_exists', 1]);
+  version = 2; await load(); assert.deepEqual(is(), ['final', 'ballot_exists', 1], 'another change of the round: still blocked');
+  named = ['phone-id-0001']; stored = null; await load(); assert.deepEqual(is(), ['discarded', '', 1], 'a discard gives no new version; nothing goes by itself');
+  stored = { id: 'phone-id-0002', w: 'phone again' }; named = []; // the phone was faster: the list names none while a ballot is in
+  await press('laptop'); assert.deepEqual(is(), ['final', 'ballot_exists', 2]); await load(); assert.deepEqual(is(), ['final', 'ballot_exists', 2], 'no loop'); assert.equal(stored.w, 'phone again');
+  named = ['phone-id-0001', 'phone-id-0002']; stored = null; await load(); await press('laptop');
+  assert.deepEqual([stored.w, ...is()], ['laptop', 'sent', '', 3]); await load(); assert.deepEqual(is(), ['sent', '', 3]);
+});
+
+// Why: the list keeps naming a discarded ballot after the round is locked. A second device then asked for a new ballot in a
+// closed round. The copy of a ballot with a receipt goes at the lock; one the server refused was not taken, so its words stay.
+each('a discarded ballot in a round that is locked now: no new ballot is asked for, and only a copy with a receipt goes', async (kind) => {
+  for (const how of ['ballot_exists', 'sent']) {
+    let version = 1, state = 'open', named = null;
+    const list = () => ({ status: 200, body: { ...ROUNDS, rounds: [{ ...ROUND('panel-0001'), panel_version: version, state, ...(named ? { discarded_ballots: [named] } : {}) }] } });
+    const { client } = rig(kind, { server: { '/my-rounds': list, '/ballots': () => (how === 'sent' ? { status: 200, body: { state: 'submitted' } } : { status: 409, body: { error: 'ballot_exists' } }) } });
+    client.startLink({ meetId: MEET, token: TOKEN }); await client.continueLink(); await settle(6); await client.accept(); await settle(6);
+    client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { w: 1 }); await settle(6);
+    named = how === 'sent' ? client.itemOf(MEET, 'panel-0001').id : 'phone-id-0001'; version = 2; state = 'locked'; await client.load(); await settle(6);
+    // assert.deepEqual([client.itemOf(MEET, 'panel-0001'), client.outbox.isGone(MEET, 'panel-0001')], [null, true], how); // CHANGED: a refused ballot with no receipt keeps its round until the last day
+    assert.deepEqual([client.itemOf(MEET, 'panel-0001'), client.outbox.isGone(MEET, 'panel-0001')], [null, how === 'sent'], how);
+  }
+});
+
+// Why: the organiser discarded a ballot, then kept another one of this judge (a paper copy). The app went on asking for a new
+// ballot that nobody needs. The list then has the field without that id; with no field at all the server says nothing.
+each('a discarded ballot, and another one of the judge is in: no new one is asked for, until the list names it again', async (kind) => {
+  const OTHER = 'id-of-the-other-debate'; // one round can hold two debates: their ids come in one list
+  const setup = async (stored = null) => {
+    const s = { version: 1, named: undefined, dead: new Set(), stored, log: [] };
+    const list = () => { const now = { v: s.version, d: s.named }; return (s.wait || Promise.resolve()).then(() => ({ status: 200, body: { ...ROUNDS, rounds: [{ ...ROUND('panel-0001'), panel_version: now.v, ...(now.d === undefined ? {} : { discarded_ballots: now.d }) }] } })); };
+    const ballots = ({ body: b }) => { const id = b.client_ballot_id; s.log.push(b.payload.w); if (s.dead.has(id)) return { status: 409, body: { error: 'ballot_discarded' } }; if (s.stored && s.stored !== id) return { status: 409, body: { error: 'ballot_exists' } }; s.stored = id; return { status: 200, body: { state: 'submitted' } }; };
+    const { client, state } = rig(kind, { server: { '/my-rounds': list, '/ballots': ballots } });
+    client.startLink({ meetId: MEET, token: TOKEN }); await client.continueLink(); await settle(6); await client.accept(); await settle(6);
+    s.press = async (w) => { const r = client.listed('panel-0001'); client.submit(MEET, { panelId: 'panel-0001', panelVersion: r.panelVersion, schemaVersion: 2, codes: A.roundCodes(r), listSeq: client.listSeq() }, { w }); await settle(6); };
+    s.load = async (named) => { s.named = named; for (let i = 0; i < 2; i++) { await client.load(); state.now += 60 * 60 * 1000; await client.outbox.flush({ now: true }); await settle(6); } };
+    s.asks = () => { const x = client.itemOf(MEET, 'panel-0001'), todo = Boolean(A.nextRound([client.listed('panel-0001')], () => x, state.now).next), line = A.itemLine(x); assert.equal(line, todo ? A.TEXT.roundChanged : A.TEXT.exists); return todo; };
+    s.client = client; s.id = () => client.itemOf(MEET, 'panel-0001').id; return s;
+  };
+  // The version stays the same all the time: a discard does not raise it.
+  for (const none of [[], [OTHER]]) for (const learned of ['list', 'refusal']) {
+    const s = await setup(); await s.press('old'); const old = s.id(); s.dead.add(old); s.stored = null;
+    if (learned === 'list') await s.load([old, ...none]); else await s.press('fix');
+    assert.equal(s.asks(), true); await s.load(undefined); assert.equal(s.asks(), true, 'no field: nothing changes'); await s.load([5, null]); assert.equal(s.asks(), true, 'nor with a broken one');
+    s.stored = 'paper'; const n = s.log.length;
+    await s.load(none); assert.equal(s.asks(), false); await s.load(undefined); assert.equal(s.asks(), false); await s.load(none); assert.equal(s.asks(), false, 'also at the next load');
+    await s.press('not needed'); assert.equal(s.asks(), false);
+    s.stored = null; await s.load([old, ...none]); assert.equal(s.asks(), true, 'the other one is discarded too'); assert.equal(s.log.length, n, 'nothing went by itself');
+    await s.press('new'); assert.equal(s.stored, s.id()); assert.notEqual(s.id(), old); await s.load(none); assert.equal(s.client.itemOf(MEET, 'panel-0001').status, 'sent', 'its own new ballot stays sent');
+  }
+  { // refused here because the phone's was in; the list only ever names the phone's
+    const s = await setup('phone'); await s.press('laptop'); assert.equal(s.asks(), false); await s.load([]); assert.equal(s.asks(), false);
+    s.stored = null; await s.load(['phone']); assert.equal(s.asks(), true, 'not taken for "another one is in" at the next load');
+    s.stored = 'paper'; await s.load([]); assert.equal(s.asks(), false);
+    s.stored = null; await s.load(['phone', 'paper']); assert.equal(s.asks(), true); await s.press('laptop 2'); assert.equal(s.stored, s.id());
+  }
+  { // a list asked for before the refusal is too old to say that another one is in
+    const s = await setup(); await s.press('old'); let go; s.wait = new Promise((r) => { go = r; }); s.named = []; const late = s.client.load(); await settle();
+    s.dead.add(s.id()); s.stored = null; await s.press('fix'); assert.equal(s.asks(), true); go(); await late; await settle(6); assert.equal(s.asks(), true);
+  }
+});
+
+// Why: this device's ballot was refused because the phone's was in. The device guessed which discarded id that was; with two
+// debates in one round the guess was wrong, and the judge stayed blocked for good.
+test('a discarded ballot of another device, two debates in one round: a judge who is needed is never blocked', () => {
+  const store = memStore(), box = A.createOutbox({ store, key: 'o', meetsKey: 'm', kind: 'debate', now: () => 1000, fetch: async () => ({ status: 503 }), deviceToken: () => '', online: () => false, random: () => 0.5, setTimer: () => 0, clearTimer: () => {}, newId: () => 'laptop-id' });
+  const start = (over) => store.set('o', { 'laptop-id': { id: 'laptop-id', meetId: MEET, panelId: 'panel-0001', panelVersion: 1, rev: 1, payload: { w: 1 }, status: 'final', error: 'ballot_exists', tries: 0, nextAt: 0, receipt: null, owner: 'a', ...over } });
+  let seq = 0; const list = (version, ids, over = {}) => { box.discard(MEET, [{ panelId: 'panel-0001', panelVersion: version, discarded: ids }], over.seq ?? ++seq, over.owner ?? 'a'); return box.items()['laptop-id'].status; };
+  start(); assert.deepEqual([list(1, ['other-debate']), list(1, []), list(1, ['phone']), list(1, ['phone']), list(1, []), list(1, []), list(1, ['phone', 'paper'])], ['discarded', 'final', 'discarded', 'discarded', 'final', 'final', 'discarded']);
+  start({ status: 'discarded', error: '' }); assert.deepEqual([list(2, ['phone']), list(3, []), list(4, ['phone'])], ['discarded', 'final', 'discarded'], 'kept by an earlier version of the app');
+  start(); assert.deepEqual([list(2, ['x'], { owner: 'b' }), list(2, ['phone']), list(3, [], { owner: 'b' })], ['final', 'discarded', 'discarded'], 'the list of another judge says nothing about it');
+  // Lists of two pages that come in the wrong order: the one asked for last counts.
+  start(); seq = 10; list(2, ['phone']); assert.equal(list(3, [], { seq: 9 }), 'discarded'); assert.equal(list(3, []), 'final'); assert.equal(list(2, ['phone'], { seq: 10 }), 'final');
+  start({ status: 'sent', error: '', receipt: { at: 1, rev: 1 } }); assert.equal(list(2, ['laptop-id']), 'discarded'); const at = seq; assert.equal(list(3, [], { seq: at - 1 }), 'discarded'); assert.equal(list(3, []), 'final'); assert.equal(list(2, ['laptop-id'], { seq: at }), 'final'); assert.equal(list(4, ['laptop-id']), 'discarded');
+  store.set('m', {}); assert.ok(box.nextSeq(MEET) > at, 'the count never starts below a stored discard');
+});
+
+// Why: two lists came while a send was out (discarded, then another one is in). Its late answer put the ballot back to waiting,
+// so it went by itself, or showed "Received" for a ballot that does not count.
+test('a discarded ballot, another one is in, and only then the answer of a send comes: nothing goes, nothing is received', async () => {
+  for (const alt of [undefined, [{ id: 'older-id', rev: 1 }]]) for (const answer of [{ status: 503 }, { status: 200, json: async () => ({ state: 'submitted' }) }, { status: 409, json: async () => ({ error: 'panel_changed' }) }, 'session']) {
+    const store = memStore(); let go, sends = 0, mark = 'a'; const wait = new Promise((r) => { go = r; });
+    const box = A.createOutbox({ store, key: 'o', meetsKey: 'm', kind: 'debate', now: () => 1000, fetch: () => { sends++; return wait; }, deviceToken: () => '', online: () => true, random: () => 0.5, setTimer: () => 0, clearTimer: () => {}, newId: () => 'ballot-id-0001', mark: () => mark });
+    store.set('o', { 'ballot-id-0001': { id: 'ballot-id-0001', meetId: MEET, panelId: 'panel-0001', panelVersion: 1, rev: 2, payload: { w: 1 }, status: 'waiting', tries: 0, nextAt: 0, receipt: null, error: '', owner: 'a', alt } });
+    box.flush({ now: true }); await settle(); assert.equal(sends, 1);
+    for (const ids of [[alt ? 'older-id' : 'ballot-id-0001'], []]) box.discard(MEET, [{ panelId: 'panel-0001', panelVersion: 2, discarded: ids }], box.nextSeq(MEET), 'a');
+    if (answer === 'session') mark = 'b';
+    go(answer === 'session' ? { status: 409, json: async () => ({ error: 'ballot_discarded' }) } : answer); await settle(4); box.flush({ now: true }); await settle(4);
+    const x = Object.values(box.items())[0]; assert.deepEqual([sends, x.status, x.error, x.receipt], [1, 'final', 'ballot_exists', null]);
+  }
+});
+
+// Why: a ballot was open again after a discard, then another one was in. A new link then made one ballot of it and an older one
+// of the same judge, and its words went under the older id with no press.
+test('a discarded ballot, and a new link brings an older one of the same judge: nothing goes without a press', async () => {
+  for (const ids of [['phone-id'], ['laptop-id']]) for (const older of [{ status: 'refused', error: 'signin' }, { status: 'waiting', error: '' }, { status: 'sent', error: '', receipt: { at: 1, rev: 1 } }]) for (const lists of [[ids], [ids, []], [ids, [], ids, []]]) {
+    const store = memStore(), sent = []; let online = false;
+    const box = A.createOutbox({ store, key: 'o', meetsKey: 'm', kind: 'debate', now: () => 1000, fetch: async (u, o) => { sent.push(JSON.parse(o.body).payload.w); return { status: 200, json: async () => ({ state: 'submitted' }) }; }, deviceToken: () => '', online: () => online, random: () => 0.5, setTimer: () => 0, clearTimer: () => {}, newId: () => 'new-id' });
+    const item = (id, owner, madeAt, more) => ({ id, meetId: MEET, panelId: 'panel-0001', panelVersion: 1, rev: 1, payload: { w: id }, tries: 0, nextAt: 0, receipt: null, madeAt, owner, ...more });
+    store.set('o', { 'laptop-id': item('laptop-id', 'in', 5, { status: 'final', error: 'ballot_exists' }), 'older-id': item('older-id', 'link', 1, older) });
+    let v = 1; for (const d of lists) box.discard(MEET, [{ panelId: 'panel-0001', panelVersion: ++v, discarded: d }], box.nextSeq(MEET), 'in');
+    online = true; box.reown('in', 'link', MEET); await settle(4); box.flush({ now: true }); await settle(4);
+    assert.deepEqual(sent, [], JSON.stringify([ids, older.status, lists])); assert.equal(box.find(MEET, 'panel-0001', 'link').payload.w, 'laptop-id', 'the newest words stay');
+  }
+});
+
+// Why: the judge pressed again while a send still hung, and the ballot in its way was discarded meanwhile. The late "already in"
+// was taken for the newer press too, and a judge who was needed stayed blocked.
+each('a late refusal of an older send does not count for a newer press: that one gets its own answer', async (kind) => {
+  for (const gone of [true, false]) {
+    let hold = null, stored = 'phone'; const log = [];
+    const ballots = ({ body: b }) => { log.push(b.rev); const r = stored && stored !== b.client_ballot_id ? { status: 409, body: { error: 'ballot_exists' } } : { status: 200, body: { state: 'submitted' } }; if (r.status === 200) stored = b.client_ballot_id; return hold ? hold.then(() => r) : r; };
+    const { client, state } = rig(kind, { server: { '/my-rounds': () => ({ status: 200, body: { ...ROUNDS, rounds: [ROUND('panel-0001')] } }), '/ballots': ballots } });
+    client.startLink({ meetId: MEET, token: TOKEN }); await client.continueLink(); await settle(6); await client.accept(); await settle(6);
+    const press = async (w) => { client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2, listSeq: client.listSeq() }, { w }); await settle(6); };
+    let go; hold = new Promise((r) => { go = r; }); await press('first'); if (gone) stored = null; await press('second'); hold = null; go(); await settle(8);
+    for (let i = 0; i < 3; i++) { state.now += 60 * 60 * 1000; await client.outbox.flush({ now: true }); await settle(6); }
+    const x = client.itemOf(MEET, 'panel-0001'); assert.deepEqual([x.status, x.error, log], gone ? ['sent', '', [1, 2]] : ['final', 'ballot_exists', [1, 2]]);
+  }
+});
+
+// Why: a round was locked while a new ballot was still asked for. The page went on with "Check it before you send" in a closed
+// round. The organiser may have no ballot then, so the judge's words must stay on the device, as in a round never sent.
+each('a discarded ballot, and the round is locked before a new one came: nothing is asked for, and the round stays on the device', async (kind) => {
+  for (const between of [null, []]) for (const left of [[], undefined, 'same']) {
+    let state = 'open', named; const { client, state: at } = rig(kind, { server: { '/ballots': () => ({ status: 200, body: { state: 'submitted' } }), '/my-rounds': () => ({ status: 200, body: { ...ROUNDS, rounds: [{ ...ROUND('panel-0001'), state, ...(named ? { discarded_ballots: named } : {}) }] } }) } });
+    client.startLink({ meetId: MEET, token: TOKEN }); await client.continueLink(); await settle(6); await client.accept(); await settle(6);
+    named = [client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { w: 1 }).id]; await settle(6); await client.load(); await settle(6); assert.equal(client.itemOf(MEET, 'panel-0001').status, 'discarded');
+    if (between) { named = between; await client.load(); await settle(6); assert.equal(client.itemOf(MEET, 'panel-0001').status, 'final'); }
+    if (left !== 'same') named = left; state = 'locked'; await client.load(); await settle(6); await client.load(); await settle(6);
+    assert.deepEqual([client.itemOf(MEET, 'panel-0001'), client.outbox.isGone(MEET, 'panel-0001'), A.roundStatus(client.listed('panel-0001'), null, at.now)], [null, false, 'confirmed']);
+  }
+});
+
+// Why: the page said "already in" for a round. Then the round got other teams or entries, and the judge, who is needed for
+// them, stayed blocked for good.
+each('"already in" is for the codes of that ballot: with other codes the round opens again, and stays open', async (kind) => {
+  for (const how of ['own, then another one is in', 'own, then the round goes away at once', 'phone']) for (const field of [[], undefined]) {
+    let version = 1, named, code = 'A1', stored = how === 'phone' ? 'phone' : null; const log = [];
+    const mine = () => (kind === 'debate' ? { sides: { aff: { code }, neg: { code: 'B2' } } } : { speakers: [{ code, order: 1 }, { code: 'B2', order: 2 }] });
+    const list = () => ({ status: 200, body: { ...ROUNDS, rounds: [{ ...ROUND('panel-0001'), panel_version: version, ...mine(), ...(named ? { discarded_ballots: named } : {}) }] } });
+    const ballots = ({ body: b }) => { log.push(b.payload.w); if (stored && stored !== b.client_ballot_id) return { status: 409, body: { error: 'ballot_exists' } }; stored = b.client_ballot_id; return { status: 200, body: { state: 'submitted' } }; };
+    const { client, state } = rig(kind, { server: { '/my-rounds': list, '/ballots': ballots } });
+    client.startLink({ meetId: MEET, token: TOKEN }); await client.continueLink(); await settle(6); await client.accept(); await settle(6);
+    const press = async (w) => { const r = client.listed('panel-0001'); client.submit(MEET, { panelId: 'panel-0001', panelVersion: r.panelVersion, schemaVersion: 2, kind: r.kind, codes: A.roundCodes(r), listSeq: client.listSeq() }, { w }); await settle(6); };
+    const load = async () => { for (let i = 0; i < 3; i++) { await client.load(); state.now += 60 * 60 * 1000; await client.outbox.flush({ now: true }); await settle(6); } };
+    const is = () => client.itemOf(MEET, 'panel-0001').status, todo = () => Boolean(A.nextRound([client.listed('panel-0001')], () => client.itemOf(MEET, 'panel-0001'), Date.parse('2027-02-01T10:00:00-06:00')).next);
+    await press('old'); if (how !== 'phone') { named = [client.itemOf(MEET, 'panel-0001').id]; stored = null; await load(); if (how.includes('another')) stored = 'paper'; }
+    named = []; await load(); assert.equal(is(), 'final');
+    named = field; version = 2; await load(); assert.equal(is(), 'final', 'only the place or the time changed');
+    stored = null; version = 3; code = 'Z9'; await load(); assert.deepEqual([is(), log.length, todo()], ['discarded', 1, true], how); await press('new');
+    assert.deepEqual([is(), log.join()], ['sent', 'old,new']); await load(); assert.equal(is(), 'sent');
+  }
+});
+
+// Why: a round can be paired again with the same teams or entries. It is then another panel, and the judge must be able to send
+// for it, also when the page said "already in" for the earlier one.
+each('the same codes under a new panel: the round opens, whatever the earlier panel said', async (kind) => {
+  for (const how of ['sent', 'named', 'closed by an empty list', 'phone']) for (const after of ['named', 'empty', 'absent']) {
+    let panel = 'panel-0001', named, stored = how === 'phone' ? 'phone' : null; const log = [];
+    const list = () => ({ status: 200, body: { ...ROUNDS, rounds: [{ ...ROUND(panel), ...(named ? { discarded_ballots: named } : {}) }] } });
+    const ballots = ({ body: b }) => { log.push([b.panel_id, b.payload.w, b.client_ballot_id]); if (stored && stored !== b.client_ballot_id) return { status: 409, body: { error: 'ballot_exists' } }; stored = b.client_ballot_id; return { status: 200, body: { state: 'submitted' } }; };
+    const { client, state } = rig(kind, { server: { '/my-rounds': list, '/ballots': ballots } });
+    client.startLink({ meetId: MEET, token: TOKEN }); await client.continueLink(); await settle(6); await client.accept(); await settle(6);
+    const press = async (w) => { const r = client.listed(panel); client.submit(MEET, { panelId: panel, panelVersion: r.panelVersion, schemaVersion: 2, codes: A.roundCodes(r), listSeq: client.listSeq() }, { w }); await settle(6); };
+    const load = async () => { for (let i = 0; i < 2; i++) { await client.load(); state.now += 60 * 60 * 1000; await client.outbox.flush({ now: true }); await settle(6); } };
+    await press('old'); const old = how === 'phone' ? 'phone' : client.itemOf(MEET, panel).id;
+    if (how !== 'sent') { if (how !== 'phone') { named = [old]; await load(); } if (how !== 'named') { named = []; await load(); } }
+    stored = null; panel = 'panel-0009'; named = { named: [old], empty: [], absent: undefined }[after]; await load();
+    const r = client.listed(panel), item = () => client.itemOf(MEET, panel); assert.deepEqual([item(), A.sentForGood(item()), A.itemLine(item()), log.length], [null, false, '', 1], how + ', ' + after);
+    await press('new'); assert.equal(item().status, 'sent'); assert.deepEqual([log.length, log[1][0], log[1][1]], [2, 'panel-0009', 'new']); assert.notEqual(log[1][2], old); assert.equal(r.panelId, panel);
+    await load(); assert.deepEqual([item().status, log.length], ['sent', 2]);
+  }
+});
+
+// Why: a judge pressed Submit, the server refused, and at the next list of the locked round the round and its words were deleted.
+// The organiser never got them. A ballot with a receipt still goes at the lock, also when a later fix was refused.
+each('a ballot refused with no receipt: its round stays after the lock until the last day, which does not move', async (kind) => {
+  const DAY = 24 * 60 * 60 * 1000;
+  for (const error of ['ballot_final', 'ballot_exists', 'not_your_panel']) for (const how of ['pressed in the locked round', 'no answer, then locked', 'refused, then locked', 'taken, then a fix refused']) {
+    let status = 'open', ends = null, reply = () => ({ status: 409, body: { error } }); const refuse = reply;
+    const { client, state } = rig(kind, { server: { '/ballots': () => reply(), '/my-rounds': () => ({ status: 200, body: { ...ROUNDS, meet_ends: ends, rounds: [{ ...ROUND('panel-0001'), state: status }] } }) } });
+    const end = state.now + DAY; ends = new Date(end).toISOString();
+    client.startLink({ meetId: MEET, token: TOKEN }); await client.continueLink(); await settle(6); await client.accept(); await settle(6);
+    const press = async (w) => { client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2, codes: A.roundCodes(client.listed('panel-0001')), listSeq: client.listSeq() }, { w }); await settle(6); };
+    const load = async () => { await client.load(); await settle(6); }, gone = () => client.outbox.isGone(MEET, 'panel-0001');
+    if (how === 'pressed in the locked round') { status = 'locked'; await load(); await press(1); }
+    if (how === 'no answer, then locked') { reply = () => ({ status: 503 }); await press(1); status = 'locked'; await load(); assert.equal(client.itemOf(MEET, 'panel-0001').status, 'waiting', 'it can still be taken'); reply = refuse; state.now += 60 * 60 * 1000; await client.outbox.flush({ now: true }); await settle(6); }
+    if (how === 'refused, then locked') await press(1);
+    if (how === 'taken, then a fix refused') { reply = () => ({ status: 200, body: { state: 'submitted' } }); await press(1); reply = refuse; await press(2); }
+    assert.ok(['final', 'moved'].includes(client.itemOf(MEET, 'panel-0001').status), how);
+    status = 'locked'; await load(); await load();
+    assert.deepEqual([client.itemOf(MEET, 'panel-0001'), gone()], [null, how === 'taken, then a fix refused'], error + ', ' + how);
+    if (gone()) continue;
+    state.now = end + 2 * DAY - 1; client.outbox.expire(); assert.equal(gone(), false);
+    state.now = end + 2 * DAY; client.outbox.expire(); assert.equal(gone(), true, 'the last day, also for an app that was closed until then');
+  }
+});
+
+// Why: until the server has assigned rounds, a page may show and call nothing of them but one light question an hour. A link
+// must work at once all the same, and the page then does all it does at a start (the push setup too).
+each('the server has no assigned rounds yet: one question an hour, no profile call, nothing kept; a link starts the page in full', async (kind) => {
+  const OPEN = { ...KEYS, open: 'x.open' }; let answer = { status: 404, body: { error: 'not_found' } };
+  const { client, store, state, w, extra } = rig(kind, { server: { '/api/v1/meets': () => answer }, more: { keys: OPEN } }); let told = 0; client.onChange(() => told++);
+  const asks = () => w.calls.filter((c) => c.path === '/api/v1/meets').length, others = () => w.calls.filter((c) => c.path !== '/api/v1/meets').length;
+  await client.start(); await settle(6); assert.deepEqual([client.shown(), asks(), others(), told], [false, 1, 0, 0]);
+  await client.start(); await settle(6); assert.equal(asks(), 1);
+  // The account answer of the app's own profile call changes nothing here.
+  client.sessionSeen(P('Fictional Judge')); await settle(6); assert.deepEqual([asks(), others(), store.get(KEYS.session, null)], [1, 0, null]);
+  state.now += 60 * 60 * 1000 - 1; await client.start(); assert.equal(asks(), 1);
+  state.now += 1; await client.start(); await settle(6); assert.deepEqual([asks(), others(), client.shown()], [2, 0, false]);
+  state.now -= 5 * 60 * 60 * 1000; await client.start(); await settle(6); assert.equal(asks(), 3, 'a clock set back does not stop the question');
+  // No answer: nothing is noted, and the next start asks again. A look at the page asks at most once a minute.
+  state.now += 24 * 60 * 60 * 1000; answer = { status: 503 }; await client.start(); await settle(6); assert.deepEqual([asks(), store.get('x.open', null), client.shown()], [4, null, false]);
+  answer = { status: 404, body: { error: 'not_found' } }; await client.start(); await settle(6); assert.equal(asks(), 5);
+  // A link: it is shown, and the page starts in full once it worked.
+  client.startLink({ meetId: MEET, token: TOKEN }); assert.equal(client.shown(), true); assert.equal(others(), 0, 'nothing before Continue');
+  await client.continueLink(); await settle(10); assert.deepEqual([client.shown(), Boolean(client.statement()), extra.linked], [true, true, [MEET]]);
+  assert.ok(Number.isFinite(client.pushQ.state().fullAt), 'the start ran in full');
+});
+
+// Why: a dead link, or the address of a meet nobody here knows, must not ask the judge to try again where nothing can work.
+each('the server has no assigned rounds yet: a dead link and an old address say so, and My rounds does not stay', async (kind) => {
+  for (const [status, body] of [[404, { error: 'not_found' }], [405, null]]) {
+    const { client, w } = rig(kind, { server: { '/api/v1/meets': () => ({ status: 404, body: { error: 'not_found' } }), '/device': () => ({ status, body }) }, more: { keys: { ...KEYS, open: 'x.open' } } });
+    client.startLink({ meetId: MEET, token: TOKEN }); await client.continueLink(); await settle(6);
+    assert.deepEqual([client.linkMsg(), client.link(), client.shown()], [A.TEXT.linkDead, null, false]); client.clearLinkMsg();
+    const n = w.calls.filter((c) => c.path.endsWith('/profile')).length;
+    assert.equal(await client.findMeet('meet-0009'), false); assert.equal(client.linkMsg(), A.TEXT.linkDead); assert.equal(w.calls.filter((c) => c.path.endsWith('/profile')).length, n);
+  }
+});
+
+// Why: Speech Events lets one page write. A page that lost its place may not read the store either, and a read there throws
+// an error into the console. Such a page loads again before the judge uses it.
+each('a page that lost its writer reads nothing and asks nothing when it is looked at again', async (kind) => {
+  for (const open of [undefined, { open: false, at: 1 }, { open: true, at: 1 }]) {
+    let held = true; const { client, store, w } = rig(kind, { live: () => held, more: { keys: { ...KEYS, open: 'x.open' } } });
+    if (open) store.set('x.open', open); await client.start(); await settle(6);
+    const n = w.calls.length, get = store.get; held = false; store.get = () => { throw new Error('read without the writer'); };
+    assert.equal(client.shown(), false); w.fire('online'); w.fire('pageshow', { persisted: true }); w.fireDoc('visibilitychange'); await settle(6);
+    assert.equal(w.calls.length, n); store.get = get;
+  }
+});
+
+const OPENS = { ...KEYS, open: 'x.open' }, CLOSED = { status: 404, body: { error: 'not_found' } };
+// Why: a judge who touched an old link before the server opened has a session mark from then. The day the server opens, the
+// page must still list the account's meets and register its alerts, or no notice ever comes.
+each('the server opens: a signed-in judge gets their meets and alerts, whatever session mark is kept from before', async (kind) => {
+  for (const before of ['out', 'in', undefined]) {
+    const mine = P('Fictional'), profile = { state: 'in', profile: mine };
+    const { client, store, state, w } = rig(kind, { profile, more: { keys: OPENS }, server: { '/api/v1/meets': () => ({ status: 200, body: { meets: [{ id: 'meet-0007' }], signed_in: true } }) } });
+    store.set('x.open', { open: false, at: state.now - 2 * 60 * 60 * 1000 }); if (before) store.set(KEYS.session, { mark: before === 'out' ? A.sessionMarkOf(null) : A.sessionMarkOf(mine) });
+    client.sessionSeen(mine); await client.start(); await settle(12); // Debate: the app's own profile call may come first
+    assert.deepEqual(store.get(KEYS.listed, null), ['meet-0007'], String(before)); assert.equal('owed' in store.get('x.open', {}), false);
+    assert.ok(w.calls.some((c) => c.path.endsWith('/push')) || client.pushQ.state().queue.some((x) => x.kind === 'free'), 'the alerts of the account: ' + before);
+    const n = w.calls.filter((c) => c.path === '/api/v1/meets').length; client.sessionSeen(mine); await settle(6); assert.equal(w.calls.filter((c) => c.path === '/api/v1/meets').length, n, 'once');
+  }
+});
+
+// Why: a judge who closes the page before the answer came must not wait an hour for My rounds.
+each('a question cut off before its answer is asked again after 20 seconds', async (kind) => {
+  const { client, store, state, w } = rig(kind, { more: { keys: OPENS } }), asks = () => w.calls.filter((c) => c.path === '/api/v1/meets').length;
+  store.set('x.open', { open: false, at: state.now - 5000, asking: true }); await client.start(); await settle(6);
+  assert.deepEqual([asks(), client.shown()], [0, false], 'another page may still get its answer'); const [t] = w.timers.filter((x) => x.ms === 15000); assert.ok(t);
+  state.now += 15000; t.fn(); await settle(12); assert.equal(client.shown(), true); assert.equal(store.get('x.open', {}).open, true);
+});
+
+// Why: a judge who loads the page again while it asks must not wait 20 seconds for My rounds. An answer that is there stays.
+each('a page that goes while it asks: the next page asks at once; an answer that came is kept', async (kind) => {
+  let answer; const { client, store, state, w } = rig(kind, { more: { keys: OPENS }, server: { '/api/v1/meets': () => new Promise((done) => { answer = done; }) } });
+  const go = client.start(); await settle(6); assert.equal(store.get('x.open', {}).asking, true); w.fire('pagehide');
+  assert.deepEqual(store.get('x.open', null), { open: false });
+  const next = rig(kind, { more: { keys: OPENS } }); next.store.set('x.open', store.get('x.open', null)); await next.client.start(); await settle(12);
+  assert.equal(next.client.shown(), true); next.w.fire('pagehide'); assert.equal(next.store.get('x.open', {}).open, true);
+  store.set('x.open', { open: true, at: state.now }); w.fire('pagehide'); assert.equal(store.get('x.open', {}).open, true, 'another page got its answer');
+  answer({ status: 401, body: { error: 'signed_out' } }); await go; await settle(6);
+});
+
+// Why: "Clear this device" must not take My rounds away until the next start, also on a page that never asked itself.
+each('the stored data goes: My rounds stays on a page that read the answer from the device', async (kind) => {
+  const { client, store, state } = rig(kind, { more: { keys: OPENS } }); store.set('x.open', { open: true, at: state.now });
+  await client.start(); await settle(6); assert.equal(client.shown(), true); store.del('x.open'); client.reset(); assert.equal(client.shown(), true);
+});
+
+// Why: two pages can ask one after the other. A late "not there" or no answer must not hide My rounds that the other page found.
+each('a late answer never goes over the open one of another page', async (kind) => {
+  for (const late of [CLOSED, { status: 503, body: null }]) {
+    let answer; const { client, store, state } = rig(kind, { more: { keys: OPENS }, server: { '/api/v1/meets': () => new Promise((done) => { answer = done; }) } });
+    const go = client.start(); await settle(6); store.set('x.open', { open: true, at: state.now }); answer(late); await settle(12);
+    assert.equal(store.get('x.open', {}).open, true, String(late.status)); assert.equal(client.shown(), true); void go;
+  }
+});
+
+// Why: a page that waited and was started by the other page's answer must not start a second time when its own wait ends.
+each('the wait for another page ends quietly when that page got its answer', async (kind) => {
+  const mine = P('Fictional'), { client, store, state, w } = rig(kind, { profile: { state: 'in', profile: mine }, more: { keys: OPENS }, server: { '/api/v1/meets': () => ({ status: 200, body: { meets: [{ id: 'meet-0007' }], signed_in: true } }) } });
+  store.set('x.open', { open: false, at: state.now - 5000, asking: true }); await client.start(); await settle(6); const [t] = w.timers.filter((x) => x.ms === 15000);
+  store.set('x.open', { open: true, at: state.now }); w.fire('storage', { key: 'x.open', newValue: '{}' }); await settle(12); assert.equal(client.shown(), true);
+  const n = w.calls.length; state.now += 15000; t.fn(); await settle(12); assert.equal(w.calls.length, n);
+});
+
+// Why: a judge who puts a good link away for now must still find My rounds.
+each('Not now on a link: My rounds stays when the server is open, and goes when it is not', async (kind) => {
+  for (const [answer, want] of [[{ status: 401, body: { error: 'signed_out' } }, true], [CLOSED, false]]) {
+    const { client, state, store, w } = rig(kind, { more: { keys: OPENS }, server: { '/api/v1/meets': () => answer } }); store.set('x.open', { open: false, at: state.now - 1000 });
+    client.startLink({ meetId: MEET, token: TOKEN }); await client.start(); await settle(6); client.dropLink(); await settle(12); assert.equal(client.shown(), want);
+    const n = w.calls.length; client.dropLink(); await settle(6); assert.equal(w.calls.length, n, 'no link: nothing to ask');
+  }
+});
+
+// Why: a browser that does not save must not make a page ask at every look, nor hide My rounds.
+each('a device that cannot save: the answer is held in memory', async (kind) => {
+  for (const [answer, want] of [[{ status: 401, body: { error: 'signed_out' } }, true], [CLOSED, false]]) {
+    const { client, state, w } = rig(kind, { more: { keys: OPENS, keep: () => {} }, server: { '/api/v1/meets': () => answer } });
+    await client.start(); await settle(12); assert.equal(client.shown(), want); const n = w.calls.filter((c) => c.path === '/api/v1/meets').length;
+    for (let i = 0; i < 3; i++) { state.now += 10000; w.fireDoc('visibilitychange'); await settle(6); }
+    assert.deepEqual([client.shown(), w.calls.filter((c) => c.path === '/api/v1/meets').length], [want, n]);
+  }
+});
+
+// Why: a server in trouble must not be asked at every look at the page.
+each('no answer: a look asks again after a minute, a page back online at once', async (kind) => {
+  const { client, state, w } = rig(kind, { more: { keys: OPENS }, server: { '/api/v1/meets': () => ({ status: 503 }) } }), look = async (ms) => { state.now += ms; w.fireDoc('visibilitychange'); await settle(6); return w.calls.length; };
+  await client.start(); await settle(6); assert.deepEqual([await look(10000), await look(10000), await look(50000)], [1, 1, 2]); w.fire('online'); await settle(6); assert.equal(w.calls.length, 3);
+});
+
+// Why: "Clear this device" forgets the judge's data, not that the server has assigned rounds.
+each('after Clear this device My rounds stays on the page; another page that waited starts when the first got the answer', async (kind) => {
+  const { client, store, w } = rig(kind, { more: { keys: OPENS } }); await client.start(); await settle(12); store.m.clear(); client.reset(); assert.equal(client.shown(), true);
+  const b = rig(kind, { more: { keys: OPENS }, profile: { state: 'in', profile: P('Fictional') } }); b.store.set('x.open', { open: false, at: b.state.now, asking: true }); await b.client.start(); assert.equal(b.w.calls.length, 0);
+  b.store.set('x.open', { open: true, at: b.state.now, owed: true }); b.w.fire('storage', { key: 'x.open' }); await settle(12); assert.ok(b.client.shown() && b.w.calls.length > 0); assert.ok(w.calls.length > 0);
 });

@@ -112,7 +112,9 @@ function renderViewChip() {
 function selectSpeech(i) {
   R.cur = i; save();
   renderSpeeches(); renderClock(); renderTranscript();
+  phoneFlowFollows();
 }
+const phoneFlowFollows = () => { if (typeof FlowMobile !== 'undefined' && FlowMobile.active() && FlowMobile.clockMoved()) { renderTranscript(); FlowItems.redraw(); } }; // it shows one speech
 function backToRunning() { if (R.run) selectSpeech(speechIdx(R.run.id)); }
 function startSpeech() {
   stopPrep();
@@ -139,7 +141,7 @@ function speechStopped(run, left) {
   saveClocks();
   const wasBrowserRec = recWanted && activeEngine === 'browser';
   recStoppedByReload = false;
-  stopRec(); renderClock(); renderSpeeches(); renderTranscript(); renderRecStrip();
+  stopRec(); renderClock(); renderSpeeches(); renderTranscript(); renderRecStrip(); phoneFlowFollows();
   if (wasBrowserRec) scheduleFlow(s.id, true);
   maybeD2Note();
 }
@@ -149,6 +151,10 @@ $('#speech-list').addEventListener('click', (e) => { const b = e.target.closest(
 $('#cv-speech-list').addEventListener('click', (e) => { const b = e.target.closest('.sp'); if (b) selectSpeech(Number(b.dataset.i)); });
 $('#view-back').addEventListener('click', backToRunning);
 $('#t-start').addEventListener('click', toggleClock);
+// A mouse press on Start, Pause or a prep clock while an entry box is open: the cursor stays in the box, so the words typed next go there.
+let clockMouse = false;
+document.addEventListener('pointerdown', (e) => { clockMouse = e.pointerType === 'mouse'; }, true);
+document.addEventListener('mousedown', (e) => { if (clockMouse && e.button === 0 && e.target.closest('#t-start, [data-prep]') && document.activeElement?.closest('.item-editor, #flow-mobile-compose')) e.preventDefault(); });
 $('#cv-start').addEventListener('click', toggleClock);
 // Reset and Next speech act on the running speech if one runs (pausing first returns the view to it); else on the viewed speech.
 function resetSpeechClock() {
@@ -182,11 +188,12 @@ $('#cv-reset').addEventListener('click', () => {
   const s = runSp();
   const before = R.run ? L.leftAt(R.run.endAt, Date.now()) : R.timeLeft[s.id];
   resetSpeechClock();
-  undoToast(L.shortSpeech(s.id) + ' clock reset.', 'reset ' + L.shortSpeech(s.id) + ' clock', () => {
+  if (before == null || before === leftFor(s)) return; // nothing to bring back: an Undo that waits stays
+  undoToast(L.shortSpeech(s.id) + ' clock reset.', 'reset ' + L.shortSpeech(s.id) + ' clock', forRound(() => {
     if (R.run && R.run.id === s.id) return false;
     if (before == null) delete R.timeLeft[s.id]; else R.timeLeft[s.id] = before;
     saveClocks(); renderClock(); renderSpeeches();
-  }, L.shortSpeech(s.id) + ' clock restored.');
+  }), L.shortSpeech(s.id) + ' clock restored.');
 });
 // The device slept or the tab was hidden: the wall clock moved on, so redraw at once.
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { renderClock(); renderPrep(); } });
@@ -289,14 +296,21 @@ function restoreClocksOnLoad() {
 // A second tab on the same round: the clock unit with the newer savedAt wins, so only one clock runs.
 // Flow text is not merged (the newest write wins).
 let otherTabWarned = false;
+// While this page loads, the scripts that take a save over are not all there: it is held, and app.js takes it before the
+// clocks start again (else this page's older clock would be saved as the newest).
+let heldRounds = [];
+function takeHeldRounds() { const held = heldRounds || []; heldRounds = null; held.forEach(followRound); }
 addEventListener('storage', (e) => {
   if (e.key !== STORE || !e.newValue) return;
+  if (heldRounds) heldRounds.push(e); else followRound(e);
+});
+function followRound(e) {
   let inc; try { inc = JSON.parse(e.newValue); } catch { return; }
   if (!inc || inc.id !== R.id) return;
   const newer = L.clockUnitIsNewer(R, inc);
   if (newer) takeClock(inc);
   takeSchool(inc, newer); // after the clock: a running speech sets "Judging for"
-});
+}
 function takeClock(inc) {
   R.run = inc.run || null; R.prepRun = inc.prepRun || null;
   R.timeLeft = inc.timeLeft || {}; R.prepLeft = inc.prepLeft || R.prepLeft; R.savedAt = inc.savedAt;
@@ -307,7 +321,7 @@ function takeClock(inc) {
   if (!otherTabWarned) {
     otherTabWarned = true;
     const noKey = canSetup() && !S.rememberKeys && !Object.keys(keys).length ? ' This tab has no AI key. Paste it here too, or turn on Remember this key in Settings.' : '';
-    toast('Tabula is open in another tab. Use one tab per round. The newest change wins.' + noKey, { key: 'other-tab' });
+    toast((R.assigned ? 'Tabula is open in another tab. Use one tab per round.' : "Tabula is open in another tab. Use only one: the last change in either tab replaces the other's.") + noKey, { key: 'other-tab' });
   }
 }
 

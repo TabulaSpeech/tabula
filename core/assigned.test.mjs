@@ -1,5 +1,6 @@
 // Tests for core/assigned.js: the link, the round list, the status, and the ballot outbox (resend, offline, rev order,
 // the 409 answers). Fakes stand in for fetch, storage, the clock and timers. Run with: node --test
+// CHANGED: the words on screen say "organizer" (they said "organiser"): the rest of both apps is in US spelling.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as A from './assigned.js';
@@ -108,7 +109,7 @@ test('outbox: 409 not_your_panel keeps the ballot and stops retrying, with the m
   const item = r.outbox.items()['cb-0001'];
   assert.equal(item.status, 'moved');
   assert.deepEqual(item.payload, BALLOT, 'the ballot stays on the device');
-  assert.equal(A.itemLine(item), 'The organiser moved you. They have your ballot and will place it.');
+  assert.equal(A.itemLine(item), 'The organizer moved you. They have your ballot and will place it.');
   await r.tick(60 * 60 * 1000);
   assert.equal(r.calls.length, 1);
 });
@@ -120,7 +121,7 @@ test('outbox: 409 ballot_final keeps the ballot and stops retrying, with the fin
   const item = r.outbox.items()['cb-0001'];
   assert.equal(item.status, 'final');
   assert.deepEqual(item.payload, BALLOT);
-  assert.equal(A.itemLine(item), 'The organiser has this ballot. Ask them to change it.');
+  assert.equal(A.itemLine(item), 'The organizer has this ballot. Ask them to change it.');
   await r.tick(60 * 60 * 1000);
   assert.equal(r.calls.length, 1);
 });
@@ -192,6 +193,17 @@ test('roundStatus: Upcoming, Now, Ballot due, Submitted, Confirmed', () => {
   assert.equal(A.roundStatus(round, { status: 'sent', rev: 2, receipt: { rev: 1 } }, start), 'now', 'a receipt for an older rev is not "Submitted"');
   assert.equal(A.roundStatus(round, { status: 'sent', rev: 1, receipt: { rev: 1 } }, start), 'submitted');
   assert.equal(A.roundStatus({ ...round, state: 'locked' }, null, start), 'confirmed');
+  const sent = { status: 'sent', rev: 1, receipt: { rev: 1 }, panelVersion: 1, kind: 'debate', codes: ['AB12', 'CD34'] };
+  const now = (aff, neg, more = {}) => ({ ...round, panelVersion: 2, kind: 'debate', source: { room: 'Library', sides: { neg: { code: neg }, aff: { code: aff } } }, ...more });
+  assert.equal(A.roundStatus(now('AB12', 'CD34'), sent, start), 'submitted', 'only the room, the time or the panel changed');
+  assert.equal(A.nextRound([now('AB12', 'CD34')], () => sent, start).next, null);
+  for (const r of [now('CD34', 'AB12'), now('ZZ99', 'CD34'), now('AB12', 'CD34', { kind: 'speech' })]) { assert.equal(A.roundStatus(r, sent, start), 'now', 'sides turned, another team, another kind'); assert.equal(A.nextRound([r], () => sent, start).next, r); }
+  assert.equal(A.roundStatus(now('AB12', 'CD34', { panelVersion: 1 }), { ...sent, panelVersion: 3 }, start), 'submitted', 'the change was undone: the older version is back');
+  const list = (...codes) => ({ ...round, panelVersion: 2, kind: 'speech', source: { speakers: codes.map((code, i) => ({ code, order: i + 1 })) } }), speech = { ...sent, kind: 'speech', codes: ['A12', 'B07'] };
+  assert.deepEqual([list('B07', 'A12'), list('A12', 'C33'), list('A12'), list('A12', 'B07', 'C33')].map((r) => A.roundStatus(r, speech, start)), ['submitted', 'now', 'now', 'now'], 'another order alone changes nothing');
+  for (const item of [{ status: 'final' }, { status: 'moved' }, { status: 'refused', error: 'wrong_kind' }]) assert.equal(A.nextRound([round], () => item, start).next, null, 'the server closed it: ' + item.status);
+  assert.deepEqual([undefined, true].map((freed) => A.nextRound([round], () => ({ status: 'held', freed }), start).next), [null, round], 'a held ballot that waits for a press is the next card again');
+  assert.equal(A.nextRound([round], () => null, start, () => false).next, null, 'a round this copy cannot open is never the big card');
   assert.equal(A.STATUS_LABEL.due, 'Ballot due');
 });
 
@@ -297,6 +309,60 @@ test('outbox: a ballot goes on lock + receipt, or 2 days after the meet; the app
   assert.deepEqual(o.items(), {});
 });
 
+// Why: a judge sent a short ballot, wrote more, and did not press "Send the fix". The round was locked, and at the next
+// list the round and the later words were deleted with no message. Another judge's words on the same device went too.
+test('outbox: a locked round with words that the organiser does not have stays, closed, until its last day', async () => {
+  let now = 0, ids = 0, answer = { status: 200, body: {} };
+  const store = { m: {}, get(k, d) { return k in this.m ? JSON.parse(this.m[k]) : d; }, set(k, v) { this.m[k] = JSON.stringify(v); } };
+  const copy = (id, owner, words, at = 1) => ({ id, owner, at, words, differs: (x) => x.payload.w !== words });
+  let copies = [];
+  const sent = [], dropped = [], o = A.createOutbox({ store, key: 'k', meetsKey: 'k.meets', fetch: async (url, init) => { sent.push(JSON.parse(init.body)); return { status: answer.status, json: async () => answer.body }; }, now: () => now, deviceToken: () => '', online: () => true,
+    random: () => 0.5, setTimer: () => 0, clearTimer: () => {}, newId: () => 'cb-000' + (++ids), copies: (m, p) => (m === MEET && p === 'panel-0001' ? copies : []), dropped: (xs) => dropped.push(...xs.map((x) => x.id)) });
+  const all = async () => { for (let i = 0; i < 4; i++) await settle(); }, press = async (w, by = 'ana') => { const x = o.submit(MEET, ROUND, { w }, by); await all(); return x; }, item = (by = 'ana') => o.find(MEET, 'panel-0001', by);
+  const lock = () => o.prune(MEET, ['panel-0001'], []), gone = (id) => o.isGone(MEET, 'panel-0001', id);
+  o.setMeetEnd(MEET, 1000);
+  // Changed after the send: it stays, and nothing sends it.
+  await press('short'); copies = [copy('r1', 'ana', 'short and more')];
+  assert.equal(lock(), 0);
+  assert.deepEqual([item().closed, A.sentForGood(item()), gone('r1'), dropped], [true, true, false, []]);
+  await press('short and more'); await o.online(); await all();
+  assert.deepEqual([sent.length, item().rev, item().payload], [1, 1, { w: 'short' }], 'a press sends nothing');
+  // The round is open again: the fix can go. A round gone from the list stays closed.
+  o.prune(MEET, [], []); assert.equal(item().closed, true);
+  o.prune(MEET, [], ['panel-0001']); assert.equal(A.sentForGood(item()), false);
+  await press('short and more'); assert.equal(sent.length, 2);
+  // The newest copy of the owner counts: it is as it was sent, so the round goes, as before.
+  copies = [copy('r0', 'ana', 'older', 1), copy('r1', 'ana', 'short and more', 2)];
+  assert.equal(lock(), 1); assert.deepEqual([gone('r1'), gone('r0'), gone(), dropped], [true, true, true, ['cb-0001']]);
+  // Another judge of the same device: words never sent, and words after a send. Only the first judge's copy goes.
+  copies = [copy('b1', 'ben', 'mine')]; store.m['k.meets'] = '{}';
+  await press('a'); copies.push(copy('a1', 'ana', 'a')); lock();
+  assert.deepEqual([gone('a1'), gone('b1'), item()], [true, false, null]);
+  await press('mine', 'ben'); copies = [copy('b1', 'ben', 'mine and more')]; lock();
+  assert.deepEqual([item('ben').closed, gone('b1')], [true, false]);
+  // A fix that the server refused is not with the organiser, also when the page shows that very fix.
+  copies = [copy('c1', 'cy', 'fix')]; store.m['k.meets'] = '{}'; await press('first', 'cy'); answer = { status: 409, body: { error: 'ballot_final' } }; await press('fix', 'cy');
+  assert.deepEqual([item('cy').status, item('cy').receipt.rev, item('cy').rev], ['final', 1, 2]); lock();
+  assert.deepEqual([item('cy').closed, gone('c1')], [true, false]);
+  // The round is open again: a list from before the refusal frees nothing, a later one lets the judge press again.
+  const early = item('cy').refusedSeq - 1; o.prune(MEET, [], ['panel-0001'], early); assert.equal(A.sentForGood(item('cy')), true);
+  o.prune(MEET, [], ['panel-0001'], o.nextSeq(MEET), ['panel-0001']); assert.equal(A.sentForGood(item('cy')), true, 'confirmed is not open again');
+  const before = sent.length; o.prune(MEET, [], ['panel-0001'], o.nextSeq(MEET)); await o.online(); await all();
+  assert.deepEqual([A.sentForGood(item('cy')), A.itemLine(item('cy')), sent.length], [false, A.TEXT.refused, before], 'nothing goes without a press');
+  lock(); assert.equal(item('cy').closed, true, 'locked again before a press'); o.prune(MEET, [], ['panel-0001'], o.nextSeq(MEET)); assert.equal(A.sentForGood(item('cy')), false);
+  answer = { status: 200, body: {} }; await press('fix', 'cy'); assert.deepEqual([sent.length, item('cy').status, item('cy').receipt.rev, item('cy').error], [before + 1, 'sent', 2, '']);
+  // A copy that was only opened has no words to keep.
+  copies = [copy('c3', 'cy', '', 0)]; assert.equal(lock(), 1); assert.equal(gone('c3'), true);
+  // The organiser takes one judge off the round (403 for that row): the other judge's words on the device stay.
+  copies = [copy('a2', 'ana', 'a'), copy('b2', 'ben', 'mine')]; answer = { status: 403, body: { error: 'not_available', scope: 'row' } }; await press('a');
+  assert.deepEqual([item(), gone('a2'), gone('b2')], [null, true, false]);
+  await press('mine', 'ben'); assert.deepEqual([gone('b2')], [true], 'then the other judge too');
+  copies = [copy('b1', 'ben', 'mine'), copy('c1', 'cy', 'fix')]; answer = { status: 200, body: {} };
+  // Its last day: every copy goes.
+  o.setMeetEnd(MEET, 1000); now = 1000 + A.KEEP_AFTER_MEET_MS; o.expire();
+  assert.deepEqual([o.items(), gone('b1'), gone('c1')], [{}, true, true]);
+});
+
 // Why: the normal flow is load the list, open a round, submit, and never open My rounds again.
 // A ballot submitted after the last load must still end 2 days after the meet, and every copy of a round (also one never
 // submitted) must be known as gone, so the app can delete it and refuse to save it again.
@@ -387,6 +453,15 @@ test('outcomes: device message and check-in text only for their own answers', ()
   assert.deepEqual(A.checkInOutcome(403, { error: 'not_available' }), { gated: true, text: '' }, 'gated also with no text');
   assert.equal(A.checkInOutcome(500, { text: 'Placeholder server text.' }), 'failed');
   assert.equal(A.checkInOutcome(204, null), 'ok');
+  // Why: "Try again" is wrong before the first day. The server's own text says when; without it the old line stays.
+  assert.deepEqual(A.checkInOutcome(409, { error: 'check_in_too_early', text: 'You can check in on Friday.' }), { text: 'You can check in on Friday.' });
+  assert.equal(A.checkInOutcome(409, { error: 'check_in_too_early' }), 'failed');
+  // The server names its words message.
+  assert.deepEqual(A.checkInOutcome(409, { error: 'check_in_too_early', message: ' You can check in on Friday. ' }), { text: 'You can check in on Friday.' });
+  assert.equal(A.checkInOutcome(409, { error: 'check_in_too_early', message: 'x'.repeat(300) }).text.length, 200);
+  for (const message of ['', '  ', 7, null, { a: 1 }]) assert.equal(A.checkInOutcome(409, { error: 'check_in_too_early', message }), 'failed');
+  assert.equal(A.checkInOutcome(409, { error: 'other', message: 'Placeholder server text.' }), 'failed');
+  assert.equal(A.checkInOutcome(409, { error: 'other', text: 'Placeholder server text.' }), 'failed');
   assert.equal(A.checkInOutcome(401, {}), 'signin');
   assert.equal(A.checkInOutcome(0, null), 'offline');
 });
@@ -1331,18 +1406,227 @@ test('receiptText: one full stop, also after a time that ends in one', (t) => {
 // a copy that was opened again after the refusal.
 test('itemLine: a refused round that the last list left out says so, and "Check it before you send" does not show', () => {
   const it = { status: 'refused', error: 'panel_changed', refusedSeq: 1, unlisted: true };
-  assert.equal(A.itemLine(it, null), 'This round is not on your list now. Ask the organiser.');
-  assert.equal(A.itemLine(it, 5), 'This round is not on your list now. Ask the organiser.');
+  assert.equal(A.itemLine(it, null), 'This round is not on your list now. Ask the organizer.');
+  assert.equal(A.itemLine(it, 5), 'This round is not on your list now. Ask the organizer.');
   assert.equal(A.changedLineShows(it, 5), false);
   assert.equal(A.changedLineShows({ ...it, unlisted: false }, 5), true);
 });
 
 // Why: beside the button a judge who was signed in read "You are not signed in"; the line must say that the ballot is
 // safe and what to do. A ballot the organiser has must not read as not sent.
-test('itemLine: a ballot the sign-in stopped is saved here and not sent yet, unless the organiser has this very ballot', () => {
+test('itemLine: a ballot the sign-in stopped is saved here and not sent yet, unless the organizer has this very ballot', () => {
   const it = { status: 'refused', error: 'signin', rev: 2 };
-  const words = 'Not sent yet. It is saved on this device. Press the button again. If that does not work, sign in again or ask the organiser for a new link.';
+  const words = 'Not sent yet. It is saved on this device. Press the button again. If that does not work, sign in again or ask the organizer for a new link.';
   assert.equal(A.itemLine(it), words);
   assert.equal(A.itemLine({ ...it, receipt: { at: 1000, rev: 1 } }), words);
   assert.equal(A.itemLine({ ...it, receipt: { at: 1000, rev: 2 } }), A.receiptText(1000));
+});
+
+// Why: the server must know whose ballot it gets, to refuse it when the session is another account's. A link's ballot
+// belongs to the device: its owner is a hash of its token, and stays here.
+test('ballotRequest: the owner goes with an account\'s ballot, never with a device\'s', () => {
+  const it = { meetId: 'meet-0001', id: 'cb-0001', rev: 1, panelId: 'p-0001', panelVersion: 1, schemaVersion: 2, payload: {} };
+  const owner = (o) => JSON.parse(A.ballotRequest({ ...it, owner: o }, '').init.body).owner;
+  assert.equal(owner('in:a1:mark-of-ana'), 'in:a1:mark-of-ana');
+  for (const o of ['device:abc', 'in:u1', undefined, null]) assert.equal(owner(o), undefined);
+});
+
+// Why: the server makes the same owner from the account mark it holds. If the two sides differ by one digit, every
+// ballot of an account is refused. These values are in the server's tests too.
+test('the owner mark: fixed values, the same on the server', () => {
+  assert.equal(A.MARK_ACCOUNT + A.shortHash('acct-mark-example-0001'), 'in:a1:44ce3829dcb7bc05');
+  assert.equal(A.MARK_ACCOUNT + A.shortHash('Zz-_09azAZ'), 'in:a1:60d6ecc68f02162a');
+  assert.equal(A.sessionMarkOf({ account_mark: 'acct-mark-example-0001' }), 'in:a1:44ce3829dcb7bc05');
+  assert.equal(A.sessionMarkOf({ account_mark: 'Zz-_09azAZ' }), A.MARK_UNKNOWN, 'under 16 characters: not a mark the app takes');
+});
+
+// An outbox with stored ballots, one per [panel, fields]. answer(panel id) -> a status, or 0 for no answer. sent: the
+// panels in the order they went. timers: { ms, fn } as they were set.
+function storedRig(list, answer = () => 200) {
+  const s = { now: 1_000_000, sent: [], timers: [], after: null };
+  const saved = new Map([['k.outbox', JSON.stringify(Object.fromEntries(list.map(([panelId, more]) => ['cb-' + panelId, { id: 'cb-' + panelId, meetId: MEET, ...ROUND, panelId, rev: 1, payload: BALLOT, status: 'waiting', tries: 0, nextAt: 0, receipt: null, error: '', ...more }])))]]);
+  s.saved = saved;
+  s.outbox = A.createOutbox({ store: { get: (k, d) => (saved.has(k) ? JSON.parse(saved.get(k)) : d), set: (k, v) => saved.set(k, JSON.stringify(v)) }, key: 'k.outbox', now: () => s.now, deviceToken: () => 'tok', online: () => true,
+    random: () => 0.5, setTimer: (fn, ms) => { s.timers.push({ ms, fn }); return s.timers.length; }, clearTimer: () => {}, newId: () => 'x',
+    fetch: async (url, init) => { const id = JSON.parse(init.body).panel_id; s.sent.push(id); if (s.during) await s.during(id); const st = answer(id); if (!st) throw new Error('timeout'); return { status: st, json: async () => ({}) }; } });
+  s.of = (panelId) => s.outbox.items()['cb-' + panelId];
+  return s;
+}
+const HANGING = ['h-1', 'h-2', 'h-3', 'h-4', 'h-5'];
+
+// Why: the order is by the longest wait, not by the fewest failures. By failures, a good ballot that failed often while
+// the server was away came after every ballot that hangs, again and again.
+test('outbox: the ballot due longest goes first, also with more failed tries than the others', async () => {
+  const s = storedRig([...HANGING.map((id) => [id, { tries: 1, nextAt: 900_000 }]), ['good', { tries: 9, nextAt: 800_000 }]], (id) => (id === 'good' ? 200 : 0));
+  await s.outbox.flush();
+  assert.equal(s.sent[0], 'good');
+});
+
+// Why: a ballot that hangs is often the one on its way when the judge reloads. It must not go first after each reload.
+test('outbox: a ballot left "sending" goes after the others that are due', async () => {
+  const s = storedRig([['left', { status: 'sending', tries: 3 }], ['good', { nextAt: 900_000 }]], (id) => (id === 'good' ? 200 : 0));
+  await s.outbox.flush();
+  assert.deepEqual(s.sent, ['good', 'left']);
+});
+
+// Why: damaged storage. A time that is no number set a timer of 0 ms again and again; a time far away (a clock set back)
+// kept the ballot for that long.
+test('outbox: a next time or a count of tries that is no usable number: the ballot is due, with a normal wait after', async () => {
+  for (const bad of [{ nextAt: null }, { nextAt: 'soon' }, { nextAt: {} }, { nextAt: undefined }, { nextAt: 1e15 }, { tries: null }, { tries: 'x' }, { tries: -5 }, { tries: 1.5 }]) {
+    const s = storedRig([['p-1', bad]], () => 503);
+    await s.outbox.flush();
+    assert.deepEqual([s.sent.length, s.of('p-1').tries, s.of('p-1').nextAt], [1, 1, s.now + A.retryDelay(1, () => 0.5)], JSON.stringify(bad));
+    assert.ok(s.timers.every((x) => x.ms >= 1000), JSON.stringify(s.timers.map((x) => x.ms)));
+  }
+  const s = storedRig([['p-1', { tries: 5, nextAt: 1_300_000 }]]);
+  await s.outbox.flush();
+  assert.deepEqual([s.sent.length, s.of('p-1').nextAt], [0, 1_300_000], 'a good time stays');
+});
+
+// Why: the network comes back while a send is out. The ballots that wait for their next try must go now, not minutes later,
+// whether that send gets an answer or not.
+test('outbox: online() during a flush sends the others now too', async () => {
+  for (const status of [200, 0]) {
+    const s = storedRig([['p-1', {}], ['p-2', { tries: 7, nextAt: 1_250_000 }], ['p-3', { tries: 7, nextAt: 1_290_000 }]], (id) => (id === 'p-1' ? status : 200));
+    s.during = async (id) => { if (id === 'p-1' && s.sent.length === 1) s.outbox.online(); };
+    await s.outbox.flush();
+    const turns = async () => { for (let i = 0; i < 100; i++) await new Promise((r) => setImmediate(r)); };
+    await turns();
+    const next = s.timers.at(-1); if (next && next.ms === 0) { next.fn(); await turns(); } // the rest of a flush that ended goes at once
+    assert.deepEqual([s.of('p-2').status, s.of('p-3').status], ['sent', 'sent'], 'status ' + status);
+    assert.ok(s.sent.length <= 4, s.sent.join());
+  }
+});
+
+// Why: the two new fields are optional and come from the server. Only a true "free to go" may show (a judge leaves on
+// it), and a row the app cannot read must not break the list. A row with no set start still tells the judge to wait.
+test('dayFrom: only true is free to go; standby rows with a bad shape are left out; the caps hold', () => {
+  for (const body of [null, undefined, {}, { free_to_go: 'true' }, { free_to_go: 1 }, { free_to_go: null, standby: 'x' }, { standby: { length: 1 } }, { standby: [] }]) assert.deepEqual(A.dayFrom(body), { freeToGo: false, standby: [] }, JSON.stringify(body));
+  assert.equal(A.dayFrom({ free_to_go: true }).freeToGo, true);
+  const at = Date.parse('2026-12-19T19:00:00Z'), good = { name: 'Round 3', starts_at: at, time_zone: 'America/Chicago', note: 'Wait in Room 12.' };
+  const bad = [null, 7, 'x', [], {}, { ...good, name: '' }, { ...good, name: '  ' }, { ...good, name: 3 }];
+  const out = A.dayFrom({ standby: [...bad, good, { ...good, note: null }, { ...good, note: 5 }, { name: 'Round 4', starts_at: '2026-12-19T13:00:00-06:00', time_zone: 'UTC' }] }).standby;
+  assert.deepEqual(out, [{ name: 'Round 3', at, zone: 'America/Chicago', note: 'Wait in Room 12.' }, { name: 'Round 3', at, zone: 'America/Chicago', note: '' }, { name: 'Round 3', at, zone: 'America/Chicago', note: '' }, { name: 'Round 4', at, zone: 'UTC', note: '' }]);
+  // No set start, seconds, no offset, no date: the row stays, with no time.
+  for (const starts_at of [null, undefined, at / 1000, 0, -at, 1e300, '2026-12-19T19:00:00', '2026-12-19', 'soon', '', {}, true]) assert.deepEqual(A.dayFrom({ standby: [{ ...good, starts_at }] }).standby.map((x) => [x.name, x.at]), [['Round 3', null]], String(starts_at));
+  const many = A.dayFrom({ standby: Array.from({ length: 50 }, () => ({ ...good, name: 'n'.repeat(500), note: 'o'.repeat(500) })) }).standby;
+  assert.deepEqual([many.length, many[0].name.length, many[0].note.length], [20, 200, 200]);
+});
+
+// Why: the judge may be in another zone than the meet (or the device's clock is). The time and the day must be the
+// meet's, and the zone must be named when it is not the device's, or the judge comes at the wrong time.
+test('zoneTime: the meet\'s time and day; the zone\'s name only when the device shows another time', () => {
+  const at = Date.parse('2026-12-19T19:00:00Z'), here = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', H = 3600000;
+  const say = (o, z = here) => new Date(at).toLocaleString([], { hour: 'numeric', minute: '2-digit', timeZone: z, ...o });
+  assert.equal(A.zoneTime(at, here, at), say({}));
+  assert.equal(A.zoneTime(at, here, at - 24 * H), say({ weekday: 'short' }), 'tomorrow');
+  assert.equal(A.zoneTime(at, here, at - 6 * 24 * H), say({ weekday: 'short' }), '6 days');
+  const date = { weekday: 'short', month: 'short', day: 'numeric' };
+  assert.equal(A.zoneTime(at, here, at - 7 * 24 * H), say(date), '7 days: the weekday is today\'s');
+  assert.equal(A.zoneTime(at, here, at + 24 * H), say(date), 'yesterday');
+  // 19:00 UTC is 4:00 on the next day in Tokyo: at 14:00 UTC it is "tomorrow" there, at 16:00 UTC it is today.
+  assert.match(A.zoneTime(at, 'Asia/Tokyo', at - 5 * H), /Sun.*4:00/);
+  assert.doesNotMatch(A.zoneTime(at, 'Asia/Tokyo', at - 3 * H), /Sun|Sat/);
+  const far = say({}, 'Asia/Tokyo') === say({}) ? 'America/Chicago' : 'Asia/Tokyo';
+  assert.equal(A.zoneTime(at, far, at), say({ timeZoneName: 'short' }, far));
+  for (const z of ['Mars/Base', '', null, undefined, 5]) assert.equal(A.zoneTime(at, z, at), '', String(z));
+  assert.equal(A.zoneTime(null, 'UTC', at), '');
+});
+
+// Why: the names and notes are typed by people. They are text, never HTML. A row with no time shows its name and note.
+test('dayHtml: every text is escaped; nothing to say is an empty string', () => {
+  const esc = (t) => String(t).replace(/[&<>"]/g, (c) => '&#' + c.charCodeAt(0) + ';');
+  assert.equal(A.dayHtml(A.NO_DAY, esc, 0), '');
+  const html = A.dayHtml({ freeToGo: true, standby: [{ name: '<img src=x>', at: null, zone: '', note: '<b>a</b>' }] }, esc, 0);
+  assert.ok(html.includes('You are free to go. Thank you for judging.'));
+  assert.ok(html.includes('asg-meta">&#60;b&#62;a'), 'no time and no separator');
+  assert.ok(!/<img|<b>/.test(html), html);
+});
+
+// Why: a screen reader reads a live region again each time its content is set. The list is drawn many times with nothing
+// new, and it goes and comes back within one step when it is empty.
+test('createDayLines: writes only when the lines change, and one step counts once', async () => {
+  let writes = [], html = 'a', el = null;
+  const make = () => ({ set innerHTML(v) { writes.push(v); } });
+  const draw = A.createDayLines(() => el, () => html), step = () => new Promise((r) => setImmediate(r));
+  draw(); await step(); assert.deepEqual(writes, [], 'no element yet');
+  el = make(); draw(); await step(); draw(); await step(); assert.deepEqual(writes, ['a']);
+  html = ''; draw(); html = 'a'; draw(); await step(); assert.deepEqual(writes, ['a']);
+  html = 'b'; draw(); await step(); assert.deepEqual(writes, ['a', 'b']);
+  el = make(); draw(); await step(); assert.deepEqual(writes, ['a', 'b', 'b'], 'a new element is filled');
+});
+
+// Why: "send now" is for one pass. Asked for a plain flush during a forced one, the outbox must not send a ballot that just
+// failed again before its wait.
+test('outbox: a plain flush during a forced one does not send a failed ballot again', async () => {
+  const s = storedRig([['p-1', { tries: 2, nextAt: 1_250_000 }]], () => 503);
+  s.during = async () => { if (s.sent.length < 3) s.outbox.flush(); };
+  await s.outbox.online();
+  for (let i = 0; i < 50; i++) await new Promise((r) => setImmediate(r));
+  assert.deepEqual(s.sent, ['p-1']);
+});
+
+// Why: a tapped notice leaves the screen only when the ballot needs nothing more from the judge.
+test('ballotDone: sent or on its way as it stands, or for good; anything else is still open', () => {
+  const payload = { a: 1 }, out = { payload: { a: 1 } }, it = (status, more = {}) => ({ status, payload, panelVersion: 2, ...more }), done = (x, o) => A.ballotDone(x, o);
+  for (const x of [it('sent'), it('waiting'), it('sending')]) { assert.equal(done(x, out), true, x.status); assert.equal(done(x, { payload: { a: 2 } }), false, 'changed since'); assert.equal(done(x, { err: 'x' }), false); }
+  // Old: ballotDone(x, out, 3) is false ('the organiser changed the round'). CHANGED: the version also goes up when only the room or the time changes; the codes in the payload say whether it is the same ballot
+  assert.equal(A.ballotDone(it('sent', { payload: { codes: ['A12', 'B07'], ranks: { A12: 1, B07: 2 } } }), { payload: { ranks: { B07: 2, A12: 1 }, codes: ['B07', 'A12'] } }), true, 'another order of the codes alone');
+  assert.equal(A.ballotDone(it('sent', { payload: { codes: ['A12'] } }), { payload: { codes: ['C33'] } }), false, 'other codes');
+  for (const x of [it('moved'), it('final'), it('refused', { error: 'wrong_kind' })]) assert.equal(done(x, { err: 'x' }), true, x.status);
+  for (const x of [null, undefined, it('held'), it('refused', { error: 'signin' }), it('refused', { error: 'panel_changed' })]) assert.equal(done(x, out), false);
+});
+
+// Why: the network came back during a send, and the next ballot gets no answer. The ones behind it are still "send now".
+test('outbox: a forced second pass that gets no answer leaves the others due now', async () => {
+  const s = storedRig([['p-1', {}], ['p-2', { tries: 7, nextAt: 1_250_000 }], ['p-3', { tries: 7, nextAt: 1_290_000 }]], (id) => (id === 'p-2' ? 0 : 200));
+  s.during = async (id) => { if (id === 'p-1') s.outbox.online(); };
+  await s.outbox.flush();
+  assert.deepEqual([s.sent, s.of('p-3').nextAt], [['p-1', 'p-2'], 0]);
+});
+
+// Why: a copy whose meet record was gone stayed on the device for ever, because only the record says when a meet is over.
+// It now has one last day of its own, from its own dates, and a later sweep never moves it.
+test('outbox: a copy with no meet record has its own last day, set once', () => {
+  let now = 100 * 86400000; const keep = A.NO_END_KEEP_MS;
+  const store = { m: new Map(), get(k, d) { return this.m.has(k) ? JSON.parse(this.m.get(k)) : d; }, set(k, v) { this.m.set(k, JSON.stringify(v)); return true; } };
+  const o = A.createOutbox({ store, key: 'k', meetsKey: 'k.meets', fetch: async () => ({ status: 200 }), now: () => now, deviceToken: () => '', online: () => false, random: () => 0.5, setTimer: () => 0, clearTimer: () => {}, newId: () => 'cb-1' });
+  const start = now, last = (...dates) => o.withLastDay({}, MEET, dates).lastDay;
+  assert.equal(last(start - 50, start - 9, undefined), start - 9 + keep, 'the newest of its own dates');
+  assert.equal(last(start + keep), start + keep, 'a date after now (a clock set back since) counts as now');
+  assert.equal(last(undefined, 0, NaN), start + keep, 'no dates at all: from the first sweep');
+  const x = o.withLastDay({}, MEET, []); now += 10 * 86400000;
+  assert.equal(o.withLastDay(x, MEET, [now]), x, 'a later sweep, and newer words, do not move it');
+  now = x.lastDay - 1; assert.equal(o.pastLastDay(x, MEET), false);
+  now += 1; assert.equal(o.pastLastDay(x, MEET), true);
+  assert.equal(o.withLastDay({ lastDay: now + keep + 1 }, MEET, [now]).lastDay, now + keep, 'a day too far away (a wrong clock) is set again');
+  o.setMeetSeen(MEET);
+  assert.equal(o.pastLastDay(x, MEET), false, 'the record is there again: it decides');
+  assert.equal('lastDay' in o.withLastDay(x, MEET, []), false);
+  store.set('k.meets', { [MEET]: { seq: 1 } });
+  assert.equal(o.pastLastDay(x, MEET), true, 'a record with no date cannot decide');
+});
+
+// Why: a ballot that never went out must leave the device like every other copy, also when its meet record is gone.
+test('outbox: a ballot not sent, with no meet record, goes 30 days after its last change; one with no date 30 days after the first sweep', () => {
+  for (const dated of [true, false]) {
+    let now = 100 * 86400000; const start = now;
+    const store = { m: new Map(), get(k, d) { return this.m.has(k) ? JSON.parse(this.m.get(k)) : d; }, set(k, v) { this.m.set(k, JSON.stringify(v)); return true; } };
+    const o = A.createOutbox({ store, key: 'k', meetsKey: 'k.meets', fetch: async () => ({ status: 200 }), now: () => now, deviceToken: () => '', online: () => false, random: () => 0.5, setTimer: () => 0, clearTimer: () => {}, newId: () => 'cb-1' });
+    o.submit(MEET, ROUND, BALLOT);
+    now += 86400000; o.submit(MEET, ROUND, { ...BALLOT, rfd: 'A fix.' }); now = start; // the fix was made a day later
+    if (!dated) { const all = store.get('k', {}); delete all['cb-1'].madeAt; store.set('k', all); }
+    now += 5 * 86400000; o.expire(); now += 5 * 86400000; o.expire();
+    const end = start + (dated ? 1 : 5) * 86400000 + A.NO_END_KEEP_MS;
+    now = end - 1; o.expire(); assert.equal(Object.keys(o.items()).length, 1);
+    now = end; o.expire(); assert.deepEqual(o.items(), {}, 'dated: ' + dated);
+  }
+});
+
+// Why: the app goes out before the server is ready, and shows My rounds only once the server answers for it. A page in place
+// of data is no such answer, and no answer is not a "no".
+test('meetsOpen: a list or a refusal of its own is open; an unknown address or a page is not; no answer is not known', () => {
+  for (const [status, body, want] of [[200, { meets: [] }, true], [200, { meets: [{ id: 'meet-0001' }], signed_in: true }, true], [401, { error: 'signed_out' }, true], [403, { error: 'not_available' }, true],
+    [200, null, false], [200, {}, false], [204, null, false], [404, { error: 'not_found' }, false], [405, null, false], [401, null, false], [403, null, false],
+    [0, null, null], [408, null, null], [429, { error: 'slow_down' }, null], [500, null, null], [503, {}, null]]) assert.equal(A.meetsOpen(status, body), want, status + ' ' + JSON.stringify(body));
 });

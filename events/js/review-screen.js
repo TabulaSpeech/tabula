@@ -11,13 +11,16 @@ import { openSheet } from '../../core/sheet.js';
 import { createMenu } from '../../core/menu.js';
 import { statusPillHtml } from './status-pill.js';
 import { ranksBlock, ranksProblems, cards, checklist, statusText, markCopied, setComment, setReasonReview, copyAllText, printModel, hasRanksStage, rubricLine, NO_SHOW } from './ballot.js';
+import { TEXT } from '../../core/assigned.js';
+import { routeHash } from './routes.js';
+import { reasonReaders } from './comments.js';
 import { findRoom, roomEvent } from './room.js';
 import { roundLine } from './rooms.js';
 import { limitOf } from './timer.js';
 import { trackFeedbackSelection } from './edit-selection.js';
 import { createCleanup, cleanupShown } from './cleanup-view.js';
 import { createRoomComparison } from './room-comparison-view.js';
-import { rankStageLabel, ranksShown, layerOf, notRankedText, reasonLabel } from './profile-layer.js';
+import { rankStageLabel, ranksShown, layerOf, notRankedText, roomReasonLabel } from './profile-layer.js';
 import { OVER_GRACE_PILL } from './rank.js';
 import { mountReviewKit } from '../comment-kit/kit-view.js';
 import { findCard, cancelledCard, roundCard, markSubmitted } from './card-change.js';
@@ -66,16 +69,17 @@ export function ranksStageHtml(room, sent = null) {
   const overCell = (r) => (r.overTime ? statusPillHtml('err', OVER_GRACE_PILL) : '<span class="sr-only">No</span>');
   const table = `<table class="ranks-table"><thead><tr><th>Code</th>${ranked ? '<th>Rank</th>' : ''}${rated ? '<th>Rating</th>' : ''}${rubric ? '<th>Rubric</th>' : ''}<th>Over time</th></tr></thead><tbody>${rows.map((r) => `<tr><td class="code">${esc(r.code)}</td>${ranked ? `<td class="preview-rank">${r.rank ? esc(r.rank) : notRanked ? `<span class="muted preview-out">${esc(notRanked)}</span>` : '–'}</td>` : ''}${rated ? `<td>${r.rating ? esc(r.rating) : statusPillHtml('caution', 'No rating')}</td>` : ''}${rubric ? `<td>${esc(rubricLine(r.rubric))}</td>` : ''}<td>${overCell(r)}</td></tr>`).join('')}${noShowRows(noShows, [ranked, rated, rubric].filter(Boolean).length)}</tbody></table>`;
   const team = Boolean(room.teamRound); // a team round (round-code.js): the ranks go with the ballot, nothing to copy
-  const copyBtn = problems.length || team ? ''
+  const sends = team || Boolean(room.assigned); // an assigned round is sent to the organiser: nothing to copy either
+  const copyBtn = problems.length || sends ? ''
     : `<button class="${copied || sent ? 'b quiet' : 'b primary'}" type="button" data-vact="copy" data-what="ranks" data-key="copy-ranks">${copyLabel(false, copied ? 'Copy ' + word + ' again' : 'Copy ' + word)}</button>`;
   // Top 10 #7: a blocked copy says "Not ready" in a caution box above the table, and "Back to Rank" (or Rate) is the
   // screen's one primary.
   const fix = problems.length
-    ? `<div class="problems caution" role="status"><h3>${statusPillHtml('caution', 'Not ready', 'circle-alert')} Fix these before you ${team ? 'send' : 'copy the ' + word}</h3><ul>${problems.map((p) => `<li>${esc(p)}</li>`).join('')}</ul><a class="b primary" href="#/rank/${encodeURIComponent(room.id)}">${icon('chevron-left')}Back to ${back}</a></div>` : '';
+    ? `<div class="problems caution" role="status"><h3>${statusPillHtml('caution', 'Not ready', 'circle-alert')} Fix these before you ${sends ? 'send' : 'copy the ' + word}</h3><ul>${problems.map((p) => `<li>${esc(p)}</li>`).join('')}</ul><a class="b primary" href="#/rank/${encodeURIComponent(room.id)}">${icon('chevron-left')}Back to ${back}</a></div>` : '';
   return `<section class="review-stage ballot-preview" aria-labelledby="stage1">
-    <div class="preview-head"><h2 id="stage1">1. ${ranked ? 'Ranks' : 'Ratings'} to submit</h2>
-      ${team ? statusPillHtml(teamStatusTone(room), teamStatusText(room), teamStatusText(room) === 'Ballot sent' ? 'circle-check' : '', 'id="ranks-state"') : sent ? statusPillHtml(sent.tone, sent.label, sent.icon, 'id="ranks-state"') : copied ? statusPillHtml('ok', 'Copied', 'circle-check', 'id="ranks-state"') : statusPillHtml('caution', 'Not sent', 'circle', 'id="ranks-state"')}${copyBtn}</div>
-    ${sent ? '' : `<p class="muted">${team ? esc(TEAM_RANKS_NOTE) : 'Enter ranks first. Ranks lock on submit. Comments stay open.'}</p>`}
+    <div class="preview-head"><h2 id="stage1">${sent ? (ranked ? 'Ranks' : 'Ratings') : `1. ${ranked ? 'Ranks' : 'Ratings'} to submit`}</h2>
+      ${team ? statusPillHtml(teamStatusTone(room), teamStatusText(room), teamStatusText(room) === 'Ballot sent' ? 'circle-check' : '', 'id="ranks-state"') : sent ? '' : copied ? statusPillHtml('ok', 'Copied', 'circle-check', 'id="ranks-state"') : statusPillHtml('caution', 'Not copied', 'circle', 'id="ranks-state"')}${copyBtn}</div>
+    ${sent || room.assigned ? '' : `<p class="muted">${team ? esc(TEAM_RANKS_NOTE) : `On the tournament site, enter the ${word} first. They lock when you submit. You can still add comments after.`}</p>`}
     ${fix}${table}</section>`;
 }
 
@@ -102,7 +106,7 @@ export function cardHtml(c, editing, ai, next) {
     ${c.runs ? `<p class="card-question card-runs"><span class="muted">Runs:</span> ${esc(c.runs)}</p>` : ''}
     ${body}${a.panel}
     ${c.critique.length ? `<ul class="critique" aria-label="Comment check for ${esc(c.code)}">${c.critique.map((k) => done(k.ok, k.label)).join('')}</ul>` : ''}
-    ${c.comment.trim() ? `<button class="${copyClass(c.id, c.copied, next === undefined ? c.id : next)}" type="button" data-vact="copy" data-what="${c.id}" data-key="copy-${c.id}">${copyLabel(c.copied, 'Copy comment')}</button>` : ''}
+    ${c.comment.trim() && next !== null ? `<button class="${copyClass(c.id, c.copied, next === undefined ? c.id : next)}" type="button" data-vact="copy" data-what="${c.id}" data-key="copy-${c.id}">${copyLabel(c.copied, 'Copy comment')}</button>` : ''}
   </li>`;
 }
 
@@ -114,19 +118,21 @@ export function firstLine(text, max = 90) {
 
 // A row's status cue: one word per state. Copied (green: done), Empty (caution: nothing to copy yet), or Not copied.
 // optional: an empty comment is fine (a no-show), so there is no cue.
-export function rowCueHtml(text, copied, optional) {
-  if (!String(text || '').trim()) return optional ? '' : statusPillHtml('caution', 'Empty', 'circle');
+export function rowCueHtml(text, copied, optional, sends = false) {
+  if (!String(text || '').trim()) return optional || sends ? '' : statusPillHtml('caution', 'Empty', 'circle');
+  if (sends) return ''; // an assigned round: nothing is copied, and one line at the top says what is still open
   return copied ? statusPillHtml('ok', 'Copied', 'circle-check') : statusPillHtml('', 'Not copied');
 }
 
 // One compact comment row as HTML text: a button that opens the detail sheet (code, rank, first line, status cue), the
 // AI edit buttons only when a key is connected (aiButton; '' otherwise: no button at all), and one Copy button. what:
 // the card id or 'reason'. head: the code (or the reason's title) as HTML text. next: nextCopy (the one solid Copy).
+// next null: the ballot is sent, not copied (an assigned round): no Copy button and no cue about copying.
 function rowHtml(what, head, meta, text, copied, label, next, aiButton, none = 'No comment yet.', optional = false) {
   const line = firstLine(text);
   return `<li class="review-row" data-row="${esc(what)}">
-    <button class="review-open" type="button" data-vact="open" data-id="${esc(what)}" data-key="open-${esc(what)}" aria-haspopup="dialog">${head}${meta ? `<span class="rr-meta muted">${esc(meta)}</span>` : ''}<span class="rr-line${line ? '' : ' muted'}">${esc(line || none)}</span>${rowCueHtml(text, copied, optional)}</button>
-    ${aiButton || ''}${String(text || '').trim() ? `<button class="${copyClass(what, copied, next)} small" type="button" data-vact="copy" data-what="${esc(what)}" data-key="copy-${esc(what)}" aria-label="${esc((copied ? 'Copied: ' : 'Copy ') + label)}">${copyLabel(copied, 'Copy')}</button>` : '<span class="rr-none" aria-hidden="true"></span>'}
+    <button class="review-open" type="button" data-vact="open" data-id="${esc(what)}" data-key="open-${esc(what)}" aria-haspopup="dialog">${head}${meta ? `<span class="rr-meta muted">${esc(meta)}</span>` : ''}<span class="rr-line${line ? '' : ' muted'}">${esc(line || none)}</span>${rowCueHtml(text, copied, optional, next === null)}</button>
+    ${aiButton || ''}${next === null ? '' : String(text || '').trim() ? `<button class="${copyClass(what, copied, next)} small" type="button" data-vact="copy" data-what="${esc(what)}" data-key="copy-${esc(what)}" aria-label="${esc((copied ? 'Copied: ' : 'Copy ') + label)}">${copyLabel(copied, 'Copy')}</button>` : '<span class="rr-none" aria-hidden="true"></span>'}
   </li>`;
 }
 
@@ -140,11 +146,12 @@ export const showsReason = (room, editing) => hasRanksStage(room) || Boolean(Str
 // The reason for rank as a full card (in the detail sheet): its text or edit box, Edit, and Copy reason.
 export function reasonCardHtml(room, editing, next) {
   const reason = String(room.reasonForRank || '');
-  const title = reasonLabel(room.profile); // the same word as the checklist (§4 repair)
+  const title = roomReasonLabel(room); // the same word as the checklist (§4 repair)
+  const readers = reasonReaders(room, 'edit-reason-readers');
   return `<div class="card reason-card"><div class="card-head"><span>${title}</span>
       <button class="b small quiet" type="button" data-vact="edit" data-id="reason" data-key="edit-reason" aria-expanded="${editing}">${editing ? 'Done' : icon('pencil') + 'Edit'}</button></div>
-      ${editing ? `<label class="sr-only" for="edit-reason-box">${title}</label><textarea id="edit-reason-box" class="card-edit" data-vfield="reason" rows="4">${esc(reason)}</textarea>` : `<div class="card-text">${reason.trim() ? esc(reason) : `<span class="muted">No ${title.toLowerCase()} yet.</span>`}</div>`}
-      ${reason.trim() ? `<button class="${copyClass('reason', room.reasonCopiedAt, next)}" type="button" data-vact="copy" data-what="reason" data-key="copy-reason">${copyLabel(room.reasonCopiedAt, 'Copy reason')}</button>` : ''}</div>`;
+      ${editing ? `<label class="sr-only" for="edit-reason-box">${title}</label>${readers.html}<textarea id="edit-reason-box"${readers.attr} class="card-edit" data-vfield="reason" rows="4">${esc(reason)}</textarea>` : `<div class="card-text">${reason.trim() ? esc(reason) : `<span class="muted">No ${title.toLowerCase()} yet.</span>`}</div>`}
+      ${reason.trim() && !room.assigned ? `<button class="${copyClass('reason', room.reasonCopiedAt, next)}" type="button" data-vact="copy" data-what="reason" data-key="copy-reason">${copyLabel(room.reasonCopiedAt, 'Copy reason')}</button>` : ''}</div>`;
 }
 
 // The order the comment rows use: rank order by default; a ballot with no ranks keeps speaking order.
@@ -157,13 +164,13 @@ export const rowOrder = (room, order) => (ranksShown(room.profile) ? (order === 
 export function commentsStageHtml(room, view) {
   const list = cards(room, rowOrder(room, view.order), view.event);
   const reason = String(room.reasonForRank || '');
-  const title = reasonLabel(room.profile);
-  const next = nextCopy(room, list);
+  const title = roomReasonLabel(room);
+  const next = room.assigned ? null : nextCopy(room, list);
   const reasonOn = showsReason(room, view.editing);
-  const html = `<section class="review-stage" aria-labelledby="stage2"><h2 id="stage2" tabindex="-1">${hasRanksStage(room) ? '2. ' : ''}Comments</h2>
+  const html = `<section class="review-stage" aria-labelledby="stage2"><h2 id="stage2" tabindex="-1">${hasRanksStage(room) && !room.assigned ? '2. ' : ''}Comments</h2>
     <ol class="review-rows">${list.map((c) => cardRowHtml(c, next, view.ai && !c.noShow ? (view.ai(c) || {}).button : '')).join('')}
     ${reasonOn ? rowHtml('reason', `<span class="rr-reason"><span>${title}</span></span>`, '', reason, Boolean(room.reasonCopiedAt), title.toLowerCase(), next, '', 'No ' + title.toLowerCase() + ' yet.') : ''}</ol>
-    ${reasonOn ? `<p class="muted review-hint">${room.teamRound ? esc(TEAM_REASON_HINT(title)) : room.assigned ? 'The organiser gets this reason. It does not go to students from here.' : `The ${title.toLowerCase()} goes to every student in the room.`}</p>` : ''}
+    ${reasonOn ? `<p class="muted review-hint">${room.teamRound ? esc(TEAM_REASON_HINT(title)) : room.assigned ? 'The organizer gets this reason. ' + TEXT.studentsRead : `The ${title.toLowerCase()} goes to every student in the room.`}</p>` : ''}
   </section>`;
   // A team round has no copy step: no "Not copied" cue on its rows (a Copied cue still shows what was copied).
   return room.teamRound ? html.split(statusPillHtml('', 'Not copied')).join('') : html;
@@ -182,7 +189,7 @@ export function summaryHtml(room, sent = null) {
   if (room.teamRound) return `<div class="review-summary">${statusPillHtml(teamStatusTone(room), teamStatusText(room), teamStatusTone(room) === 'ok' ? 'circle-check' : '', 'id="review-status"')}
     <p class="review-checks${/All checks met/.test(checksLine(room)) ? ' is-ok' : ''}" id="review-checks">${checksLine(room)}</p></div>`;
   return `<div class="review-summary">${sent ? statusPillHtml(sent.tone, sent.label, sent.icon, 'id="review-status"') : room.state === 'done' ? statusPillHtml('ok', statusText(room), 'circle-check', 'id="review-status"') : statusPillHtml('live', statusText(room), '', 'id="review-status"')}
-    <p class="review-checks${ok ? ' is-ok' : ''}" id="review-checks">${checksLine(room)}</p></div>
+    ${sent && sent.id === 'sent' ? '' : `<p class="review-checks${ok ? ' is-ok' : ''}" id="review-checks">${checksLine(room)}</p>`}</div>
     ${hasRanksStage(room) ? '' : '<p class="muted review-note">Comments only. No ranks to submit.</p>'}`;
 }
 
@@ -209,7 +216,7 @@ export function submitLineHtml(state) {
 
 // The page "⋯" menu items (core/menu.js): Copy all, Print, and the comment order. Pure: run is attached by the screen.
 export function menuItems(room, order) {
-  const items = [{ label: 'Copy all', value: 'copyall', group: 'out' }, { label: 'Print', value: 'print', group: 'out' }];
+  const items = room.assigned ? [{ label: 'Save as PDF', value: 'print', group: 'out' }] : [{ label: 'Copy all', value: 'copyall', group: 'out' }, { label: 'Print', value: 'print', group: 'out' }];
   if (ranksShown(room.profile)) items.push(rowOrder(room, order) === 'rank' ? { label: 'Show speaking order', value: 'order-speaking', group: 'order', hint: 'Now: rank order' } : { label: 'Show rank order', value: 'order-rank', group: 'order', hint: 'Now: speaking order' });
   return items;
 }
@@ -218,13 +225,15 @@ export function menuItems(room, order) {
 // entered). It becomes the one primary button once every copy step is done (nextCopy says ''), so after the ranks and
 // comments are copied the judge sees one clear next step. The rounds live only on this device; a PDF is a copy that
 // lasts. next: nextCopy(room, cards as shown).
-export function saveStageHtml(room, next, sent = null) {
+// An assigned round has no such step: "Save as PDF" is in the "⋯" menu.
+export function saveStageHtml(room, next) {
+  if (room.assigned) return '';
   const ready = next === '' && !(hasRanksStage(room) && ranksProblems(room).length) && !(room.teamRound && !room.teamRound.sent); // a team round's Send stays the one primary until sent
   // "All copied." only when something was copied (a room with nothing typed has nothing to copy).
   const copied = Boolean(room.ranksCopiedAt || room.reasonCopiedAt || (room.entries || []).some((e) => e && e.commentCopiedAt));
   return `<section class="review-stage review-save" aria-labelledby="stage-save"><h2 id="stage-save">${hasRanksStage(room) ? '3. ' : ''}Save a copy</h2>
-    <p class="muted">${ready && copied ? 'All copied. ' : ''}${sent ? esc(sent.save) : 'Your ballot is saved only on this device.'} Save it as a PDF to keep a copy: in the print window, choose "Save as PDF".</p>
-    <button class="b${ready && !sent ? ' primary' : ''}" type="button" data-vact="print" data-key="print-save">${icon('printer')}Save as PDF</button></section>`;
+    <p class="muted">${ready && copied ? 'All copied. ' : ''}Your ballot is saved only on this device. Save it as a PDF to keep a copy: in the print window, choose "Save as PDF".</p>
+    <button class="b${ready ? ' primary' : ''}" type="button" data-vact="print" data-key="print-save">${icon('printer')}Save as PDF</button></section>`;
 }
 
 // core/sheets.js copyBlocksHtml is not used here: its blocks have one generic Copy button and a read-only box, while
@@ -279,7 +288,7 @@ export function createReviewScreen(env) {
   function sheetTitle(id) {
     const r = room();
     if (!r) return '';
-    if (id === 'reason') return reasonLabel(r.profile);
+    if (id === 'reason') return roomReasonLabel(r);
     const c = cards(r, 'speaking', event(r)).find((x) => x.id === id);
     return c ? 'Comment · ' + c.code : 'Comment';
   }
@@ -287,7 +296,7 @@ export function createReviewScreen(env) {
     const r = room();
     if (!r) return;
     const list = cards(r, order(), event(r));
-    const next = nextCopy(r, list);
+    const next = r.assigned ? null : nextCopy(r, list);
     if (id === 'reason') el.innerHTML = reasonCardHtml(r, view.editing === 'reason', next);
     else {
       const c = list.find((x) => x.id === id);
@@ -325,7 +334,7 @@ export function createReviewScreen(env) {
     sheet.el.addEventListener('click', onClick);
     sheet.el.addEventListener('input', onInput);
     sheet.el.addEventListener('keydown', onKey);
-    mountReviewKit(sheet.body, roomId); // performance check and length note on the edit boxes (they live in the sheet)
+    mountReviewKit(sheet.body); // length note on the edit boxes (they live in the sheet)
     if (cleanup && cleanupShown(cleanup.path())) stopSheetSelection = trackFeedbackSelection(sheet.el, (value) => cleanup.select(value));
   }
 
@@ -348,15 +357,15 @@ export function createReviewScreen(env) {
   // The finish line's state: read only (findCard never writes a card).
   const submitNow = (r) => (env.day ? submitState(r, findCard(env, r) || cancelledCard(env, r), env.now()) : 'hidden');
   // An assigned round (events/js/assigned.js) has its own finish line: Submit to organiser, then the receipt.
-  const submitLine = (r) => (r.teamRound && env.roundCode ? env.roundCode.lineHtml(r) : (r.assigned && env.assigned ? assignedLineHtml(env.assigned.itemOfRoom(r), esc, Boolean(r.assigned.changed), r.assigned.listSeq) : submitLineHtml(submitNow(r))));
-  const sentNow = (r) => (r.assigned && env.assigned ? sendState(r, env.assigned.itemOfRoom(r)) : null);
+  const submitLine = (r) => (r.teamRound && env.roundCode ? env.roundCode.lineHtml(r) : (r.assigned && env.assigned ? assignedLineHtml(env.assigned.itemOfRoom(r), esc, env.assigned.mustCheck(r), r.assigned.listSeq, sentNow(r), routeHash('round', r.id) + '/rank') : submitLineHtml(submitNow(r))));
+  const sentNow = (r) => (r.assigned && env.assigned ? sendState(r, env.assigned.itemOfRoom(r), env.assigned.listedRoom(r), env.assigned.noneLeft(r)) : null);
   // The ballot moved on (sent, refused, the list changed): every line that says where it is, and the focus stays.
   function drawSent() {
     const r = room();
     if (!r || !$('#review-submit')) return;
     const key = document.activeElement && env.el.contains(document.activeElement) ? document.activeElement.dataset.key : null;
     const sent = sentNow(r);
-    for (const [id, html] of [['top', summaryHtml(r, sent)], ['ranks', ranksStageHtml(r, sent)], ['submit', submitLine(r)], ['save', saveStageHtml(r, nextCopy(r, cards(r, order(), event(r))), sent)]]) $('#review-' + id).innerHTML = html;
+    for (const [id, html] of [['top', summaryHtml(r, sent)], ['ranks', ranksStageHtml(r, sent)], ['submit', submitLine(r)], ['save', saveStageHtml(r, nextCopy(r, cards(r, order(), event(r))))]]) $('#review-' + id).innerHTML = html;
     if (key && !env.el.contains(document.activeElement)) focusOn(key);
   }
   let stopAssigned = null, stopAi = null;
@@ -377,7 +386,7 @@ export function createReviewScreen(env) {
     $('#review-ranks').innerHTML = ranksStageHtml(r, sentNow(r));
     $('#review-submit').innerHTML = submitLine(r);
     $('#review-comments').innerHTML = (r.assigned ? `<p class="warn" data-asg-codes>${esc(CODES_NOTE)}</p>` : '') + commentsStageHtml(r, viewNow());
-    $('#review-save').innerHTML = saveStageHtml(r, nextCopy(r, cards(r, order(), event(r))), sentNow(r));
+    $('#review-save').innerHTML = saveStageHtml(r, nextCopy(r, cards(r, order(), event(r))));
     if (comparison) { comparison.invalidate(); drawComparison(); }
     // setItems keeps the same item when it is still listed, else moves to the same place in the new list.
     if (sheetOpen()) sheet.setItems(sheetItems(r));
@@ -456,13 +465,13 @@ export function createReviewScreen(env) {
     if (now.assigned) $('#review-ranks').innerHTML = ranksStageHtml(now, sentNow(now));
     $('#review-submit').innerHTML = submitLine(now);
     $('#review-comments').innerHTML = (now.assigned ? `<p class="warn" data-asg-codes>${esc(CODES_NOTE)}</p>` : '') + commentsStageHtml(now, viewNow());
-    $('#review-save').innerHTML = saveStageHtml(now, nextCopy(now, list), sentNow(now));
+    $('#review-save').innerHTML = saveStageHtml(now, nextCopy(now, list));
     const id = f === 'reason' ? 'reason' : ev.target.dataset.id;
     const old = f === 'reason' ? ev.target.closest('.reason-card') : ev.target.closest('[data-card]');
     if (!old) return;
     const fresh = document.createElement('template');
     // No ai part for a card in edit mode: clean-up is closed while the judge edits (cleanup-view.js view()).
-    const next = nextCopy(now, list);
+    const next = now.assigned ? null : nextCopy(now, list);
     fresh.innerHTML = f === 'reason' ? reasonCardHtml(now, true, next) : cardHtml(list.find((c) => c.id === id), true, null, next);
     const src = fresh.content.firstElementChild;
     for (const sel of ['.critique', '[data-vact="copy"]']) {
@@ -494,7 +503,7 @@ export function createReviewScreen(env) {
     scope: 'review',
     show(id) {
       const r = findRoom(env.rooms(), id);
-      if (!r) { env.ui.toast('That room is not on this device.', { key: 'noroom' }); env.go('rooms'); return; }
+      if (!r) { env.ui.toast("This round isn't on this device.", { key: 'noroom' }); env.go('rooms'); return; }
       roomId = id; view = { order: 'rank', editing: null };
       if (cleanup) cleanup.reset();
       if (comparison) comparison.reset();
@@ -502,7 +511,7 @@ export function createReviewScreen(env) {
       const back = hasRanksStage(r) ? `<a class="b quiet back" href="#/rank/${encodeURIComponent(id)}">${icon('chevron-left')}${rankStageLabel(r.profile)}</a>` : `<a class="b quiet back" href="#/room/${encodeURIComponent(id)}">${icon('chevron-left')}Room</a>`;
       env.el.innerHTML = `<div class="screen-head">${back}
           <h1 id="screen-title" tabindex="-1">Review · ${esc([ev ? ev.short : 'Custom', roundLine(r, false)].filter(Boolean).join(' · '))}</h1><span id="review-compare-action"></span>${iconButton('ellipsis', 'More review actions', 'b quiet review-more', 'id="review-more" data-key="review-more"')}</div>
-        <div id="review-room-comparison"></div><div id="review-top"></div><div id="review-ranks"></div><div id="review-submit"></div><div id="review-comments"></div><div id="review-save"></div><div id="review-ai-layer" data-ai-layer></div>`;
+        <div id="review-room-comparison"></div><div id="review-top"></div><div id="review-ranks"></div>${r.assigned ? '' : '<div id="review-submit"></div>'}<div id="review-comments"></div>${r.assigned ? '<div id="review-submit" class="ballot-foot asg-foot"></div>' : ''}<div id="review-save"></div><div id="review-ai-layer" data-ai-layer></div>`;
       env.el.addEventListener('click', onClick);
       env.el.addEventListener('input', onInput);
       env.el.addEventListener('keydown', onKey);
@@ -520,6 +529,7 @@ export function createReviewScreen(env) {
     hide() {
       if (stopAi) stopAi(); stopAi = null;
       if (stopAssigned) stopAssigned(); stopAssigned = null;
+      if (env.assigned) env.ui.dismissToast('assigned-missing'); // what is missing is put right on another screen, and says it there: the line must not cover its buttons
       if (sheetOpen()) sheet.close(false);
       sheet = null;
       if (menu) menu.destroy(); menu = null;

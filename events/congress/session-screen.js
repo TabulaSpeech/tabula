@@ -14,6 +14,8 @@ import { barHtml, logHtml, rankHtml, reviewHtml, sessionClock, enterPick, picker
 import { createSpeechSheet } from './speech-sheet.js';
 import { congressKeymap, buttonFor, CONGRESS_SCOPE } from './keys.js';
 import { createWakeLock } from '../js/wake-lock.js';
+import { copyMark } from '../js/comments.js';
+import { createBackToText, createBackFromMenu } from '../js/back-to-text.js';
 import { keyOf } from '../js/keys.js';
 import { singleKeysOn } from '../js/settings.js';
 import { focusKind } from '../../core/keys.js';
@@ -67,6 +69,9 @@ export function mountSession(el, env, sessionId, stage) {
     if (focusKey === 'search') { const box = el.querySelector('#cg-search'); if (box) { box.focus(); box.setSelectionRange(box.value.length, box.value.length); } }
     watchOpen();
   }
+
+  // After an Undo: the toast outlives this screen, so another screen that shows this session is drawn again.
+  const drawUndone = (focusKey) => { if (gone) { if (env.redrawRound) env.redrawRound(sessionId); } else draw(focusKey); };
 
   // The sticky timer bar (phones) shows while the "Open" button of the live speech is scrolled out of view above, as
   // the room's timer bar does (timer-view.js). One observer at a time; a draw makes a new button, so it watches the
@@ -123,12 +128,12 @@ export function mountSession(el, env, sessionId, stage) {
       onSet: (sec) => fixLive(sec * 1000 - liveUsedMs(env.now())),
       onReset: () => {
         const before = parts().s;
-        const at = before && before.live ? before.live.at : null;
-        fixLive(-liveUsedMs(env.now()));
-        if (at == null) return;
+        const at = before && before.live ? before.live.at : null, used = liveUsedMs(env.now());
+        fixLive(-used);
+        if (at == null || used < 1000) return; // a second tap on Reset: nothing to bring back, and the Undo that waits stays
         env.ui.toast('Time reset.', { key: 'cg-undo', action: { label: 'Undo', name: 'Undo: reset time', run: () => {
           const cur = parts().s;
-          if (cur && cur.live && cur.live.speechId === before.live.speechId) { save(Object.assign({}, cur, { live: Object.assign({}, cur.live, { at }) })); draw(); if (speechSheet) speechSheet.paint(env.now()); }
+          if (cur && cur.live && cur.live.speechId === before.live.speechId) { save(Object.assign({}, cur, { live: Object.assign({}, cur.live, { at }) })); drawUndone(); if (speechSheet && !gone) speechSheet.paint(env.now()); }
         } } });
       },
       onError: (msg) => env.ui.toast(msg, { kind: 'error', key: 'cg-adjust' }),
@@ -193,8 +198,8 @@ export function mountSession(el, env, sessionId, stage) {
     if (!(await copyText(b.text))) { env.ui.toast('This browser blocked copying. Select the text and press Ctrl+C (⌘C on Mac).', { kind: 'error', key: 'copy' }); return; }
     const fresh = parts().s;
     // Copying the ranks hands the ballot in: the session keeps the statuses it has now (chamber.js closeSession).
-    if (id === 'ranks') save(Object.assign({}, closeSession(fresh, parts().c), { copiedAt: env.now() }));
-    else if (b.kind === 'speech') save(Object.assign({}, fresh, { speeches: fresh.speeches.map((x) => (x.id === id ? Object.assign({}, x, { copiedAt: env.now() }) : x)) }));
+    if (id === 'ranks') save(Object.assign({}, closeSession(fresh, parts().c), { copiedAt: env.now(), copiedMark: copyMark(b.text) }));
+    else if (b.kind === 'speech') save(Object.assign({}, fresh, { speeches: fresh.speeches.map((x) => (x.id === id ? Object.assign({}, x, { copiedAt: env.now(), copiedMark: copyMark(b.text) }) : x)) }));
     draw('copy-' + id);
     env.ui.announce(id === 'ranks' ? 'Ranks copied. Paste them into the online ballot.' : 'Copied.');
   }
@@ -261,7 +266,7 @@ export function mountSession(el, env, sessionId, stage) {
           const cur = parts().s;
           // A live speech comes back live, its timer still counting from when it started, unless another is live now.
           if (cur && was && !cur.speeches.some((x) => x.id === id)) { const speeches = cur.speeches.slice(); speeches.splice(Math.min(at, speeches.length), 0, was); save(Object.assign({}, cur, { speeches }, wasLive && !cur.live ? { live: wasLive } : {})); }
-          openSpeech(id, null);
+          if (gone) drawUndone(); else openSpeech(id, null);
         } } });
         return undefined;
       }
@@ -275,7 +280,7 @@ export function mountSession(el, env, sessionId, stage) {
         env.ui.toast(item ? 'Next item: ' + item.title : 'No items left on the docket.', { key: 'cg-undo', action: before ? { label: 'Undo', name: 'Undo: next item', run: () => {
           const cur = parts();
           if (cur.s && cur.c) { const back = reopenItem(cur.c, cur.s, before); save(back.session, back.chamber); }
-          draw('next-item');
+          drawUndone('next-item');
         } } : undefined });
         return undefined;
       }
@@ -290,7 +295,7 @@ export function mountSession(el, env, sessionId, stage) {
           const cur = parts().s;
           if (cur && cur.poTerms.length === count) save(reopenTerm(cur));
           else env.ui.announce('Cannot undo: a new PO term has started.');
-          draw('po-end');
+          drawUndone('po-end');
         } } });
         return undefined;
       }
@@ -304,7 +309,7 @@ export function mountSession(el, env, sessionId, stage) {
         // Submitted: the session keeps the statuses it has now, so a later absence never changes this ballot.
         save(setSubmitted(s, c, !was, now, latest()));
         draw('submitted');
-        if (!was) env.ui.toast('Marked as submitted.', { key: 'cg-undo', action: { label: 'Undo', name: 'Undo: submitted', run: () => { const cur = parts(); if (cur.s && cur.c) save(setSubmitted(cur.s, cur.c, false, env.now(), latest())); draw('submitted'); } } });
+        if (!was) env.ui.toast('Marked as submitted.', { key: 'cg-undo', action: { label: 'Undo', name: 'Undo: submitted', run: () => { const cur = parts(); if (cur.s && cur.c) save(setSubmitted(cur.s, cur.c, false, env.now(), latest())); drawUndone('submitted'); } } });
         return undefined;
       }
       default: return undefined;
@@ -312,7 +317,16 @@ export function mountSession(el, env, sessionId, stage) {
   }
 
   const inScreen = (n) => el.contains(n) || Boolean(speechSheet && speechSheet.contains(n));
-  const onClick = (ev) => { const b = ev.target.closest('[data-cact]'); if (b && inScreen(b) && !b.disabled) act(b); };
+  const text = createBackToText(); // a mouse click on Start questions or End speech leaves the cursor in the comment, and so does a press on the points
+  // The same after a choice from the item, side and type menus and from the "…" menu: a letter typed there would end the speech.
+  const fromMenu = createBackFromMenu({ trigger: '.cg-sheet [aria-haspopup="menu"]', box: () => document.getElementById('cg-comment') });
+  const onClick = (ev) => {
+    const b = ev.target.closest('[data-cact]');
+    if (!b || !inScreen(b) || b.disabled) return;
+    act(b);
+    if (b.dataset.cact === 'questions' || b.dataset.cact === 'end') text.back(ev);
+    if (b.dataset.cact === 'points') text.back(ev, { finger: true });
+  };
   const onInput = (ev) => {
     const t = ev.target;
     if (t.id === 'cg-search') { view.query = t.value; return draw('search'); }
@@ -390,11 +404,12 @@ export function mountSession(el, env, sessionId, stage) {
   window.addEventListener('pagehide', onHide);
   if (keys) document.addEventListener('keydown', onPageKey);
   if (stage === 'log') {
+    fromMenu.start();
     speechSheet = createSpeechSheet({
       env, parts, now: () => env.now(),
-      on: { click: onClick, input: onInput, change: onChange, focusout: onBlur },
-      choose: (field, value) => { const { s } = parts(); if (s && view.selectedId) { save(updateSpeech(s, view.selectedId, { [field]: value })); after('chip-' + field); } },
-      menu: (it) => act({ dataset: it.value === 'penalty' ? { cact: 'penalty', value: it.key, key: 'more' } : { cact: it.value } }),
+      on: { pointerdown: text.down, click: onClick, input: onInput, change: onChange, focusout: onBlur },
+      choose: (field, value) => { const { s } = parts(); if (s && view.selectedId) { save(updateSpeech(s, view.selectedId, { [field]: value })); after('chip-' + field); fromMenu.back(); } },
+      menu: (it) => { act({ dataset: it.value === 'penalty' ? { cact: 'penalty', value: it.key, key: 'more' } : { cact: it.value } }); if (it.value !== 'remove') fromMenu.back(); },
       opener: openerEl,
       moved: (id) => { flushComment(); view.selectedId = id; draw(); },
       closed: sheetClosed,
@@ -408,6 +423,7 @@ export function mountSession(el, env, sessionId, stage) {
   wake.request();
   return function unmount() {
     gone = true;
+    fromMenu.stop();
     if (speechSheet) speechSheet.destroy();
     unwatch();
     wake.dispose();

@@ -21,14 +21,14 @@ const room = (id, round) => Object.assign(createRoom({ event: DATA.events.get('h
   round, now: new Date(2026, 10, 20, 9).getTime(), makeId: (p) => p + 'fx' + (++n) }), { id });
 
 // A fake core/ui toast with the same reuse rule as core/ui.js (toastPlan): an open toast with the same key or the
-// same text is reused and keeps its first action. Clicking a toast's button runs the action it holds.
+// same text is reused, with the new action. Clicking a toast's button runs the action it holds.
 function fakeUI() {
   const open = [];
   return {
     open,
     toast(msg, o = {}) {
-      const same = open.find((t) => (o.key && t.key === o.key) || t.msg === msg);
-      if (same) { same.msg = msg; return same; }
+      const same = open.find((t) => ((o.key && t.key === o.key) || t.msg === msg) && Boolean(t.action) === Boolean(o.action));
+      if (same) { same.msg = msg; if (o.action) same.action = o.action; return same; }
       const t = { msg, key: o.key || '', action: o.action || null };
       if (t.action) open.splice(0, open.length, ...open.filter((x) => !x.action)); // only one Undo waits at a time
       open.push(t); return t;

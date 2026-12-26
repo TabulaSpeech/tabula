@@ -12,8 +12,8 @@ const { chromium } = createRequire(import.meta.url)('playwright');
 let temp, server, browser;
 before(async () => { temp = mkdtempSync(join(existsSync('/Volumes/cre-scratch') ? '/Volumes/cre-scratch' : tmpdir(), 'mobile-flow-test-')); server = await serve(build(join(temp,'app'))); browser = await chromium.launch(); });
 after(async () => { await browser?.close(); await server?.close(); if (temp) rmSync(temp,{recursive:true,force:true}); });
-async function pageFor(fn, size = { width:390,height:844 }) {
-  const context = await browser.newContext({ viewport:size, isMobile:true, hasTouch:true });
+async function pageFor(fn, size = { width:390,height:844 }, more = {}) {
+  const context = await browser.newContext({ viewport:size, isMobile:true, hasTouch:true, ...more });
   // CHANGED: the AI tools switch starts off and hides Transcribe and the transcript; these checks use them, so it is on.
   // CHANGED: these saved settings are of a device that used AI, so the one-time AI tools note counts as seen too, or its
   // dialog covers the page under test (was: no aiToolsNote).
@@ -967,3 +967,91 @@ test('phone Flow keeps the save warning across speeches and clears it when reope
   await page.locator('#mobile-analytic').waitFor();
   assert.equal(await page.inputValue('#mobile-analytic'),'Transit');
 }));
+
+// Why: the Add form said "Add an entry to 1AC" while the clock had moved on, and Save put the argument in 1NC. An argument
+// in the wrong speech is a wrong flow, and the judge has no sign of it.
+test('Add saves to the speech it names when the clock moves on, and the list and the picker name the same speech',async()=>{
+  await pageFor(async page=>{
+    const fixture=await sample(page);
+    const seen=()=>page.evaluate(()=>[document.querySelector('#mobile-speech').value,document.querySelector('#mobile-add-label').textContent,FlowMobile.speech()]);
+    const speechOf=(title)=>page.evaluate((t)=>R.itemFlow.items.find(i=>i.title===t)?.speech,title);
+    await page.evaluate(()=>{selectSpeech(speechIdx('1AC'));renderFlow();});
+    // Without Add open the flow follows the speech the judge picks.
+    await page.evaluate(()=>selectSpeech(speechIdx('1NC'))); assert.deepEqual(await seen(),['1NC','Add an entry to 1NC','1NC']);
+    assert.equal(await page.locator(`[data-entry="${fixture.reply}"]`).count(),1);
+    await page.evaluate(()=>{selectSpeech(speechIdx('1AC'));startSpeech();selectSpeech(speechIdx('1NC'));pauseSpeech();}); assert.deepEqual(await seen(),['1AC','Add an entry to 1AC','1AC'],'a pause goes back to the speech of the clock');
+    // Add is open with half a word: the clock goes on, the form and its words stay, and Save goes to 1AC.
+    await page.locator('#mobile-compose-toggle').click(); await page.locator('#mobile-analytic').fill('Late argu');
+    await page.evaluate(()=>selectSpeech(speechIdx('1NC')));
+    assert.deepEqual(await seen(),['1AC','Add an entry to 1AC','1AC']); assert.equal(await page.locator('#mobile-analytic').inputValue(),'Late argu');
+    await page.locator('#mobile-analytic').press('End'); await page.keyboard.type('ment'); await page.keyboard.press('Enter');
+    assert.equal(await speechOf('Late argument'),'1AC'); assert.equal(await page.locator('[data-entry]',{hasText:'Late argument'}).count(),1,'the new entry shows');
+    // The next entry in the open form goes to the same speech.
+    await page.keyboard.type('Second one'); await page.keyboard.press('Enter'); assert.equal(await speechOf('Second one'),'1AC');
+    // A reload with words in the form keeps both.
+    await page.keyboard.type('Third'); await page.reload(); await page.evaluate(()=>acctBoot); await page.locator('#flow-mobile-compose').waitFor();
+    assert.deepEqual(await seen(),['1AC','Add an entry to 1AC','1AC']); assert.equal(await page.locator('#mobile-analytic').inputValue(),'Third');
+    await page.locator('#mobile-analytic').press('Enter'); assert.equal(await speechOf('Third'),'1AC');
+    // Closed: the flow shows the speech of the clock again.
+    await page.locator('#mobile-compose-close').click(); assert.deepEqual(await seen(),['1NC','Add an entry to 1NC','1NC']);
+    // Add is open and EMPTY, as after every Save: it goes on with the clock, and the next entry is saved in that speech.
+    await page.evaluate(()=>{R.transcripts['1NC']='Words of 1NC';selectSpeech(speechIdx('1AC'));}); await page.locator('#mobile-compose-toggle').click();
+    await page.locator('#mobile-analytic').fill('First one'); await page.keyboard.press('Enter'); assert.equal(await speechOf('First one'),'1AC');
+    await page.evaluate(()=>selectSpeech(speechIdx('1NC'))); assert.deepEqual(await seen(),['1NC','Add an entry to 1NC','1NC']);
+    assert.deepEqual(await page.evaluate(()=>[document.querySelector('#tr-drawer-label').textContent===FMT().speeches[speechIdx('1NC')].label,document.querySelector('#transcript-big').value]),[true,'Words of 1NC'],'the transcript is of that speech too');
+    await page.reload(); await page.evaluate(()=>acctBoot); await page.locator('#flow-mobile-compose').waitFor(); assert.deepEqual(await seen(),['1NC','Add an entry to 1NC','1NC']);
+    await page.locator('#mobile-analytic').fill('An answer'); await page.keyboard.press('Enter'); assert.equal(await speechOf('An answer'),'1NC');
+    // A clock step that shows the same speech (cross-ex) and then the first word: the form keeps the word and its speech when the clock goes on.
+    await page.evaluate(()=>selectSpeech(speechIdx('1AC'))); assert.deepEqual(await seen(),['1AC','Add an entry to 1AC','1AC']); await page.evaluate(()=>{selectSpeech(speechIdx('1AC')+1);startSpeech();pauseSpeech();});
+    await page.locator('#mobile-analytic').focus(); await page.keyboard.type('Late words'); await page.evaluate(()=>selectSpeech(speechIdx('1NC'))); assert.deepEqual([await seen(),await page.locator('#mobile-analytic').inputValue()],[['1AC','Add an entry to 1AC','1AC'],'Late words']);
+    await page.keyboard.press('Enter'); assert.equal(await speechOf('Late words'),'1AC');
+    // A pause in the same speech closes nothing that is open.
+    await page.locator('#mobile-tools').click(); await page.evaluate(()=>{startSpeech();FlowMobile.showRelated(R.itemFlow.items.find(i=>i.title==='An answer').id);}); assert.equal(await page.evaluate(()=>FlowMobile.panelOpen()),'related');
+    await page.evaluate(()=>pauseSpeech()); assert.equal(await page.evaluate(()=>FlowMobile.panelOpen()),'related'); await page.evaluate(()=>FlowMobile.panel(null));
+    // An edit that is open stays with its entry when the speech changes.
+    await page.locator(`[data-entry="${fixture.reply}"] [data-item-action="menu"]`).click(); await page.locator(`[data-entry="${fixture.reply}"] [data-item-action="edit"]`).click();
+    await page.locator('.item-editor [name="title"]').fill('Edited reply'); await page.evaluate(()=>selectSpeech(speechIdx('2AC')));
+    assert.equal(await page.locator('.item-editor [name="title"]').inputValue(),'Edited reply'); await page.locator('.item-editor [name="title"]').press('Enter');
+    assert.deepEqual(await page.evaluate((id)=>{const e=R.itemFlow.items.find(i=>i.id===id);return [e.title,e.speech];},fixture.reply),['Edited reply','1NC']);
+  });
+});
+
+// Why: each repair of the open Add form found a next order of steps that put words into another speech. This walks at random, with a
+// fixed seed: the form always names the speech where Save puts the entry, a clock step never takes a form with words away, and no typed
+// word goes. ADD_WALK=seed,steps runs another or a longer walk.
+test('a random walk with Add, the clock and the views keeps every typed word in the speech that the form named', async()=>{
+  const [seed,steps]=(process.env.ADD_WALK||'7,160').split(',').map(Number); let n=seed; // mulberry32
+  const rnd=()=>{n=(n+0x6D2B79F5)|0;let x=Math.imul(n^(n>>>15),1|n);x=(x+Math.imul(x^(x>>>7),61|x))^x;return((x^(x>>>14))>>>0)/4294967296;}, one=(list)=>list[Math.floor(rnd()*list.length)];
+  await pageFor(async page=>{
+    const fixture=await sample(page); await page.evaluate(()=>{const A=L.atomicFlow;A.addGroup(R.itemFlow.sheets[0],'Second');save();renderFlow();});
+    const look=()=>page.evaluate(()=>{const form=document.querySelector('#flow-mobile-compose'),val=(o)=>Object.values(o||{}).join(' ');
+      return {open:!form.hidden,heading:document.querySelector('#mobile-add-label').textContent.replace('Add an entry to ',''),target:form.dataset.target,speech:FlowMobile.speech(),group:document.querySelector('#mobile-group').value,
+        words:[...form.elements].filter(e=>e.name&&e.matches('input,textarea')).map(e=>e.value).join(' '),title:form.elements.title.value,
+        drafts:Object.entries(R.mobileFlow?.drafts||{}).map(([k,d])=>[k,typeof d==='string'?d:val(d)]),items:R.itemFlow.items.map(i=>[i.speech+':'+i.group,[i.title,i.author,i.date,i.notes].join(' ')])};});
+    const typed=new Map(), trail=[]; let word=0;
+    const act={
+      add:()=>page.evaluate(()=>{const b=document.querySelector('#mobile-compose-toggle');if(!b.disabled&&b.getAttribute('aria-expanded')!=='true')b.click();}),
+      close:()=>page.evaluate(()=>{const b=document.querySelector('#mobile-compose-close');if(b.offsetParent)b.click();}),
+      type:async()=>{const at=await look();if(!at.open)return;const f=page.locator('#flow-mobile-compose [name="'+one(['title','title','title','notes','author'])+'"]');await f.focus();await page.keyboard.press('End');const w='w'+(++word)+'x';typed.set(w,at.heading+':'+at.group);await page.keyboard.type(w+' ');},
+      save:async()=>{const at=await look();if(!at.open)return;await page.locator('#mobile-analytic').focus();await page.keyboard.press('Enter');},
+      step:()=>page.evaluate(d=>selectSpeech(Math.max(0,Math.min(FMT().speeches.length-1,R.cur+d))),one([1,1,1,-1])),
+      jump:()=>page.evaluate(x=>selectSpeech(Math.floor(x*FMT().speeches.length)),rnd()),
+      clock:()=>page.evaluate(()=>toggleClock()),
+      view:()=>page.evaluate(id=>{const b=document.querySelector(id);if(!b.disabled)b.click();},one(['#mobile-previous','#mobile-next'])),
+      group:()=>page.evaluate(()=>{const g=document.querySelector('#mobile-group');if(!g.offsetParent||g.options.length<2)return;g.selectedIndex=(g.selectedIndex+1)%g.options.length;g.dispatchEvent(new Event('change',{bubbles:true}));}),
+      links:()=>page.evaluate(id=>{if(R.itemFlow.items.some(i=>i.id===id))FlowMobile.showRelated(id);},fixture.reply),
+      tools:()=>page.evaluate(()=>document.querySelector('#mobile-tools').click()),
+      reload:async()=>{await page.reload();await page.evaluate(()=>acctBoot);},
+    };
+    const bag=['add','add','add','type','type','type','type','type','save','save','step','step','step','jump','clock','clock','group','links','tools','close','reload'];
+    for(let i=0;i<steps;i++){
+      const name=one(i<steps*0.7?bag:[...bag,'view','view']),was=await look(); // a view picked by hand stays, so the clock leads first
+      trail.push(name+(was.open?'@'+was.heading+(was.words.trim()?'+':''):'')); await act[name](); const now=await look(), where='seed '+seed+', step '+i+': '+trail.slice(-9).join(' > ');
+      if(now.open){assert.equal(now.heading,now.speech.replace('unspecified','Speech unspecified'),where);assert.equal(now.target,now.speech+':'+now.group,where);}
+      if(['step','jump','clock'].includes(name)&&was.open&&was.words.trim())assert.deepEqual([now.open,now.heading,now.words],[true,was.heading,was.words],'the clock took a form with words away. '+where);
+      if(name==='save'&&was.open&&was.title.trim())assert.ok(now.items.some(([at,w])=>at===was.heading+':'+was.group&&w.includes(was.title.trim())),'saved in the speech that the form named. '+where);
+      for(const [w,at] of typed){const places=[...now.drafts,...now.items].filter(([,text])=>text.split(/\s+/).includes(w)).map(([k])=>k);assert.deepEqual(places,[at],w+' is in its own speech, one time. '+where);}
+    }
+    assert.ok(typed.size>steps/12);
+  }, undefined, { serviceWorkers:'block' }); // many quick loads: the offline worker sometimes drops a script then, which is not what this looks at
+});

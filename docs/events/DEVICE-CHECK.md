@@ -61,7 +61,7 @@ Mark each step pass or fail. On a fail, write what you saw and take a screenshot
 
 5. Tap Start a round > Humorous Interpretation.
 6. Paste or type six lines: `101` to `106`. Set Round to `2`.
-7. Tap Start room. The room shows six speakers, 101 first.
+7. Tap Start round. The room shows six speakers, 101 first.
 
 **D. Time a speaker**
 
