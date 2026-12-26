@@ -57,6 +57,10 @@ test('a comment edited on Review is the text of the room, Rank, Review, the copy
   await pick(1); assert.equal(await box.inputValue(), '');
   await page.evaluate(() => { location.hash = '#/settings/rounds'; }); const wait = page.waitForEvent('download'); await page.locator('#set-backup-now').click(); const file = readFileSync(await (await wait).path(), 'utf8');
   for (const words of ['Edited words. And more.', 'Room words.', 'Written in the room later.']) assert.ok(file.includes(words), words);
+  // Copied, then a tag in the room, never edited on Review: Review asks for the copy again.
+  const last = room.entries[2].id; await pick(2); await box.fill('Plain.'); await go('review', '#review-comments'); await page.locator(`[data-key="copy-${last}"]`).first().click();
+  await page.waitForFunction(([k]) => JSON.parse(localStorage.getItem(k))[0].entries[2].commentCopiedAt, [ROOMS_KEY]);
+  await pick(2); await page.locator('#sheet .tag-chip').first().click(); await page.locator('.menu[role="menu"] [role^="menuitem"]').first().click(); assert.equal((await entry(2)).commentCopiedAt, null);
   // A student with no edit on Review keeps the room's notes, as before.
   await pick(2); await box.fill('Plain notes.'); assert.deepEqual([(await entry(2)).notes, (await entry(2)).comment], ['Plain notes.', null]);
   assert.deepEqual(errors, []);

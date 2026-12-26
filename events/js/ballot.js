@@ -7,7 +7,7 @@
 // Room state (ARCHITECTURE.md §6.3): 'review' once the ranks are copied or there are none ("Comments open", state-words.js), 'done' only
 // when every speaker in the room has a comment and it is copied, and the reason for rank (when written) is copied
 // too. A speaker with no comment keeps the room open: a ballot with an empty comment is not finished.
-import { ballotComment } from './comments.js';
+import { ballotComment, reopened, setReason } from './comments.js';
 import { present, entryOf, STATUS_LABEL } from './room.js';
 import { orderOf, ratingScale, ratingsWanted } from './rank.js';
 import { boardCtx, ranksOf, isOverGrace, orderSet } from './board.js';
@@ -169,8 +169,7 @@ export function setComment(room, id, text, now) {
   const r = Object.assign({}, room, { updatedAt: now, entries: room.entries.map((e) => (e.id === id ? Object.assign({}, e, e.commentSource === 'judgeEditedAi' ? { commentHadAi: true } : {}, { comment: String(text), commentSource: 'judge', commentCopiedAt: null }) : e)) });
   // A no-show's comment never holds the room open (markCopied), so editing it keeps a 'done' room done.
   const noShow = (entryOf(room, id) || {}).status === 'noShow';
-  if (r.state === 'done' && !noShow) { r.state = 'review'; r.copiedAt = null; }
-  return r;
+  return noShow ? r : Object.assign(r, reopened(room));
 }
 // The same comment in the room's box. A comment that was never edited on Review is still the room's notes. After that
 // edit there is one text, and the box shows it and saves into it. The notes from before the edit stay in the saved round
@@ -179,7 +178,12 @@ export function setRoomComment(room, id, text, now) {
   const e = entryOf(room, id);
   if (!e || String(text) === ballotComment(e)) return room;
   const put = (r, fields) => Object.assign({}, r, { updatedAt: now, entries: r.entries.map((x) => (x.id === id ? Object.assign({}, x, fields) : x)) });
-  if (e.comment == null) return put(room, { notes: String(text) });
+  if (e.comment == null) {
+    if (!e.commentCopiedAt) return put(room, { notes: String(text) });
+    // It was copied before this change, so it must be copied again, as after an edit on Review (setComment).
+    const r = put(room, { notes: String(text), commentCopiedAt: null });
+    return e.status === 'noShow' ? r : Object.assign(r, reopened(room));
+  }
   const old = String(e.notes || '');
   const r = setComment(room, id, text, now);
   if (String(text).trim() || !old.trim()) return r;
@@ -187,9 +191,7 @@ export function setRoomComment(room, id, text, now) {
 }
 // The reason for rank changed on the Review screen: it must be copied again.
 export function setReasonReview(room, text, now) {
-  const r = Object.assign({}, room, { reasonForRank: String(text), reasonCopiedAt: null, updatedAt: now });
-  if (r.state === 'done') { r.state = 'review'; r.copiedAt = null; }
-  return r;
+  return Object.assign(setReason(room, text, now), { reasonCopiedAt: null });
 }
 
 // The lines above an entry's comment on "Copy all" and the print sheet: the drawn question (step E10), and for PCC

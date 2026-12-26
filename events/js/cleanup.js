@@ -19,7 +19,7 @@ import { REWRITE_PROMPTS } from '../prompts/rewrite.v2.js';
 import { PREFERENCE_LIMIT, preferenceText } from '../../core/ai-preferences.js';
 import { EDIT_MODES, editDefaults } from './edit-options.js';
 export { EDIT_MODES, editDefaults } from './edit-options.js';
-import { ballotComment } from './comments.js';
+import { ballotComment, reopened } from './comments.js';
 import { setComment } from './ballot.js';
 
 // The AI policy key for this button (ARCHITECTURE.md §7: `ballotDraft`, reused; AI-POLICY.md §2a), and the hosted
@@ -285,7 +285,13 @@ export function undoCleanup(room, before, id, cleanText, now) {
   if (!e || !old || e.comment !== cleanText) return null;
   // Only the comment goes back: a time, a rank or a tag from the seconds since then stays.
   const back = (x) => { const n = Object.assign({}, x); for (const k of ['comment', 'commentSource', 'commentHadAi', 'commentCopiedAt']) if (k in old) n[k] = old[k]; else delete n[k]; return n; };
-  return Object.assign({}, room, { state: before.state, copiedAt: before.copiedAt, updatedAt: now, entries: room.entries.map((x) => (x.id === id ? back(x) : x)) });
+  // A done round is done again only when nothing else lost its copy mark since then.
+  const lost = (String(room.reasonForRank || '') !== String(before.reasonForRank || '') && String(room.reasonForRank || '').trim() && !room.reasonCopiedAt)
+    || before.entries.some((b) => b.id !== id && b.status !== 'noShow' && b.commentCopiedAt && !(room.entries.find((x) => x.id === b.id) || b).commentCopiedAt);
+  // A round that became done since then is open again: the comment that comes back is not copied.
+  const state = before.state === 'done' && !lost ? { state: 'done', copiedAt: before.copiedAt }
+    : before.state !== 'done' && old.status !== 'noShow' && !old.commentCopiedAt ? reopened(room) : {};
+  return Object.assign({}, room, state, { updatedAt: now, entries: room.entries.map((x) => (x.id === id ? back(x) : x)) });
 }
 
 (globalThis.TabulaEvents = globalThis.TabulaEvents || {}).cleanup = Object.freeze({ FEATURE, TASK, editDefaults, editTarget, selectionDraft, levelOf, hostedAllowed,

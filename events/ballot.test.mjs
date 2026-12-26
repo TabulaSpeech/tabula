@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { loadEventData } from './js/data.js';
 import { createRoom, rosterAction, updateEntry } from './js/room.js';
 import { openBoard, withRating, withRanks, withOrderSet } from './js/board.js';
-import { setNotes, setPrivateNote, toggleCheck, ballotComment } from './js/comments.js';
+import { setNotes, setPrivateNote, toggleCheck, ballotComment, applyInput } from './js/comments.js';
 import { migrateRoom } from './js/migrate.js';
 import {
   ranksBlock, ranksProblems, critique, cards, checklist, statusText, markCopied, setComment, setRoomComment, setReasonReview, copyAllText, printModel,
@@ -186,4 +186,25 @@ test('setRoomComment: before an edit on Review it is the notes; after it the one
   assert.deepEqual([ballotComment(a(older)), a(older).notes], ['Edited words. And more.', 'Typed in the older page.']);
   assert.equal(a(setRoomComment(older, 'a', 'Edited words. And more!', 9)).notes, 'Typed in the older page.');
   assert.deepEqual(more.entries[1], r.entries[1], 'the other student is not touched');
+});
+
+// Why: a judge copied a comment, then added to it in the room. Review still said "Copied" and "done", so the new words
+// were never pasted into the ballot. The same for the reason for rank, which also has a box in the room and on Rank.
+test('a change in the room after Copy takes the "Copied" mark away, as an edit on Review does', () => {
+  const entry = (id, extra) => Object.assign({ id, code: id.toUpperCase(), status: 'done', notes: 'Words.', comment: null, commentCopiedAt: 5 }, extra);
+  const done = { id: 'r', state: 'done', copiedAt: 5, ranksCopiedAt: 5, reasonForRank: 'Why.', reasonCopiedAt: 5, updatedAt: 5, entries: [entry('a'), entry('b'), entry('c', { status: 'noShow' })] };
+  const typed = setRoomComment(done, 'a', 'Words. And more.', 6);
+  assert.deepEqual([typed.state, typed.copiedAt, typed.ranksCopiedAt, typed.entries[0].commentCopiedAt, typed.entries[1].commentCopiedAt], ['review', null, 5, null, 5]);
+  assert.equal(setRoomComment(done, 'a', 'Words.', 6), done, 'the same text keeps the mark');
+  assert.deepEqual([setRoomComment(done, 'c', 'Did not come.', 6).state, setRoomComment(done, 'c', 'Did not come.', 6).entries[2].commentCopiedAt], ['done', null], 'a no-show never holds the round open');
+  for (const reason of [applyInput(done, 'reason', 'Why. More.', 6), setReasonReview(done, 'Why. More.', 6)]) assert.deepEqual([reason.state, reason.copiedAt, reason.reasonCopiedAt, reason.ranksCopiedAt], ['review', null, null, 5]);
+  // An empty reason needs no copy; words written again do. A sent team round has nothing to copy, so it stays done.
+  const empty = applyInput(done, 'reason', '', 6);
+  assert.deepEqual([empty.state, empty.copiedAt, applyInput(empty, 'reason', 'N', 7).state], ['done', 5, 'review']);
+  const team = Object.assign({}, done, { ranksCopiedAt: null, teamRound: { sent: { n: 1, of: 1 } } });
+  for (const r of [applyInput(team, 'reason', 'More.', 6), setComment(team, 'a', 'More.', 6), setRoomComment(team, 'a', 'More.', 6)]) assert.equal(r.state, 'done');
+  const old = Object.assign({}, done, { ranksCopiedAt: undefined, reasonCopiedAt: undefined });
+  assert.equal(applyInput(old, 'reason', 'More.', 6).state, 'done', 'a done round from before the copy marks');
+  const plain = { id: 'r', state: 'judging', reasonForRank: '', entries: [] };
+  assert.deepEqual(applyInput(plain, 'reason', 'Why.', 6), { id: 'r', state: 'judging', reasonForRank: 'Why.', updatedAt: 6, entries: [] }, 'nothing copied: only the words change');
 });

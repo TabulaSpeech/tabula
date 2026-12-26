@@ -287,10 +287,19 @@ test('undoCleanup restores the entry and copy state, but not over a newer edit',
   assert.deepEqual([back.state, back.copiedAt, back.updatedAt], ['done', 5, 100]);
   const typed = Object.assign({}, after, { entries: after.entries.map((e) => (e.id === 'e1' ? Object.assign({}, e, { comment: 'Clean words, plus mine.' }) : e)) });
   assert.equal(C.undoCleanup(typed, before, 'e1', 'Clean words.', 100), null);
+  // Another comment or the reason changed since: they wait for a copy, so the round is not done.
+  before.entries[1].commentCopiedAt = 4; const accepted = C.acceptCleanup(before, review, 'e1', 99).room;
+  assert.equal(C.undoCleanup(accepted, before, 'e1', 'Clean words.', 100).state, 'done');
+  const other = Object.assign({}, accepted, { entries: accepted.entries.map((e) => (e.id === 'e2' ? Object.assign({}, e, { commentCopiedAt: null }) : e)) });
+  for (const r of [other, Object.assign({}, accepted, { reasonForRank: 'New.', reasonCopiedAt: null })]) assert.deepEqual([C.undoCleanup(r, before, 'e1', 'Clean words.', 100).state, C.undoCleanup(r, before, 'e1', 'Clean words.', 100).copiedAt], ['review', null]);
   // Undo works from the next screen too, so what the judge did there in the same seconds (a rank, a time) stays.
   const ranked = Object.assign({}, after, { entries: after.entries.map((e) => (e.id === 'e1' ? Object.assign({}, e, { rank: '2' }) : e)) });
   const one = C.undoCleanup(ranked, before, 'e1', 'Clean words.', 100).entries.find((e) => e.id === 'e1');
   assert.deepEqual([one.rank, one.comment], ['2', before.entries.find((e) => e.id === 'e1').comment]);
+  // The round became done after the clean text was copied: the old text is not copied, so the round is open again.
+  const open = Object.assign({}, before, { state: 'review', copiedAt: null, entries: before.entries.map((e) => (e.id === 'e1' ? Object.assign({}, e, { commentCopiedAt: null }) : e)) });
+  const finished = C.undoCleanup(Object.assign({}, accepted, { state: 'done', copiedAt: 50, entries: accepted.entries.map((e) => (e.id === 'e1' ? Object.assign({}, e, { commentCopiedAt: 50 }) : e)) }), open, 'e1', 'Clean words.', 100);
+  assert.deepEqual([finished.state, finished.copiedAt, finished.entries.find((e) => e.id === 'e1').commentCopiedAt], ['review', null, null]);
 });
 
 // Why: new operations may adjust wording, but must not supply judgments about students.

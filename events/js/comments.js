@@ -136,7 +136,12 @@ export const setPrivateNote = (entry, text) => Object.assign({}, entry, { privat
 // An assigned round: the organiser may give the reason to the students, and the judge reads that at every box for it.
 // -> { html (the line above the box), attr (it describes the box) }, both '' for a judge's own round.
 export const reasonReaders = (room, id) => (room.assigned ? { html: `<p class="muted" id="${id}">${TEXT.studentsRead}</p>`, attr: ` aria-describedby="${id}"` } : { html: '', attr: '' });
-export const setReason = (room, text, now) => Object.assign({}, room, { reasonForRank: String(text), updatedAt: now });
+// A copied round is open again after a change ('done' -> 'review'). Not a team round that was sent: it has nothing to copy.
+export const reopened = (room) => (room.state !== 'done' || (room.teamRound && room.teamRound.sent) ? {} : { state: 'review', copiedAt: null });
+// A reason that was copied before must be copied again after a change, on every screen that has its box. An empty reason
+// needs no copy, and a round from before the copy marks (no ranksCopiedAt) stays as it is.
+export const setReason = (room, text, now) => Object.assign({}, room, { reasonForRank: String(text), updatedAt: now }, room.reasonCopiedAt ? { reasonCopiedAt: null } : {},
+  String(text).trim() && (room.reasonCopiedAt || room.ranksCopiedAt) ? reopened(room) : {});
 
 // One keystroke in the sheet, as the room to save. field: 'notes' | 'private' (the current entry) or 'reason' (the
 // room). Unknown fields change nothing.
@@ -148,5 +153,5 @@ export function applyInput(room, field, value, now) {
 
 (globalThis.TabulaEvents = globalThis.TabulaEvents || {}).comments = Object.freeze({
   CHECK_LABELS, checkLabel, flagLine, KINDS, KIND_TITLE, tagKey, ballotComment, firstSentence, insertSentence, removeSentence, tapChip,
-  toggleCheck, setNotes, setPrivateNote, reasonReaders, setReason, applyInput,
+  toggleCheck, setNotes, setPrivateNote, reasonReaders, reopened, setReason, applyInput,
 });
