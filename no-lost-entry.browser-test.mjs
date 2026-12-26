@@ -67,3 +67,22 @@ test('a mouse press on Start, Pause or a prep clock leaves the cursor in the ope
   await page.keyboard.press('Escape'); await clock.click(); assert.equal(await page.evaluate(() => document.activeElement.dataset.prep), 'aff');
   assert.deepEqual(errors, []);
 });
+
+// Why: an entry needs a title. With notes and no title, Save closed the box and the notes were gone, with no message.
+test('Save with notes and no title keeps the box open at Title; every other way out keeps the words too', async (t) => {
+  const { page, errors } = await open(t); await page.evaluate(() => { showTab('flow'); FlowItems.startEntry(); });
+  const box = page.locator('.item-editor'), title = box.locator('[name="title"]'), notes = box.locator('[name="notes"]'), at = () => page.evaluate(() => document.activeElement.name), items = () => page.evaluate(() => FlowItems.flow().items.filter((i) => !i.removed).map((i) => [i.title, i.notes || '']));
+  await notes.fill('Link turn'); await box.getByRole('button', { name: 'Save' }).click(); assert.deepEqual([await notes.inputValue(), await at(), await items()], ['Link turn', 'title', []]);
+  await notes.focus(); await page.keyboard.press('Enter'); assert.deepEqual([await notes.inputValue(), await at()], ['Link turn', 'title'], 'Enter saves too');
+  // Esc, another box, another speech, another sheet and a reload: the same box opens with the notes.
+  const again = async (why) => { await page.evaluate(() => FlowItems.startEntry()); await title.waitFor(); assert.equal(await notes.inputValue(), 'Link turn', why); };
+  await page.keyboard.press('Escape'); await again('Esc');
+  await page.locator('[data-item-action="new"]').nth(1).click(); assert.equal(await notes.inputValue(), ''); await again('another box');
+  await page.evaluate(() => { selectSpeech(2); selectSpeech(0); }); await again('another speech');
+  await page.reload(); await page.evaluate(() => acctBoot); await again('a reload');
+  await page.keyboard.type('Heg'); await page.keyboard.press('Enter'); assert.deepEqual(await items(), [['Heg', 'Link turn']]);
+  // An empty box closes as before, and so does an old entry whose title is emptied: it keeps its title.
+  await page.keyboard.press('Escape'); await page.evaluate(() => FlowItems.startEntry()); await box.getByRole('button', { name: 'Save' }).click(); await box.waitFor({ state: 'detached' });
+  await page.locator('.item-text').first().focus(); await page.keyboard.press('F2'); await title.fill(''); await page.keyboard.press('Enter'); assert.deepEqual(await items(), [['Heg', 'Link turn']]);
+  assert.deepEqual(errors, []);
+});

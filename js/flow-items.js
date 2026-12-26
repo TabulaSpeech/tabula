@@ -577,10 +577,14 @@ const FlowItems = (() => {
     if (FlowMobile.active()) { $('#mobile-analytic').focus(); return; }
     if (current?.groups[0] && speech) openEditor(current.groups[0].id, speech);
   }
+  // The box holds words that are not in the entry yet.
+  const written = (draft) => Object.keys(fieldNames).some((name) => String(draft.fields[name] || '').trim() && (!draft.id || draft.fields[name] !== A.byId(flow().items, draft.id)?.[name]));
   function saveEditor(again) {
     if (!editor) return;
     const draft = editor;
     const entry = draft.id && A.byId(A.live(flow()), draft.id);
+    // An entry needs a title. Other words without one stay in the open box, with the cursor in Title.
+    if (!draft.fields.title?.trim() && written(draft)) { grid.querySelector('.item-editor [name="title"]')?.focus(); return; }
     if (draft.fields.title?.trim() && (!draft.id || entry)) {
       if (entry) A.updateItem(entry, draft.fields);
       else {
@@ -600,7 +604,7 @@ const FlowItems = (() => {
   // button still throws it away. Focus goes back to where the box was opened.
   function cancelEditor(keep = false) {
     const draft = editor;
-    const kept = keep && draft && Object.keys(fieldNames).some((name) => String(draft.fields[name] || '').trim() && (!draft.id || draft.fields[name] !== A.byId(flow().items, draft.id)?.[name]));
+    const kept = keep && draft && written(draft);
     if (kept) stashEditor(); else clearDraft(draft);
     save();
     editor = null;
