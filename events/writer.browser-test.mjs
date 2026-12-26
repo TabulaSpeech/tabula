@@ -217,7 +217,8 @@ test('same-context pages enforce one writable Events page through Clear, failure
     }
     for (const mode of ['missing', 'rejected']) {
       const c = await fresh(mode), p = await c.newPage(); await p.goto(url); await assertWaiting(p);
-      await p.getByRole('heading', { name: 'Events cannot open safely right now', exact: true }).waitFor();
+      // CHANGED: plain words and the app's full name. It was 'Events cannot open safely right now'.
+      await p.getByRole('heading', { name: "Speech Events can't open right now", exact: true }).waitFor();
       await p.locator('#events-writer-retry').click(); await assertWaiting(p);
       observations.push({ scenario: mode + ' native locks fail closed with Retry and no data/key/provider/clock work', pass: true });
       await c.close();

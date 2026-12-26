@@ -1,7 +1,7 @@
 // A waiting page uses no saved rounds, keys or clocks. Retry is the only action.
 export function writerWaitingHtml(status) {
   const unavailable = status === 'unavailable', paused = status === 'lost';
-  const title = unavailable ? 'Events cannot open safely right now' : paused ? 'Open a fresh Events page' : 'Events is open in another tab';
+  const title = unavailable ? "Speech Events can't open right now" : paused ? 'Open a fresh Events page' : 'Events is open in another tab';
   const text = unavailable ? 'Check this browser’s settings or use another browser, then retry. Your saved data has not changed.'
     : paused ? 'This page paused. Choose Retry to open a fresh copy of your saved data.'
       : 'Keep working in that tab. To use this tab, close the other Events tab, then choose Retry.';
