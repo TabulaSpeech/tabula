@@ -125,3 +125,60 @@ test('Flow keyboard workflow: enter the grid, answer line by line, edit, extend,
     }
   }finally{await browser?.close();await server?.close();rmSync(tmp,{recursive:true,force:true});}
 });
+
+// Why: a judge who flows with Enter typed into a box that stood behind the clock bar and could not see the words.
+const seen=(page)=>page.evaluate(()=>{const r=document.activeElement.closest('.item-editor').getBoundingClientRect(),up=document.querySelector('header').getBoundingClientRect().bottom;
+  const low=Math.min(innerHeight,...[...document.querySelectorAll('.roundbar,#flow-mobile-compose')].map(e=>e.getBoundingClientRect()).filter(b=>b.height).map(b=>b.top));
+  return r.top>=up-1&&r.bottom<=low+1?'in view':JSON.stringify({top:r.top,bottom:r.bottom,header:up,bar:low});});
+const flowPage=async(browser,url,viewport,entries)=>{
+  const page=await browser.newPage({viewport});
+  await page.addInitScript(()=>localStorage.setItem('policyJudge.settings.v1',JSON.stringify({setupDone:true,tourOffered:true,d2NoteShown:true,aiToolsNote:'shown',recOn:false})));
+  await page.goto(url);
+  await page.evaluate((n)=>{R=freshRound();R.started=true;const A=L.atomicFlow,f=A.migrate(R);for(let i=1;i<=n;i++)A.addItem(f,f.sheets[0].groups[0],'1AC',{title:'Reason '+i});save();renderFlow();renderClock();document.activeElement?.blur();},entries);
+  return page;
+};
+test('the entry box stands between the header and the clock bar, with Save: 12 entries in a row on a laptop, and each edit on a phone width',{timeout:120000},async()=>{
+  const tmp=mkdtempSync(join(tmpdir(),'flow-box-'));let server,browser;
+  try{
+    server=await serve(build(tmp+'/app'));browser=await chromium.launch();
+    for(const viewport of [{width:1280,height:720},{width:1440,height:900}]){
+      const page=await flowPage(browser,server.url,viewport,1);
+      await page.locator('[data-item-action="new"][data-speech="1AC"]').first().click();
+      for(let i=1;i<=12;i++){assert.equal(await seen(page),'in view',viewport.width+', entry '+i);await page.keyboard.type('Entry '+i);await page.keyboard.press('Enter');}
+      assert.equal(await page.locator('[data-entry]').count(),13);
+      // A box that is in view already stays where it is.
+      const at=()=>page.evaluate(()=>[scrollY,document.activeElement.closest('.item-editor').getBoundingClientRect().top]);
+      const before=await at();await page.evaluate(()=>{document.activeElement.blur();FlowItems.focusCursor();});
+      assert.deepEqual(await at(),before,'no jump');
+      await page.close();
+    }
+    // On a low window the box moves the page; the ballot still opens at its top, and Flow comes back as it was.
+    const low=await flowPage(browser,server.url,{width:1366,height:560},1);
+    await low.locator('[data-item-action="new"][data-speech="1AC"]').first().click();
+    for(let i=1;i<=3;i++){await low.keyboard.type('Entry '+i);await low.keyboard.press('Enter');}
+    const flowAt=await low.evaluate(()=>scrollY);assert.ok(flowAt>0,'the box moved the page');
+    await low.evaluate(()=>showTab('ballot'));assert.equal(await low.evaluate(()=>scrollY),0);
+    await low.evaluate(()=>showTab('flow'));assert.equal(await low.evaluate(()=>scrollY),flowAt);
+    // The box closes first: the page gets shorter and the browser moves it a little by itself.
+    await low.keyboard.press('Control+Shift+Enter');await low.keyboard.press('Control+Shift+Enter');await low.keyboard.press('Escape');
+    assert.equal(await low.locator('.item-editor').count(),0);
+    await low.evaluate(()=>showTab('ballot'));assert.equal(await low.evaluate(()=>scrollY),0,'after the box is closed');
+    await low.close();
+    for(const viewport of [{width:390,height:664},{width:320,height:568}]){
+      const page=await flowPage(browser,server.url,viewport,12);
+      for(let i=0;i<12;i++){
+        const entry=page.locator('[data-entry]').nth(i);await entry.locator('[data-item-action="menu"]').press('Enter');await entry.locator('[data-item-action="edit"]').press('Enter');await page.locator('.item-editor').waitFor();
+        assert.equal(await seen(page),'in view',viewport.width+', edit '+(i+1));
+        await page.keyboard.press('Escape');
+      }
+      // Up the list too: an entry that stands half behind the header opens in view, with its label.
+      for(let i=11;i>=0;i--){
+        const entry=page.locator('[data-entry]').nth(i);await entry.locator('[data-item-action="menu"]').press('Enter');
+        await page.evaluate((n)=>{const e=document.querySelectorAll('[data-entry]')[n];scrollBy(0,e.getBoundingClientRect().top-10);e.querySelector('[data-item-action="edit"]').click();},i);
+        assert.equal(await seen(page),'in view',viewport.width+', edit '+(i+1)+' on the way up');
+        await page.keyboard.press('Escape');
+      }
+      await page.close();
+    }
+  }finally{await browser?.close();await server?.close();rmSync(tmp,{recursive:true,force:true});}
+});

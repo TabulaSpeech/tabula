@@ -515,6 +515,7 @@ const FlowItems = (() => {
   }
   // options.row: write in that row (the flow cursor's cell) instead of a new row at the end of the group.
   function openEditor(group, speech, entry, targets = [], options = {}) {
+    const at = scrollY; // the focus below can move the page already
     stashEditor();
     const destination = A.sheetOf(flow(), group);
     if (destination) R.flowIdx = flow().sheets.indexOf(destination);
@@ -529,6 +530,24 @@ const FlowItems = (() => {
     // Editing goes on from the end of the text, as in a spreadsheet cell (F2).
     const title = entry && grid.querySelector('.item-editor [name="title"]');
     if (title && document.activeElement === title) title.setSelectionRange(title.value.length, title.value.length);
+    seeEditor(at);
+  }
+  // The open box stands above the clock bar at the bottom, Save too. A box taller than the room shows its field with the
+  // cursor. Nothing moves when it is in view already. (The room for the bar: scroll-margin in assets/flow-items.css.)
+  // at: where the page stood before the box opened. All pages share one scroll position, so before is kept for keepPlace.
+  let before = null, onFlowAt = null;
+  function seeEditor(at) {
+    if (before != null && at <= before) before = null;
+    const box = grid.querySelector('.item-editor');
+    for (const el of [box, box?.contains(document.activeElement) && document.activeElement]) if (el) el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    if (before == null && scrollY > at) before = at;
+  }
+  // Off Flow the page goes back to where it stood before a box moved it, so the ballot opens there as it always did.
+  // Back on Flow it stands where the judge left it.
+  function keepPlace(onFlow) {
+    if (onFlow) { if (onFlowAt != null) window.scrollTo(0, onFlowAt); onFlowAt = null; return; }
+    if (before == null || scrollY <= before) return;
+    onFlowAt = scrollY; window.scrollTo(0, before);
   }
   function showPhoneNavigation(enabled) {
     $('#phone-show-flow').hidden = !enabled;
@@ -750,7 +769,7 @@ const FlowItems = (() => {
     if (!$('#start-panel').hidden) { $('#start-flow').focus(); return true; }
     // An entry box that is still open (the judge jumped away while typing) gets the cursor back.
     const box = editor && grid.querySelector('.item-editor [name="title"]');
-    if (box) { box.focus(); return true; }
+    if (box) { const at = scrollY; box.focus(); seeEditor(at); return true; }
     const current = sheet();
     const shown = (el) => (el && el.getClientRects().length ? el : null);
     const remembered = current && cursorMemo[current.id] && shown(grid.querySelector(cursorMemo[current.id]));
@@ -1150,5 +1169,5 @@ const FlowItems = (() => {
   function respond(entry, speech) {
     openEditor(entry.group, speech, null, [entry.id]);
   }
-  return { flow, sheet, render, redraw, follow, mark, showPhoneNavigation, startEntry, review, undoMatch, respond, focusCursor, FIELDS: Object.keys(fieldNames) };
+  return { flow, sheet, render, redraw, follow, mark, showPhoneNavigation, startEntry, review, undoMatch, respond, focusCursor, keepPlace, FIELDS: Object.keys(fieldNames) };
 })();

@@ -205,7 +205,8 @@ function showTab(id) {
   id = L.decideTab(id);
   if (id === 'eval' && (!can('liveEval') || !toolOn('liveEval'))) id = 'ballot'; // a removed tab (or one not ticked in Settings) never opens (Analysis stays: its glance and hand map need no AI)
   if (!PLACE_OF[id]) id = 'setup';
-  const place = PLACE_OF[id];
+  const place = PLACE_OF[id], was = document.body.dataset.place;
+  if (was === 'flow' && place !== 'flow' && typeof FlowItems !== 'undefined') FlowItems.keepPlace(false);
   R.tab = id; if (place === 'decide') R.lastDecide = id; save();
   document.body.dataset.place = place; measureRoundBar(); // scopes the round bar to Flow (spec 5.2, Q-1)
   const shown = place === 'flow' ? ['tab-timer', 'tab-flow'] : ['tab-' + id];
@@ -220,7 +221,7 @@ function showTab(id) {
   if (id === 'ballot') renderBallot();
   if (id === 'log') { renderLog(); renderBackup(); }
   if (id === 'setup') { renderJudging(); renderFormatSetup(); } // a speech may have run since: the school and format are then set for the round
-  if (id === 'flow') { renderFlow(); renderInsights(); }
+  if (id === 'flow') { renderFlow(); renderInsights(); if (was && was !== 'flow' && typeof FlowItems !== 'undefined') FlowItems.keepPlace(true); }
   if (id === 'eval') renderEval();
   if (id === 'analysis') renderAnalysis();
   if (id === 'ai') renderAIPreferences();
