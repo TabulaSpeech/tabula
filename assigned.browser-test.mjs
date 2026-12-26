@@ -62,7 +62,7 @@ async function open(t, { viewport = { width: 1280, height: 800 }, ballot = () =>
     if (url.pathname.endsWith('/push') || url.pathname.endsWith('/check-in')) return route.fulfill({ status: 204, body: '' });
     if (url.pathname.endsWith('/accept')) { accepted = calls.at(-1).body.version === STATEMENT.version; return route.fulfill({ status: accepted ? 200 : 409, json: {} }); }
     if (url.pathname.endsWith('/my-rounds')) return accepted ? route.fulfill({ json: ROUNDS }) : route.fulfill({ status: 403, json: { error: 'statement_required', statement: STATEMENT } });
-    const r = ballot(calls.at(-1).body);
+    const r = await ballot(calls.at(-1).body);
     return route.fulfill({ status: r.status, json: r.body });
   });
   const page = await context.newPage();
@@ -3103,13 +3103,17 @@ for (const names of [undefined, ['Ana Diaz', 'Ben Cole']]) test('a mouse press o
 // Why: at the end of the page the line "Also check" came as the points box was left, and pushed Submit away from under the mouse.
 test('a mouse press on Submit holds when a line comes over the bar, and a press moved off the button sends nothing', async (t) => {
   const list = () => { const x = JSON.parse(JSON.stringify(ROUNDS)); Object.assign(x.rounds[0], { event: { id: 'policy-hs', name: 'Fictional' }, rules: { points: { min: 0, max: 100, step: 0.1 }, lowPointWin: true } }); return { status: 200, body: x }; };
-  const { page, calls, errors } = await open(t, { viewport: { width: 1280, height: 800 }, over: { myrounds: list, accept: () => ({ status: 200, body: {} }) } });
+  let hold = false; const { page, calls, errors } = await open(t, { viewport: { width: 1280, height: 800 }, over: { myrounds: list, accept: () => ({ status: 200, body: {} }) },
+    ballot: async () => { for (let i = 0; hold && i < 200; i++) await new Promise((r) => setTimeout(r, 20)); return { status: 200, body: { state: 'submitted', ballot_id: 'b-1' } }; } });
   await page.goto(server.url + '?flags=assignedRounds:on' + LINK); await accept(page); await openPanel(page, 'panel-0001');
   await page.evaluate(() => { R.ballot = { ...R.ballot, winner: 'aff', pts: { '1A': 29, '2A': 28, '1N': 2, '2N': 1 }, ranks: { '1A': 1, '2A': 2, '1N': 3, '2N': 4 }, rfd: 'Clear.' }; save(); showTab('ballot'); });
   const box = page.locator('[data-bind="ballot.pts.1A"]'), submit = page.locator('#asg-submit'), sent = () => calls.filter((c) => c.path.endsWith('/ballots')).length, check = page.getByText('1A ranks above 2A but has fewer points');
   const start = async (v) => { await box.focus(); await page.keyboard.press('Control+A'); await page.keyboard.type(v); await page.evaluate(() => scrollTo(0, 1e6)); await page.waitForTimeout(100); const at = await submit.boundingBox(); await page.mouse.move(at.x + at.width / 2, at.y + 4); await page.mouse.down(); await page.waitForTimeout(100); return at; };
   await start('28.5'); await page.mouse.move(200, 200); await page.mouse.up(); await page.waitForTimeout(200); assert.equal(sent(), 0, 'moved off the button');
-  const at = await start('20'); await check.waitFor(); assert.notEqual((await submit.boundingBox()).y, at.y, 'the page moved, so this test looks at the right thing'); await page.mouse.up(); await page.locator('#asg-sent').waitFor(); assert.deepEqual([sent(), errors], [1, []]);
+  const at = await start('20'); await check.waitFor(); assert.notEqual((await submit.boundingBox()).y, at.y, 'the page moved, so this test looks at the right thing'); await page.mouse.up(); await page.locator('#asg-sent').waitFor(); assert.equal(sent(), 1);
+  // Pressed again and held while the answer comes: the ballot is in, so letting go sends nothing.
+  hold = true; await page.locator('#asg-change').click(); await box.fill('21'); await submit.click(); await page.waitForTimeout(100); const y = await submit.boundingBox(); await page.mouse.move(y.x + y.width / 2, y.y + 20); await page.mouse.down();
+  hold = false; await page.locator('#asg-sent').waitFor(); await page.mouse.up(); await page.waitForTimeout(400); assert.deepEqual([sent(), await page.locator('#asg-sent').isVisible(), errors], [2, true, []]);
 });
 
 // Why: each repair of the names found a next order of steps that sent a number for the wrong student. This walks at random, with a

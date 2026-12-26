@@ -899,7 +899,8 @@ if (asgOn) {
     const t = e.target && e.target.closest ? e.target : null;
     if (!t) return;
     if (t.closest('#asg-pill')) { asgClient.dropOther(); return openAssignedSheet(); } // a meet still looked up does not replace this list
-    if (t.closest('#asg-submit')) return asgSubmit();
+    const go = t.closest('#asg-submit');
+    if (go) return go.hidden ? undefined : asgSubmit(); // hidden: the answer came during the press, so the ballot is in
     if (t.closest('#asg-go-next')) { asgClient.dropOther(); return openAssignedSheet(); } // the list is asked for again: the next round may have moved
     if (t.closest('#asg-change')) { const title = document.getElementById('ballot-title'); title.tabIndex = -1; title.focus({ preventScroll: true }); title.scrollIntoView({ block: 'center' }); return; } // never the winner: an arrow key there picks the other side
     if (!t.closest('#asg-card')) return;
