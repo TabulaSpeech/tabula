@@ -34,7 +34,7 @@
      text the line grows, and nothing is cut. */
   header .hrow > #clock-chip { grid-area: 2 / 1 / 3 / -1; justify-self: start; max-width: 100%; text-align: start; }
   header .hrow:has(> #clock-chip:not([hidden])):has(> #asg-pill:not([hidden])) > #clock-chip { max-width: calc(62% - var(--s1)); white-space: normal; overflow-wrap: anywhere; }
-  header .hrow:has(> #clock-chip:not([hidden])):has(> #asg-pill:not([hidden])) > #asg-pill { max-width: calc(38% - var(--s1)); white-space: normal; overflow-wrap: anywhere; }
+  header .hrow:has(> #clock-chip:not([hidden])):has(> #asg-pill:not([hidden])) > #asg-pill { margin-bottom: var(--s1); max-width: calc(38% - var(--s1)); white-space: normal; overflow-wrap: anywhere; }
   header .hrow > #clock-chip { margin-bottom: var(--s1); }
   header .hrow > :is(#clock-chip, #asg-pill) { border-radius: 22px; } /* half of one line: with two lines the words clear the corners */
   /* While a judge types, the line of text must clear the header as high as it is now (measureHeader, js/flow.js). */
