@@ -715,10 +715,15 @@ function asgMissingDone() {
 }
 // The ballot on screen changed.
 function asgBallotEdited() { asgMissingDone(); if (asgReady && asgOn) asgDrawBar(); }
+// The names of the two-person sides on the page when the last press (pointer or key) began.
+let asgSeen = null;
+const asgNames = () => JSON.stringify(['aff', 'neg'].map((s) => (L.speakersOn(FMT(), s).length === 2 ? [R[s].d1, R[s].d2] : 0)));
 function asgSubmit() {
   if (!asgOn || !R.assigned) return;
   if (asgRoundGone(R) || !asgClient.visible(R.assigned.meetId, R.assigned.panelId, R.assigned.owner)) { asgSweep(); return; } // deleted or hidden since
-  if (asgTakePlace(true)) { renderAssigned(); return; } // names that waited come first: the judge sees them, and presses once more
+  // Names that waited come first. Other names than those on the page when the press began: the judge has not seen them beside the numbers, and presses once more.
+  asgTakePlace(true);
+  if (asgSeen !== null && asgSeen !== asgNames()) { asgSeen = asgNames(); R.assigned = { ...R.assigned, changed: true }; save(); renderAssigned(); return; }
   const out = L.assignedPayload(R, FMT());
   if (out.err) { asgMissing = out.err; toast(out.err, { kind: 'error', key: 'assigned-missing' }); return; }
   dismissToast('assigned-missing');
@@ -742,16 +747,14 @@ function asgListedNow() {
 function asgSentAsShown(round) { const a = round.assigned; return ASG.ballotDone(asgClient.itemOf(a.meetId, a.panelId), L.assignedPayload(round, L.formatOf(round))); }
 // The cursor is in the points or the ranks: other names, and the numbers that go with them, wait until it leaves.
 const asgInPoints = () => Boolean(document.activeElement && document.activeElement.closest('#pts-body'));
-// press: the judge sends, so nothing waits for the cursor. -> did names change?
+// press: the judge sends, so nothing waits for the cursor.
 function asgTakePlace(press = false) {
   const r = asgListedNow(), next = r ? L.takeAssignedPlace(R, r, asgClient.listSeq(), (!press && asgInPoints()) || asgSentAsShown(R)) : R;
-  if (next === R) return false;
-  const names = () => JSON.stringify([R.aff.d1, R.aff.d2, R.neg.d1, R.neg.d2]), had = names();
+  if (next === R) return;
   Object.assign(R, next); save(); // the same object: an Undo, an open box or a file that loads holds it
   for (const el of document.querySelectorAll('[data-bind="room"], [data-bind="roundName"], [data-bind$=".d1"], [data-bind$=".d2"], [data-bind^="ballot.pts."]')) el.value = getPath(R, el.dataset.bind) ?? '';
   const title = document.getElementById('ballot-title'); if (title) title.textContent = 'Ballot' + (R.roundName ? ' · ' + R.roundName : '');
   renderSpeakerNames(); syncRanks(); renderBallotCheck(true); if (!$('#copy-sheet').hidden) fillCopySheet();
-  return names() !== had;
 }
 // One line on the flow (round, room, codes) and one on the ballot (the room: the round and the codes stand there already).
 function asgDrawPlace() {
@@ -885,6 +888,7 @@ function renderAssigned() {
 
 if (asgOn) asgFreeBarWhileTyping();
 if (asgOn) document.getElementById('pts-body').addEventListener('focusout', () => setTimeout(() => { if (R.assigned && !asgInPoints()) { asgTakePlace(); renderAssigned(); } }, 0));
+if (asgOn) for (const type of ['pointerdown', 'keydown']) window.addEventListener(type, () => { if (R.assigned) asgSeen = asgNames(); }, true);
 asgReady = true; // every const above is set: the hooks may run now
 if (asgOn) {
   document.addEventListener('click', (e) => {

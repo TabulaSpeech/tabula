@@ -397,7 +397,7 @@ test('new names from the organizer: every number stays with its student, and a n
     const both = ['Ben Cole', 'Ana Díaz'], base = start(both), take = (r, names, hold) => L.takeAssignedPlace(r, listed(id, names, 2), 5, hold), refresh = (r, names) => L.refreshAssignedRound(r, listed(id, names, 2), 'meet-0001');
     // [names before, names now, points at the two places]
     for (const [was, now, want] of [[both, ['Ana Díaz', 'Ben Cole'], [28, 29]], [both, ['ana  diaz', 'BEN COLE'], [28, 29]], [both, both, [29, 28]], [both, ['Ana Díaz', 'Eli Gray'], [28, undefined]], [both, ['Eli Gray', 'Ben Cole'], [undefined, 29]],
-      [both, ['Eli Gray', 'Ana Díaz'], [undefined, 28]], [both, ['Benjamin Cole', 'Ana Díaz'], [29, 28]], [both, ['Cole, Ben', 'Díaz, Ana'], [29, 28]], [['Ben', 'Ana'], both, [29, 28]], [both, ['Benjamin Cole', 'Eli Gray'], [undefined, undefined]], [both, ['Ben Cole', 'Ana Maria Diaz'], [29, 28]], [both, ['Ana Maria Díaz', 'Benjamin Cole'], [undefined, undefined]], [both, ['Eli Gray', 'Fay Hall'], [undefined, undefined]],
+      [both, ['Eli Gray', 'Ana Díaz'], [undefined, 28]], [both, ['Benjamin Cole', 'Ana Díaz'], [29, 28]], [both, ['Cole, Ben', 'Díaz, Ana'], [29, 28]], [['Ben', 'Ana'], both, [29, 28]], [both, ['Benjamin Cole', 'Eli Gray'], [undefined, undefined]], [both, ['Ben Gray', 'Ana Díaz'], [undefined, 28]], [both, ['Ben J. Cole', 'Ana Díaz'], [29, 28]], [both, ['Cole', 'Ana Díaz'], [29, 28]], [both, ['Dana Cole', 'Ana Díaz'], [undefined, 28]], [both, ['Ben Cole', 'Ana'], [29, 28]], [both, ['Ben Cole', 'Ana Maria Diaz'], [29, 28]], [both, ['Ana Maria Díaz', 'Benjamin Cole'], [undefined, undefined]], [both, ['Eli Gray', 'Fay Hall'], [undefined, undefined]],
       [both, ['Ana Díaz', ''], [28, undefined]], [both, ['', ''], [29, 28]], [['', ''], both, [29, 28]], [['Ben Cole', ''], both, [29, 28]], [['', 'Ana Díaz'], ['Ana Díaz', 'Ben Cole'], [28, undefined]],
       [['Ben Cole', 'Ana Cole'], ['Ana Cole', 'Ben Cole'], [28, 29]], [['Ben Cole', 'Ana Cole'], ['Eli Cole', 'Ana Cole'], [undefined, 28]], [['Ben Cole', 'Ben Cole'], ['Ben Cole', 'Eli Gray'], [29, undefined]]]) {
       for (const go of [take, refresh]) {
@@ -426,6 +426,9 @@ test('new names from the organizer: every number stays with its student, and a n
     assert.deepEqual([gone.aff.d1, gone.aff.d2, gone.ballot.pts[a1], gone.ballot.pts[a2]], ['Ben Cole', '', 28, undefined], 'a name the organiser took out does not come back');
     // One name given: its box is fixed, so the partners cannot change places on the page; the other one stays the judge's.
     const one = take({ ...start(['Ben Cole', '']), aff: { team: 'AB12', d1: 'Ben Cole', d2: 'Ana' } }, ['Ben Cole', '']); assert.deepEqual([one.aff.d1, one.aff.d2, one.ballot.pts[a2]], ['Ben Cole', 'Ana', 28]);
+    // A round that an older version kept with the names in the other order: the same list puts them right, and the numbers go along.
+    const older = { ...base, aff: { ...base.aff, d1: 'Ana Díaz', d2: 'Ben Cole' } }, right = L.takeAssignedPlace(older, listed(id, both), 5);
+    assert.deepEqual([right.aff.d1, right.aff.d2, right.ballot.pts[a1], right.ballot.pts[a2], right.assigned.changed], [...both, 28, 29, true]); assert.equal(L.takeAssignedPlace(base, listed(id, both), 5), base, 'nothing to put right');
     // With no number yet there is nothing to check. On hold the names wait, and the room does not.
     assert.equal(take(start(both, {}), ['Ana Díaz', 'Ben Cole']).assigned.changed, undefined);
     assert.equal(take(base, ['Ana Díaz', 'Ben Cole'], true), base); assert.equal(take(base, both, true).assigned.panelVersion, 2);

@@ -60,8 +60,11 @@
   // the judge has not rated, so the place starts empty.
   function namePlaces(was, now) {
     const a = was.map(nameKey), b = now.map(nameKey);
-    // A name put right in its place: one whole word is the same, and is not a word of the partner (before or now). The partner did not change, or was put right too.
-    const near = (j, p = j) => a[p].split(' ').some((w) => w.length > 1 && b[j].split(' ').includes(w) && !a[1 - p].split(' ').includes(w) && !b[1 - j].split(' ').includes(w));
+    // The same student with a name put right: the last word and the first letter agree ("Ben Cole", "Benjamin Cole"), or one name holds
+    // every word of the other ("Ben J. Cole", "Cole"). Never when it could be the partner as well. One shared word is not enough.
+    const same = (x, y) => { const [m, n] = [x, y].map((v) => v.split(' ').filter(Boolean)); return Boolean(m.length && n.length) && ((m.at(-1) === n.at(-1) && m[0][0] === n[0][0]) || m.every((w) => n.includes(w)) || n.every((w) => m.includes(w))); };
+    // The partner did not change, or was put right too.
+    const near = (j, p = j) => same(a[p], b[j]) && !same(a[1 - p], b[j]) && !same(a[p], b[1 - j]);
     const corrected = (j) => near(j) && (a[1 - j] === b[1 - j] || !a[1 - j] || near(1 - j));
     // Only one name was there, and it is the start of the name that now stands in the other place: its number goes there.
     const one = a.findIndex((n, p) => n && !a[1 - p] && b[0] && b[1] && !near(p) && near(1 - p, p));
@@ -128,7 +131,9 @@
   function takeAssignedPlace(kept, round, seq, hold = false) {
     const a = kept.assigned, src = round.source || {};
     const fresh = assignedRoundFields(round, a.meetId, a.owner), room = typeof src.room === 'string' ? fresh.room : kept.room; // '' : no room now
-    const one = !assignedCodesChanged(kept, round), rest = one && (a.panelVersion !== round.panelVersion || a.label !== fresh.assigned.label);
+    // A round kept by an older version may show a given name in the other place.
+    const turned = ['aff', 'neg'].some((s) => [0, 1].some((i) => nameFixed(Object.assign({}, kept, { assigned: fresh.assigned }), s, i) && (kept[s] || {})['d' + (i + 1)] !== fresh[s]['d' + (i + 1)]));
+    const one = !assignedCodesChanged(kept, round), rest = one && (a.panelVersion !== round.panelVersion || a.label !== fresh.assigned.label || turned);
     const roomOnly = () => (room === kept.room ? kept : Object.assign({}, kept, { room, assigned: Object.assign({}, a, { roomSeq: seq }) }));
     if (!rest) return roomOnly();
     const side = (s) => {
