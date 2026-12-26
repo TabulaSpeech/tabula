@@ -15,7 +15,7 @@ const CHAPTERS = [
   {id:'polish', frame:3, ai:true, tryLabel:'Try review', title:'Polish your words with AI', stage:'review', text:'See AI clarify the judge’s own comment.', try:'Open the AI edit beside the sample comment and compare both versions.', detail:'AI clean-up tightens your wording and keeps your judgment. Compare Original and Suggested, then choose Use this or Keep mine. Use this never overwrites a comment you changed after the draft opened. It runs on your own AI key. In this sample, Clarify works on the whole sample comment.'},
   {id:'decide', frame:4, tryLabel:'Try ranking', title:'Make your decision', stage:'rank', text:'The sample judge ranks Maya first for addressing safety.', try:'Set your ranks or ratings, then write the reason for your decision.', detail:'You set every rank. Tabula never ranks speakers, and it holds the event rules for you: an over-grace speaker cannot be ranked first. Choose a different order if you see it differently.'},
   {id:'beta', frame:5, tryLabel:'Try the beta', title:'More of the beta', stage:'room', text:'Speech Events also has Speaker view in Room options, My day, My season and Congress chambers.', try:'Start the timer, then open Room options and choose Speaker view.', detail:'Speaker view is a full-screen clock you can turn toward the speaker. My day lists today’s rounds. My season counts your rounds by event and tournament. Congress chambers are in beta. Install Speech Events from your browser, and it opens with no internet once it is ready.'},
-  {id:'finish', frame:6, tryLabel:'Try copying', title:'Finish the ballot', stage:'review', text:'Copy each part onto the tournament ballot, then save a PDF.', try:'Copy the ranks, each comment and the reason. Then choose Save as PDF.', detail:'Each Copy marks that part done, so you always know what is left. Copy all and Print are in the ⋯ menu. Rounds stay on your device and work offline.'}
+  {id:'finish', frame:6, tryLabel:'Try copying', title:'Finish the ballot', stage:'review', text:'Copy each part into the tournament site and submit it there. Then save a PDF.', try:'Copy the ranks, each comment and the reason. Then choose Save as PDF.', detail:'Each Copy marks that part done, so you always know what is left. Copy all and Print are in the ⋯ menu. Rounds stay on your device and work offline.'}
 ];
 const chapters = CHAPTERS.filter(c => SAMPLE_AI_ON || !c.ai);
 export function mountDemo(env) {
@@ -86,7 +86,7 @@ export function mountDemo(env) {
     }
     if (is('finish')) {
       const room = findRoom(env.rooms(), practiceId);
-      if (room?.state === 'done') return 'Ballot complete. Choose Save as PDF to keep a copy.';
+      if (room?.state === 'done') return 'Everything is copied. Choose Save as PDF to keep a copy.';
       if (next) return `Next: ${next.textContent.trim().replace(/\s+/g, ' ')}. Each copied part marks your progress.`;
       return 'Complete the ranks and comments first. Use Back for your decision or Chapters for notes.';
     }
