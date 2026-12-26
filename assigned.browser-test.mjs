@@ -1742,7 +1742,8 @@ for (const [event, ids] of [['pf', ['Pro1', 'Pro2', 'Con1', 'Con2']], ['policy-h
   await page.evaluate(() => showTab('ballot'));
   // No points yet: the rows take the new order at once.
   await change(['Ana Diaz', 'Ben Cole']); assert.deepEqual(await rows(), [['Ana Diaz', '', ''], ['Ben Cole', '', '']]); assert.equal(await page.getByText('Check it before you send').count(), 0);
-  await change(['Ben Cole', 'Ana Diaz']);
+  await page.evaluate(() => showTab('setup')); await change(['Ben Cole', '']); assert.deepEqual(await page.evaluate(() => ['aff.d1', 'aff.d2'].map((k) => document.querySelector(`[data-bind="${k}"]`).readOnly)), [true, false], 'only the name that the organizer gives');
+  await change(['Ben Cole', 'Ana Diaz']); await page.evaluate(() => showTab('ballot'));
   await page.evaluate(([w, k, r]) => { R.ballot = { ...R.ballot, winner: 'aff', pts: { [k[0]]: 29, [k[1]]: 28, [k[2]]: 27, [k[3]]: 26 }, ranks: r ? { [k[0]]: 1, [k[1]]: 2, [k[2]]: 3, [k[3]]: 4 } : {}, rfd: w }; save(); showTab('setup'); showTab('ballot'); }, ['Clear.', ids, ranked]);
   await page.locator('#b-rfd').focus(); await page.keyboard.press('End'); // the judge is writing
   await change(['Ana Diaz', 'Ben Cole']); await page.keyboard.type(' More.');

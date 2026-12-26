@@ -60,28 +60,43 @@
   // the judge has not rated, so the place starts empty.
   function namePlaces(was, now) {
     const a = was.map(nameKey), b = now.map(nameKey);
-    // A name put right in its place: one whole word is the same (and is not the partner's word too), and the partner did not change.
-    const corrected = (j) => a[1 - j] === b[1 - j] && a[j].split(' ').some((w) => w.length > 1 && b[j].split(' ').includes(w) && !b[1 - j].split(' ').includes(w));
+    // A name put right in its place: one whole word is the same, and is not a word of the partner (before or now). The partner did not change, or was put right too.
+    const near = (j, p = j) => a[p].split(' ').some((w) => w.length > 1 && b[j].split(' ').includes(w) && !a[1 - p].split(' ').includes(w) && !b[1 - j].split(' ').includes(w));
+    const corrected = (j) => near(j) && (a[1 - j] === b[1 - j] || !a[1 - j] || near(1 - j));
+    // Only one name was there, and it is the start of the name that now stands in the other place: its number goes there.
+    const one = a.findIndex((n, p) => n && !a[1 - p] && b[0] && b[1] && !near(p) && near(1 - p, p));
+    if (one > -1) return one ? [1, null] : [null, 0];
     const from = [0, 1].map((j) => (a[j] === b[j] ? j : b[j] && a[1 - j] === b[j] && b[1 - j] !== b[j] ? 1 - j : !a[j] || !b[j] || corrected(j) ? j : null));
     return from.map((p, j) => (p === j && from[1 - j] === j ? null : p)); // the number went along with its student
   }
+  const placeIds = (fmt, side) => { const on = F.speakersOn(fmt, side), ids = ['d1', 'd2'].map((slot) => (on.find((sp) => sp.slot === slot) || {}).id); return on.length === 2 && ids[0] && ids[1] ? ids : null; };
   // The points and ranks of b after the names of the two-person sides changed. was, now: { aff: [d1, d2], neg: [d1, d2] }. -> b itself when nothing moves.
   function carryNumbers(fmt, b, was, now) {
-    let pts = b.pts || {}, ranks = b.ranks || {}, moved = false;
+    let next = b;
     for (const side of ['aff', 'neg']) {
-      const ids = ['d1', 'd2'].map((slot) => (F.speakersOn(fmt, side).find((sp) => sp.slot === slot) || {}).id);
-      if (F.speakersOn(fmt, side).length !== 2 || !ids[0] || !ids[1]) continue;
+      const ids = placeIds(fmt, side); if (!ids || !b) continue;
       const from = namePlaces(was[side], now[side]);
       if (from[0] === 0 && from[1] === 1) continue;
-      const put = (o) => { const out = Object.assign({}, o); from.forEach((p, j) => { const v = p === null ? undefined : o[ids[p]]; if (v === undefined) delete out[ids[j]]; else out[ids[j]] = v; }); return out; };
-      if (ids.some((id) => [pts[id], ranks[id]].some((v) => v !== undefined && v !== '' && v !== null))) moved = true;
-      pts = put(pts); ranks = put(ranks);
+      const put = (o) => { const out = Object.assign({}, o); from.forEach((p, j) => { const v = p === null ? undefined : (o || {})[ids[p]]; if (v === undefined) delete out[ids[j]]; else out[ids[j]] = v; }); return out; };
+      next = Object.assign({}, next, { pts: put(next.pts), ranks: put(next.ranks) });
     }
-    return moved ? Object.assign({}, b, { pts, ranks }) : b;
+    return next;
+  }
+  // The new names on the page, and the numbers with them. asked: the judge has to look, because a rated side has other names now.
+  // whose: the last names given for each place. When the organiser takes a name away and gives it again, the number still finds its student.
+  function withNames(kept, now) {
+    const fmt = F.formatOf(kept), b = kept.ballot || {}, shown = shownNames(kept), old = kept.assigned.whose || {}, whose = {}, was = {}; let asked = false;
+    for (const side of ['aff', 'neg']) {
+      was[side] = [0, 1].map((i) => shown[side][i] || (old[side] || [])[i] || '');
+      const from = namePlaces(was[side], now[side]), ids = placeIds(fmt, side);
+      whose[side] = now[side].map((n, j) => n || (from[j] === null ? '' : was[side][from[j]]) || '');
+      if (ids && ids.some((id) => [b.pts, b.ranks].some((o) => String((o || {})[id] ?? '') !== '')) && shown[side].some((n, i) => nameKey(n) !== nameKey(now[side][i]))) asked = true;
+    }
+    return { ballot: carryNumbers(fmt, b, was, now), whose, asked };
   }
   const shownNames = (round) => ({ aff: [(round.aff || {}).d1, (round.aff || {}).d2], neg: [(round.neg || {}).d1, (round.neg || {}).d2] });
-  // The server gives both names of this side: they stand as the organiser has them (js/assigned.js: the boxes cannot be typed over).
-  const namesFixed = (round, side) => { const n = round && round.assigned && round.assigned.names && round.assigned.names[side]; return Boolean(n && nameKey(n[0]) && nameKey(n[1])); };
+  // A name on a two-person side that the server gives stands as the organiser has it (js/assigned.js: its box cannot be typed over). i: 0 or 1.
+  const nameFixed = (round, side, i) => { const n = round && round.assigned && round.assigned.names && round.assigned.names[side]; return Boolean(n && nameKey(n[i]) && placeIds(F.formatOf(round), side)); };
 
   // A kept round the organiser changed since it was opened (a new panel version, or other codes): the round takes the server's fields
   // again (round name, room, sides with their codes and names, points range, rules). If the aff or neg code changed, the
@@ -94,12 +109,13 @@
     const now = fresh.assigned.codes, had = kept.assigned.codes || { aff: kept.aff && kept.aff.team, neg: kept.neg && kept.neg.team };
     const b = kept.ballot || {};
     // A side whose team changed loses its comments too (they were for another team); the RFD stays.
+    const own = codesChanged ? null : withNames(kept, shownNames(fresh));
     const fb = { ...(had.aff !== now.aff ? { affFb: '' } : {}), ...(had.neg !== now.neg ? { negFb: '' } : {}) };
     return Object.assign({}, kept, {
       roundName: fresh.roundName, room: fresh.room, meet_id: fresh.meet_id, panel_id: fresh.panel_id,
       aff: Object.assign({}, kept.aff, fresh.aff), neg: Object.assign({}, kept.neg, fresh.neg), ptsRange: fresh.ptsRange,
-      assigned: Object.assign({}, fresh.assigned, { changed: true }),
-      ballot: codesChanged ? Object.assign({}, b, { winner: '', pts: {}, ranks: {} }, fb) : carryNumbers(F.formatOf(kept), b, shownNames(kept), shownNames(fresh)),
+      assigned: Object.assign({}, fresh.assigned, { changed: true }, own ? { whose: own.whose } : {}),
+      ballot: codesChanged ? Object.assign({}, b, { winner: '', pts: {}, ranks: {} }, fb) : own.ballot,
     });
   }
 
@@ -107,7 +123,7 @@
   // from the list and keeps all the judge's work, with nothing to check. seq: that list's number. -> kept itself when
   // nothing changed. A speaker's name is taken when the organiser changed that name;
   // else it stays, as the judge may have put it right. The room is taken also when the teams changed: it is where the judge must be.
-  // When both names come from the server, they stand as the server has them. A number that then moved or went asks for a check (changed).
+  // A name of a two-person side that the server gives stands as the server has it. Other names beside numbers ask for a check (changed).
   // hold: other names wait (the ballot went as it is on the page, or the judge is in a points box); the room does not.
   function takeAssignedPlace(kept, round, seq, hold = false) {
     const a = kept.assigned, src = round.source || {};
@@ -117,15 +133,17 @@
     if (!rest) return roomOnly();
     const side = (s) => {
       const out = Object.assign({}, kept[s]);
-      if (namesFixed(fresh, s)) return Object.assign(out, { d1: fresh[s].d1, d2: fresh[s].d2 });
-      ['d1', 'd2'].forEach((d, i) => { const was = a.names ? a.names[s][i] : '', now = fresh[s][d]; if (now !== was && (now || out[d] === was)) out[d] = now; });
+      ['d1', 'd2'].forEach((d, i) => { if (nameFixed(Object.assign({}, kept, { assigned: fresh.assigned }), s, i)) { out[d] = fresh[s][d]; return; } const was = a.names ? a.names[s][i] : '', now = fresh[s][d]; if (now !== was && (now || out[d] === was)) out[d] = now; });
+      // The one name given stood in the other box: the partners change places, and no name stands twice.
+      [0, 1].forEach((i) => { const g = nameKey(fresh[s]['d' + (i + 1)]), other = 'd' + (2 - i), mine = kept[s]['d' + (i + 1)] || '';
+        if (g && !nameKey(fresh[s][other]) && placeIds(F.formatOf(kept), s) && nameKey(out[other]) === g && nameKey(mine) !== g) out[other] = a.names && a.names[s][i] === mine ? '' : mine; });
       return out;
     };
     const next = { aff: side('aff'), neg: side('neg') }, was = shownNames(kept), now = shownNames(next);
-    if (hold && ['aff', 'neg'].some((s) => was[s].some((n, i) => nameKey(n) !== nameKey(now[s][i])))) return roomOnly();
-    const b = kept.ballot || {}, ballot = carryNumbers(F.formatOf(kept), b, was, now);
-    return Object.assign({}, kept, { room, roundName: fresh.roundName, ptsRange: fresh.ptsRange }, next, ballot === b ? {} : { ballot },
-      { assigned: Object.assign({}, fresh.assigned, a.changed || ballot !== b ? { changed: true } : {}, { listSeq: seq }) });
+    if (hold && ['aff', 'neg'].some((s) => placeIds(F.formatOf(kept), s) && was[s].some((n, i) => nameKey(n) !== nameKey(now[s][i])))) return roomOnly();
+    const own = withNames(kept, now);
+    return Object.assign({}, kept, { room, roundName: fresh.roundName, ptsRange: fresh.ptsRange }, next, own.ballot === kept.ballot ? {} : { ballot: own.ballot },
+      { assigned: Object.assign({}, fresh.assigned, a.changed || own.asked ? { changed: true } : {}, { listSeq: seq, whose: own.whose }) });
   }
 
   // The organiser changed the teams and undid it, and the judge opened the round in between: the ballot that went is for this
@@ -197,7 +215,7 @@
     return { payload: { aff_code: String(codes.aff || ''), neg_code: String(codes.neg || ''), winner: b.winner, low_point_win: lowPointWin, points, ranks: out, rfd, comments: { aff: String(b.affFb || ''), neg: String(b.negFb || '') } } };
   }
 
-  const api = { namesFixed, assignedFormat, assignedRoomLabel, assignedRoundFields, refreshAssignedRound, takeAssignedPlace, restoreSentBallot, assignedCodesChanged, assignedRoundChanged, assignedCodesOk, assignedOutboxRound, assignedPayload };
+  const api = { nameFixed, assignedFormat, assignedRoomLabel, assignedRoundFields, refreshAssignedRound, takeAssignedPlace, restoreSentBallot, assignedCodesChanged, assignedRoundChanged, assignedCodesOk, assignedOutboxRound, assignedPayload };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else (root.PolicyLogicParts = root.PolicyLogicParts || {}).assigned = api;
 })(typeof window !== 'undefined' ? window : globalThis);

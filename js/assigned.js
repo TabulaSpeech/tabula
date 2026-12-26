@@ -864,8 +864,8 @@ function renderAssigned() {
   // The teams of an assigned round are the organiser's: the team codes cannot be typed over, and Paste and Swap are
   // gone (the ballot names the server's codes; a change comes only from My rounds).
   for (const el of document.querySelectorAll('[data-bind="aff.team"], [data-bind="neg.team"]')) el.readOnly = Boolean(R.assigned);
-  // So are the names of a side when the organiser gives both: the ballot goes by their order.
-  for (const side of ['aff', 'neg']) for (const el of document.querySelectorAll(`[data-bind="${side}.d1"], [data-bind="${side}.d2"]`)) el.readOnly = L.namesFixed(R, side);
+  // So is a partner's name that the organiser gives: the ballot goes by their order.
+  for (const side of ['aff', 'neg']) [0, 1].forEach((i) => { for (const el of document.querySelectorAll(`[data-bind="${side}.d${i + 1}"]`)) el.readOnly = L.nameFixed(R, side, i); });
   const paste = document.getElementById('paste-round');
   if (paste) paste.style.display = R.assigned ? 'none' : '';
   // An assigned round is kept, so with one open the button says nothing about clearing. An ordinary round keeps its words.

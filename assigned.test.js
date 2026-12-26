@@ -383,7 +383,7 @@ test('takeAssignedPlace: a name the organiser changed is taken, a name the judge
   // assert.deepEqual(names(L.takeAssignedPlace(typed, at(2, ['Ann', 'Bo']), 2)), ['Anna', 'Bo', 'Cy'], 'only the room or the version changed');
   assert.deepEqual(names(L.takeAssignedPlace(typed, at(2, ['Ann', 'Bo']), 2)), ['Ann', 'Bo', 'Cy'], 'only the room or the version changed');
   const one = { ...typed, assigned: { ...typed.assigned, names: { aff: ['Ann', ''], neg: ['', ''] } } };
-  assert.deepEqual(names(L.takeAssignedPlace(one, at(2, ['Ann', '']), 2)), ['Anna', 'Bo', 'Cy'], 'one name given: a typed one stays');
+  assert.deepEqual(names(L.takeAssignedPlace(one, at(2, ['Ann', '']), 2)), ['Ann', 'Bo', 'Cy'], 'one name given: the other box stays the judge\'s');
   assert.deepEqual(names(L.takeAssignedPlace(typed, at(2, ['', '']), 2)), ['Anna', '', 'Cy'], 'names taken away: a typed one stays');
 });
 
@@ -397,7 +397,7 @@ test('new names from the organizer: every number stays with its student, and a n
     const both = ['Ben Cole', 'Ana Díaz'], base = start(both), take = (r, names, hold) => L.takeAssignedPlace(r, listed(id, names, 2), 5, hold), refresh = (r, names) => L.refreshAssignedRound(r, listed(id, names, 2), 'meet-0001');
     // [names before, names now, points at the two places]
     for (const [was, now, want] of [[both, ['Ana Díaz', 'Ben Cole'], [28, 29]], [both, ['ana  diaz', 'BEN COLE'], [28, 29]], [both, both, [29, 28]], [both, ['Ana Díaz', 'Eli Gray'], [28, undefined]], [both, ['Eli Gray', 'Ben Cole'], [undefined, 29]],
-      [both, ['Eli Gray', 'Ana Díaz'], [undefined, 28]], [both, ['Benjamin Cole', 'Ana Díaz'], [29, 28]], [both, ['Ben Cole', 'Ana Maria Diaz'], [29, 28]], [both, ['Ana Maria Díaz', 'Benjamin Cole'], [undefined, undefined]], [both, ['Eli Gray', 'Fay Hall'], [undefined, undefined]],
+      [both, ['Eli Gray', 'Ana Díaz'], [undefined, 28]], [both, ['Benjamin Cole', 'Ana Díaz'], [29, 28]], [both, ['Cole, Ben', 'Díaz, Ana'], [29, 28]], [['Ben', 'Ana'], both, [29, 28]], [both, ['Benjamin Cole', 'Eli Gray'], [undefined, undefined]], [both, ['Ben Cole', 'Ana Maria Diaz'], [29, 28]], [both, ['Ana Maria Díaz', 'Benjamin Cole'], [undefined, undefined]], [both, ['Eli Gray', 'Fay Hall'], [undefined, undefined]],
       [both, ['Ana Díaz', ''], [28, undefined]], [both, ['', ''], [29, 28]], [['', ''], both, [29, 28]], [['Ben Cole', ''], both, [29, 28]], [['', 'Ana Díaz'], ['Ana Díaz', 'Ben Cole'], [28, undefined]],
       [['Ben Cole', 'Ana Cole'], ['Ana Cole', 'Ben Cole'], [28, 29]], [['Ben Cole', 'Ana Cole'], ['Eli Cole', 'Ana Cole'], [undefined, 28]], [['Ben Cole', 'Ben Cole'], ['Ben Cole', 'Eli Gray'], [29, undefined]]]) {
       for (const go of [take, refresh]) {
@@ -405,19 +405,37 @@ test('new names from the organizer: every number stays with its student, and a n
         if (ranked) assert.deepEqual([r.ballot.ranks[a1], r.ballot.ranks[a2], r.ballot.ranks[n1]], [...want.map((p) => ({ 29: 1, 28: 2 })[p]), 3], why);
         if (now[0] && now[1]) assert.deepEqual([r.aff.d1, r.aff.d2], now);
         const out = L.assignedPayload(r, fmt); if (want.includes(undefined)) assert.match(out.err, /^Give .* speaker points\.$/, why); else assert.deepEqual([out.payload.points[a1], out.payload.points[a2]], want);
-        if (go === take) assert.equal(Boolean(r.assigned.changed), want.join() !== '29,28', 'a number that moved or went asks for a check: ' + why);
+        if (go === take) assert.equal(Boolean(r.assigned.changed), was.some((n, i) => n !== now[i]), 'other names beside numbers ask for a check: ' + why);
       }
     }
     assert.deepEqual([base.ballot.pts[a1], base.aff.d1], [29, 'Ben Cole'], 'the kept round is not written into');
+    // The organiser takes names away and gives them again: the number still finds its student.
+    for (const [steps, want] of [[[['', ''], ['Ana Díaz', 'Ben Cole']], [28, 29]], [[['', 'Ana Díaz'], ['Eli Gray', 'Ana Díaz']], [undefined, 28]], [[['', 'Ana Díaz'], ['', ''], ['Ana Díaz', '']], [28, undefined]]]) for (const go of [take, refresh]) {
+      let r = base, v = 1; for (const names of steps) r = go === take ? L.takeAssignedPlace(r, listed(id, names, ++v), v) : L.refreshAssignedRound(r, listed(id, names, ++v), 'meet-0001');
+      assert.deepEqual([r.ballot.pts[a1], r.ballot.pts[a2]], want, JSON.stringify(steps)); assert.equal(r.assigned.changed, true);
+    }
+    // The judge had typed one name only, and then the organiser gives both.
+    for (const [typed, want] of [[['Ben', ''], [29, 28]], [['Ana', ''], [undefined, 29]], [['', 'Ben'], [28, undefined]], [['', 'Ana'], [29, 28]]]) {
+      const r = take({ ...start(['', '']), aff: { team: 'AB12', d1: typed[0], d2: typed[1] } }, both);
+      assert.deepEqual([r.ballot.pts[a1], r.ballot.pts[a2], r.assigned.changed], [...want, true], 'typed: ' + typed);
+    }
+    // The judge typed both in the other order, and the organiser gives one of them: the partners change places with their numbers.
+    const typed = take({ ...start(['', '']), aff: { team: 'AB12', d1: 'Ana Díaz', d2: 'Ben Cole' } }, ['Ben Cole', '']);
+    assert.deepEqual([typed.aff.d1, typed.aff.d2, typed.ballot.pts[a1], typed.ballot.pts[a2], typed.assigned.changed], ['Ben Cole', 'Ana Díaz', 28, 29, true]);
+    const gone = take({ ...start(['Eli Gray', '']), aff: { team: 'AB12', d1: 'Eli Gray', d2: 'Ben Cole' } }, ['Ben Cole', '']);
+    assert.deepEqual([gone.aff.d1, gone.aff.d2, gone.ballot.pts[a1], gone.ballot.pts[a2]], ['Ben Cole', '', 28, undefined], 'a name the organiser took out does not come back');
+    // One name given: its box is fixed, so the partners cannot change places on the page; the other one stays the judge's.
+    const one = take({ ...start(['Ben Cole', '']), aff: { team: 'AB12', d1: 'Ben Cole', d2: 'Ana' } }, ['Ben Cole', '']); assert.deepEqual([one.aff.d1, one.aff.d2, one.ballot.pts[a2]], ['Ben Cole', 'Ana', 28]);
     // With no number yet there is nothing to check. On hold the names wait, and the room does not.
     assert.equal(take(start(both, {}), ['Ana Díaz', 'Ben Cole']).assigned.changed, undefined);
     assert.equal(take(base, ['Ana Díaz', 'Ben Cole'], true), base); assert.equal(take(base, both, true).assigned.panelVersion, 2);
     // A ballot that comes back on the page has its numbers beside the students it was about.
     const went = L.assignedPayload(base, fmt).payload, later = take(start(both, {}), ['Ana Díaz', 'Ben Cole']);
     assert.deepEqual(L.restoreSentBallot(later, went, L.assignedOutboxRound(base.assigned).names).ballot.pts, { [a1]: 28, [a2]: 29, [n1]: 27.5, [n2]: 27 });
-    assert.deepEqual([L.namesFixed(base, 'aff'), L.namesFixed(start(['Ben Cole', '']), 'aff'), L.namesFixed(start(['', '']), 'aff'), L.namesFixed({ aff: {} }, 'aff')], [true, false, false, false]);
+    assert.deepEqual([L.nameFixed(base, 'aff', 1), L.nameFixed(start(['Ben Cole', '']), 'aff', 0), L.nameFixed(start(['Ben Cole', '']), 'aff', 1), L.nameFixed({ ...L.formatFields(fmt), aff: {} }, 'aff', 0)], [true, true, false, false]);
   }
   const ld = { ...L.formatFields(LD), ...L.assignedRoundFields(parsed(), 'meet-0001', 'me'), ballot: { winner: 'aff', pts: { Aff: 29, Neg: 28 }, rfd: 'Clear.' } };
   const next = parsed({ panelVersion: 3, source: { room: 'B-114', sides: { aff: { code: 'AB12', speakers: ['Eli Gray'] }, neg: { code: 'CD34', speakers: ['Casey Diaz'] } } } });
   const r = L.takeAssignedPlace(ld, next, 5); assert.deepEqual([r.ballot, r.aff.d1, r.assigned.changed], [ld.ballot, 'Eli Gray', undefined], 'one debater on a side: as before');
+  assert.deepEqual([L.nameFixed(ld, 'aff', 0), L.takeAssignedPlace(ld, next, 5, true).aff.d1], [false, 'Eli Gray']);
 });
