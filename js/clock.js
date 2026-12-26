@@ -151,6 +151,10 @@ $('#speech-list').addEventListener('click', (e) => { const b = e.target.closest(
 $('#cv-speech-list').addEventListener('click', (e) => { const b = e.target.closest('.sp'); if (b) selectSpeech(Number(b.dataset.i)); });
 $('#view-back').addEventListener('click', backToRunning);
 $('#t-start').addEventListener('click', toggleClock);
+// A mouse press on Start, Pause or a prep clock while an entry box is open: the cursor stays in the box, so the words typed next go there.
+let clockMouse = false;
+document.addEventListener('pointerdown', (e) => { clockMouse = e.pointerType === 'mouse'; }, true);
+document.addEventListener('mousedown', (e) => { if (clockMouse && e.button === 0 && e.target.closest('#t-start, [data-prep]') && document.activeElement?.closest('.item-editor')) e.preventDefault(); });
 $('#cv-start').addEventListener('click', toggleClock);
 // Reset and Next speech act on the running speech if one runs (pausing first returns the view to it); else on the viewed speech.
 function resetSpeechClock() {

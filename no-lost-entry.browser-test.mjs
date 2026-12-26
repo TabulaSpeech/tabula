@@ -54,3 +54,16 @@ test('points, ranks or words on the ballot count as work: another format asks fi
     await page.keyboard.press('Escape'); assert.deepEqual([await page.evaluate(() => JSON.stringify(R.ballot)), await page.evaluate(() => R.id), errors], [kept, id, []]);
   }
 });
+
+// Why: the judge pressed Start with the mouse while an entry box was open and typed on. The words were lost, and a space pressed the button.
+test('a mouse press on Start, Pause or a prep clock leaves the cursor in the open entry box', async (t) => {
+  const { page, errors } = await open(t); await page.evaluate(() => { showTab('flow'); FlowItems.startEntry(); });
+  const title = page.locator('.item-editor [name="title"]'); await title.waitFor(); await page.keyboard.type('one');
+  const run = () => page.evaluate(() => Boolean(R.run)), prep = () => page.evaluate(() => Boolean(R.prepRun));
+  await page.locator('#t-start').click(); assert.equal(await run(), true); await page.keyboard.type(' two'); assert.equal(await run(), true, 'a space types');
+  await page.locator('#t-start').click(); assert.equal(await run(), false); await page.keyboard.type(' three'); assert.equal(await run(), false);
+  const clock = page.locator('.rb-prep [data-prep="aff"]'); await clock.click(); assert.equal(await prep(), true); await page.keyboard.type(' four'); assert.deepEqual([await title.inputValue(), await prep()], ['one two three four', true]);
+  // With no box open the button takes the focus as before.
+  await page.keyboard.press('Escape'); await clock.click(); assert.equal(await page.evaluate(() => document.activeElement.dataset.prep), 'aff');
+  assert.deepEqual(errors, []);
+});
