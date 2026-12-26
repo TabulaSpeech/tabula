@@ -280,6 +280,19 @@ test('roster: Done is green with a check, Done over grace keeps a neutral check,
   assert.match(CSS, /\.row-now \{ order: 10; flex-basis: 100%;/);
 });
 
+// Why: codes can be plain numbers. A line such as "3 has rank 9, but ranks run 1 to 4." opened speaker 1, and on the Rate
+// screen the judge then rated the wrong student.
+test('a problem line opens the speaker it is about when the codes are plain numbers', () => {
+  const r = openBoard(room('hi', 'nsda-invitational', ['1', '2', '3', '4', '10']), NOW).room;
+  for (const [line, code] of [['3 has rank 9, but ranks run 1 to 5.', '3'], ['Give 2 a rank.', '2'], ['Give 10 a rating, or clear every rating.', '10'], ['4: Use a number from 1 to 100.', '4'], ['Score 3 on Voice, Pace.', '3'],
+    ['2, Voice: Use 1 to 10.', '2'], ['4 ranks below 1 but has a higher rating. A better rank needs an equal or higher rating.', '4'], ['3, 4 have the same rating (1). Each speaker needs a different rating.', '3']]) assert.equal(problemTarget(r, line), idOf(r, code), line);
+  for (const line of ['More than one speaker has rank 2. Each rank 1 to 5 is used once.', "Everyone went over grace, so no one can be 1st. Time wrong? Clear the flag on the timer.", "This rules profile's points range is not valid. 1–100 is used instead."]) assert.equal(problemTarget(r, line), null, line);
+  // The lines as the screens build them: each names a speaker who has that problem.
+  const bad = Object.assign({}, r, { entries: r.entries.map((e) => Object.assign({}, e, { rank: { 1: '1', 2: '2', 3: '9', 4: '3', 10: '4' }[e.code], rating: '90' })) });
+  const jump = [...problemsHtml(bad).matchAll(/data-jump="([^"]+)">([^<]*)/g)].find((m) => /ranks run/.test(m[2]));
+  assert.equal(jump[1], idOf(bad, '3'));
+});
+
 // Why: "Before you review" listed problems as plain text far from the rows; on a long board the judge scrolled to
 // hunt for "B07". Each named speaker jumps to its row, and the whole box is a caution panel with a word.
 test('Rank: "Before you review" is a caution list whose items jump to the named row; Ready is green with a check', () => {

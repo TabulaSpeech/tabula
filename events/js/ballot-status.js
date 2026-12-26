@@ -16,11 +16,12 @@ const blank = (v) => v == null || String(v).trim() === '';
 export const ratedOk = (rating, scale) => !blank(rating) && !ratingError(rating, scale);
 export const rubricScored = (e, crit) => { const v = rubricScores(e)[crit.id]; return !blank(v) && !rubricError(v, crit); };
 
-// The entry a problem line is about: the first present entry whose code stands as a whole word in the text, or null
-// (a room-wide line such as "Add the speakers"). Longer codes first, so "A12" never matches inside "A120".
+// The entry a problem line is about, or null (a room-wide line such as "Add the speakers"). Every line about a speaker
+// starts with the code, or with "Give" or "Score" and the code (rank.js, profile-layer.js). Only that place counts: a
+// code may be a plain number, and the "1" in "3 has rank 9, but ranks run 1 to 6." is not the speaker 1.
 export function problemTarget(room, text) {
-  const list = present(room).slice().sort((a, b) => b.code.length - a.code.length);
-  const hit = list.find((e) => new RegExp('(^|[^A-Za-z0-9-])' + e.code.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '($|[^A-Za-z0-9-])').test(text));
+  const rest = String(text).replace(/^(?:Give|Score) /, '');
+  const hit = present(room).find((e) => rest.startsWith(e.code) && !/^[A-Za-z0-9-]/.test(rest.slice(e.code.length)));
   return hit ? hit.id : null;
 }
 
