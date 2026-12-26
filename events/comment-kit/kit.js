@@ -1,7 +1,7 @@
 // Comment kit: the rules (pure; Node tests call them). Sentence starters per event family, and the length note.
 // The starters are in starters.json (built into kit-data.js). The screens are kit-view.js.
 //
-// Nothing here leaves the device: no AI, no network. The check is a plain word list. It warns and never blocks.
+// Nothing here leaves the device: no AI, no network.
 import { STARTERS } from './kit-data.js';
 import { familyOf } from '../js/data.js';
 

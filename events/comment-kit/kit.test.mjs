@@ -169,7 +169,7 @@ test('each screen hooks the kit with one import and one call per box, and the ki
   for (const f of ['kit.js', 'kit-view.js', 'kit-data.js']) assert.doesNotMatch(read(f), /\bfetch\s*\(|XMLHttpRequest|WebSocket|sendBeacon|localStorage|indexedDB/, f);
 });
 
-// Why: the kit's look lives in its own stylesheet so a stricter style rule cannot break it, and its chrome must stay neutral a status tint or the brand green on it would read as a verdict.
+// Why: the kit's look lives in its own stylesheet so a stricter style rule cannot break it, and its chrome must stay neutral: a status tint or the brand green on it would read as a verdict.
 test('the kit styles live in kit.css, linked once by the page, in neutral chrome only', () => {
   assert.doesNotMatch(read('kit-view.js'), /style=/, 'no inline styles');
   const html = read('../index.html');
