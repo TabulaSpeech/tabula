@@ -34,7 +34,8 @@ test('"stays on this device" shows once per round, on setup', () => {
 // judge cannot reorder and a judge may think every rank counts (E19).
 test('rank help keeps the top-N rule and the Alt keys in short sentences', () => {
   const src = read('js/rank-screen.js');
-  assert.match(src, /Best first\. Alt\+Up and Alt\+Down move a row\./);
+  // CHANGED: a phone has no Alt key, so that sentence stands in a part that a phone hides. The words are the same.
+  assert.match(src, /Best first\.<span class="alt-hint"> Alt\+Up and Alt\+Down move a row\.<\/span>/);
   assert.match(src, /' Only the top ' \+ layerOf\(r\.profile\)\.topN \+ ' are ranked on the ballot\.'/);
   assert.doesNotMatch(src, /Drag the handle, use the arrows/);
 });
