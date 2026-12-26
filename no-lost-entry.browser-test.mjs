@@ -34,3 +34,13 @@ test('after a mouse click on the winner or a rank, an arrow key scrolls and chan
   assert.equal(await page.evaluate(() => document.activeElement.value), 'neg', 'a key keeps the focus');
   assert.deepEqual(errors, []);
 });
+
+// Why: the judge typed points and turned the wheel to scroll on. The wheel changed 27.9 to 27.7, with no message.
+test('the wheel over a points box scrolls the page and leaves the points', async (t) => {
+  const { page, errors } = await open(t); await page.evaluate(() => { showTab('ballot'); scrollTo(0, 0); });
+  const box = page.locator('.pts-cell input[type="number"]').first(); await box.scrollIntoViewIfNeeded(); await box.click(); await page.keyboard.type('27.9');
+  const from = await page.evaluate(() => scrollY);
+  for (let i = 0; i < 3; i++) await page.mouse.wheel(0, 60);
+  await page.waitForFunction((n) => scrollY > n, from);
+  assert.deepEqual([await box.inputValue(), await page.evaluate(() => Object.values(R.ballot.pts)), errors], ['27.9', ['27.9'], []]);
+});

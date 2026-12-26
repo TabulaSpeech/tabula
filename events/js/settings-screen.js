@@ -584,6 +584,8 @@ export function createSettingsScreen(env) {
     if (id === 'set-ai-connect') { if (await askConnectKey(env.ui, env.ai.own)) draw('#set-ai-forget'); return; }
     if (id === 'set-ai-forget') { if (await askForgetKey(env.ui, env.ai.own)) { draw('#set-ai-connect'); env.ui.toast('Your AI key is gone from this browser.', { key: 'ai' }); } }
   }
+  // The wheel over the number box in use scrolls the page. It must not change the number.
+  const onWheel = (e) => { if (e.target.type === 'number' && e.target === document.activeElement) e.target.blur(); };
   function onChange(e) {
     const t = e.target;
     if (t.id === 'set-edit-default') {
@@ -657,6 +659,7 @@ export function createSettingsScreen(env) {
       env.el.addEventListener('click', onClick);
       env.el.addEventListener('change', onChange);
       env.el.addEventListener('input', onInput);
+      env.el.addEventListener('wheel', onWheel, { passive: true });
       if (env.ai.onChange) stopAi = env.ai.onChange(aiChanged);
       draw('#screen-title');
       if (from && $('#set-go-' + from)) $('#set-go-' + from).focus(); // back on the root: focus the row the judge opened
@@ -674,6 +677,7 @@ export function createSettingsScreen(env) {
       env.el.removeEventListener('click', onClick);
       env.el.removeEventListener('change', onChange);
       env.el.removeEventListener('input', onInput);
+      env.el.removeEventListener('wheel', onWheel);
     },
   };
 }

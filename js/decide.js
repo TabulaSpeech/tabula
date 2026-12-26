@@ -565,6 +565,8 @@ document.addEventListener('change', (e) => {
   if (t.dataset && t.dataset.rankSel) return applyRank(t.dataset.rankSel, t.value);
   if (t.dataset && (t.dataset.bind || '').startsWith('ballot')) renderBallotCheck();
 });
+// The wheel over the number box in use scrolls the page. It must not change the number.
+document.addEventListener('wheel', (e) => { const a = document.activeElement; if (a && a.type === 'number' && a === e.target) a.blur(); }, { passive: true, capture: true });
 // − and + step the points by 0.1 inside the range (spec 4.8), or by the step of an assigned round.
 document.addEventListener('click', (e) => {
   const b = e.target.closest && e.target.closest('[data-step]'); if (!b) return;
