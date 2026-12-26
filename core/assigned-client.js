@@ -641,7 +641,7 @@ export function createAssignedClient(env) {
       if (!newer) link = null;
       linkWorks();
       worker();
-      outbox.release(); // a new device token: held ballots go again
+      outbox.release(); outbox.flush({ now: true }); // a new device token: held ballots go again, and one that waited goes now
       pushMeets([l.meetId]); // once a list showed a round of this app's kind (load registers it then)
       if (env.linked && !newer) env.linked(l.meetId);
       rounds = null; tell(); await load();

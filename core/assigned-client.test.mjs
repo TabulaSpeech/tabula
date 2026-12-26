@@ -3547,12 +3547,25 @@ each('a discarded ballot: the round is to do again, nothing goes by itself, and 
   if (kind === 'debate') for (const [names, goes] of [[['Ben Cole', 'Ana Diaz'], true], [['BEN  Cole', 'Ana Díaz'], true], [['Ben Cole', 'Eli Gray'], false], [['Ana Diaz', 'Ben Cole'], false], [['Ana Diaz', ''], false], [['Ana Diaz'], false], [['Benjamin Cole', 'Ana Diaz'], false], [['', ''], false]]) {
     const s = await setup(); s.how = 'off'; await s.press('waits'); s.version++; s.names = names; s.how = ''; await s.again(); await s.load(); await s.again();
     assert.deepEqual([s.stored && s.stored.w, s.item().status], goes ? ['waits', 'sent'] : [null, 'refused'], names.join()); await s.press('checked'); assert.deepEqual([s.stored.w, s.item().status], ['checked', 'sent']); }
+  // Words for "no name yet" are no other name: the ballot goes by itself.
+  if (kind === 'debate') { const s = await setup(); s.names = ['TBA', 'Speaker 2']; s.version++; await s.load(); s.how = 'off'; await s.press('waits'); s.version++; s.names = ['', 'A1']; s.how = ''; await s.again(); await s.load(); await s.again(); assert.deepEqual([s.stored && s.stored.w, s.item().status], ['waits', 'sent']); }
   // Two students on a side and only one is named: the numbers of the ballot say so. One student on a side: it goes, as before.
   if (kind === 'debate') for (const [points, goes] of [[{ a: 29, b: 28, c: 27, d: 26 }, false], [{ a: 29, c: 27 }, true]]) {
     const s = await setup(); s.names = ['Ben Cole', '']; s.version++; await s.load(); s.how = 'off'; const r = s.round(), c = A.roundCodes(r);
     s.client.submit(MEET, { panelId: 'panel-0001', panelVersion: r.panelVersion, schemaVersion: 2, kind: r.kind, codes: c, listSeq: s.client.listSeq(), names: A.roundNames(r) }, { w: 'one', codes: c, points }); await settle(6);
     s.version++; s.names = ['Dana Cole', '']; s.how = ''; await s.again(); await s.load(); await s.again(); assert.deepEqual([s.stored && s.stored.w, s.item().status], goes ? ['one', 'sent'] : [null, 'refused']); }
   for (const bad of [null, 'x', [5, null, {}, ''], {}]) { const s = await setup(); await s.press('old'); s.named = Array.isArray(bad) ? bad : []; await s.load(); assert.equal(s.item().status, 'sent', String(bad)); }
+});
+
+// Why: a ballot that waited because the meet had no working link stayed after a new link opened, under the words "It sends when you
+// are online", until a reload or a press.
+each('a new link sends the ballot that waited for one, by itself', async (kind) => {
+  let how = 'ok'; const refused = { status: 401, body: { error: 'unauthorized' } };
+  const { client } = rig(kind, { server: { '/my-rounds': () => (how === 'ok' ? { status: 200, body: ROUNDS } : refused), '/ballots': () => (how === 'ok' ? { status: 200, body: { state: 'submitted', ballot_id: 'b-1' } } : { status: 503 }) } });
+  const open = async () => { client.startLink({ meetId: MEET, token: TOKEN }); await client.continueLink(); await settle(8); };
+  await open(); await client.accept(); await settle(6); how = 'dead'; await client.load(); await settle(6); // the link ends, then the judge sends
+  client.submit(MEET, { panelId: 'panel-0001', panelVersion: 1, schemaVersion: 2 }, { w: 1 }); await settle(8); assert.equal(client.itemOf(MEET, 'panel-0001').status, 'waiting');
+  how = 'ok'; await open(); assert.equal(client.itemOf(MEET, 'panel-0001').status, 'sent');
 });
 
 // Why: a list can say "discarded" while a fix is on its way; its late answer must not bring the old ballot back.

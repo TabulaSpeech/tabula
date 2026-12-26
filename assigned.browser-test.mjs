@@ -3085,6 +3085,21 @@ test('a locked round is opened again: the judge opens it, the draft is kept, and
   await goes(); assert.deepEqual([ballots(), errors], [3, []]);
 });
 
+// Why: the line over the bar went away under a held mouse button, the bar got lower, and the press on Submit landed beside it: nothing went, and nothing said so.
+for (const names of [undefined, ['Ana Diaz', 'Ben Cole']]) test('a mouse press on Submit straight after the last number is not lost' + (names ? ', also when new names wait' : ''), async (t) => {
+  let version = 1, aff = ['Ben Cole', 'Ana Diaz'];
+  const list = () => { const x = JSON.parse(JSON.stringify(ROUNDS)); Object.assign(x.rounds[0], { panel_version: version, event: { id: 'pf', name: 'Fictional' }, sides: { aff: { code: 'AB12', speakers: aff }, neg: { code: 'CD34', speakers: ['Cy Eck', 'Dee Fox'] } } }); return { status: 200, body: x }; };
+  const { page, calls, errors } = await open(t, { viewport: { width: 1280, height: 800 }, over: { myrounds: list, accept: () => ({ status: 200, body: {} }) } });
+  await page.goto(server.url + '?flags=assignedRounds:on' + LINK); await accept(page); await openPanel(page, 'panel-0001');
+  await page.evaluate(() => { R.ballot = { ...R.ballot, winner: 'aff', pts: { Pro2: 28, Con1: 27, Con2: 26 }, rfd: 'Clear.' }; save(); showTab('ballot'); });
+  const box = page.locator('[data-bind="ballot.pts.Pro1"]'), submit = page.locator('#asg-submit'), sent = () => calls.filter((c) => c.path.endsWith('/ballots'));
+  await page.locator('#asg-line', { hasText: 'Still needed' }).waitFor(); await box.focus(); if (names) { aff = names; version = 2; await page.evaluate(() => asgClient.load()); }
+  await page.keyboard.type('29'); const at = await submit.boundingBox(); await page.mouse.move(at.x + at.width / 2, at.y + 4); await page.mouse.down(); await page.waitForTimeout(100);
+  assert.deepEqual((await submit.boundingBox()).y, at.y, 'the button stays under the mouse'); await page.mouse.up(); await page.waitForTimeout(400);
+  if (names) { assert.equal(sent().length, 0, 'the judge sees the names first'); await page.getByText('Check it before you send').waitFor(); await submit.click(); await page.locator('#asg-sent').waitFor(); }
+  assert.deepEqual([sent().length, sent()[0].body.payload.points.Pro1, sent()[0].body.payload.points.Pro2, errors], [1, ...(names ? [28, 29] : [29, 28]), []]);
+});
+
 // Why: each repair of the names found a next order of steps that sent a number for the wrong student. This walks at random, with a
 // fixed seed. What the server gets has for each student the number and the rank that stood beside that name when the press began.
 // NAME_WALK=seed,steps runs another or a longer walk.
@@ -3093,7 +3108,7 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 
   const rnd = () => { n = (n + 0x6D2B79F5) | 0; let x = Math.imul(n ^ (n >>> 15), 1 | n); x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x; return ((x ^ (x >>> 14)) >>> 0) / 4294967296; }, one = (list) => list[Math.floor(rnd() * list.length)];
   const TEAM = [['Ben Cole', 'BEN  COLE', 'Benjamin Cole', 'Ben J. Cole'], ['Ana Diaz', 'Ana Díaz', 'Ana M. Diaz'], ['Ben Gray'], ['Eli Gray', 'Eli T. Gray'], ['Dana Cole'], ['Bea Cole']], key = (v) => v.normalize('NFD').replace(/[^\p{L} ]/gu, '').toLowerCase().split(/ +/).join(' ').trim();
   const who = (name) => TEAM.findIndex((names) => names.some((x) => key(x) === key(name))), ids = ['1A', '2A'], given = { 1: ['Ben Cole', 'Ana Diaz'] }; let version = 1, aff = given[1], got = 0;
-  const list = () => { const x = JSON.parse(JSON.stringify(ROUNDS)); Object.assign(x.rounds[0], { panel_version: version, event: { id: 'policy-hs', name: 'Fictional' }, rules: { points: { min: 0, max: 100, step: 0.1 }, lowPointWin: true }, sides: { aff: { code: 'AB12', speakers: aff }, neg: { code: 'CD34', speakers: ['Cy Eck', 'Dee Fox'] } } }); return { status: 200, body: x }; };
+  const list = () => { const x = JSON.parse(JSON.stringify(ROUNDS)); Object.assign(x.rounds[0], { panel_version: version, event: { id: 'policy-hs', name: 'Fictional' }, rules: { points: { min: 0, max: 100, step: 0.1 }, lowPointWin: true }, sides: { aff: { code: 'AB12', speakers: aff.map((x, i) => x || ['', 'TBA', 'Speaker ' + (i + 1), 'AB12'][version % 4]) }, neg: { code: 'CD34', speakers: ['Cy Eck', 'Dee Fox'] } } }); return { status: 200, body: x }; };
   const { page, calls, errors } = await open(t, { viewport, over: { myrounds: list, accept: () => ({ status: 200, body: {} }) }, ballot: (b) => (b.panel_version === version ? { status: 200, body: { state: 'submitted', ballot_id: 'b-1' } } : { status: 409, body: { error: 'panel_changed' } }) });
   // What stood on the page when each press on Submit began (kept over a reload).
   await page.addInitScript(() => { let seen = null;
@@ -3108,6 +3123,7 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 
   const change = (names) => { aff = names; given[++version] = names; }, other = (i) => who(aff[1 - i] || '');
   const hear = () => page.evaluate(() => asgClient.load()), box = (i) => page.locator(`[data-bind="ballot.pts.${ids[i]}"]`);
   const type = async (i) => { await box(i).focus(); const v = next(), r = (await rows())[i]; await page.keyboard.press('Control+A'); await page.keyboard.type(v); note(r.name, v); };
+  const pressed = () => page.evaluate(() => JSON.parse(sessionStorage.getItem('presses') || '[]').length);
   const act = {
     type: () => type(one([0, 1])),
     fill: async () => { for (const i of [0, 1]) if (!(await rows())[i].pts) await type(i); const r = await rows(); if (r.some((x) => !x.rank)) for (const i of [0, 1]) await page.locator('#rank-sel-' + ids[i]).evaluate((el, v) => { el.value = v; el.dispatchEvent(new Event('change', { bubbles: true })); }, String(i + 1)); },
@@ -3121,14 +3137,16 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 
     correct: () => { const i = one([0, 1]); if (!aff[i]) return; const names = [...aff]; names[i] = one(TEAM[who(aff[i])]); change(names); },
     remove: () => { const i = one([0, 1, 2]); change(aff.map((x, j) => (i === 2 || i === j ? '' : x))); },
     give: () => { const names = [...aff]; for (const i of [0, 1]) if (!names[i]) names[i] = one(TEAM.find((_, s) => s !== who(names[1 - i] || '') && rnd() < 0.6) || TEAM[who(names[1 - i] || '') === 2 ? 3 : 2]); change(names); },
+    quiet: async () => { if (off || (await page.evaluate(() => ['waiting', 'sending'].includes(asgClient.itemOf(R.assigned.meetId, R.assigned.panelId)?.status)))) return; act[one(['swap', 'replace', 'correct', 'remove', 'give'])](); const names = aff; delete given[version]; version = Math.max(...Object.keys(given).map(Number)); given[version] = names; await hear(); }, // only a name: the version stays
     hear, late: () => page.evaluate(() => { asgClient.load(); }),
     net: async () => { off = !off; await page.context().setOffline(off); },
     reload: async () => { if (off) return; await page.reload(); await ready(); await page.evaluate(() => showTab('ballot')); },
-    send: async () => { const b = page.locator('#asg-submit'); if (!(await b.isVisible()) || !(await b.isEnabled())) return; const how = one(viewport.width < 820 ? ['tap', 'tap', 'mouse', 'Enter'] : ['mouse', 'mouse', 'Enter']);
-      if (how === 'Enter') { await b.focus(); await page.keyboard.press('Enter'); } else { await b.evaluate((el) => el.scrollIntoView({ block: 'center' })); const at = await b.boundingBox(); await page[how === 'tap' ? 'touchscreen' : 'mouse'][how === 'tap' ? 'tap' : 'click'](at.x + at.width / 2, at.y + at.height / 2); } },
+    send: async () => { const b = page.locator('#asg-submit'); if (!(await b.isVisible()) || !(await b.isEnabled())) return; const had = await pressed(), how = one(viewport.width < 820 ? ['tap', 'tap', 'mouse', 'Enter'] : ['mouse', 'mouse', 'Enter']);
+      if (how === 'Enter') { await b.focus(); await page.keyboard.press('Enter'); } else { await b.evaluate((el) => el.scrollIntoView({ block: 'center' })); const at = await b.boundingBox(); if (!at) return; const x = at.x + at.width / 2, y = at.y + (rnd() < 0.7 ? 5 : at.height - 5); if (how === 'tap') await page.touchscreen.tap(x, y); else await page.mouse.click(x, y, { delay: 100 }); }
+      assert.equal(await pressed(), had + 1, 'a press on Submit was lost: ' + how + ', ' + trail.slice(-9).join(' > '));  },
   };
   act.go = async () => { if (off) await act.net(); await hear(); await act.fill(); if (rnd() < 0.5) await act.leave(); await act.send(); }; // a whole ballot
-  const bag = ['go', 'go', 'go', 'type', 'type', 'type', 'fill', 'fill', 'fill', 'ranks', 'leave', 'words', 'name', 'swap', 'swap', 'replace', 'replace', 'correct', 'remove', 'give', 'give', 'hear', 'hear', 'hear', 'hear', 'late', 'net', 'reload', 'send', 'send', 'send', 'send', 'send', 'send'];
+  const bag = ['go', 'go', 'go', 'type', 'type', 'type', 'fill', 'fill', 'fill', 'ranks', 'leave', 'words', 'name', 'swap', 'swap', 'quiet', 'quiet', 'quiet', 'replace', 'replace', 'correct', 'remove', 'give', 'give', 'hear', 'hear', 'hear', 'hear', 'late', 'net', 'reload', 'send', 'send', 'send', 'send', 'send', 'send'];
   const num = (v) => (v === '' ? null : Number(v));
   for (let i = 0; i < steps; i++) {
     const name = one(bag), was = await rows(); trail.push(name); await act[name](); await page.waitForTimeout(name === 'send' || name === 'net' ? 60 : 15); const now = await rows();

@@ -379,6 +379,7 @@
   body.asg-typing .ballot-bar.is-assigned { position: static; } /* a phone keyboard is open: never over the line being typed */
   html:has(> body.asg-typing) { scroll-padding-bottom: calc(var(--rb-h) + var(--s4) + var(--asg-toast-h, 0px)); }
   .ballot-bar.is-assigned #asg-line:empty { display: none; }
+  .ballot-bar.is-assigned #asg-submit:not([hidden]) ~ #asg-line:empty { display: block; min-height: 1lh; } /* the button must not move under a press */
   #asg-after:not([hidden]) { display: grid; gap: var(--s2); }
   .asg-free, #asg-sent:not([hidden]) { display: flex; align-items: center; }
   .asg-other { margin: var(--s3) 0; padding: var(--s3); border: 1px solid var(--border); border-radius: var(--r-lg); }

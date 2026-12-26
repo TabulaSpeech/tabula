@@ -27,12 +27,14 @@
   // core/assigned.js parseRounds; its source holds sides { aff: { code, speakers: [names] }, neg: {...} } and room.
   // owner: the owner the round is opened under (core/assigned-client.js ownerFor: the link's device owner for a meet
   // reached by a link, else the account's session mark): no other owner sees it.
+  // No name yet: nothing, "TBA", "Speaker 1", or the code again. (core/assigned.js roundNames has the same rule.)
+  const noName = (n, code) => { const v = String(n || '').trim().toLowerCase(); return !v || /^(tba|speaker [12])$/.test(v) || v === String(code || '').trim().toLowerCase(); };
   function assignedRoundFields(round, meetId, owner) {
     const src = round.source || {};
     const sides = src.sides && typeof src.sides === 'object' ? src.sides : {};
     const side = (s) => {
       const x = sides[s] && typeof sides[s] === 'object' ? sides[s] : {};
-      const names = Array.isArray(x.speakers) ? x.speakers : [];
+      const names = (Array.isArray(x.speakers) ? x.speakers : []).slice(0, 2).map((n) => (noName(n, x.code) ? '' : n));
       return { team: str(x.code, 40), d1: str(names[0], 80), d2: str(names[1], 80) };
     };
     const raw = (s) => (sides[s] && typeof sides[s].code === 'string' ? sides[s].code : ''); // the server's code as sent
@@ -133,7 +135,9 @@
     const fresh = assignedRoundFields(round, a.meetId, a.owner), room = typeof src.room === 'string' ? fresh.room : kept.room; // '' : no room now
     // A round kept by an older version may show a given name in the other place.
     const turned = ['aff', 'neg'].some((s) => [0, 1].some((i) => nameFixed(Object.assign({}, kept, { assigned: fresh.assigned }), s, i) && (kept[s] || {})['d' + (i + 1)] !== fresh[s]['d' + (i + 1)]));
-    const one = !assignedCodesChanged(kept, round), rest = one && (a.panelVersion !== round.panelVersion || a.label !== fresh.assigned.label || turned);
+    // The organiser can change a name and nothing else: the panel version then stays as it is.
+    const renamed = Boolean(a.names) && ['aff', 'neg'].some((s) => [0, 1].some((i) => (a.names[s][i] || '') !== fresh.assigned.names[s][i]));
+    const one = !assignedCodesChanged(kept, round), rest = one && (a.panelVersion !== round.panelVersion || a.label !== fresh.assigned.label || turned || renamed);
     const roomOnly = () => (room === kept.room ? kept : Object.assign({}, kept, { room, assigned: Object.assign({}, a, { roomSeq: seq }) }));
     if (!rest) return roomOnly();
     const side = (s) => {

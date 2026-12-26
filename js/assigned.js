@@ -747,14 +747,15 @@ function asgListedNow() {
 function asgSentAsShown(round) { const a = round.assigned; return ASG.ballotDone(asgClient.itemOf(a.meetId, a.panelId), L.assignedPayload(round, L.formatOf(round))); }
 // The cursor is in the points or the ranks: other names, and the numbers that go with them, wait until it leaves.
 const asgInPoints = () => Boolean(document.activeElement && document.activeElement.closest('#pts-body'));
-// press: the judge sends, so nothing waits for the cursor.
+// press: the judge sends, so nothing waits for the cursor. -> did the round take anything?
 function asgTakePlace(press = false) {
   const r = asgListedNow(), next = r ? L.takeAssignedPlace(R, r, asgClient.listSeq(), (!press && asgInPoints()) || asgSentAsShown(R)) : R;
-  if (next === R) return;
+  if (next === R) return false;
   Object.assign(R, next); save(); // the same object: an Undo, an open box or a file that loads holds it
   for (const el of document.querySelectorAll('[data-bind="room"], [data-bind="roundName"], [data-bind$=".d1"], [data-bind$=".d2"], [data-bind^="ballot.pts."]')) el.value = getPath(R, el.dataset.bind) ?? '';
   const title = document.getElementById('ballot-title'); if (title) title.textContent = 'Ballot' + (R.roundName ? ' · ' + R.roundName : '');
   renderSpeakerNames(); syncRanks(); renderBallotCheck(true); if (!$('#copy-sheet').hidden) fillCopySheet();
+  return true;
 }
 // One line on the flow (round, room, codes) and one on the ballot (the room: the round and the codes stand there already).
 function asgDrawPlace() {
@@ -887,7 +888,7 @@ function renderAssigned() {
 }
 
 if (asgOn) asgFreeBarWhileTyping();
-if (asgOn) document.getElementById('pts-body').addEventListener('focusout', () => setTimeout(() => { if (R.assigned && !asgInPoints()) { asgTakePlace(); renderAssigned(); } }, 0));
+if (asgOn) document.getElementById('pts-body').addEventListener('focusout', (e) => { if (e.relatedTarget && e.relatedTarget.id === 'asg-submit') return; setTimeout(() => { if (R.assigned && !asgInPoints() && asgTakePlace()) renderAssigned(); }, 0); }); // not under a press on Submit: that press takes the names itself
 if (asgOn) for (const type of ['pointerdown', 'keydown']) window.addEventListener(type, () => { if (R.assigned) asgSeen = asgNames(); }, true);
 asgReady = true; // every const above is set: the hooks may run now
 if (asgOn) {

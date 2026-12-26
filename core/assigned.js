@@ -655,8 +655,10 @@ export function roundCodes(round) {
 export function roundNames(round) {
   const sides = round && round.source && round.source.sides;
   if (!sides || typeof sides !== 'object') return undefined;
-  return Object.keys(sides).sort().map((k) => (sides[k] && Array.isArray(sides[k].speakers) ? sides[k].speakers : []).slice(0, 2).map((n) => String(n || '')));
+  return Object.keys(sides).sort().map((k) => (sides[k] && Array.isArray(sides[k].speakers) ? sides[k].speakers : []).slice(0, 2).map((n) => (noName(n, sides[k].code) ? '' : String(n))));
 }
+// What a server may send where it has no name yet: nothing, "TBA", "Speaker 1", or the code again. (logic/assigned.js has the same rule.)
+const noName = (n, code) => { const v = String(n || '').trim().toLowerCase(); return !v || /^(tba|speaker [12])$/.test(v) || v === String(code || '').trim().toLowerCase(); };
 // Is x (a ballot of the outbox, or { kind, codes }) for what this round is now: the same kind, and the same codes on the same
 // sides, or (a round with no sides) the same codes in any order? An older one with no codes: yes, nothing says otherwise.
 export function sameJudged(x, round) {

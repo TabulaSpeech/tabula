@@ -163,7 +163,9 @@ test('page code: with the switch off, js/assigned.js sends nothing and adds no l
   // assert.equal((js.match(/asgOutbox\.flush\(/g) || []).length, 1, 'the only flush is inside the switch'); // CHANGED: the flush is the client's
   assert.equal((js.match(/\.flush\(/g) || []).length, 0, 'the page itself never flushes');
   // assert.equal((client.match(/outbox\.flush\(/g) || []).length, 1, 'the only flush is behind env.on'); // CHANGED: a second flush after a live check, also behind env.on
-  assert.equal((client.match(/outbox\.flush\(/g) || []).length, 2, 'two flushes, each behind env.on');
+  // CHANGED: a new link sends a ballot that waited for it, so there is one more. Old line:
+  // assert.equal((client.match(/outbox\.flush\(/g) || []).length, 2, 'two flushes, each behind env.on');
+  assert.equal((client.match(/outbox\.flush\(/g) || []).length, 3, 'three flushes, each behind env.on');
   assert.equal((client.match(/if \(env\.on[^\n]*\) outbox\.flush\(\);/g) || []).length, 2, 'each one is behind env.on');
   assert.match(js, /history\.replaceState\(null, '', location\.pathname \+ location\.search \+ \(asgOn && link \? ASG\.meetHash\(link\.meetId\) : ''\)\);\n {2}if \(!asgOn \|\| !link\) \{ asgBadLink\(\); return; \}/); // CHANGED: a link that is not right says so (only with the switch on)
   assert.match(js, /function asgBadLink\(\) \{ if \(asgOn\) toast\(/);
@@ -429,6 +431,13 @@ test('new names from the organizer: every number stays with its student, and a n
     // A round that an older version kept with the names in the other order: the same list puts them right, and the numbers go along.
     const older = { ...base, aff: { ...base.aff, d1: 'Ana Díaz', d2: 'Ben Cole' } }, right = L.takeAssignedPlace(older, listed(id, both), 5);
     assert.deepEqual([right.aff.d1, right.aff.d2, right.ballot.pts[a1], right.ballot.pts[a2], right.assigned.changed], [...both, 28, 29, true]); assert.equal(L.takeAssignedPlace(base, listed(id, both), 5), base, 'nothing to put right');
+    // The organiser changes a name and nothing else, so the version stays: the page takes it all the same, once.
+    for (const [was, now, want] of [[both, ['Ana Díaz', 'Ben Cole'], [28, 29]], [['Ben Cole', ''], ['Ben Cole', 'Eli Gray'], [29, 28]], [both, ['Ben Cole', 'Eli Gray'], [29, undefined]], [both, ['Ben Cole', ''], [29, 28]]]) {
+      const r = L.takeAssignedPlace(start(was), listed(id, now), 5), why = 'same version ' + was + ' -> ' + now; assert.deepEqual([r.ballot.pts[a1], r.ballot.pts[a2], r.assigned.names.aff, r.assigned.changed], [...want, now, true], why);
+      assert.equal(L.takeAssignedPlace(r, listed(id, now), 5), r, 'once: ' + why); }
+    // Where the server has no name it may say so in words. That is no student: no number goes away, and the judge can type the name.
+    for (const none of ['TBA', 'tba ', 'Speaker 1', 'Speaker 2', 'ab12']) { const r = L.takeAssignedPlace(base, listed(id, [none, none], 2), 5); assert.deepEqual([r.ballot.pts[a1], r.ballot.pts[a2], r.assigned.names.aff, L.nameFixed(r, 'aff', 0)], [29, 28, ['', ''], false], none);
+      const back = L.takeAssignedPlace(r, listed(id, ['Ana Díaz', 'Ben Cole'], 3), 6); assert.deepEqual([back.ballot.pts[a1], back.ballot.pts[a2]], [28, 29], none); }
     // With no number yet there is nothing to check. On hold the names wait, and the room does not.
     assert.equal(take(start(both, {}), ['Ana Díaz', 'Ben Cole']).assigned.changed, undefined);
     assert.equal(take(base, ['Ana Díaz', 'Ben Cole'], true), base); assert.equal(take(base, both, true).assigned.panelVersion, 2);
