@@ -14,6 +14,7 @@ import { barHtml, logHtml, rankHtml, reviewHtml, sessionClock, enterPick, picker
 import { createSpeechSheet } from './speech-sheet.js';
 import { congressKeymap, buttonFor, CONGRESS_SCOPE } from './keys.js';
 import { createWakeLock } from '../js/wake-lock.js';
+import { createBackToText } from '../js/back-to-text.js';
 import { keyOf } from '../js/keys.js';
 import { singleKeysOn } from '../js/settings.js';
 import { focusKind } from '../../core/keys.js';
@@ -312,7 +313,13 @@ export function mountSession(el, env, sessionId, stage) {
   }
 
   const inScreen = (n) => el.contains(n) || Boolean(speechSheet && speechSheet.contains(n));
-  const onClick = (ev) => { const b = ev.target.closest('[data-cact]'); if (b && inScreen(b) && !b.disabled) act(b); };
+  const text = createBackToText(); // a mouse click on Start questions or End speech leaves the cursor in the comment
+  const onClick = (ev) => {
+    const b = ev.target.closest('[data-cact]');
+    if (!b || !inScreen(b) || b.disabled) return;
+    act(b);
+    if (b.dataset.cact === 'questions' || b.dataset.cact === 'end') text.back(ev);
+  };
   const onInput = (ev) => {
     const t = ev.target;
     if (t.id === 'cg-search') { view.query = t.value; return draw('search'); }
@@ -392,7 +399,7 @@ export function mountSession(el, env, sessionId, stage) {
   if (stage === 'log') {
     speechSheet = createSpeechSheet({
       env, parts, now: () => env.now(),
-      on: { click: onClick, input: onInput, change: onChange, focusout: onBlur },
+      on: { pointerdown: text.down, click: onClick, input: onInput, change: onChange, focusout: onBlur },
       choose: (field, value) => { const { s } = parts(); if (s && view.selectedId) { save(updateSpeech(s, view.selectedId, { [field]: value })); after('chip-' + field); } },
       menu: (it) => act({ dataset: it.value === 'penalty' ? { cact: 'penalty', value: it.key, key: 'more' } : { cact: it.value } }),
       opener: openerEl,

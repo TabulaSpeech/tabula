@@ -216,7 +216,7 @@ export function createSpeechSheet(deps) {
   }
 
   const unfit = () => { if (typeof removeEventListener === 'function') removeEventListener('resize', fit); };
-  const kinds = ['click', 'input', 'change', 'focusout'];
+  const kinds = ['pointerdown', 'click', 'input', 'change', 'focusout'];
   const bind = (el) => { for (const k of kinds) el.addEventListener(k, deps.on[k]); };
   const unbind = (el) => { for (const k of kinds) el.removeEventListener(k, deps.on[k]); };
 

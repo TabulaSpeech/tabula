@@ -150,3 +150,29 @@ test('cross-ex: a touch does not put the cursor back into the text', { timeout: 
   await page.locator('[data-cxact="startstop"]', { hasText: 'Stop cross-ex' }).waitFor();
   assert.deepEqual([await inText(page), errors], [false, []]);
 });
+
+test('Congress: after a mouse click on Start questions and End speech the judge writes on in the comment', { timeout: 60000 }, async (t) => {
+  const { page, errors, seed, open, text } = await fixture(t);
+  const log = seed.screens.find((s) => s.name === 'congress');
+  await open(log.hash, log.ready);
+  await page.locator('[data-cact="next"]').click(); await page.locator('.cg-pick').first().click();
+  await page.locator('#cg-comment').waitFor(); await write(page, '#cg-comment');
+  await page.locator('.cg-sheet [data-key="go"]', { hasText: 'Start questions' }).click();
+  await page.keyboard.type(' and 1');
+  assert.equal(await text('#cg-comment'), 'Clear and 1 start.');
+  assert.equal(await page.locator('.cg-sheet [data-key="go"]').textContent(), 'End speech', 'the space did not end the speech');
+  await page.locator('.cg-sheet [data-key="go"]', { hasText: 'End speech' }).click();
+  await page.keyboard.type(' 2');
+  assert.deepEqual([await text('#cg-comment'), errors], ['Clear and 1 2 start.', []]);
+});
+
+test('Congress: a touch on Start questions does not put the cursor back into the comment', { timeout: 60000 }, async (t) => {
+  const { page, errors, seed, open } = await fixture(t, { hasTouch: true });
+  const log = seed.screens.find((s) => s.name === 'congress');
+  await open(log.hash, log.ready);
+  await page.locator('[data-cact="next"]').click(); await page.locator('.cg-pick').first().click();
+  await page.locator('#cg-comment').waitFor(); await write(page, '#cg-comment');
+  await page.locator('.cg-sheet [data-key="go"]').tap();
+  await page.locator('.cg-sheet [data-key="go"]', { hasText: 'End speech' }).waitFor();
+  assert.deepEqual([await inText(page), errors], [false, []]);
+});
