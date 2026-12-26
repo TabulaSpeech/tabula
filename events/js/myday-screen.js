@@ -33,13 +33,6 @@ import { createMenu } from '../../core/menu.js';
 
 export const MD_TOAST_KEY = CARD_TOAST_KEY; // card-change.js owns the toast; the same key, so one toast shows at a time
 
-// "just now", "12 min ago", "1 h 5 min ago": the time since check-in.
-export function sinceText(from, now) {
-  const m = Math.floor(Math.max(0, now - from) / 60000);
-  if (m < 1) return 'just now';
-  return m < 60 ? m + ' min ago' : Math.floor(m / 60) + ' h ' + (m % 60) + ' min ago';
-}
-
 // The key of an item: its card id, or its round id when it has no card yet.
 export const itemKey = (it) => (it.card ? 'c:' + it.card.id : 'r:' + it.round.id);
 
@@ -202,7 +195,6 @@ export function mydayHtml(m, day, events, now, congress, unused, reminder, chip)
   const standby = m.standby && !chambers.length ? `<section class="md-standby" aria-labelledby="md-sb-h">
       <h2 id="md-sb-h">On standby</h2>
       <p>No ballot yet.</p>
-      ${Number.isFinite(day.checkInAt) ? `<p class="muted">Checked in <span data-since="${day.checkInAt}">${esc(sinceText(day.checkInAt, now))}</span>.</p>` : ''}
       <div class="md-act"><a class="b primary" href="${esc(routeHash('pick'))}" id="md-got">I got a ballot</a>
         <button class="b quiet" type="button" id="md-standby-off">Leave standby</button></div>
     </section>` : '';
@@ -370,7 +362,6 @@ export function createMydayScreen(env) {
       el.classList.toggle('caution', p.tone === 'caution');
       el.classList.toggle('err', p.tone === 'late');
     }
-    for (const el of env.el.querySelectorAll('[data-since]')) el.textContent = sinceText(Number(el.dataset.since), now);
   }
 
   // The item of a key, with a card made for it when it has none (a round from before S3). null when that fails.
@@ -458,4 +449,4 @@ export function createMydayScreen(env) {
   };
 }
 
-(globalThis.TabulaEvents = globalThis.TabulaEvents || {}).myday = Object.freeze({ MD_TOAST_KEY, OTHER_ROUNDS, backupReminderHtml, sinceText, itemKey, itemView, tournamentOf, mydayGroups, rowMenuItems, dueHtml, cardHtml, upNextHtml, mydayHtml });
+(globalThis.TabulaEvents = globalThis.TabulaEvents || {}).myday = Object.freeze({ MD_TOAST_KEY, OTHER_ROUNDS, backupReminderHtml, itemKey, itemView, tournamentOf, mydayGroups, rowMenuItems, dueHtml, cardHtml, upNextHtml, mydayHtml });
