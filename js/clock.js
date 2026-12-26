@@ -314,7 +314,7 @@ function takeClock(inc) {
   if (!otherTabWarned) {
     otherTabWarned = true;
     const noKey = canSetup() && !S.rememberKeys && !Object.keys(keys).length ? ' This tab has no AI key. Paste it here too, or turn on Remember this key in Settings.' : '';
-    toast('Tabula is open in another tab. Use one tab per round. The newest change wins.' + noKey, { key: 'other-tab' });
+    toast((R.assigned ? 'Tabula is open in another tab. Use one tab per round.' : "Tabula is open in another tab. Use only one: the last change in either tab replaces the other's.") + noKey, { key: 'other-tab' });
   }
 }
 
