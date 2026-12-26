@@ -594,6 +594,7 @@ function renderBallotCheck(now) {
 }
 function drawBallotCheck() {
   clearTimeout(checkTimer); checkTimer = null; checkAt = Date.now();
+  if (typeof asgPressed === 'function' && asgPressed()) { checkTimer = setTimeout(drawBallotCheck, 100); return; } // js/assigned.js: nothing moves under a press on its Submit
   // One line for the missing fields ("Still needed: winner, 2 points, RFD") and one for any other problem. The Save
   // dialog still lists every problem in full.
   const c = L.ballotStillNeeded(R.ballot, { range: ptsRuleNow(), format: FMT() });

@@ -3118,7 +3118,8 @@ test('a mouse press on Submit holds when a line comes over the bar, and a press 
   const box = page.locator('[data-bind="ballot.pts.1A"]'), submit = page.locator('#asg-submit'), sent = () => calls.filter((c) => c.path.endsWith('/ballots')).length, check = page.getByText('1A ranks above 2A but has fewer points');
   const start = async (v) => { await box.focus(); await page.keyboard.press('Control+A'); await page.keyboard.type(v); await page.evaluate(() => scrollTo(0, 1e6)); await page.waitForTimeout(100); const at = await submit.boundingBox(); await page.mouse.move(at.x + at.width / 2, at.y + 4); await page.mouse.down(); await page.waitForTimeout(100); return at; };
   await start('28.5'); await page.mouse.move(200, 200); await page.mouse.up(); await page.waitForTimeout(200); assert.equal(sent(), 0, 'moved off the button');
-  const at = await start('20'); await check.waitFor(); assert.notEqual((await submit.boundingBox()).y, at.y, 'the page moved, so this test looks at the right thing'); await page.mouse.up(); await page.locator('#asg-sent').waitFor(); assert.equal(sent(), 1);
+  const at = await start('20'); await page.waitForTimeout(1200); assert.deepEqual([await check.isVisible(), (await submit.boundingBox()).y], [false, at.y], 'the line waits while the button is held');
+  await page.evaluate(() => { document.getElementById('ballot-check').style.paddingTop = '60px'; }); assert.notEqual((await submit.boundingBox()).y, at.y, 'something else moved the page'); await page.mouse.up(); await page.locator('#asg-sent').waitFor(); assert.equal(sent(), 1); await check.waitFor();
   // Pressed again and held while the answer comes: the ballot is in, so letting go sends nothing.
   hold = true; await page.locator('#asg-change').click(); await box.fill('21'); await submit.click(); await page.waitForTimeout(100); const y = await submit.boundingBox(); await page.mouse.move(y.x + y.width / 2, y.y + 20); await page.mouse.down();
   hold = false; await page.locator('#asg-sent').waitFor(); await page.mouse.up(); await page.waitForTimeout(400); assert.deepEqual([sent(), await page.locator('#asg-sent').isVisible(), errors], [2, true, []]);
@@ -3132,12 +3133,12 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 
   const rnd = () => { n = (n + 0x6D2B79F5) | 0; let x = Math.imul(n ^ (n >>> 15), 1 | n); x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x; return ((x ^ (x >>> 14)) >>> 0) / 4294967296; }, one = (list) => list[Math.floor(rnd() * list.length)];
   const TEAM = [['Ben Cole', 'BEN  COLE', 'Benjamin Cole', 'Ben J. Cole'], ['Ana Diaz', 'Ana Díaz', 'Ana M. Diaz'], ['Ben Gray'], ['Eli Gray', 'Eli T. Gray'], ['Dana Cole'], ['Bea Cole']], key = (v) => v.normalize('NFD').replace(/[^\p{L} ]/gu, '').toLowerCase().split(/ +/).join(' ').trim();
   const who = (name) => TEAM.findIndex((names) => names.some((x) => key(x) === key(name))), ids = ['1A', '2A'], given = { 1: ['Ben Cole', 'Ana Diaz'] }; let version = 1, aff = given[1], got = 0;
-  const list = () => { const x = JSON.parse(JSON.stringify(ROUNDS)); Object.assign(x.rounds[0], { panel_version: version, event: { id: 'policy-hs', name: 'Fictional' }, rules: { points: { min: 0, max: 100, step: 0.1 }, lowPointWin: true }, sides: { aff: { code: 'AB12', speakers: aff.map((x, i) => x || ['', 'TBA', 'Speaker ' + (i + 1), 'AB12'][version % 4]) }, neg: { code: 'CD34', speakers: ['Cy Eck', 'Dee Fox'] } } }); return { status: 200, body: x }; };
+  const served = []; let since = 0; const list = () => { served.push(aff); const x = JSON.parse(JSON.stringify(ROUNDS)); Object.assign(x.rounds[0], { panel_version: version, event: { id: 'policy-hs', name: 'Fictional' }, rules: { points: { min: 0, max: 100, step: 0.1 }, lowPointWin: true }, sides: { aff: { code: 'AB12', speakers: aff.map((x, i) => x || ['', 'TBA', 'Speaker ' + (i + 1), 'AB12'][version % 4]) }, neg: { code: 'CD34', speakers: ['Cy Eck', 'Dee Fox'] } } }); return { status: 200, body: x }; };
   const { page, calls, errors } = await open(t, { viewport, over: { myrounds: list, accept: () => ({ status: 200, body: {} }) }, ballot: (b) => (b.panel_version === version ? { status: 200, body: { state: 'submitted', ballot_id: 'b-1' } } : { status: 409, body: { error: 'panel_changed' } }) });
   // What stood on the page when each press on Submit began (kept over a reload).
   await page.addInitScript(() => { let seen = null;
     const rows = () => [...document.querySelectorAll('#pts-body tr')].map((tr) => ({ id: tr.dataset.speaker, name: tr.querySelector('.sp-cell .muted')?.textContent || '', pts: tr.querySelector('input[type="number"]').value, rank: tr.querySelector('select').value }));
-    window.__rows = rows; for (const type of ['pointerdown', 'keydown']) window.addEventListener(type, () => { seen = rows(); }, true);
+    window.__rows = rows; for (const type of ['pointerdown', 'keydown']) window.addEventListener(type, (e) => { seen = rows(); window.__on = Boolean(e.target.closest?.('#asg-submit')); }, true); // did the press begin on Submit?
     window.addEventListener('click', (e) => { if (e.target.closest?.('#asg-submit')) sessionStorage.setItem('presses', JSON.stringify([...JSON.parse(sessionStorage.getItem('presses') || '[]'), seen])); }, true); });
   const ready = () => page.waitForFunction(() => typeof R !== 'undefined' && asgReady && R.assigned && document.getElementById('asg-submit'));
   await page.goto(server.url + '?flags=assignedRounds:on' + LINK); await accept(page); await openPanel(page, 'panel-0001'); await ready();
@@ -3167,7 +3168,7 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 
     reload: async () => { if (off) return; await page.reload(); await ready(); await page.evaluate(() => showTab('ballot')); },
     send: async () => { const b = page.locator('#asg-submit'); if (!(await b.isVisible()) || !(await b.isEnabled())) return; const had = await pressed(), how = one(viewport.width < 820 ? ['tap', 'tap', 'mouse', 'Enter'] : ['mouse', 'mouse', 'Enter']);
       if (how === 'Enter') { await b.focus(); await page.keyboard.press('Enter'); } else { await b.evaluate((el) => el.scrollIntoView({ block: 'center' })); const at = await b.boundingBox(); if (!at) return; const x = at.x + at.width / 2, y = at.y + (rnd() < 0.7 ? 5 : at.height - 5); if (how === 'tap') await page.touchscreen.tap(x, y); else await page.mouse.click(x, y, { delay: 100 }); }
-      assert.equal(await pressed(), had + 1, 'a press on Submit was lost: ' + how + ', ' + trail.slice(-9).join(' > '));  },
+      if (await page.evaluate(() => window.__on) && await b.isVisible()) assert.equal(await pressed(), had + 1, 'a press on Submit was lost: ' + how + ', ' + trail.slice(-9).join(' > ')); }, // not when the page moved before the press began, or the ballot went in at that very moment and the button is gone
   };
   act.go = async () => { if (off) await act.net(); await hear(); await act.fill(); if (rnd() < 0.5) await act.leave(); await act.send(); }; // a whole ballot
   const bag = ['go', 'go', 'go', 'type', 'type', 'type', 'fill', 'fill', 'fill', 'ranks', 'leave', 'words', 'name', 'swap', 'swap', 'quiet', 'quiet', 'quiet', 'replace', 'replace', 'correct', 'remove', 'give', 'give', 'hear', 'hear', 'hear', 'hear', 'late', 'net', 'reload', 'send', 'send', 'send', 'send', 'send', 'send'];
@@ -3175,9 +3176,10 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 
   for (let i = 0; i < steps; i++) {
     const name = one(bag), was = await rows(); trail.push(name); await act[name](); await page.waitForTimeout(name === 'send' || name === 'net' ? 60 : 15); const now = await rows();
     const where = `seed ${seed}, step ${i}: ${trail.slice(-12).join(' > ')} | given ${JSON.stringify(aff)} | was ${JSON.stringify(was)} | now ${JSON.stringify(now)}`;
-    // On the page: a number beside a student is the one last typed for that student, and one who stays on the team keeps it.
+    // On the page: a number beside a student is the one last typed for that student, and one who was on the team in every list since then keeps it.
     for (const r of now) if (r.name && r.pts && !loose.has(num(r.pts))) assert.equal(num(r.pts), last.get(who(r.name)), 'a number beside another student. ' + where);
-    if (!['type', 'fill', 'name'].includes(name)) for (const a of was) for (const b of now) if (a.name && a.pts && key(a.name) === key(b.name)) assert.equal(b.pts, a.pts, 'a number was lost. ' + where);
+    if (!['type', 'fill', 'name'].includes(name)) for (const a of was) for (const b of now) if (a.name && a.pts && key(a.name) === key(b.name) && served.slice(since).every((names) => names.some((x) => who(x) === who(a.name)))) assert.equal(b.pts, a.pts, 'a number was lost. ' + where);
+    if (served.length && now.every((r, j) => key(r.name) === key(served.at(-1)[j]))) since = served.length - 1; // the page shows the newest list
     // At the server: each student's number and rank are the ones beside that name at a press.
     const sent = calls.filter((c) => c.path.endsWith('/ballots')), presses = await page.evaluate(() => JSON.parse(sessionStorage.getItem('presses') || '[]'));
     for (const c of sent.slice(checked)) {

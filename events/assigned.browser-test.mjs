@@ -1275,7 +1275,9 @@ test('the red line goes after a good send, and the buttons of My rounds stand ap
   await page.evaluate(() => { location.hash = '#/meet'; }); await page.locator('.asg-row').first().waitFor();
   for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 844 });
-    const close = await page.locator('#asg-body .asg-acts').evaluateAll((rows) => rows.flatMap((row) => { const b = [...row.children].map((x) => x.getBoundingClientRect()); return b.slice(1).map((x, i) => Math.max(x.left - b[i].right, x.top - b[i].bottom)); }));
+    // CHANGED: found and measured in one step: the list can be drawn again between two, and the old buttons then measure 0. Old line:
+    // const close = await page.locator('#asg-body .asg-acts').evaluateAll((rows) => rows.flatMap((row) => { const b = [...row.children].map((x) => x.getBoundingClientRect()); return b.slice(1).map((x, i) => Math.max(x.left - b[i].right, x.top - b[i].bottom)); }));
+    const close = await page.evaluate(() => [...document.querySelectorAll('#asg-body .asg-acts')].flatMap((row) => { const b = [...row.children].map((x) => x.getBoundingClientRect()); return b.slice(1).map((x, i) => Math.max(x.left - b[i].right, x.top - b[i].bottom)); }));
     assert.ok(close.length >= 2 && close.every((x) => x >= 8), width + ' px: ' + close);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   }

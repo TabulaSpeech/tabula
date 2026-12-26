@@ -717,6 +717,8 @@ function asgMissingDone() {
 function asgBallotEdited() { asgMissingDone(); if (asgReady && asgOn) asgDrawBar(); }
 // The names of the two-person sides on the page when the last press (pointer or key) began.
 let asgSeen = null;
+let asgPressAt = 0;
+function asgPressed() { return asgReady && asgPressAt > Date.now() - 80; }
 const asgNames = () => JSON.stringify(['aff', 'neg'].map((s) => (L.speakersOn(FMT(), s).length === 2 ? [R[s].d1, R[s].d2] : 0)));
 function asgSubmit() {
   if (!asgOn || !R.assigned) return;
@@ -892,6 +894,9 @@ function renderAssigned() {
 
 if (asgOn) asgFreeBarWhileTyping();
 if (asgOn) document.getElementById('pts-body').addEventListener('focusout', (e) => { if (e.relatedTarget && e.relatedTarget.id === 'asg-submit') return; setTimeout(() => { if (R.assigned && !asgInPoints() && asgTakePlace()) renderAssigned(); }, 0); }); // not under a press on Submit: that press takes the names itself
+// A finger or the mouse is down on Submit, or was a moment ago (a click comes after pointerup): the lines around it wait (js/decide.js drawBallotCheck).
+if (asgOn) document.addEventListener('pointerdown', (e) => { asgPressAt = R.assigned && e.target.closest && e.target.closest('#asg-submit') ? Infinity : 0; }, true);
+if (asgOn) for (const type of ['pointerup', 'pointercancel']) document.addEventListener(type, () => { if (asgPressAt) asgPressAt = Date.now(); }, true);
 if (asgOn) window.addEventListener('pagehide', () => { if (R.assigned) asgTakePlace(true); }); // names that wait would be forgotten, and offline no list brings them again
 if (asgOn) for (const type of ['pointerdown', 'keydown']) window.addEventListener(type, () => { if (R.assigned) asgSeen = asgNames(); }, true);
 asgReady = true; // every const above is set: the hooks may run now
