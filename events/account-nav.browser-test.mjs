@@ -291,7 +291,8 @@ test('with the switch off there is no account menu and the Apps links are reacha
   }
   // CHANGED: the page asks one question at the start: does the server allow AI (AI is off without a yes). Old line:
   //   assert.deepEqual(requests.filter(r => r.url.includes('/api/')), []);
-  assert.deepEqual(requests.filter(r => r.url.includes('/api/')), [{ method: 'GET', url: HOST + '/api/v1/me/capabilities?v=2&product=events' }]);
+  // CHANGED: and one more: does the server have assigned rounds. Old: the first of these two alone.
+  assert.deepEqual(requests.filter(r => r.url.includes('/api/')), [{ method: 'GET', url: HOST + '/api/v1/me/capabilities?v=2&product=events' }, { method: 'GET', url: HOST + '/api/v1/meets' }]);
   assert.deepEqual(errors, []);
 });
 

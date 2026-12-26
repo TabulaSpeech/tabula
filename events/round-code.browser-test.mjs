@@ -116,7 +116,11 @@ function newCalls(calls) {
   const caps = calls.filter((c) => c.method === 'GET' && c.path === '/api/v1/me/capabilities');
   assert.ok(caps.length <= 1, 'the AI question goes out at most once: ' + caps.length);
   for (const c of caps) { assert.equal(c.search, '?v=2&product=events'); assert.equal(c.raw, null); }
-  return calls.filter((c) => !caps.includes(c));
+  // CHANGED: the same for its one question about assigned rounds (/meets). Old: only the question about AI was left out.
+  const meets = calls.filter((c) => c.method === 'GET' && c.path === '/api/v1/meets');
+  assert.ok(meets.length <= 1, 'the question about assigned rounds goes out at most once: ' + meets.length);
+  for (const c of meets) { assert.equal(c.search, ''); assert.equal(c.raw, null); }
+  return calls.filter((c) => !caps.includes(c) && !meets.includes(c));
 }
 
 // Why: until release the ship switch is off; a signed-in judge must see today's screens and the page must call nothing new.

@@ -71,7 +71,7 @@ async function open(app, { caps, storage, width = 1280, query = '', offline = fa
   return { context, page, requests, errors };
 }
 // A request about AI: any other host, or this site's own AI, transcription and helper addresses.
-const aiRequests = (urls) => urls.filter((u) => { const url = new URL(u); return url.protocol.startsWith('http') && (url.hostname !== SITE || /^\/api\/(?!v1\/me\/)/.test(url.pathname)); });
+const aiRequests = (urls) => urls.filter((u) => { const url = new URL(u); return url.protocol.startsWith('http') && (url.hostname !== SITE || /^\/api\/(?!v1\/me\/|v1\/meets$)/.test(url.pathname)); }); // CHANGED: v1/meets is the page's one question about assigned rounds, not about AI
 
 // Every AI word a person can see or a screen reader can read now. The saved-key row is the one place that may name a provider.
 const WORDS = /\bAI\b|artificial intelligence|transcri(?!pt\b)|microphone|\bAPI key|OpenAI|Anthropic|Claude|ChatGPT|Gemini|Grok|OpenRouter|Live Eval|Paradigm Lens|Impact Calculus|Whisper/i;

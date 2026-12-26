@@ -143,6 +143,7 @@ test('actual fresh pages quarantine failed Restore and Undo, recover exact origi
     const recoveryFile = await downloadText(page, () => page.locator('#set-recovery-backup').click());
     noKeyLeak(recoveryFile);
     const expectedExport = { ...original }; delete expectedExport['tabulaEvents.aiKeys.v1'];
+    delete expectedExport['tabulaEvents.assignedOpen.v1']; // CHANGED: when this device asked about assigned rounds; it stays on the device
     assert.deepEqual(JSON.parse(recoveryFile).storage, expectedExport);
     await page.reload();
     await page.locator('#set-recovery').waitFor();
@@ -193,7 +194,7 @@ test('actual fresh pages quarantine failed Restore and Undo, recover exact origi
     assert.equal(await page.locator('html').getAttribute('data-ready'), 'false');
     assert.deepEqual(await saved(page), b, 'startup protects the committed state before failed Undo');
     const undoFile = await downloadText(page, () => page.locator('#set-recovery-backup').click());
-    const aWithoutKey = { ...a }; delete aWithoutKey['tabulaEvents.aiKeys.v1'];
+    const aWithoutKey = { ...a }; delete aWithoutKey['tabulaEvents.aiKeys.v1']; delete aWithoutKey['tabulaEvents.assignedOpen.v1']; // CHANGED: also this
     noKeyLeak(undoFile);
     assert.deepEqual(JSON.parse(undoFile).storage, aWithoutKey, 'recovery download retains requested original A');
     await page.locator('#set-recover').click();
@@ -229,7 +230,7 @@ test('actual fresh pages quarantine failed Restore and Undo, recover exact origi
       } else await restore(page, file);
       await page.getByRole('heading', { name: 'Finish your saved change', exact: true }).waitFor();
       const b = await saved(page), originalFile = await downloadText(page, () => page.locator('#set-recovery-backup').click());
-      const aWithoutKey = { ...a }; delete aWithoutKey['tabulaEvents.aiKeys.v1'];
+      const aWithoutKey = { ...a }; delete aWithoutKey['tabulaEvents.aiKeys.v1']; delete aWithoutKey['tabulaEvents.assignedOpen.v1']; // CHANGED: also this
       noKeyLeak(originalFile);
       assert.deepEqual(JSON.parse(originalFile).storage, aWithoutKey);
       if (action === 'clear') {
@@ -291,7 +292,7 @@ test('actual fresh pages quarantine failed Restore and Undo, recover exact origi
     const cleanupDeleted = await saved(page);
     assert.deepEqual(JSON.parse(cleanupDeleted['tabulaEvents.rooms.v1']).map((room) => room.id), ['original-open-room']);
     const autoFile = await downloadText(page, () => page.locator('#set-recovery-backup').click());
-    const autoWithoutKey = { ...cleanupAutoOriginal }; delete autoWithoutKey['tabulaEvents.aiKeys.v1'];
+    const autoWithoutKey = { ...cleanupAutoOriginal }; delete autoWithoutKey['tabulaEvents.aiKeys.v1']; delete autoWithoutKey['tabulaEvents.assignedOpen.v1']; // CHANGED: also this
     noKeyLeak(autoFile);
     assert.deepEqual(JSON.parse(autoFile).storage, autoWithoutKey);
     await fault(page, null);

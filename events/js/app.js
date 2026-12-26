@@ -90,7 +90,7 @@ const launchProgram = SPEECH_SEND_ON ? takeProgram() : null; // ?program=<id> le
 // switch on or off. With it on, boot() exchanges it once (events/js/assigned.js).
 // The link left the address in <head> already (assets/link-boot.js); this takes it from there, or from the address.
 const earlyLink = globalThis.TabulaLinkBoot ? globalThis.TabulaLinkBoot.take() : null;
-const badLink = ASSIGNED_ROUNDS_ON && linkIsBad(earlyLink || location.hash);
+const badLink = ASSIGNED_ROUNDS_ON && !isDemo && linkIsBad(earlyLink || location.hash);
 let pendingLink = earlyLink ? takeEarlyLink(ASSIGNED_ROUNDS_ON, earlyLink) : takeLink(ASSIGNED_ROUNDS_ON);
 // Until boot() takes it, leaving the page or the meet address drops it too (the route listener is added in boot).
 window.addEventListener('hashchange', () => { pendingLink = null; });
@@ -287,7 +287,8 @@ function boot(data) {
   screens.practice = createPracticeScreen(env); // Practice on your own (#/practice, events/practice/)
   // Assigned rounds: My rounds (#/meet) and Submit to organiser on Review. Not made while the switch is off, so the page
   // calls nothing and shows nothing new.
-  if (ASSIGNED_ROUNDS_ON) {
+  // Not made in the sample either: it stays apart from the judge's own rounds and calls nothing.
+  if (ASSIGNED_ROUNDS_ON && !isDemo) {
     env.assigned = createAssigned(env);
     screens.meet = createAssignedScreen(env);
     // My rounds is in the header only once the server answers for it, or while a link or a meet is here (shown).

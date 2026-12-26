@@ -223,3 +223,13 @@ for (const app of Object.keys(APPS)) test(app + ': the server has no assigned ro
   assert.deepEqual([seen.on.open, seen.on.again], [seen.off.open, seen.off.again], 'the same words with the practice round open and after a reload');
   assert.deepEqual([minus(seen.on.calls, seen.off.calls), minus(seen.off.calls, seen.on.calls)], [[ASK], []]); assert.deepEqual(seen.on.callsAgain.slice().sort(), seen.off.callsAgain.slice().sort());
 });
+
+// Why: the sample round is apart from the judge's own rounds. It must not read, lock, ask or show anything of assigned rounds.
+test('events: the sample round has nothing of assigned rounds, and asks nothing', { timeout: 60000 }, async (t) => {
+  const v = await visit(t, 'events', 'on', () => json(200, { meets: [], signed_in: true }), { signedIn: true });
+  await v.context.addInitScript(() => { window.locksAsked = []; if (!navigator.locks) return; const f = navigator.locks.request.bind(navigator.locks); navigator.locks.request = (...a) => { window.locksAsked.push(a[0]); return f(...a); }; });
+  for (const hash of ['', '#/meet', '#/meet/meet-0001/link/' + 'L'.repeat(40)]) {
+    await v.page.goto('about:blank'); await v.page.goto(v.url + '/?demo=events' + hash); await v.page.locator('#demo-heading').waitFor(); await v.page.waitForTimeout(300);
+    assert.deepEqual([await v.page.locator('#nav-meet, [data-asg-continue]').count(), await v.page.evaluate(() => window.locksAsked), v.calls.includes(ASK), v.errors], [0, [], false, []], hash);
+  }
+});

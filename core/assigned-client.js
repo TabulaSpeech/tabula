@@ -129,14 +129,16 @@ export function createAssignedClient(env) {
   // Assigned rounds are open here once the server answered for them (K.open: { open, at }, kept on the device). Until then,
   // and with no link and nothing of a meet here, the app shows no My rounds and calls nothing but askOpen. (No K.open: open.)
   const openRec = () => { const v = K.open ? store.get(K.open, null) : { open: true }; return plain(v) ? v : {}; };
-  const shown = () => Boolean(env.on) && (openRec().open === true || Boolean(link) || allMeets().length > 0);
+  // A page that lost its writer reads nothing: it loads again before the judge uses it.
+  const shown = () => active() && (openRec().open === true || Boolean(link) || allMeets().length > 0);
   // One light question, at most once an hour for all pages of the device, and none while offline. -> open?
   let asking = null;
   function askOpen(now = false) {
+    if (!active()) return Promise.resolve(false);
     const { at } = openRec(), t = env.now();
     if (openRec().open === true) return Promise.resolve(true);
     if (asking) return asking;
-    if (!active() || (w.navigator && w.navigator.onLine === false) || (!now && t >= at && t - at < OPEN_ASK_MS)) return Promise.resolve(false);
+    if ((w.navigator && w.navigator.onLine === false) || (!now && t >= at && t - at < OPEN_ASK_MS)) return Promise.resolve(false);
     store.set(K.open, { open: false, at: t }); // before the call: another page does not ask too
     return (asking = (async () => {
       const req = meetsRequest([]), r = await getJson({ url: req.url, init: { ...req.init, priority: 'low' } });

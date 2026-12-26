@@ -3807,3 +3807,15 @@ each('the server has no assigned rounds yet: a dead link and an old address say 
     assert.equal(await client.findMeet('meet-0009'), false); assert.equal(client.linkMsg(), A.TEXT.linkDead); assert.equal(w.calls.filter((c) => c.path.endsWith('/profile')).length, n);
   }
 });
+
+// Why: Speech Events lets one page write. A page that lost its place may not read the store either, and a read there throws
+// an error into the console. Such a page loads again before the judge uses it.
+each('a page that lost its writer reads nothing and asks nothing when it is looked at again', async (kind) => {
+  for (const open of [undefined, { open: false, at: 1 }, { open: true, at: 1 }]) {
+    let held = true; const { client, store, w } = rig(kind, { live: () => held, more: { keys: { ...KEYS, open: 'x.open' } } });
+    if (open) store.set('x.open', open); await client.start(); await settle(6);
+    const n = w.calls.length, get = store.get; held = false; store.get = () => { throw new Error('read without the writer'); };
+    assert.equal(client.shown(), false); w.fire('online'); w.fire('pageshow', { persisted: true }); w.fireDoc('visibilitychange'); await settle(6);
+    assert.equal(w.calls.length, n); store.get = get;
+  }
+});
