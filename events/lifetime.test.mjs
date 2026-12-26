@@ -477,7 +477,8 @@ test('Wrap up the season: "Skip the backup" goes to Clear this device and says t
     const first = rig.ui.asks[0];
     assert.deepEqual(first.buttons.map((b) => b.value), [null, 'skip', 'backup']);
     assert.equal(downloads(), 0, 'no file');
-    assert.match(rig.ui.asks[1].body.join(' '), /You skipped the backup\. Once this tab closes, your rounds cannot come back\./);
+    // CHANGED: closing the tab has nothing to do with it; an older backup still works. Old words: "Once this tab closes, your rounds cannot come back."
+    assert.match(rig.ui.asks[1].body.join(' '), /You skipped the backup\. After this, you can only get back rounds you backed up before\./);
     assert.deepEqual(local.dump(), { 'policyJudge.rounds': '[1]' });
     assert.ok(rig.ui.toasts.find((t) => t.opts.key === 'clear' && t.opts.action), 'the existing Clear this device Undo is there');
   });

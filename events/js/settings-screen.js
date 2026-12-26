@@ -378,7 +378,7 @@ export function createSettingsScreen(env) {
     const pick = await env.ui.ask({
       title: 'Clear this device?',
       body: wrap
-        ? ['This removes ' + CLEAR_WHAT, ...unsentLine, from === 'saved' ? 'Your backup is saved. Use Restore a backup in Settings to get it back on any device.' : 'You skipped the backup. Once this tab closes, your rounds cannot come back.', 'Tabula Debate data on this browser is not touched.']
+        ? ['This removes ' + CLEAR_WHAT, ...unsentLine, from === 'saved' ? 'Your backup is saved. Use Restore a backup in Settings to get it back on any device.' : 'You skipped the backup. After this, you can only get back rounds you backed up before.', 'Tabula Debate data on this browser is not touched.']
         : ['This removes ' + CLEAR_WHAT, ...unsentLine, 'Download a backup first if you want to keep them. Tabula Debate data on this browser is not touched.'],
       buttons: wrap
         ? [{ label: 'Cancel', value: null }, { label: 'Clear this device', value: 'clear', kind: 'danger' }]
