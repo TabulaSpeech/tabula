@@ -814,8 +814,10 @@ export function createAssignedClient(env) {
   }
   // Self check-in for the meet. A refusal shows the server's own text (and is a gated answer for the meet).
   // The server does not say who is checked in, so only this page knows, until it loads again.
-  let checkedAs = null;
-  const checkedIn = () => checkedAs !== null && checkedAs === meet() + '|' + ownerFor(meet());
+  // And only for the day it was: a page may stay open overnight.
+  let checkedAs = null, checkedDay = '';
+  const today = () => new Date(env.now()).toDateString();
+  const checkedIn = () => checkedAs !== null && checkedDay === today() && checkedAs === meet() + '|' + ownerFor(meet());
   async function checkIn() {
     if (active()) await recentCheck();
     const meetId = meet();
@@ -829,7 +831,7 @@ export function createAssignedClient(env) {
     const out = checkInOutcome(r.status, r.body);
     if (out && out.gated) hideMeets([meetId]); // a gated answer for this meet
     if (out === 'device') { note = ''; message = dropToken(meetId, sentToken) || !token(meetId) ? TEXT.linkEnded : TEXT.checkInFailed; await listBack(); tell(); return; } // a new link is here: the judge tries again
-    if (out === 'ok') checkedAs = meetId + '|' + by;
+    if (out === 'ok') { checkedAs = meetId + '|' + by; checkedDay = today(); }
     note = out === 'ok' ? TEXT.checkedIn : '';
     message = out === 'ok' ? '' : out.text || (out.gated ? TEXT.notAvailable : out === 'offline' ? TEXT.offline : out === 'signin' ? TEXT.signin : TEXT.checkInFailed);
     if (!(out && out.gated)) await listBack();
@@ -1064,7 +1066,7 @@ export function createAssignedClient(env) {
     movedFrom: (meetId) => { const l = linkOf(meetId) && links()[meetId], by = account(); return plain(l) && by && l.from === by ? by : null; },
     ownerFor, visible, strayBallot,
     isHidden: (meetId, panelId) => hide.isHidden(meetId, panelId),
-    link: () => link, linkMsg: () => linkMsg, rounds: () => rounds, day: dayNow, statement: () => statement, message: () => message, note: () => note, busy: () => busy || waiting > 0,
+    link: () => link, linkMsg: () => linkMsg, rounds: () => rounds, day: dayNow, statement: () => statement, message: () => message, note: () => (note === TEXT.checkedIn && checkedDay !== today() ? '' : note), busy: () => busy || waiting > 0,
     sessionOk: () => sessionOk,
     onChange: (fn) => { listeners.add(fn); return () => listeners.delete(fn); },
   });

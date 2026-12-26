@@ -444,11 +444,13 @@ export function deviceOutcome(status, body) {
 }
 
 // What the answer to POST check-in means: 'ok' | { gated, text } (403 not_available: a gated answer for the meet, with
-// the server's text when it sent one) | 'signin' | 'offline' | 'failed'. The same rule as acceptOutcome.
+// the server's text when it sent one) | { text } (409 check_in_too_early with the server's text) | 'signin' | 'offline' |
+// 'failed'. The same rule as acceptOutcome.
 export function checkInOutcome(status, body) {
   if (status >= 200 && status < 300) return 'ok';
   if (status === 403 && body && body.error === 'not_available') return { gated: true, text: serverText(body) };
   if (status === 401 && body && body.error === 'device_invalid') return 'device'; // the device token is dead
+  if (status === 409 && body && body.error === 'check_in_too_early' && serverText(body)) return { text: serverText(body) }; // not yet: the meet stays
   if (status === 401) return 'signin';
   return status === 0 ? 'offline' : 'failed';
 }

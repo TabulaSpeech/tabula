@@ -2962,6 +2962,24 @@ each('a check-in answered after another judge\'s link was opened does not say "c
   assert.deepEqual([r.client.note(), r.client.message()], ['', A.TEXT.listChanged]);
 });
 
+// Why: before the first day "Try again" sends the judge round in circles. They read when they can check in, and keep their meet.
+each('a check-in that is too early: the text of the server shows, the meet stays, and nothing is sent again', async (kind) => {
+  const early = { error: 'check_in_too_early', text: 'You can check in on Friday.' };
+  for (const [body, want] of [[early, early.text], [{ error: early.error }, A.TEXT.checkInFailed], [{ error: 'other', text: 'Placeholder server text.' }, A.TEXT.checkInFailed]]) {
+    const r = await freeRig(kind, { '/check-in': () => ({ status: 409, body }) }); await r.client.checkIn(); await r.rest();
+    assert.deepEqual([r.client.message(), r.client.note(), r.client.checkedIn()], [want, '', false]);
+    assert.ok(r.client.allMeets().includes(MEET)); assert.equal(r.client.meet(), MEET); assert.equal(r.client.isHidden(MEET), false);
+    assert.equal(r.w.calls.filter((c) => c.path.endsWith('/check-in')).length, 1);
+  }
+});
+
+// Why: a page left open overnight must not say "You are checked in." for the day before.
+each('checked in counts for its own day only', async (kind) => {
+  const r = await freeRig(kind, {}); await r.client.checkIn(); await r.rest();
+  assert.deepEqual([r.client.checkedIn(), r.client.note()], [true, A.TEXT.checkedIn]);
+  r.state.now += 24 * 60 * 60 * 1000; assert.deepEqual([r.client.checkedIn(), r.client.note()], [false, '']);
+});
+
 // Why: the list goes with the session as it is, so the check comes first; and a judge who reads the statement is not
 // disturbed by a new load.
 each('the page shows again: the session check comes before the list, and a statement stays', async (kind) => {

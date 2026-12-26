@@ -398,6 +398,10 @@ test('outcomes: device message and check-in text only for their own answers', ()
   assert.deepEqual(A.checkInOutcome(403, { error: 'not_available' }), { gated: true, text: '' }, 'gated also with no text');
   assert.equal(A.checkInOutcome(500, { text: 'Placeholder server text.' }), 'failed');
   assert.equal(A.checkInOutcome(204, null), 'ok');
+  // Why: "Try again" is wrong before the first day. The server's own text says when; without it the old line stays.
+  assert.deepEqual(A.checkInOutcome(409, { error: 'check_in_too_early', text: 'You can check in on Friday.' }), { text: 'You can check in on Friday.' });
+  assert.equal(A.checkInOutcome(409, { error: 'check_in_too_early' }), 'failed');
+  assert.equal(A.checkInOutcome(409, { error: 'other', text: 'Placeholder server text.' }), 'failed');
   assert.equal(A.checkInOutcome(401, {}), 'signin');
   assert.equal(A.checkInOutcome(0, null), 'offline');
 });
