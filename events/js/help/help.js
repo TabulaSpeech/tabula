@@ -10,7 +10,7 @@
 // help-view.js draws these and hooks them in; the builders here return data or HTML text (Node tests call them).
 import { escapeHtml as esc } from '../../../core/sheets.js';
 import { foldSummaryHtml } from '../fold.js';
-import { guideModel, eventLine } from '../guide.js';
+import { guideModel, eventLine, FLAG_ONLY_LINE } from '../guide.js';
 import { overtimeEffect, ratingScale } from '../rank.js';
 import { graceOf, clockText } from '../timer.js';
 import { rankStageLabel } from '../profile-layer.js';
@@ -116,7 +116,7 @@ export function rankHelpLines(room) {
   const over = g > 0 ? 'more than ' + g + ' seconds over the time limit' : 'over the time limit';
   const eff = overtimeEffect(p);
   if (eff === 'noFirst') lines.push('A speaker ' + over + ' cannot get rank 1.');
-  else if (eff === 'flagOnly') lines.push('A speaker ' + over + ' gets a note for the tab room. You still rank them where you think best.');
+  else if (eff === 'flagOnly') lines.push(FLAG_ONLY_LINE);
   else lines.push('Going over time does not change the rank.');
   if (ratingScale(p).kind !== 'none') {
     const what = ratingScale(p).kind === 'words' ? 'rating' : 'points';

@@ -56,6 +56,9 @@ export function guideModel(def, profile) {
   };
 }
 
+// What going over grace means when it is only noted (the same facts as rank.js FLAG_ONLY_NOTE).
+export const FLAG_ONLY_LINE = "Going over grace doesn't change the rank. Your tab room applies the time penalty.";
+
 // One rules profile in plain words (the Rules part of the type page): { name, lines }.
 export function rulesLines(profile) {
   const p = profile || {};
@@ -78,7 +81,7 @@ export function rulesLines(profile) {
   lines.push('Grace: ' + (Number.isFinite(g) && g >= 0 ? g : 30) + ' seconds over the limit.');
   const eff = p.overtime && p.overtime.effect;
   if (L.critiqueOnly || L.ranks === 'off') lines.push('A speaker over grace gets the over-time flag. There is no rank to change.');
-  else if (eff === 'flagOnly') lines.push('A speaker over grace gets a note for the tab room. The rank stays as you give it.');
+  else if (eff === 'flagOnly') lines.push(FLAG_ONLY_LINE);
   else if (eff === 'none') lines.push('Going over grace does not change the rank.');
   else lines.push('A speaker over grace cannot be ranked 1st.');
   if (p.biasNote) lines.push(String(p.biasNote));
