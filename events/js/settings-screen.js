@@ -193,7 +193,7 @@ function roundsPageHtml(v) {
   </div>
   <h2 class="set-careful" id="set-careful-h">Careful</h2>
   <div class="set-list" role="group" aria-labelledby="set-careful-h">
-    <button class="set-act" type="button" id="set-wrap" aria-haspopup="dialog" aria-labelledby="set-wrap-l" aria-describedby="set-wrap-help"><span class="set-label" id="set-wrap-l">Wrap up the season…</span><span class="field-help" id="set-wrap-help">Saves a backup, then starts a fresh year.</span></button>
+    <button class="set-act" type="button" id="set-wrap" aria-haspopup="dialog" aria-labelledby="set-wrap-l" aria-describedby="set-wrap-help"><span class="set-label" id="set-wrap-l">Wrap up the season…</span><span class="field-help" id="set-wrap-help">Saves a backup, then offers to clear this device.</span></button>
     <button class="set-act" type="button" id="set-clear" aria-haspopup="dialog" aria-labelledby="set-clear-l" aria-describedby="set-clear-help"><span class="set-label" id="set-clear-l">Clear this device…</span><span class="field-help" id="set-clear-help">Shared computer? Clear it when you are done, so the next person cannot see your rounds.</span></button>
   </div>`;
 }
