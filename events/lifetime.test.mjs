@@ -413,8 +413,8 @@ test('picking an auto-delete choice saves it and says so', () => {
   const rig = screenRig(local);
   rig.change({ name: 'set-auto', value: '90' });
   assert.equal(local.dump()[LIFETIME_KEY], '{"days":90}');
-  // CHANGED: the days count from the last change, not from the round (was "90 days after the round.").
-  assert.equal(rig.ui.toasts.at(-1).msg, 'Auto-delete is on: 90 days after your last change.');
+  // CHANGED: the days count from the last change, not from the round (was "Auto-delete is on: 90 days after the round.").
+  assert.equal(rig.ui.toasts.at(-1).msg, 'Auto-delete is on. Rounds are deleted 90 days after your last change.');
   assert.ok(LIFETIME_KEY.startsWith(PREFIX));
   rig.change({ name: 'set-auto', value: '0' });
   assert.equal(local.dump()[LIFETIME_KEY], '{"days":0}');
