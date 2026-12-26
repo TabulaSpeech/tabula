@@ -140,6 +140,9 @@ main:has(.room-grid) { max-width: 1120px; }
 .phase-bar li { padding: var(--s1) var(--s3); border: 1px solid var(--border); border-radius: var(--r-pill); color: var(--text-2); }
 .phase-bar li.on { background: var(--panel); color: var(--text); border-color: var(--text); box-shadow: inset 0 0 0 1px var(--text); font-weight: var(--fw-4); }
 .phase-bar li.done { color: var(--text); }
+/* A step that is a link: the whole pill takes the tap. */
+.phase-bar li:has(> a) { padding: 0; }
+.phase-bar li > a { display: flex; align-items: center; min-height: 44px; padding: var(--s1) var(--s3); border-radius: inherit; }
 .timer-word { font-size: var(--fs-3); font-weight: var(--fw-4); }
 .timer-card .timer-digits { font-family: var(--font-display); font-size: var(--fs-clock); line-height: 1; font-variant-numeric: tabular-nums; margin: var(--s2) 0 var(--s1); }
 .timer-sub, .timer-limit { color: var(--text-2); font-size: var(--fs-2); }
