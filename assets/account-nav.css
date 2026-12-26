@@ -30,6 +30,13 @@
   header .hrow .family-navigation { grid-area: apps; justify-self: end; }
   /* My rounds has a row of its own, so it takes no width from the menu words. */
   header .hrow > #asg-pill { grid-area: 2 / 1 / 3 / -1; justify-self: end; }
+  /* A running clock off Flow has the second line too, on the left. Beside My rounds both get smaller and wrap: with large
+     text the line grows, and nothing is cut. */
+  header .hrow > #clock-chip { grid-area: 2 / 1 / 3 / -1; justify-self: start; max-width: 100%; text-align: start; }
+  header .hrow:has(> #clock-chip:not([hidden])):has(> #asg-pill:not([hidden])) > #clock-chip { max-width: calc(62% - var(--s1)); white-space: normal; overflow-wrap: anywhere; }
+  header .hrow:has(> #clock-chip:not([hidden])):has(> #asg-pill:not([hidden])) > #asg-pill { max-width: calc(38% - var(--s1)); white-space: normal; overflow-wrap: anywhere; }
+  /* While a judge types, the line of text must clear the header as high as it is now (measureHeader, js/flow.js). */
+  html:has(#clock-chip:not([hidden])) { scroll-padding-top: calc(var(--header-h) + var(--s2)); }
   .hrow .account-nav { position: static; }
   .hrow #family-account > .account-nav-panel { inset-inline: var(--s2); width: auto; top: 100%; max-height: max(160px, calc(100dvh - var(--header-h, 52px) - var(--rb-h, 0px) - var(--s3))); }
   .family-mobile-tools { display: flex; flex-direction: column; }

@@ -433,6 +433,50 @@ test('the format button and the clock never cover the menu: on a tablet, and on 
   }
 });
 
+// Why: a judge who fills in the ballot on a phone saw no clock at all: it sat in the closed Account menu.
+test('on a phone a running clock has the second line of the header off Flow, always in view, and a tap goes to Start', async (t) => {
+  for (const [width, height, pill, big] of [[390, 664], [360, 640], [320, 640], [390, 664, true], [320, 640, true], [390, 664, true, true], [320, 640, true, true]]) {
+    const page = await open(t, { width, height }), at = [width, pill && 'My rounds', big && 'large'].filter(Boolean).join(' ');
+    // The place of the My rounds button (js/assigned.js), which shares the line.
+    if (pill) await page.evaluate(() => { const b = document.createElement('button'); b.className = 'clock-chip asg-pill-btn'; b.id = 'asg-pill'; b.textContent = 'My rounds'; document.querySelector('.hrow > .family-navigation').before(b); });
+    await page.evaluate(() => showTab('flow')); if (big) await doubleText(page);
+    const flow = await page.evaluate(() => document.querySelector('#clock-chip').checkVisibility());
+    await page.evaluate(() => { document.querySelector('#t-start').click(); });
+    assert.equal(flow || await page.locator('#clock-chip').isVisible(), false, 'Flow has its own clock at ' + at);
+    for (const place of ['setup', 'decide', 'log']) {
+      await page.evaluate((p) => showTab(p), place); await page.locator('#clock-chip').waitFor();
+      await page.evaluate(() => scrollTo(0, 400)); await page.waitForTimeout(50);
+      const v = await page.evaluate(() => {
+        const el = (q) => document.querySelector(q), box = (q) => el(q).getBoundingClientRect(), chip = box('#clock-chip'), nav = box('#nav'), head = box('header'), other = el('#asg-pill') && box('#asg-pill');
+        const cut = ['#clock-chip', '#asg-pill'].filter((q) => el(q) && (el(q).scrollWidth > el(q).clientWidth + 1 || el(q).scrollHeight > el(q).clientHeight + 1));
+        return { h: chip.height, under: chip.top >= nav.bottom - 1, inHead: chip.top >= 0 && chip.bottom <= head.bottom + 1 && head.top === 0, side: chip.left >= 0 && chip.right <= innerWidth, apart: !other || chip.right <= other.left, cut,
+          wide: document.documentElement.scrollWidth <= innerWidth, menu: Boolean(el('#family-account #clock-chip')), known: Math.ceil(head.height) + 'px' === document.documentElement.style.getPropertyValue('--header-h') };
+      });
+      assert.ok(v.h >= 44, at); if (!big) assert.equal(v.h, 44, at);
+      assert.deepEqual({ ...v, h: 0 }, { h: 0, under: true, inHead: true, side: true, apart: true, cut: [], wide: true, menu: false, known: true }, place + ' at ' + at);
+    }
+    await page.locator('#clock-chip').click();
+    await page.waitForFunction(() => document.body.dataset.place === 'flow' && ['cv-start', 't-start'].includes(document.activeElement.id));
+    assert.equal(await page.locator('#clock-chip').isVisible(), false, at);
+    await page.close();
+  }
+});
+
+// Why: the header is higher with the clock on. A line of text behind it is typed blind.
+test('with the clock line on, the text box a judge types in clears the header, with the keyboard open too', async (t) => {
+  for (const [width, height] of [[390, 664], [320, 640]]) {
+    const page = await open(t, { width, height });
+    await page.evaluate(() => { showTab('flow'); document.querySelector('#t-start').click(); showTab('decide'); }); await page.locator('#clock-chip').waitFor();
+    await page.setViewportSize({ width, height: 380 }); // the space an open keyboard leaves
+    const box = page.locator('#b-rfd'); await box.focus();
+    await box.evaluate((el) => { el.value = 'One line.\n'.repeat(3); el.setSelectionRange(0, 0); scrollBy(0, el.getBoundingClientRect().top - 30); }); // its first line is now behind the header
+    await page.keyboard.type('x'); await page.waitForTimeout(100);
+    const v = await box.evaluate((el) => ({ top: el.getBoundingClientRect().top + parseFloat(getComputedStyle(el).paddingTop), head: document.querySelector('header').getBoundingClientRect().bottom, bar: document.querySelector('.ballot-bar').getBoundingClientRect().top }));
+    assert.ok(v.top >= v.head - 1 && v.top < v.bar, width + ': ' + JSON.stringify(v));
+    await page.close();
+  }
+});
+
 // Why: a keyboard judge must see the word that Enter will open. A browser does not scroll a word that is half in view.
 test('Tab and Shift+Tab along a menu that scrolls show each word in full, and a click opens the place under the pointer', async (t) => {
   const page = await open(t, { width: 1024, height: 768 });
