@@ -43,8 +43,7 @@ $('#format-pick').insertAdjacentHTML('afterend', TabulaCore.handoff.handoffHtml(
 // changes the format itself.
 function openFormatPick() {
   showTab('setup');
-  const on = document.querySelector('#format-cards input:checked') || document.querySelector('#format-cards input');
-  if (on) on.focus();
+  const pick = $('#format-pick'); pick.tabIndex = -1; pick.focus(); // not the picked format: an arrow key there changes it
 }
 $('#format-chip').addEventListener('click', openFormatPick);
 $('#start-format-change').addEventListener('click', openFormatPick);

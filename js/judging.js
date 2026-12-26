@@ -109,7 +109,7 @@ document.addEventListener('click', (e) => {
   const row = btn.closest('[data-judging-row]'), sel = row.querySelector('select');
   if (sel.value === '?') { sel.focus(); return; }
   chooseJudging(sel.value);
-  (sel.disabled ? row.querySelector('[data-judging-help]') : sel).focus(); // the button is gone
+  row.querySelector('[data-judging-help]').focus(); // the button is gone; not the list: an arrow key there changes the school
 });
 // The judge has to choose: the school is not known, or the server refused the judge's own choice before the first speech.
 const schoolOpen = () => schoolNow() === 'unknown' || (schoolNow() === 'notMember' && !L.schoolFixed(R) && L.roundSchool(R, acctProfile) === 'school');

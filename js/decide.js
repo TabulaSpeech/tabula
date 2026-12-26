@@ -654,8 +654,24 @@ function focusBallotProblem() {
     : document.querySelector(FMT().speakerIds.map((s) => (bad(p[s]) ? `[data-bind="ballot.pts.${s}"]` : '')).filter(Boolean)[0] || 'x-none')
     || document.querySelector(FMT().speakerIds.map((s) => (ranksOn() && !r[s] ? (narrow ? `[data-rank-sel="${s}"]` : `[data-rank="${s}"]`) : '')).filter(Boolean)[0] || 'x-none')
     || document.querySelector('[data-bind="ballot.rfd"]');
-  if (el) { el.scrollIntoView({ block: 'center' }); el.focus(); }
+  if (el) focusBallotField(el);
 }
+// The page puts the focus on a ballot field. The judge may press an arrow key next to scroll, and in a winner, a rank or
+// a points box that changes the ballot. So the winner's box or the speaker's row gets the focus (Tab goes on into the
+// field). A points box gets it itself, to type in, but an arrow key does nothing there until another key is pressed.
+let ptsLanded = null;
+function focusBallotField(el) {
+  el.scrollIntoView({ block: 'center' });
+  const picks = el.type === 'radio' || el.tagName === 'SELECT', at = picks ? el.closest('fieldset, tr') : el;
+  if (picks) at.tabIndex = -1;
+  at.focus({ preventScroll: picks });
+  ptsLanded = el.type === 'number' ? el : null;
+}
+$('#tab-ballot').addEventListener('keydown', (e) => {
+  if (e.target !== ptsLanded) return;
+  if (e.key === 'ArrowUp' || e.key === 'ArrowDown') e.preventDefault(); else ptsLanded = null;
+});
+$('#tab-ballot').addEventListener('focusout', () => { ptsLanded = null; });
 // ⌘⇧Enter from Flow (docs/design/KEYBOARD.md): back to the ballot field used last, else the first missing one.
 let lastBallotField = '';
 $('#tab-ballot').addEventListener('focusin', (e) => {
@@ -667,7 +683,7 @@ $('#tab-ballot').addEventListener('focusin', (e) => {
 });
 function focusBallotArrival() {
   const el = lastBallotField && document.querySelector('#tab-ballot ' + lastBallotField);
-  if (el && el.getClientRects().length) { el.scrollIntoView({ block: 'center' }); el.focus(); return; }
+  if (el && el.getClientRects().length) { focusBallotField(el); return; }
   focusBallotProblem();
 }
 

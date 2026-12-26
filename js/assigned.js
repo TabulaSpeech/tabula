@@ -870,7 +870,7 @@ if (asgOn) {
     if (t.closest('#asg-pill')) { asgClient.dropOther(); return openAssignedSheet(); } // a meet still looked up does not replace this list
     if (t.closest('#asg-submit')) return asgSubmit();
     if (t.closest('#asg-go-next')) { asgClient.dropOther(); return openAssignedSheet(); } // the list is asked for again: the next round may have moved
-    if (t.closest('#asg-change')) { (document.querySelector('input[name="winner"]:checked') || document.querySelector('input[name="winner"]')).focus(); document.getElementById('ballot-title').scrollIntoView({ block: 'center' }); return; }
+    if (t.closest('#asg-change')) { const title = document.getElementById('ballot-title'); title.tabIndex = -1; title.focus({ preventScroll: true }); title.scrollIntoView({ block: 'center' }); return; } // never the winner: an arrow key there picks the other side
     if (!t.closest('#asg-card')) return;
     const open = t.closest('[data-asg-open]'), act = t.closest('[data-asg]');
     const a = act && act.dataset.asg;

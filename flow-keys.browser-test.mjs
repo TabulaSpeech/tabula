@@ -117,7 +117,9 @@ test('Flow keyboard workflow: enter the grid, answer line by line, edit, extend,
       // ⌘ / Ctrl + Shift + Enter goes to the ballot and back to the same flow cursor.
       await page.keyboard.press('Control+Shift+Enter');
       assert.equal(await page.evaluate(()=>R.tab),'ballot');
-      assert.equal(await page.evaluate(()=>document.activeElement.name),'winner');
+      // CHANGED: the winner's box has the focus, because an arrow key on a winner picks a side. Old line:
+      // assert.equal(await page.evaluate(()=>document.activeElement.name),'winner');
+      assert.equal(await page.evaluate(()=>document.activeElement.className),'b-winner');
       await page.keyboard.press('Control+Shift+Enter');
       assert.equal(await page.evaluate(()=>R.tab),'flow');
       assert.equal(await label(),'Details for Adv 1 warming');

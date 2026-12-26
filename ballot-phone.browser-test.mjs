@@ -294,3 +294,27 @@ test('points typed with the mouse and with Tab: each value stays, and the press 
   assert.deepEqual(await values(), ['27', '26', '28', '29']);
   for (const [i, v] of ['27', '26', '28', '29'].entries()) assert.equal(await box(ids[i]).inputValue(), v);
 }, { width: 1280, height: 900 }));
+
+// Why: "Fix it", the way back from Flow and "Change" for the format put the focus on a winner, a rank, a points box or the
+// format. The next arrow key, pressed to scroll, changed it, and nothing said so.
+test('where the page puts the focus, an arrow key or the wheel changes no winner, rank, points or format; typing still works', () => ballotPage(async (page) => {
+  const is = () => page.evaluate(() => JSON.stringify([R.ballot.winner || '', R.ballot.ranks || {}, R.ballot.pts || {}, R.format]));
+  const press = async (why) => { const was = await is(); for (const key of ['ArrowDown', 'ArrowUp', 'ArrowDown']) await page.keyboard.press(key); await page.mouse.move(600, 400); await page.mouse.wheel(0, 200); await page.waitForTimeout(100); assert.equal(await is(), was, why); };
+  const fix = () => page.evaluate(() => focusBallotProblem());
+  await fix(); await press('no winner yet');
+  for (let i = 0; i < 2 && !await page.evaluate(() => document.activeElement.name === 'winner'); i++) await page.keyboard.press('Tab'); // the AI lock comes first
+  assert.equal(await page.evaluate(() => document.activeElement.name), 'winner', 'Tab goes on into the field');
+  const s = await page.evaluate(() => { const ids = FMT().speakerIds; R.ballot.winner = 'aff'; R.ballot.pts = Object.fromEntries(ids.map((x) => [x, '28'])); R.ballot.pts[ids[1]] = '45'; R.ballot.ranks = {}; save(); renderBallot(); return ids; });
+  await fix(); await press('points out of range');
+  await page.keyboard.press('ControlOrMeta+a'); await page.keyboard.type('28.5'); await page.keyboard.press('ArrowUp');
+  assert.equal(await page.evaluate((x) => R.ballot.pts[x], s[1]), '28.6', 'after typing, the arrow keys step the points as before');
+  await fix(); await press('no rank yet');
+  for (const field of ['input[name="winner"][value="aff"]', `[data-bind="ballot.pts.${s[0]}"]`, `[data-rank="${s[0]}"][value="1"]`]) {
+    if (field.startsWith('[data-rank')) await page.evaluate((x) => { R.ballot.ranks = { [x]: '1' }; save(); renderBallot(); }, s[0]);
+    await page.locator(field).focus();
+    await page.evaluate(() => { showTab('flow'); jumpPlace(); });
+    await press('back from Flow: ' + field);
+  }
+  await page.locator('#format-chip').click(); await press('the format');
+  assert.equal(await page.locator('#dlg').isVisible(), false, 'no question either');
+}, { width: 1280, height: 800 }));

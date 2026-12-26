@@ -2238,7 +2238,9 @@ test('the bar under an assigned ballot: one Submit and one line, then "Ballot se
   await page.locator('#asg-sent', { hasText: 'Ballot sent' }).waitFor();
   assert.equal(await page.evaluate(() => document.activeElement.id), 'asg-go-next', 'the focus goes on');
   await page.locator('#asg-change').click();
-  assert.deepEqual(await page.evaluate(() => [document.activeElement.name, document.activeElement.checked, document.activeElement.value]), ['winner', true, 'neg'], 'the winner that was picked, so a key never flips it');
+  // CHANGED: the focus goes to the title, because an arrow key on the picked winner picks the other side. Old line:
+  // assert.deepEqual(await page.evaluate(() => [document.activeElement.name, document.activeElement.checked, document.activeElement.value]), ['winner', true, 'neg'], 'the winner that was picked, so a key never flips it');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'ballot-title');
   assert.deepEqual(await buttons(), ['Next round', 'Change the ballot'], 'nothing changed yet');
   await page.locator('#b-rfd').fill('Another reason.');
   await line.getByText('Changes not sent.').waitFor();
@@ -2251,6 +2253,27 @@ test('the bar under an assigned ballot: one Submit and one line, then "Ballot se
   await page.locator('#asg-card .ask-x').click();
   await page.evaluate(() => { R = { ...R, assigned: undefined }; renderAssigned(); renderBallotCheck(true); });
   assert.deepEqual([await page.locator('#print-btn').isVisible(), await page.locator('#copy-btn').isVisible(), await page.locator('#b-save').isVisible(), await page.locator('#asg-more, #asg-line, #asg-sent, .asg-place').count()], [true, true, true, 0]);
+  assert.deepEqual(errors, []);
+});
+
+// Why: "Change the ballot" put the focus on the winner. One arrow key to scroll picked the other side, no message said so,
+// and "Send the fix" sent the wrong winner.
+test('after "Change the ballot" the arrow keys, Space and the wheel change no winner and no points, and the fix has them', async (t) => {
+  let sent = null;
+  const { page, errors } = await open(t, { ballot: (body) => { sent = body; return { status: 200, body: { state: 'submitted', ballot_id: 'b-1' } }; } });
+  await openAndFill(page);
+  await page.evaluate(() => { R.ballot.winner = 'aff'; R.ballot.pts = { Aff: 28.5, Neg: 28.5 }; save(); showTab('ballot'); });
+  await page.locator('#asg-submit').click(); await page.locator('#asg-line').getByText(RECEIVED).waitFor();
+  const first = JSON.stringify(sent);
+  await page.locator('#asg-change').click();
+  const same = async (why) => assert.deepEqual(await page.evaluate(() => [R.ballot.winner, R.ballot.pts, document.querySelector('input[name="winner"]:checked').value]), ['aff', { Aff: 28.5, Neg: 28.5 }, 'aff'], why);
+  for (const key of ['ArrowDown', 'ArrowUp', 'ArrowRight', 'ArrowLeft', 'Space', 'n', 'a', 'Home', 'End', 'PageDown']) { await page.keyboard.press(key); await same(key); } // after each: a second arrow key goes back
+  await page.mouse.move(640, 400); await page.mouse.wheel(0, 300); await page.waitForTimeout(200); await same('the wheel');
+  await page.locator('#b-rfd').fill('More words.'); await page.locator('#asg-submit').click();
+  await page.waitForFunction(() => Object.values(asgOutbox.items())[0].receipt?.rev === 2);
+  assert.equal(JSON.stringify(sent).includes('More words.'), true);
+  const all = JSON.parse(first), rest = ({ reason, rfd, ...x }) => x; // all but the reason is as in the first ballot
+  assert.deepEqual(rest(sent.payload), rest(all.payload)); assert.match(JSON.stringify(all.payload), /"winner":/);
   assert.deepEqual(errors, []);
 });
 
