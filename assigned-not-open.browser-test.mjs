@@ -182,3 +182,44 @@ for (const app of Object.keys(APPS)) {
     await last.reload(); await A.ready(last); await last.waitForTimeout(500); assert.deepEqual(await K.see(last), K.last, 'and at the start after it');
   });
 }
+
+// Why: a signed-in judge may have practice rounds of a school in the app. While the server has no assigned rounds, these must
+// look and work as with the switch off, with nothing of My rounds beside them.
+const SCHOOL = { ...PROFILE, account_mark: 'a'.repeat(32), programs: [{ id: 'team-0001', name: 'Fictional High', role: 'judge', practiceSend: true, speechSend: true }] };
+const side = (names) => names.map((name) => ({ id: 'id-' + name[0], name }));
+const PRACTICE = {
+  debate: {
+    path: '/api/v1/practice/slots/open', opened: json(200, { id: 'round-0001', ballotCount: 2, debaterCount: 2, aff: side(['Avery Sample']), neg: side(['Blake Sample']) }),
+    open: async (page) => {
+      await page.waitForFunction(() => acctProfile && acctProfile.programs.length === 1);
+      await page.evaluate(() => { R.programId = 'team-0001'; R.programKnown = true; showTab('ballot'); renderPracticeSlot(); save(); });
+      await page.locator('#slot-btn').click(); await page.locator('#slot-code').fill('KQXW-MRTZ'); await page.keyboard.press('Enter'); await page.locator('#slot-send').waitFor();
+    },
+    shows: ['Send this ballot to the debaters', 'Avery Sample', 'Blake Sample', 'Send to both sides'],
+  },
+  events: {
+    path: '/api/v1/practice/speech-rounds/open', opened: json(200, { id: 'round-0001', at: Date.now() - 600000, event: 'oo', ballotCount: 2, studentCount: 2, entries: [{ entry: 1, names: ['Avery Sample'] }, { entry: 2, names: ['Blake Sample'] }] }),
+    open: async (page) => {
+      await page.locator('#rc-fold > summary').click(); await page.locator('#rc-code').fill('KQXW-MRTZ'); await page.locator('#rc-open').click();
+      await page.waitForFunction(() => /^#\/round\//.test(location.hash)); await page.evaluate(() => { location.hash = '#/'; }); await page.locator('#rc-fold').waitFor();
+    },
+    shows: ['Practice round'],
+  },
+};
+for (const app of Object.keys(APPS)) test(app + ': the server has no assigned rounds yet: the practice rounds of a school show and work as before', { timeout: 90000 }, async (t) => {
+  const A = APPS[app], P = PRACTICE[app], seen = {};
+  const answer = (path, method, signedIn) => (path === '/api/v1/me/profile' ? json(200, SCHOOL) : path === P.path ? P.opened : ANSWERS['an unknown address (404)'](path, method, signedIn));
+  for (const which of ['off', 'on']) {
+    const v = await visit(t, app, which, answer, { signedIn: true }), { page } = v, step = seen[which] = {};
+    await v.context.addCookies([{ name: 'tabula_si', value: '1', url: v.url }]);
+    // Test seam: the practice sending of Speech Events has a switch of its own, off as shipped. Both builds get it on here.
+    await v.context.route('**/js/round-code-flags.js', async (route) => { const r = await route.fetch(), src = await r.text(); assert.ok(src.includes('SPEECH_SEND_ON = false;')); await route.fulfill({ response: r, body: src.replace('SPEECH_SEND_ON = false;', 'SPEECH_SEND_ON = true;') }); });
+    await page.goto(v.url); await A.ready(page); await P.open(page); await page.waitForTimeout(500);
+    step.open = await text(page); for (const s of P.shows) assert.ok(step.open.includes(s), which + ': ' + s);
+    step.calls = v.take().calls; assert.ok(step.calls.includes('POST ' + P.path));
+    await page.reload(); await A.ready(page); await page.waitForTimeout(500); step.again = await text(page); step.callsAgain = v.take().calls;
+    assert.equal(await page.locator(A.entry).count(), 0); assert.equal((step.open + step.again).includes('My rounds'), false); assert.deepEqual(v.errors, []);
+  }
+  assert.deepEqual([seen.on.open, seen.on.again], [seen.off.open, seen.off.again], 'the same words with the practice round open and after a reload');
+  assert.deepEqual([minus(seen.on.calls, seen.off.calls), minus(seen.off.calls, seen.on.calls)], [[ASK], []]); assert.deepEqual(seen.on.callsAgain.slice().sort(), seen.off.callsAgain.slice().sort());
+});
