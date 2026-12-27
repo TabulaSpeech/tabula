@@ -296,9 +296,11 @@ test('citation edit, read-card extension, removal and Undo use the existing item
   await page.getByRole('textbox',{name:'Author optional',exact:true}).fill('Rivera edited'); await page.locator('.item-editor button[type=submit]').click();
   assert.equal(await page.evaluate(id=>R.itemFlow.items.find(e=>e.id===id).author,fixture.source),'Rivera edited');
   await page.locator(`[data-entry="${fixture.source}"] [data-item-action="menu"]`).click(); await page.locator('[data-item-action="move"]').click();
-  await page.locator('#ask').getByRole('button',{name:'Next',exact:true}).click();
-  await page.locator(`#ask input[value="${fixture.speeches[1]}"]`).check(); await page.locator('#ask').getByRole('button',{name:'Go',exact:true}).click();
-  if(await page.getByRole('heading',{name:'Destination row',exact:true}).isVisible())await page.locator('#ask').getByRole('button',{name:'Go',exact:true}).click();
+  // CHANGED: a question holds the spot of the press that opened it for 0.6 s. Next and Go stand close together, so this
+  // test reads each question first, as a person does.
+  await page.waitForTimeout(650);await page.locator('#ask').getByRole('button',{name:'Next',exact:true}).click();
+  await page.waitForTimeout(650);await page.locator(`#ask input[value="${fixture.speeches[1]}"]`).check(); await page.locator('#ask').getByRole('button',{name:'Go',exact:true}).click();
+  if(await page.getByRole('heading',{name:'Destination row',exact:true}).isVisible()){await page.waitForTimeout(650);await page.locator('#ask').getByRole('button',{name:'Go',exact:true}).click();}
   const extension=await page.evaluate(id=>L.atomicFlow.live(R.itemFlow).find(e=>e.from===id),fixture.source);
   assert.ok(extension); assert.equal(extension.card,fixture.source); assert.equal(extension.notes,'Original evidence notes');
   await page.locator(`[data-entry="${extension.id}"] [data-item-action="menu"]`).click(); await page.locator(`[data-entry="${extension.id}"] [data-item-action="edit"]`).click(); await page.getByRole('textbox',{name:'Notes optional',exact:true}).fill('Extension-only note'); await page.locator('.item-editor button[type=submit]').click();
@@ -371,8 +373,12 @@ test('local document import uses the viewed speech and keeps the source unconfir
 // Why: an imported card must not become a copy or a confirmed read just because it moves to a later speech.
 test('unconfirmed movement asks Move or Extend and preserves identity on Move',()=>pageFor(async page=>{
   const fixture=await sample(page);await page.locator('#mobile-speech').selectOption(fixture.speeches[1]);
-  await page.locator(`[data-entry="${fixture.imported}"] [data-item-action="menu"]`).click();await page.locator('[data-item-action="move"]').click();await page.locator('#ask').getByRole('button',{name:'Next',exact:true}).click();
+  await page.locator(`[data-entry="${fixture.imported}"] [data-item-action="menu"]`).click();await page.locator('[data-item-action="move"]').click();
+  await page.waitForTimeout(650); // CHANGED: as in the citation test, each question is read first
+  await page.locator('#ask').getByRole('button',{name:'Next',exact:true}).click();
+  await page.waitForTimeout(650);
   await page.locator(`#ask input[value="${fixture.speeches[2]}"]`).check();await page.locator('#ask').getByRole('button',{name:'Go',exact:true}).click();
+  await page.waitForTimeout(650);
   await page.locator('#ask').getByRole('button',{name:'Go',exact:true}).click();
   assert.equal(await page.locator('[data-item-action="confirm-move"]').isVisible(),true);assert.equal(await page.locator('[data-item-action="confirm-extend"]').isVisible(),true);
   await page.locator('[data-item-action="confirm-move"]').click();

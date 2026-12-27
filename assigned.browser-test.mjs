@@ -1056,6 +1056,7 @@ test('the open round, changed by the organizer, takes the new panel version', as
   await page.locator('#asg-pill').click();
   const btn = page.locator('#asg-card [data-asg-open="panel-0001"]');
   await btn.waitFor();
+  await page.waitForFunction(() => !asgClient.busy()); // CHANGED: Open waits while the newer list loads
   assert.equal(await btn.isDisabled(), false, 'Open, not "Open now"');
   // Old: await Promise.all([page.waitForEvent('load'), btn.click()]);
   // CHANGED: with the same teams the open round takes the new version from the list; Open only shows the ballot again.
@@ -1103,6 +1104,8 @@ test('panel_changed at the same version: Open again is on, and the next submit g
   await page.locator('#asg-pill').click();
   const btn = page.locator('#asg-card [data-asg-open="panel-0001"]');
   await btn.waitFor();
+  // CHANGED: Open waits while the newer list loads, so the test waits for that load. It used to look at one moment.
+  await page.waitForFunction(() => !asgClient.busy());
   assert.equal(await btn.isDisabled(), false, 'Open, not "Open now"');
   await Promise.all([page.waitForEvent('load'), btn.click()]);
   await page.waitForFunction(() => typeof R !== 'undefined' && R.assigned && document.getElementById('asg-submit'));
@@ -3118,6 +3121,9 @@ test('a mouse press on Submit holds when a line comes over the bar, and a press 
   const box = page.locator('[data-bind="ballot.pts.1A"]'), submit = page.locator('#asg-submit'), sent = () => calls.filter((c) => c.path.endsWith('/ballots')).length, check = page.getByText('1A ranks above 2A but has fewer points');
   const start = async (v) => { await box.focus(); await page.keyboard.press('Control+A'); await page.keyboard.type(v); await page.evaluate(() => scrollTo(0, 1e6)); await page.waitForTimeout(100); const at = await submit.boundingBox(); await page.mouse.move(at.x + at.width / 2, at.y + 4); await page.mouse.down(); await page.waitForTimeout(100); return at; };
   await start('28.5'); await page.mouse.move(200, 200); await page.mouse.up(); await page.waitForTimeout(200); assert.equal(sent(), 0, 'moved off the button');
+  // CHANGED: the box of the line is drawn at most once a second. Drawn now, it cannot come again before the press begins; on a
+  // slow machine the second was over by then.
+  await page.evaluate(() => renderBallotCheck(true));
   const at = await start('20'); await page.waitForTimeout(1200); assert.deepEqual([await check.isVisible(), (await submit.boundingBox()).y], [false, at.y], 'the line waits while the button is held');
   await page.evaluate(() => { document.getElementById('ballot-check').style.paddingTop = '60px'; }); assert.notEqual((await submit.boundingBox()).y, at.y, 'something else moved the page'); await page.mouse.up(); await page.locator('#asg-sent').waitFor(); assert.equal(sent(), 1); await check.waitFor();
   // Pressed again and held while the answer comes: the ballot is in, so letting go sends nothing.
