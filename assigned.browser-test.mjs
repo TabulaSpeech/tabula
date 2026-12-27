@@ -1056,6 +1056,7 @@ test('the open round, changed by the organizer, takes the new panel version', as
   await page.locator('#asg-pill').click();
   const btn = page.locator('#asg-card [data-asg-open="panel-0001"]');
   await btn.waitFor();
+  await page.waitForFunction(() => !asgClient.busy()); // CHANGED: Open waits while the newer list loads
   assert.equal(await btn.isDisabled(), false, 'Open, not "Open now"');
   // Old: await Promise.all([page.waitForEvent('load'), btn.click()]);
   // CHANGED: with the same teams the open round takes the new version from the list; Open only shows the ballot again.
@@ -1103,6 +1104,8 @@ test('panel_changed at the same version: Open again is on, and the next submit g
   await page.locator('#asg-pill').click();
   const btn = page.locator('#asg-card [data-asg-open="panel-0001"]');
   await btn.waitFor();
+  // CHANGED: Open waits while the newer list loads, so the test waits for that load. It used to look at one moment.
+  await page.waitForFunction(() => !asgClient.busy());
   assert.equal(await btn.isDisabled(), false, 'Open, not "Open now"');
   await Promise.all([page.waitForEvent('load'), btn.click()]);
   await page.waitForFunction(() => typeof R !== 'undefined' && R.assigned && document.getElementById('asg-submit'));
